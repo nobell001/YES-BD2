@@ -17,17 +17,22 @@ CAPS = "import openvino as ov; c=ov.Core(); print('caps', c.get_property('CPU','
 QT_CAPS = "from PySide6.QtWidgets import QApplication; import qfluentwidgets; a=QApplication([]); " + CAPS
 T = "tests.test_affinity_talk"
 D = ["-m", "unittest", "discover", "-s", "tests", "-k", "test_affinity_talk"]
+K = ["-m", "unittest", "discover", "-s", "tests", "-v"] + [x for m in ("test_about_page", "test_about_tab_layout", "test_absorb_only_card", "test_accounts", "test_affinity_bank", "test_affinity_talk") for x in ("-k", m)]
+def KM(*mods):
+    return ["-m", "unittest", "discover", "-s", "tests"] + [x for m in mods + ("test_affinity_talk",) for x in ("-k", m)]
 V = {"ONEDNN_VERBOSE": "all"}
 variants = [
     ("caps plain", {}, ["-c", CAPS]),
-    ("discover -k affinity", {}, D),
-    ("discover -k affinity, ONEDNN_VERBOSE", V, D),
-    ("discover -k affinity, ISA<=AVX512_CORE_VNNI", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_VNNI"}, D),
-    ("discover -k affinity, ISA<=AVX512_CORE", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE"}, D),
-    ("discover -k affinity, ISA<=AVX2_VNNI", {"ONEDNN_MAX_CPU_ISA": "AVX2_VNNI"}, D),
-    ("discover -k affinity, ISA<=AVX2", {"ONEDNN_MAX_CPU_ISA": "AVX2"}, D),
-    ("discover -k affinity, ISA<=AVX512_CORE_VNNI, ONEDNN_VERBOSE", dict(V, ONEDNN_MAX_CPU_ISA="AVX512_CORE_VNNI"), D),
-    ("discover -k affinity again", {}, D),
+    ("discover -k affinity only", {}, D),
+    ("discover prefix+affinity (Build order)", {}, K),
+    ("discover prefix+affinity, ONEDNN_VERBOSE", V, K),
+    ("discover about_page+affinity", {}, KM("test_about_page")),
+    ("discover about_tab_layout+affinity", {}, KM("test_about_tab_layout")),
+    ("discover absorb+accounts+bank+affinity", {}, KM("test_absorb_only_card", "test_accounts", "test_affinity_bank")),
+    ("discover prefix+affinity, ISA<=AVX512_CORE_VNNI", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_VNNI"}, K),
+    ("discover prefix+affinity, ISA<=AVX512_CORE", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE"}, K),
+    ("discover prefix+affinity, ISA<=AVX2", {"ONEDNN_MAX_CPU_ISA": "AVX2"}, K),
+    ("discover prefix+affinity again", {}, K),
 ]
 results = []
 for label, extra, args in variants:
