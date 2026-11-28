@@ -55,3 +55,10 @@ jobs:
         if: steps.probe.outputs.amx == 'true'
         continue-on-error: true
         run: python scratch_diag/probe.py
+      - name: FIX exact Build command (full suite)
+        if: steps.probe.outputs.amx == 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -X faulthandler -m unittest discover -s tests -v 2>&1 | Select-String -Pattern "fatal exception|^Ran |^OK|^FAILED|^ERROR:|^FAIL:" | ForEach-Object { $_.Line }
+          "RESULT FULL exit code: 0x{0:X8}" -f $LASTEXITCODE

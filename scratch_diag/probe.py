@@ -17,20 +17,12 @@ CAPS = "import openvino as ov; c=ov.Core(); print('caps', c.get_property('CPU','
 QT_CAPS = "from PySide6.QtWidgets import QApplication; import qfluentwidgets; a=QApplication([]); " + CAPS
 T = "tests.test_affinity_talk"
 D = ["-m", "unittest", "discover", "-s", "tests", "-k", "test_affinity_talk"]
-DA = ["discover", "-s", "tests", "-k", "test_affinity_talk"]
-V = {"ONEDNN_VERBOSE": "all"}
 variants = [
-    ("caps plain", {}, ["-c", CAPS]),
-    ("default", {}, D),
-    ("f32 hint", {}, ["scratch_diag/run_f32.py"] + DA),
-    ("ISA<=AVX512_CORE_AMX", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_AMX"}, D),
-    ("ISA<=AVX512_CORE_FP16 (fp16+bf16, no AMX)", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_FP16"}, D),
-    ("ISA<=AVX512_CORE_BF16 (bf16, no AMX)", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_BF16"}, D),
-    ("ISA<=AVX512_CORE_VNNI", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_VNNI"}, D),
-    ("default, ONEDNN_VERBOSE", V, D),
-    ("f32 hint, ONEDNN_VERBOSE", V, ["scratch_diag/run_f32.py"] + DA),
-    ("default again", {}, D),
-    ("f32 hint again", {}, ["scratch_diag/run_f32.py"] + DA),
+    ("caps plain (no src)", {}, ["-c", CAPS]),
+    ("CONTROL user cap AVX512_CORE_AMX (expect crash on AMX-crash host)", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_AMX"}, D),
+    ("FIX default (src caps ISA)", {}, D),
+    ("FIX new test file", {}, ["-m", "unittest", "tests.test_ocr_cpu_isa", "-v"]),
+    ("FIX default again", {}, D),
 ]
 results = []
 for label, extra, args in variants:
