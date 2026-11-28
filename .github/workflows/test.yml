@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
     runs-on: windows-latest
     env:
       PYTHONIOENCODING: "UTF-8"
@@ -44,30 +44,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run tests (exact Build command)
-        id: a
+      - name: Probe
         if: steps.cpu.outputs.intel == 'true'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          python -X faulthandler -m unittest discover -s tests -v 2>&1 | Select-String -Pattern "fatal exception|^Ran |^OK|^FAILED|test_below_20_used_today|Thread 0x|File .*onnxocr" | ForEach-Object { $_.Line }
-          $code = $LASTEXITCODE
-          "RESULT A exit code: 0x{0:X8}" -f $code
+        run: python scratch_diag/probe.py probe-only
       - name: Variants on the LF tree
-        if: steps.cpu.outputs.intel == 'true'
-        continue-on-error: true
-        run: python scratch_diag/probe.py
-      - name: Files git would change with autocrlf=true
-        if: steps.cpu.outputs.intel == 'true'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          git config core.autocrlf true
-          git rm --cached -r -q .
-          git reset --hard -q
-          git status --short | Select-Object -First 5
-          Get-ChildItem -Recurse -File -Include *.onnx,*.txt,*.yml,*.yaml,*.json -Path assets | Select-Object -First 30 | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.Substring(0,12), $_.FullName }
-      - name: Variants on the CRLF tree
         if: steps.cpu.outputs.intel == 'true'
         continue-on-error: true
         run: python scratch_diag/probe.py
