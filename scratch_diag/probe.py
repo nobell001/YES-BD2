@@ -17,22 +17,20 @@ CAPS = "import openvino as ov; c=ov.Core(); print('caps', c.get_property('CPU','
 QT_CAPS = "from PySide6.QtWidgets import QApplication; import qfluentwidgets; a=QApplication([]); " + CAPS
 T = "tests.test_affinity_talk"
 D = ["-m", "unittest", "discover", "-s", "tests", "-k", "test_affinity_talk"]
-K = ["-m", "unittest", "discover", "-s", "tests", "-v"] + [x for m in ("test_about_page", "test_about_tab_layout", "test_absorb_only_card", "test_accounts", "test_affinity_bank", "test_affinity_talk") for x in ("-k", m)]
-def KM(*mods):
-    return ["-m", "unittest", "discover", "-s", "tests"] + [x for m in mods + ("test_affinity_talk",) for x in ("-k", m)]
+DA = ["discover", "-s", "tests", "-k", "test_affinity_talk"]
 V = {"ONEDNN_VERBOSE": "all"}
 variants = [
     ("caps plain", {}, ["-c", CAPS]),
-    ("discover -k affinity only", {}, D),
-    ("discover prefix+affinity (Build order)", {}, K),
-    ("discover prefix+affinity, ONEDNN_VERBOSE", V, K),
-    ("discover about_page+affinity", {}, KM("test_about_page")),
-    ("discover about_tab_layout+affinity", {}, KM("test_about_tab_layout")),
-    ("discover absorb+accounts+bank+affinity", {}, KM("test_absorb_only_card", "test_accounts", "test_affinity_bank")),
-    ("discover prefix+affinity, ISA<=AVX512_CORE_VNNI", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_VNNI"}, K),
-    ("discover prefix+affinity, ISA<=AVX512_CORE", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE"}, K),
-    ("discover prefix+affinity, ISA<=AVX2", {"ONEDNN_MAX_CPU_ISA": "AVX2"}, K),
-    ("discover prefix+affinity again", {}, K),
+    ("default", {}, D),
+    ("f32 hint", {}, ["scratch_diag/run_f32.py"] + DA),
+    ("ISA<=AVX512_CORE_AMX", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_AMX"}, D),
+    ("ISA<=AVX512_CORE_FP16 (fp16+bf16, no AMX)", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_FP16"}, D),
+    ("ISA<=AVX512_CORE_BF16 (bf16, no AMX)", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_BF16"}, D),
+    ("ISA<=AVX512_CORE_VNNI", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_VNNI"}, D),
+    ("default, ONEDNN_VERBOSE", V, D),
+    ("f32 hint, ONEDNN_VERBOSE", V, ["scratch_diag/run_f32.py"] + DA),
+    ("default again", {}, D),
+    ("f32 hint again", {}, ["scratch_diag/run_f32.py"] + DA),
 ]
 results = []
 for label, extra, args in variants:
@@ -43,7 +41,9 @@ for label, extra, args in variants:
     out = (p.stdout + p.stderr).strip().splitlines()
     if "ONEDNN_VERBOSE" in extra:
         ov_lines = [l for l in out if l.startswith("onednn_verbose")]
-        print("\n".join([l[:400] for l in ov_lines[:4]] + ["..."] + [l[:400] for l in ov_lines[-25:]]))
+        made = sorted({l.split(",")[5] + "," + l.split(",")[6] for l in ov_lines if ",create:cache_miss," in l or ",exec," in l})
+        print("impls:", " | ".join(made))
+        print("\n".join([l[:300] for l in ov_lines[-6:]]))
     keep = [l for l in out if l.startswith("caps") or l.startswith("DLL") or l.startswith("env") or l.startswith("running") or "fatal exception" in l or l.startswith("Ran ") or l in ("OK",) or l.startswith("FAILED") or "Error" in l][-40:]
     print("\n".join(keep))
     results.append((label, f"0x{p.returncode & 0xFFFFFFFF:08X}"))

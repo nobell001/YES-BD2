@@ -22,7 +22,7 @@ jobs:
         run: |
           $name = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
           "CPU: $name"
-          if ($name -match "8573C") { "intel=true" >> $env:GITHUB_OUTPUT }
+          if ($name -match "Intel") { "intel=true" >> $env:GITHUB_OUTPUT }
       - name: Configure git
         if: steps.cpu.outputs.intel == 'true'
         shell: pwsh
@@ -46,8 +46,12 @@ jobs:
           pip install -r requirements.txt
       - name: Probe
         if: steps.cpu.outputs.intel == 'true'
-        run: python scratch_diag/probe.py probe-only
+        id: probe
+        shell: pwsh
+        run: |
+          python scratch_diag/probe.py probe-only | Tee-Object -Variable out
+          if (($out -join "`n") -match "AMX_TILEDATA\(18\)=1") { "amx=true" >> $env:GITHUB_OUTPUT }
       - name: Variants on the LF tree
-        if: steps.cpu.outputs.intel == 'true'
+        if: steps.probe.outputs.amx == 'true'
         continue-on-error: true
         run: python scratch_diag/probe.py
