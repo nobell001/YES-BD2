@@ -53,11 +53,21 @@ jobs:
           python -X faulthandler -m unittest discover -s tests -v 2>&1 | Select-String -Pattern "fatal exception|^Ran |^OK|^FAILED|test_below_20_used_today|Thread 0x|File .*onnxocr" | ForEach-Object { $_.Line }
           $code = $LASTEXITCODE
           "RESULT A exit code: 0x{0:X8}" -f $code
-      - name: Run tests again
+      - name: Variants on the LF tree
+        if: steps.cpu.outputs.intel == 'true'
+        continue-on-error: true
+        run: python scratch_diag/probe.py
+      - name: Files git would change with autocrlf=true
         if: steps.cpu.outputs.intel == 'true'
         continue-on-error: true
         shell: pwsh
         run: |
-          python -X faulthandler -m unittest discover -s tests -v 2>&1 | Select-String -Pattern "fatal exception|^Ran |^OK|^FAILED|test_below_20_used_today|Thread 0x|File .*onnxocr" | ForEach-Object { $_.Line }
-          $code = $LASTEXITCODE
-          "RESULT B exit code: 0x{0:X8}" -f $code
+          git config core.autocrlf true
+          git rm --cached -r -q .
+          git reset --hard -q
+          git status --short | Select-Object -First 5
+          Get-ChildItem -Recurse -File -Include *.onnx,*.txt,*.yml,*.yaml,*.json -Path assets | Select-Object -First 30 | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.Substring(0,12), $_.FullName }
+      - name: Variants on the CRLF tree
+        if: steps.cpu.outputs.intel == 'true'
+        continue-on-error: true
+        run: python scratch_diag/probe.py

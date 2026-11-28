@@ -16,13 +16,16 @@ CAPS = "import openvino as ov; c=ov.Core(); print('caps', c.get_property('CPU','
 QT_CAPS = "from PySide6.QtWidgets import QApplication; import qfluentwidgets; a=QApplication([]); " + CAPS
 T = "tests.test_affinity_talk"
 D = ["-m", "unittest", "discover", "-s", "tests", "-k", "test_affinity_talk"]
+M = ["-m", "unittest", "tests.test_affinity_talk"]
 variants = [
     ("caps plain", {}, ["-c", CAPS]),
-    ("discover -k affinity (like Build)", {}, D),
-    ("discover + DLL list", {}, ["scratch_diag/disc_dlls.py"]),
-    ("discover + DLL list, f32 hint", {}, ["scratch_diag/disc_dlls.py", "--f32"]),
+    ("discover -k affinity", {}, D),
+    ("module form tests.test_affinity_talk", {}, M),
     ("discover -k affinity, ISA<=AVX512_CORE_VNNI", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE_VNNI"}, D),
+    ("discover -k affinity, ISA<=AVX512_CORE", {"ONEDNN_MAX_CPU_ISA": "AVX512_CORE"}, D),
+    ("discover -k affinity, ISA<=AVX2_VNNI", {"ONEDNN_MAX_CPU_ISA": "AVX2_VNNI"}, D),
     ("discover -k affinity, ISA<=AVX2", {"ONEDNN_MAX_CPU_ISA": "AVX2"}, D),
+    ("discover -k affinity, f32 hint", {}, ["scratch_diag/disc_dlls.py", "--f32"]),
     ("discover -k affinity again", {}, D),
 ]
 results = []
