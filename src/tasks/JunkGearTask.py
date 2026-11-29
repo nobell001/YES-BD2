@@ -436,6 +436,7 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
 
     def run_claim(self) -> bool:
         self._items_left_this_run = self._items_cap()
+        self._junk_left = ""  # junk seen but not dismantled, for the notes
         stars = load_exclusive_stars()
         colours_distorted = self._colours_distorted()
         if not self._open_equipment_bag():
@@ -569,7 +570,6 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
         junk = self._classify_cells(cells, stars, frame, grade=grade, fresh=fresh)
         if junk is None:
             return False, "识别装备", False
-        self._junk_left = ""
         if junk and colours_distorted:
             self.log_info(f"{LABEL}：画面颜色异常，识别出 {len(junk)} 件烂装，未分解。")
             self._junk_left = f"认出 {len(junk)} 件烂装，画面颜色异常没拆"
@@ -577,8 +577,9 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
         if junk:
             done = self._enhance_and_dismantle(junk, frame)
             if done is None:
-                # Cancelled before enhancing: go on.
-                self._junk_left = f"认出 {len(junk)} 件烂装，一键强化没选成没拆"
+                # Cancelled before enhancing: go on, and say why.
+                why = self.__dict__.pop("_dialog_cancel_reason", None) or "一键强化没选成"
+                self._junk_left = f"认出 {len(junk)} 件烂装，{why}，没拆"
                 return True, "", False
             if not done:
                 return False, "强化分解", False
@@ -697,8 +698,12 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
         as the weekly 制作装备 does, so the daily 装备分解 mission is done (Leo
         2026-10-11 「沒有解到 就去像週常那樣 做一件n裝 強化後分解」)."""
         self.info_set("当前阶段", "制作 N 装备分解")
+        # A batch cancelled in 强化设置 is not "no junk": say what stopped it
+        # (player 2026-11-29 read 「没有分解到烂装」 with junk on screen).
+        left = self.__dict__.get("_junk_left", "")
+        why = f"（{left}）" if left else ""
         self.log_info(
-            f"{LABEL}：这次没有分解到烂装，做一件 N 装备强化后分解（每日任务「装备分解」）。"
+            f"{LABEL}：这次没有分解到烂装{why}，做一件 N 装备强化后分解（每日任务「装备分解」）。"
         )
         if not self._open_craft_page():
             return False
@@ -1427,6 +1432,7 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
             self.log_info(f"{LABEL}：选了 {SELECTION_ATTEMPTS} 次件数都不对，这批不分解。")
             return None
         self._click_reference(*SELECTION_CONFIRM_POINT, after_sleep=1.5)
+        self._dialog_cancel_reason = None
         start = self._enhance_start_box() if self._prepare_enhance_dialog(len(cells)) else None
         if start is None:
             self._click_reference(*ENHANCE_CANCEL_POINT, after_sleep=1.0)
@@ -1537,8 +1543,10 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
         if "强化设置" not in text or not match or int(match.group(1)) != planned:
             found = match.group(1) if match else "?"
             self.log_info(f"{LABEL}：强化设置件数 {found} 与计划 {planned} 不符。")
+            self._dialog_cancel_reason = "强化设置件数不符"
             return False
         if not self._enable_auto_dismantle(LABEL):
+            self._dialog_cancel_reason = "「自动分解」没确认开启"
             return False
         if not self._set_target_level(int(self.config.get("强化目标等级", 7)), LABEL):
             return False
@@ -1551,6 +1559,7 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
             self.info_set("已选择装备", f"读不到，按总计{planned}件继续")
         elif selected != planned:
             self.log_info(f"{LABEL}：已选择装备 {selected} 与计划 {planned} 不符。")
+            self._dialog_cancel_reason = "已选择装备件数不符"
             return False
         return True
 

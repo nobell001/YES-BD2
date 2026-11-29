@@ -1395,6 +1395,144 @@ class DailyBatchTaskTest(unittest.TestCase):
         # The 结算 page (also the one outside the clone) shows why.
         self.assertEqual(CLONE_NO_SHUTDOWN_NOTE, run_report.load("一键完成日常")["notice"])
 
+    def _shutdown_run(
+        self,
+        switch_on: bool = True,
+        second_result: bool = False,
+        when: str | None = CLOSE_WHEN_ALWAYS,
+        before_run=None,
+        in_clone: bool = False,
+    ):
+        """A player asked (2026-11-29): 定时任务 with one or two items failed
+        closed the game, but the PC stayed on while they were away."""
+        from src.utils import clone_desktop
+
+        class First:
+            pass
+
+        class Second:
+            pass
+
+        first = _ChildTask("first", [])
+        second = _ChildTask("second", [], result=second_result)
+        specs = (DailyBatchChild("第一项", First), DailyBatchChild("第二项", Second))
+        task, _resets = self.make_task(
+            {First: first, Second: second},
+            specs,
+            {
+                "启用": True,
+                "完成日常后自动关机": switch_on,
+                "第一项": True,
+                "第二项": True,
+                **({CLOSE_GAME_WHEN_KEY: when} if when else {}),
+            },
+        )
+        if before_run is not None:
+            before_run(task)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            set_default_store(RunHistoryStore(f"{temp_dir}/history.json"))
+            try:
+                with (
+                    mock.patch.object(clone_desktop, "in_clone", return_value=in_clone),
+                    mock.patch(
+                        "src.tasks.DailyBatchTask._schedule_system_shutdown",
+                        return_value=True,
+                    ) as shutdown,
+                ):
+                    DailyBatchTask.run(task)
+            finally:
+                set_default_store(None)
+        return task, shutdown
+
+    def test_shutdown_after_a_failure_when_close_even_after_failure(self):
+        task, shutdown = self._shutdown_run()
+        shutdown.assert_called_once_with(SHUTDOWN_COUNTDOWN_SECONDS)
+        self.assertIn("有几项失败", task.info.get("状态"))
+        self.assertIn("自动关机", task.info.get("状态"))
+
+    def test_shutdown_after_a_failure_follows_the_same_switch_as_close_game(self):
+        for when in (None, CLOSE_WHEN_CLEAN):
+            with self.subTest(when=when):
+                _task, shutdown = self._shutdown_run(when=when)
+                shutdown.assert_not_called()
+
+    def test_shutdown_after_a_failure_still_needs_the_shutdown_box(self):
+        _task, shutdown = self._shutdown_run(switch_on=False)
+        shutdown.assert_not_called()
+
+    def test_scheduled_shutdown_after_a_failure(self):
+        """定时启动's own 做完关机, with 一键日常's 跑失败也关."""
+
+        def scheduled(task):
+            task._scheduled_option = lambda name: name == "shutdown"
+
+        _task, shutdown = self._shutdown_run(switch_on=False, before_run=scheduled)
+        shutdown.assert_called_once_with(SHUTDOWN_COUNTDOWN_SECONDS)
+
+    def test_no_shutdown_after_a_failure_before_a_relogin_that_runs_on(self):
+        def resumes(task):
+            task._resume_after_login_set = lambda: True
+
+        _task, shutdown = self._shutdown_run(before_run=resumes)
+        shutdown.assert_not_called()
+
+    def test_no_shutdown_after_a_failure_waits_for_the_next_account(self):
+        def queued(task):
+            task._others_in_line = lambda _action: True
+
+        _task, shutdown = self._shutdown_run(before_run=queued)
+        shutdown.assert_not_called()
+
+    def test_no_shutdown_after_a_failure_on_the_clone_desktop(self):
+        _task, shutdown = self._shutdown_run(in_clone=True)
+        shutdown.assert_not_called()
+
+    def test_shutdown_always_also_after_a_clean_run_not_all_done(self):
+        """跑失败也关: the run ending is enough, as for 关闭游戏."""
+
+        def not_done(task):
+            task._all_done_today = lambda *_args: False
+
+        task, shutdown = self._shutdown_run(second_result=True, before_run=not_done)
+        shutdown.assert_called_once_with(SHUTDOWN_COUNTDOWN_SECONDS)
+        self.assertIn("自动关机", task.info.get("状态"))
+
+    def test_shutdown_always_also_when_the_tool_hits_an_error(self):
+        def breaks(task):
+            def fail(_mode):
+                raise RuntimeError("boom")
+
+            task._run_children = fail
+
+        with (
+            mock.patch(
+                "src.tasks.DailyBatchTask._schedule_system_shutdown", return_value=True
+            ) as shutdown,
+            self.assertRaises(RuntimeError),
+        ):
+            task, _resets = self.make_task(
+                {},
+                (),
+                {"启用": True, "完成日常后自动关机": True, CLOSE_GAME_WHEN_KEY: CLOSE_WHEN_ALWAYS},
+            )
+            breaks(task)
+            DailyBatchTask.run(task)
+        shutdown.assert_called_once_with(SHUTDOWN_COUNTDOWN_SECONDS)
+
+    def test_shutdown_after_the_game_keeps_crashing(self):
+        """游戏一直闪退、不再重开：这次跑就结束了，跑失败也关照样关机。"""
+
+        def crashes(task):
+            def crashed(*_args):
+                task._game_crashed = True
+                return True
+
+            task._game_closed = crashed
+            task._may_resume = lambda: False
+
+        _task, shutdown = self._shutdown_run(before_run=crashes)
+        shutdown.assert_called_once_with(SHUTDOWN_COUNTDOWN_SECONDS)
+
     def test_schedule_system_shutdown_uses_system32_and_reports_exit_code(self):
         from src.tasks.DailyBatchTask import _schedule_system_shutdown
 

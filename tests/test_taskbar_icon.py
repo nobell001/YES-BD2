@@ -42,6 +42,12 @@ class TaskbarIconTest(unittest.TestCase):
             self.assertFalse(taskbar_icon.set_process_app_id())
             self.assertFalse(taskbar_icon.apply_to_main_window(object()))
 
+    def test_app_id_is_not_the_one_windows_remembers_as_a_white_page(self):
+        # Leo 11-28: the old ID's taskbar button stays a white page for good
+        self.assertEqual("nobell001.YES-BD2.App", taskbar_icon.APP_ID)
+        self.assertNotIn(taskbar_icon.APP_ID, taskbar_icon.RETIRED_APP_IDS)
+        self.assertIn("nobell001.YES-BD2", taskbar_icon.RETIRED_APP_IDS)
+
     def test_main_sets_the_id_before_any_window(self):
         main = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
         self.assertLess(main.index("set_process_app_id()"), main.index("import ok\n"))

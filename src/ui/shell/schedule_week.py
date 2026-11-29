@@ -890,16 +890,25 @@ class ScheduleDialog(Floating):
         self.wake.setToolTip(t("睡眠中会被叫醒；完全关机的电脑叫不醒"))
         self.close_game = CheckBox("做完关闭游戏", self.working.close_game)
         self.shutdown = CheckBox("做完关机", self.working.shutdown)
-        self.shutdown.setToolTip(t("定时启动跑的那次，全部做完且没有失败时才会做"))
+        # A player asked (2026-11-29): 跑失败也关 shuts the PC down too, so
+        # both boxes follow the one 什么时候关 switch.
+        self.shutdown.setToolTip(t("定时启动跑的那次做完才会做，什么时候关照一键日常的设定"))
         self.close_game.setToolTip(t("定时启动跑的那次做完才会做，什么时候关照一键日常的设定"))
         # 什么时候关 right here too (Leo 2026-11-06 「排程自動日常的時候能不能
         # 也設定失敗的時候也關」): the same setting as 一键日常's window and
-        # 任务设定, shown only while 做完关闭游戏 is ticked.
+        # 任务设定, shown while 做完关闭游戏 or 做完关机 is ticked.
         from src.tasks.DailyBatchTask import CLOSE_WHEN_OPTIONS
 
         self.close_when = OptionSwitch(*CLOSE_WHEN_OPTIONS, _close_when())
-        self.close_when.setVisible(self.working.close_game)
-        self.close_game.toggled.connect(self.close_when.setVisible)
+
+        def show_when(_on=None) -> None:
+            self.close_when.setVisible(
+                self.close_game.isChecked() or self.shutdown.isChecked()
+            )
+
+        show_when()
+        self.close_game.toggled.connect(show_when)
+        self.shutdown.toggled.connect(show_when)
         # 玩家 2026-11-16, Leo 「開啟程式就跑 和定時跑 都可以選擇」: 定时启动's
         # own choice, a box like the others here, on PCs that have the 桌面分身.
         from src.ui.shell import clone_flow
@@ -910,11 +919,12 @@ class ScheduleDialog(Floating):
         options = hbox(None, (0, 2, 0, 0), OPTION_GAP)
         options.addWidget(self.in_clone)
         options.addWidget(self.wake)
+        options.addWidget(self.close_game)
+        # The switch after both boxes: it is for 关闭游戏 and 关机 alike.
         pair = hbox(None, (0, 0, 0, 0), 10)
-        pair.addWidget(self.close_game, 0, Qt.AlignVCenter)
+        pair.addWidget(self.shutdown, 0, Qt.AlignVCenter)
         pair.addWidget(self.close_when, 0, Qt.AlignVCenter)
         options.addLayout(pair)
-        options.addWidget(self.shutdown)
         options.addStretch(1)
         body.addLayout(options)
         column.addWidget(self.body, 1)

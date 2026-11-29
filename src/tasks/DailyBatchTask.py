@@ -297,10 +297,12 @@ class ChildBatchTask(BaseTask):
                 CLOSE_GAME_WHEN_KEY: (
                     "全部成功才关：没有任何一项跑失败、且全部已启用子任务今日均已完成才关。"
                     "跑失败也关：跑完就关，有项目跑失败或中途出错停下也关。"
+                    "关闭游戏、关闭分身、自动关机都照这个。"
                 ),
                 "完成日常后自动关机": (
-                    "一键完成日常运行成功且全部已启用子任务今日均已完成"
-                    "（含运行前就已完成的项目）后，60 秒倒计时自动关机；"
+                    "跑完后 60 秒倒计时自动关机，什么时候关照上面的选择："
+                    "全部成功才关是没有失败且全部已启用子任务今日均已完成"
+                    "（含运行前就已完成的项目）；跑失败也关是有项目失败也关机。"
                     "期间在系统命令行执行 shutdown /a 可取消。"
                 ),
                 "打开工具时自动开始": (
@@ -521,6 +523,7 @@ class ChildBatchTask(BaseTask):
                 # The tool itself broke off (Leo 2026-11-02 「跑程式失敗」):
                 # 跑失败也关 still closes the game before the error goes on.
                 self._maybe_close_game_after_failures()
+                self._maybe_shutdown_after_failures()
                 self._plan_close_clone(clean=False)
                 raise
             finally:
@@ -844,6 +847,8 @@ class ChildBatchTask(BaseTask):
         if self._game_crashed:
             # The status says whether the game is being opened again.
             self._report_ended = run_report.ENDED_ABORTED
+            # 一直闪退、不再重开时这次就结束了：跑失败也关照样关机（游戏已经没了）。
+            self._maybe_shutdown_after_failures()
             return False
         if failed:
             # 中止 only when the batch really stopped early; with 失败后继续 it
@@ -855,6 +860,7 @@ class ChildBatchTask(BaseTask):
                 self.info_set("状态", f"{self.batch_label}完成（{len(failed)}项失败）。")
                 self._report_ended = run_report.ENDED_FAILED
             self._maybe_close_game_after_failures()
+            self._maybe_shutdown_after_failures()
             self._plan_close_clone(clean=False)
             return False
 
@@ -1267,6 +1273,11 @@ class ChildBatchTask(BaseTask):
                 f"{self.batch_label}：没能关掉桌面分身，请在分身窗口按右上角的 X 关掉。"
             )
 
+    def _shutdown_wanted(self) -> bool:
+        return bool(self.config.get("完成日常后自动关机", False)) or self._scheduled_option(
+            "shutdown"
+        )
+
     def _maybe_shutdown_after_daily(
         self,
         completed: list[str],
@@ -1280,15 +1291,42 @@ class ChildBatchTask(BaseTask):
         任一已启用子任务两者皆不满足（含调度未到期跳过）时不关机。
         没有任何已启用子任务时不关机：全称判定对空集合为真，但一次没有
         执行任何日常的成功运行不应触发关机。
+        「什么时候关」选跑失败也关时，跑完就关机，和关闭游戏同一个规则。
         """
-        if not bool(self.config.get("完成日常后自动关机", False)) and not self._scheduled_option(
-            "shutdown"
-        ):
+        if not self._shutdown_wanted():
             return
         if self._others_in_line("自动关机"):
             return
+        if self._close_even_after_failure():
+            self._shutdown_now(
+                f"{self.batch_label}跑完了，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后照设定自动关机。"
+            )
+            return
         if not self._all_done_today(completed, pre_completed, "自动关机"):
             return
+        self._shutdown_now(f"今日日常已全部完成，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后自动关机。")
+
+    def _maybe_shutdown_after_failures(self) -> None:
+        """A player asked (2026-11-29): with 跑失败也关 the PC is shut down
+        too when some item failed, as the game is closed (they are away and
+        cannot do it).  Same rules as _maybe_close_game_after_failures: not
+        before a re-login that runs on, never after the player's own Stop
+        (that path never gets here) nor a 闪退 that is opened again."""
+        if not getattr(self, "config", None) or not self._shutdown_wanted():
+            return
+        if not self._close_even_after_failure():
+            self.log_info(f"{self.batch_label}：有几项失败，设定是全部成功才关，不关机。")
+            return
+        if self._resume_after_login_set():
+            self.log_info(f"{self.batch_label}：重新登录后还要接着跑，先不关机。")
+            return
+        if self._others_in_line("自动关机"):
+            return
+        self._shutdown_now(
+            f"{self.batch_label}跑完了，有几项失败，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后照设定自动关机。"
+        )
+
+    def _shutdown_now(self, status: str) -> None:
         from src.utils import clone_desktop
 
         if clone_desktop.in_clone():
@@ -1304,12 +1342,9 @@ class ChildBatchTask(BaseTask):
         if not scheduled:
             self.log_error(f"{self.batch_label}：系统拒绝了自动关机计划，本次关机未执行。")
             return
-        self.info_set(
-            "状态", f"今日日常已全部完成，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后自动关机。"
-        )
+        self.info_set("状态", status)
         self.log_info(
-            f"{self.batch_label}：今日日常已全部完成，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后"
-            "自动关机；取消请在命令行执行 shutdown /a。",
+            f"{self.batch_label}：{status.rstrip('。')}；取消请在命令行执行 shutdown /a。",
             notify=True,
         )
 

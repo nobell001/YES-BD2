@@ -22,14 +22,19 @@ from src.utils.pvp_dialog import adjust_step
 
 # 1920x1080 reference coordinates / ROIs.
 ENHANCE_DIALOG_ROI = (570, 220, 780, 460)
-# Row label plus the number printed under it.  Read together: a tight crop
-# of the lone digit read "4" as "A" (live 2026-09-26), with the label every
-# value 1-9 read correctly, and the label proves which row was read.
+# Row label plus the number printed under it: the label proves which row
+# was read.
 TARGET_ROW_ROI = (590, 320, 230, 75)
 TARGET_ROW_LABEL = "单个目标强化值"
 COUNT_ROW_ROI = (590, 560, 230, 75)
-# The bag's selected-count digit, read alone (its row label was never
-# confirmed by OCR).
+# The number under each row label, read alone at 4K detail.  Read together
+# with the label at 1080p, the thin "7" goes unseen or reads "1"/"人": live
+# 2026-09-26 (fixed with this crop in e1b9d8f, then lost 35 minutes later when
+# the dialog was shared with 装备制作, whose +5 never reads a 7), and a
+# player 2026-11-29: the bag's +7 was set, read as nothing, cancelled.  The
+# tight crop's "4" read "A" is mapped back by DIGIT_LOOKALIKES.
+TARGET_DIGIT_ROI = (585, 350, 60, 40)
+# Also the bag's 已选择装备 count (its row label was never confirmed by OCR).
 COUNT_DIGIT_ROI = (585, 592, 80, 38)
 COUNT_STEP_POINTS = {"plus": (1301, 586), "minus": (817, 586)}
 AUTO_LAYOUT_TEXT = "系统会根据平均成功率"
@@ -78,6 +83,11 @@ def lone_digits(text: str) -> str:
     return str(text)
 
 
+def row_label_seen(boxes, label: str) -> bool:
+    texts = [normalize_ocr_text(getattr(box, "name", "")) for box in boxes]
+    return keyword_match_count(" ".join(texts), (label,), fuzzy_ratio=0.8) >= 1
+
+
 def row_number(boxes, label: str) -> int | None:
     """The single number under a row label, or None if either is missing."""
     texts = [normalize_ocr_text(getattr(box, "name", "")) for box in boxes]
@@ -85,6 +95,25 @@ def row_number(boxes, label: str) -> int | None:
         return None
     numbers = [text.replace(",", "") for text in texts if re.fullmatch(r"\d[\d,]*", text)]
     return int(numbers[0]) if len(numbers) == 1 else None
+
+
+def lone_number(text: str) -> int | None:
+    """A lone 1-3 digit number (look-alike letters mapped), else None."""
+    match = re.fullmatch(r"(\d{1,3})", lone_digits(normalize_ocr_text(text)).replace(",", ""))
+    return int(match.group(1)) if match else None
+
+
+def dialog_row_value(label_seen: bool, row_value: int | None, digit_value: int | None) -> int | None:
+    """One dialog row's number from its two reads of the same frame.
+
+    The label must be seen: it proves the dialog row is where the digit was
+    read.  The digit read alone at 4K detail wins (it sees the thin "7" the
+    row read misses or turns into "1"); the row read's number is used when
+    the digit read finds nothing.
+    """
+    if not label_seen:
+        return None
+    return digit_value if digit_value is not None else row_value
 
 
 class EnhanceDialogMixin:
@@ -103,58 +132,79 @@ class EnhanceDialogMixin:
         boxes = self._roi_boxes(self.capture_frame(), ENHANCE_DIALOG_ROI, "强化设置")
         return self._boxes_text(boxes)
 
-    def _lone_number(self, roi: tuple[int, int, int, int], name: str) -> int | None:
-        """Read a single number from a tight crop at 4K detail with a margin.
+    def _lone_read(self, frame, roi: tuple[int, int, int, int], name: str) -> str:
+        """OCR text of a tight crop at 4K detail with a margin.
 
         The shared OCR path shrinks crops to 1080p, where the thin lone "7"
         of the target level was never detected, and the text detector found
         the lone "4" of 已选择装备 only once the crop had a margin around it
         (live 2026-09-26).
         """
-        for attempt in range(3):
-            frame = self.capture_frame()
-            crop = crop_reference(frame, roi)
-            scale = max(1.0, 2160 / max(1, frame.shape[0]))
-            if scale != 1.0:
-                crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-            padded = cv2.copyMakeBorder(
-                crop,
-                LONE_NUMBER_PAD,
-                LONE_NUMBER_PAD,
-                LONE_NUMBER_PAD,
-                LONE_NUMBER_PAD,
-                cv2.BORDER_REPLICATE,
-            )
-            try:
-                boxes = self.ocr(frame=padded, threshold=0.5, target_height=0, log=False, name=name, reread=False)
-            except (TaskDisabledException, FinishedException):
-                raise
-            except Exception as exc:
-                self.info_set(f"{name} OCR 错误", str(exc))
-                boxes = []
-            text = normalize_ocr_text(self._boxes_text(boxes))
-            self.info_set(f"{name} OCR", text or "-")
-            text = lone_digits(text)
-            match = re.fullmatch(r"(\d{1,3})", text.replace(",", ""))
-            if match:
-                return int(match.group(1))
-            if attempt < 2:
-                self.sleep(0.4)
-        return None
+        crop = crop_reference(frame, roi)
+        scale = max(1.0, 2160 / max(1, frame.shape[0]))
+        if scale != 1.0:
+            crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        padded = cv2.copyMakeBorder(
+            crop,
+            LONE_NUMBER_PAD,
+            LONE_NUMBER_PAD,
+            LONE_NUMBER_PAD,
+            LONE_NUMBER_PAD,
+            cv2.BORDER_REPLICATE,
+        )
+        try:
+            boxes = self.ocr(frame=padded, threshold=0.5, target_height=0, log=False, name=name, reread=False)
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:
+            self.info_set(f"{name} OCR 错误", str(exc))
+            boxes = []
+        return normalize_ocr_text(self._boxes_text(boxes))
 
-    def _row_value(self, roi: tuple[int, int, int, int], label: str, name: str) -> int | None:
+    def _lone_number(self, roi: tuple[int, int, int, int], name: str) -> int | None:
+        """A single number read alone from ``roi`` (three looks)."""
         for attempt in range(3):
-            boxes = self._roi_boxes(self.capture_frame(), roi, name)
-            self.info_set(f"{name} OCR", self._boxes_text(boxes) or "-")
-            value = row_number(boxes, label)
+            text = self._lone_read(self.capture_frame(), roi, name)
+            self.info_set(f"{name} OCR", text or "-")
+            value = lone_number(text)
             if value is not None:
                 return value
             if attempt < 2:
                 self.sleep(0.4)
         return None
 
+    def _row_value(
+        self,
+        roi: tuple[int, int, int, int],
+        label: str,
+        name: str,
+        digit_roi: tuple[int, int, int, int] | None = None,
+    ) -> int | None:
+        """The row's number: the label read proves the row, and with
+        ``digit_roi`` the number is also read alone at 4K detail from the
+        same frame (see dialog_row_value).  Three looks; when none reads,
+        what each read saw is kept for the log line."""
+        row_text = digit_text = ""
+        for attempt in range(3):
+            frame = self.capture_frame()
+            boxes = self._roi_boxes(frame, roi, name)
+            row_text = self._boxes_text(boxes)
+            digit_text = self._lone_read(frame, digit_roi, f"{name}数字") if digit_roi else ""
+            self.info_set(f"{name} OCR", f"{row_text or '-'} | {digit_text or '-'}")
+            value = dialog_row_value(
+                row_label_seen(boxes, label),
+                row_number(boxes, label),
+                lone_number(digit_text) if digit_roi else None,
+            )
+            if value is not None:
+                return value
+            if attempt < 2:
+                self.sleep(0.4)
+        self._last_row_reads = f"整行读到「{row_text or '无'}」，数字读到「{digit_text or '无'}」"
+        return None
+
     def _target_value(self) -> int | None:
-        return self._row_value(TARGET_ROW_ROI, TARGET_ROW_LABEL, "目标等级")
+        return self._row_value(TARGET_ROW_ROI, TARGET_ROW_LABEL, "目标等级", TARGET_DIGIT_ROI)
 
     def _auto_dismantle_on(self) -> bool:
         crop = crop_reference(self.capture_frame(), AUTO_DISMANTLE_SWITCH_ROI)
@@ -202,7 +252,9 @@ class EnhanceDialogMixin:
         for _ in range(12):
             current = self._target_value()
             if current is None:
-                self.log_info(f"{label}：读不到目标强化等级。")
+                reads = self.__dict__.get("_last_row_reads", "")
+                self.log_info(f"{label}：读不到目标强化等级（{reads}），取消，不强化。")
+                self._dialog_cancel_reason = "读不到目标强化等级"
                 return False
             step = adjust_step(current, target, 99)
             if step is None:
@@ -210,6 +262,7 @@ class EnhanceDialogMixin:
             self._click_reference(*TARGET_STEP_POINTS[step], after_sleep=0.5)
         if self._target_value() != target:
             self.log_info(f"{label}：无法把目标强化等级设为 {target}。")
+            self._dialog_cancel_reason = f"目标强化等级设不到 {target}"
             return False
         self.info_set("目标强化等级", target)
         return True
@@ -217,15 +270,16 @@ class EnhanceDialogMixin:
     def _set_item_count(self, planned: int, row_name: str, label: str) -> bool:
         """Step the item-count row to ``planned`` with its − / + buttons."""
         for _ in range(12):
-            current = self._row_value(COUNT_ROW_ROI, row_name, row_name)
+            current = self._row_value(COUNT_ROW_ROI, row_name, row_name, COUNT_DIGIT_ROI)
             if current is None:
-                self.log_info(f"{label}：读不到{row_name}。")
+                reads = self.__dict__.get("_last_row_reads", "")
+                self.log_info(f"{label}：读不到{row_name}（{reads}）。")
                 return False
             step = adjust_step(current, planned, 999)
             if step is None:
                 break
             self._click_reference(*COUNT_STEP_POINTS[step], after_sleep=0.5)
-        current = self._row_value(COUNT_ROW_ROI, row_name, row_name)
+        current = self._row_value(COUNT_ROW_ROI, row_name, row_name, COUNT_DIGIT_ROI)
         if current != planned:
             self.log_info(f"{label}：{row_name} {current} 与计划 {planned} 不符。")
             return False

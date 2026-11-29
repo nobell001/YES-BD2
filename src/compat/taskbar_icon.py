@@ -19,7 +19,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP_ID = "nobell001.YES-BD2"
+# 2026-11-28 换成新的 ID：Windows 把旧 ID「nobell001.YES-BD2」的工作列图示记成
+# 白纸（Leo 4K 11-27 起），重开工具、重开档案总管、补开始菜单捷径、用管理员
+# 重送 WM_SETICON 都盖不掉；同一个视窗换新 ID 就马上是正确图示（实测：安装版
+# 只改这一行，重开后 15 秒、2 分钟都正常；改回旧 ID 又白）。不要改回旧 ID。
+APP_ID = "nobell001.YES-BD2.App"
+RETIRED_APP_IDS = ("nobell001.YES-BD2",)
 DISPLAY_NAME = "YES-BD2"
 ICON_FILE = Path("icons") / "icon.ico"
 

@@ -466,6 +466,20 @@ class UiTest(unittest.TestCase):
         self.addCleanup(again.close)
         self.assertEqual(again.close_when.value(), CLOSE_WHEN_ALWAYS)
 
+    def test_dialog_close_when_also_shown_for_shutdown(self):
+        """A player asked (2026-11-29): 跑失败也关 shuts the PC down too, so
+        the switch is there while only 做完关机 is ticked."""
+        dialog = self.ui.ScheduleDialog(None)
+        self.addCleanup(dialog.close)
+        dialog.close_game.setChecked(False)
+        dialog.shutdown.setChecked(False)
+        self.assertTrue(dialog.close_when.isHidden())
+        dialog.shutdown.setChecked(True)
+        self.assertFalse(dialog.close_when.isHidden())
+        dialog.close_game.setChecked(True)
+        dialog.shutdown.setChecked(False)
+        self.assertFalse(dialog.close_when.isHidden())
+
     def test_master_off_in_dialog_greys_the_slots(self):
         dialog = self.ui.ScheduleDialog(None)
         self.addCleanup(dialog.close)
