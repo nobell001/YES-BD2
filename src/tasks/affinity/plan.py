@@ -4,8 +4,13 @@
   limit at LV20), then remembered and never opened again.
 - Below LV20: one talk per costume a day, 「今日剩余谈心次数」 (3) in all.
   Costumes whose answers are in the bank come first (souseha lags behind
-  new costumes; Leo agreed 02:11Z), costumes found locked at LV15 last (no
-  affinity until the costume's potential is released).
+  new costumes; Leo agreed 02:11Z), costumes found locked (LV15, or LV10
+  on new costumes, until the potential is released) after them: a locked
+  talk gives no affinity, only a 谈心记录 entry.  So among the locked ones
+  those with 谈心记录 under 15/15 go first and those at 15/15 last: a
+  talk there gives nothing at all (player via Leo 2026-11-30: new LV10
+  costumes were left at a few talks while LV15 ones at 15/15 were talked
+  again every day).
 - A card whose level is not read is not owned (Leo 02:12Z): never opened.
 - A card marked 「未拥有」 (greyed, still 「LV.1 (0%)」) is never opened
   either (Leo 2026-10-28 「看到未擁有就不要點 純浪費時間」).
@@ -17,7 +22,28 @@ from dataclasses import dataclass
 
 from src.tasks.affinity.answers import find_costume
 from src.tasks.affinity.record import TalkRecord
-from src.tasks.affinity.screen import MAX_LEVEL, Card
+from src.tasks.affinity.screen import MAX_LEVEL, RECORD_FULL, Card
+
+# How much a below-LV20 talk is worth, best first.
+OPEN = 0  # affinity rises
+LOCKED = 1  # locked: only 谈心记录 rises (or its count not seen yet)
+LOCKED_FULL = 2  # locked and 谈心记录 15/15: the talk gives nothing
+
+
+def tier(key: str, record: TalkRecord) -> int:
+    """The worth of a talk on a costume from what was last seen of it."""
+    if key not in record.locked:
+        return OPEN
+    seen = record.records.get(key)
+    return LOCKED_FULL if seen is not None and seen >= RECORD_FULL else LOCKED
+
+
+def daily_order(cards: list[Card], record: TalkRecord) -> list[Card]:
+    """Below-LV20 costumes, best talk first; known answers first within a tier."""
+    return sorted(
+        cards,
+        key=lambda c: (tier(c.key, record), find_costume(c.costume, c.character) is None),
+    )
 
 
 @dataclass(frozen=True)
@@ -39,11 +65,5 @@ def make_plan(cards: list[Card], record: TalkRecord, today: str, talks_left: int
     daily = []
     if talks_left is None or talks_left > 0:
         below = [c for c in unique if c.level < MAX_LEVEL and c.key not in talked]
-        daily = sorted(
-            below,
-            key=lambda c: (
-                c.key in record.locked,
-                find_costume(c.costume, c.character) is None,
-            ),
-        )
+        daily = daily_order(below, record)
     return Plan(finish=finish, daily=daily, talks_left=talks_left)

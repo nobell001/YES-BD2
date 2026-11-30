@@ -5,7 +5,9 @@ its name is kept so it is never opened again (costumes keep growing:
 「進度完成的就不要再一個一個點進去浪費時間」).  Costumes below LV20 talked
 today are kept with the game day (08:00 UTC+8), so a second run the same
 day does not open them again.  Costumes found locked at LV15 are kept too:
-they are talked last.  A broken or missing file only means opening a few
+they are talked last, and each costume's last seen 谈心记录 count, so a
+locked costume at 15/15 waits behind one that still has talks to record
+(player via Leo 2026-11-30).  A broken or missing file only means opening a few
 costumes again.
 """
 
@@ -31,6 +33,7 @@ class TalkRecord:
     locked: set[str] = field(default_factory=set)
     day: str = ""
     talked: set[str] = field(default_factory=set)
+    records: dict[str, int] = field(default_factory=dict)  # 谈心记录 n last seen
 
     def talked_today(self, today: str) -> set[str]:
         return self.talked if self.day == today else set()
@@ -61,7 +64,14 @@ def load(path: Path | None = None) -> TalkRecord:
         value = data.get(name)
         return {str(v) for v in value} if isinstance(value, list) else set()
 
+    records = {}
+    raw = data.get("records")
+    if isinstance(raw, dict):
+        for key, value in raw.items():
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 99:
+                records[str(key)] = value
     return TalkRecord(
+        records=records,
         done=keys("done"),
         locked=keys("locked"),
         day=str(data.get("day", "") or ""),
@@ -76,6 +86,7 @@ def save(record: TalkRecord, path: Path | None = None) -> bool:
         "locked": sorted(record.locked),
         "day": record.day,
         "talked": sorted(record.talked),
+        "records": dict(sorted(record.records.items())),
     }
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

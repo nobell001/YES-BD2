@@ -12,8 +12,9 @@ Detail page (a card pressed): the white panel on the right shows the
 character and costume names, 「LV.20 MAX」 or 「LV.16」, 「谈心记录 3/15」 and
 the buttons 赠送礼物 / 谈心 / 快速谈心; below LV20 the 谈心 button carries
 「1/1」 (one talk today) or 「0/1」 (used).  At LV15 a costume can be locked
-(「完成服装潜力释放后解锁下一级」): its affinity does not rise until the
-costume's potential is released.
+(「完成服装潜力释放后解锁下一级」; new costumes at LV10): its affinity
+does not rise until the costume's potential is released, a talk only adds
+to 谈心记录.
 """
 
 from __future__ import annotations
@@ -55,7 +56,9 @@ DETAIL_BACK_POINT = (138, 40)
 # stray letters (「f」 on 白缕轻缠木乃伊, 4K clone 2026-10-21).
 DETAIL_NAME_MAX_X = 1300
 NAME_MIN_RATIO = 0.6
-LOCKED_WORDS = ("潜力释放", "解锁下一级")
+# 简中 「完成服装潜力释放后解锁下一级」; 繁中 「完成服裝潛能解放後即解鎖下一等級」
+# (2K clone 2026-11-25), read simplified as 潜能解放 / 解锁下一等级.
+LOCKED_WORDS = ("潜力释放", "解锁下一级", "潜能解放", "解锁下一等级")
 # 谈心 opens 「谈心 / 将与 X 进行谈心。… [取消] [确认]」 (2K clone 2026-10-21).
 TALK_DIALOG_ROI = (600, 360, 720, 330)
 TALK_DIALOG_CONFIRM_POINT = (1072, 628)

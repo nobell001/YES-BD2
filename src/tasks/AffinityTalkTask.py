@@ -127,7 +127,7 @@ def locked_note(costumes: list[str]) -> str:
     """Why LV15 costumes waiting for 潜力释放 were not talked to today."""
     names = "、".join(dict.fromkeys(costumes))
     return (
-        f"{names}还没释放潜力（停在 LV15，谈心不会涨亲密度），"
+        f"{names}还没释放潜力（停在 LV15 或 LV10，谈心不会涨亲密度），"
         "排在会涨的服装后面，今天的谈心次数用完了没轮到。"
     )
 
@@ -196,19 +196,25 @@ class AffinityTalkTask(_ClaimTaskBase):
                 break
         left = talks_left
         locked_skipped: list[str] = []
-        for index, card in enumerate(work.daily):
+        # Below LV20, best talk first (plan.daily_order); a costume found
+        # locked, or locked at 谈心记录 15/15, only now waits once behind the
+        # costumes whose talk is worth more (player via Leo 2026-11-30).
+        pending = list(work.daily)
+        waited: set[str] = set()
+        while pending:
             if left is not None and left <= 0:
                 talked = self._record.talked_today(self._today)
                 locked_skipped += [
-                    c.costume for c in work.daily[index:]
+                    c.costume for c in pending
                     if c.key in self._record.locked and c.key not in talked
                 ]
                 break
-            outcome = self._daily_talk(card, allow_locked=self._only_locked_left(card, work))
+            card = pending.pop(0)
+            outcome = self._daily_talk(card, self._best_waiting(pending))
             if outcome == TALK_UNFINISHED:
                 # Once more: the panel then tells whether today's talk went.
                 self.log_info(f"{LABEL}：「{card.costume}」谈心没完成，再试一次。")
-                outcome = self._daily_talk(card, allow_locked=self._only_locked_left(card, work))
+                outcome = self._daily_talk(card, self._best_waiting(pending))
                 if outcome == "used":
                     outcome = "talked"  # the first try spent today's talk
             if outcome == NO_PANEL:
@@ -217,6 +223,11 @@ class AffinityTalkTask(_ClaimTaskBase):
             if outcome == "talked":
                 left = None if left is None else left - 1
             elif outcome == "locked":
+                if card.key not in waited:
+                    waited.add(card.key)
+                    pending = plan.daily_order(pending + [card], self._record)
+                    self.log_info(f"{LABEL}：「{card.costume}」{self._locked_why(card)}，先谈别的服装。")
+                    continue
                 locked_skipped.append(card.costume)
             elif outcome not in ("used", "maxed"):
                 problems.append(f"{card.costume}：{outcome}")
@@ -303,13 +314,14 @@ class AffinityTalkTask(_ClaimTaskBase):
         self.info_set("快捷键结果", summary)
         self.log_info(f"{LABEL}：快捷键结果：{summary}")
 
-    def _only_locked_left(self, card, work) -> bool:
-        """A locked costume is talked only when no unlocked one is left."""
-        return all(
-            other.key in self._record.locked
-            for other in work.daily
-            if other.key not in self._record.talked_today(self._today)
-        )
+    def _best_waiting(self, pending) -> int | None:
+        """The worth (plan.tier) of the best talk still waiting; None: none."""
+        return min((plan.tier(c.key, self._record) for c in pending), default=None)
+
+    def _locked_why(self, card) -> str:
+        if plan.tier(card.key, self._record) == plan.LOCKED_FULL:
+            return "还没释放潜力而且谈心记录已满 15/15，谈了也没有收获"
+        return "还没释放潜力，谈心只加谈心记录"
 
     # -- list page --------------------------------------------------------------------
 
@@ -553,8 +565,12 @@ class AffinityTalkTask(_ClaimTaskBase):
         self._back_to_list()
         return ""
 
-    def _daily_talk(self, card, allow_locked: bool) -> str:
-        """One talk on a costume below LV20: talked / used / locked / maxed / why."""
+    def _daily_talk(self, card, best_waiting: int | None = None) -> str:
+        """One talk on a costume below LV20: talked / used / locked / maxed / why.
+
+        ``best_waiting`` is the worth (plan.tier) of the best costume still
+        waiting: a locked costume whose talk is worth less is not talked
+        now ("locked"), it waits behind it."""
         detail = self._open_card(card)
         if detail is None or detail == NO_PANEL:
             return detail or "没打开"
@@ -568,11 +584,16 @@ class AffinityTalkTask(_ClaimTaskBase):
             self._record.locked.add(card.key)
         else:
             self._record.locked.discard(card.key)
+        self._record.records[card.key] = detail.record[0]
         if detail.daily == 0:
             self._record.mark_talked(card.key, self._today)
             self._back_to_list()
             return "used"
-        if detail.locked and not allow_locked:
+        if (
+            detail.locked
+            and best_waiting is not None
+            and plan.tier(card.key, self._record) > best_waiting
+        ):
             self._back_to_list()
             return "locked"
         before = detail.record[0]
@@ -582,6 +603,8 @@ class AffinityTalkTask(_ClaimTaskBase):
         self._record.mark_talked(card.key, self._today)
         record.save(self._record)
         after = self._settled_detail(card.key, "谈心后面板")
+        if after:
+            self._record.records[card.key] = after.record[0]
         if after and after.record[0] <= before and after.daily != 0:
             self.log_info(f"{LABEL}：「{card.costume}」谈完记录没变。")
         self.info_add("谈心次数", 1)
