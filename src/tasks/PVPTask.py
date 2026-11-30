@@ -47,7 +47,7 @@ from src.utils.cartridge_quick_switch import (
     QUICK_SWITCH_STABLE_FRAMES,
     RECENT_CATEGORY_LABEL,
     STORY_CATEGORY_LABEL,
-    category_highlight_ratio,
+    lit_tab_ratio,
 )
 from src.utils.colour_rules import switch_knob_side, switch_yellow_ratio
 from src.utils.field_followers import FOLLOWERS_DISMISSED, KEY_PRESSED_BLIND
@@ -803,7 +803,7 @@ class PVPTask(BaseBD2Task):
                 roi=BATTLE_GAMEPLAY_CATEGORY_OCR_ROI,
             )
             last_text = text or last_text
-            last_highlight_ratio = category_highlight_ratio(
+            last_highlight_ratio = lit_tab_ratio(
                 frame,
                 BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
             )
@@ -841,7 +841,7 @@ class PVPTask(BaseBD2Task):
             text = self._ocr_text(
                 frame, name="战斗玩法游戏卡带", roi=BATTLE_GAMEPLAY_CATEGORY_OCR_ROI
             )
-            ratio = category_highlight_ratio(frame, BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION)
+            ratio = lit_tab_ratio(frame, BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION)
             if not self._matches_any(text, [BATTLE_GAMEPLAY_CATEGORY_LABEL]):
                 return False
             if (ratio >= threshold) != highlighted:

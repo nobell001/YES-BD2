@@ -33,7 +33,7 @@ from src.utils.cartridge_quick_switch import (
     QUICK_SWITCH_SEARCH_REGIONS,
     QUICK_SWITCH_STABLE_FRAMES,
     SHOPKEEPER_CATEGORY_LABEL,
-    category_highlight_ratio,
+    lit_tab_ratio,
 )
 from src.utils.fantasia_square import (
     FANTASIA_SQUARE_TEMPLATE,
@@ -612,7 +612,7 @@ class SquareGoddessTask(BaseBD2Task):
             text = self._ocr_text(
                 frame, name="生活玩法游戏卡带", roi=LIFE_GAMEPLAY_CATEGORY_OCR_ROI
             )
-            ratio = category_highlight_ratio(frame, LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION)
+            ratio = lit_tab_ratio(frame, LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION)
             if not self._matches_any(text, [LIFE_GAMEPLAY_CATEGORY_LABEL]):
                 return False
             if (ratio >= threshold) != highlighted:
@@ -634,7 +634,7 @@ class SquareGoddessTask(BaseBD2Task):
                 roi=LIFE_GAMEPLAY_CATEGORY_OCR_ROI,
             )
             last_text = text or last_text
-            last_highlight_ratio = category_highlight_ratio(
+            last_highlight_ratio = lit_tab_ratio(
                 frame,
                 LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
             )

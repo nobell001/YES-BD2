@@ -53,10 +53,11 @@ class CategoryTabTest(unittest.TestCase):
             return " ".join(QUICK_SWITCH_PAGE_LABELS)
 
         def highlight(_frame, region):
+            # Until the click takes, the story tab stays lit.
+            lit = lit_after is not None and len(clicks) >= lit_after
             if region == CHARACTER_CATEGORY_HIGHLIGHT_REGION:
-                lit = lit_after is not None and len(clicks) >= lit_after
-                return 0.084 if lit else 0.01
-            return 0.079 if region == STORY_CATEGORY_HIGHLIGHT_REGION else 0.0
+                return 0.084 if lit else 0.0
+            return 0.079 if region == STORY_CATEGORY_HIGHLIGHT_REGION and not lit else 0.0
 
         vision = SimpleNamespace(
             capture=lambda: np.zeros((1080, 1920, 3), np.uint8),

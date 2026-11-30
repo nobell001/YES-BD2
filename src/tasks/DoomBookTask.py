@@ -34,7 +34,7 @@ from src.utils.cartridge_quick_switch import (
     BATTLE_GAMEPLAY_CATEGORY_LABEL,
     BATTLE_GAMEPLAY_CATEGORY_POINT,
     GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO,
-    category_highlight_ratio,
+    lit_tab_ratio,
 )
 from src.utils.image_utils import template_match_response
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
@@ -568,7 +568,7 @@ class CartridgeFieldTask(_ClaimTaskBase):
                 frame = self.capture_frame()
                 if self._quick_bar_shown(frame):
                     if (
-                        category_highlight_ratio(frame, BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION)
+                        lit_tab_ratio(frame, BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION)
                         >= GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO
                     ):
                         return True

@@ -37,30 +37,58 @@ QUICK_SWITCH_PAGE_LABELS = (
     EVENT_CATEGORY_LABEL,
 )
 
+# Highlight of the lit tab: the white bracket box and white name (1080p).
+# Only the middle of each tab is measured, above the 1..0 hotkey labels of
+# the cards (y 905+): the old boxes were 200 px wide, reached y 915 and the
+# story box overlapped the character tab by 40 px, so the character tab's
+# bracket and the hotkey labels counted for 剧情游戏卡 (player 2026-11-30:
+# 剧情 read 0.085 while 角色游戏卡 was lit, 30 cards taken as done).  On every
+# real quick bar picture (720p..4K) the lit tab's middle reads 0.06..0.14 and
+# every other tab's middle 0.000.
+TAB_HIGHLIGHT_TOP = 845
+TAB_HIGHLIGHT_BOTTOM = 900
+TAB_HIGHLIGHT_HALF_WIDTH = 70
+RECENT_TAB_CENTER_X = 118
+SHOPKEEPER_TAB_CENTER_X = 319
+STORY_TAB_CENTER_X = 519
+CHARACTER_TAB_CENTER_X = 720
+BATTLE_GAMEPLAY_TAB_CENTER_X = 937
+LIFE_GAMEPLAY_TAB_CENTER_X = 1121
+EVENT_TAB_CENTER_X = 1359
+# A tab counts as lit only when it is this many times brighter than every
+# other tab (two tabs both reading bright = a picture in between, not lit).
+TAB_LIT_MARGIN = 2.0
+
+
+def _tab_highlight_region(center_x: int) -> tuple[float, float, float, float]:
+    return (
+        (center_x - TAB_HIGHLIGHT_HALF_WIDTH) / REFERENCE_WIDTH,
+        TAB_HIGHLIGHT_TOP / REFERENCE_HEIGHT,
+        (center_x + TAB_HIGHLIGHT_HALF_WIDTH) / REFERENCE_WIDTH,
+        TAB_HIGHLIGHT_BOTTOM / REFERENCE_HEIGHT,
+    )
+
+
+RECENT_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(RECENT_TAB_CENTER_X)
+SHOPKEEPER_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(SHOPKEEPER_TAB_CENTER_X)
+STORY_TAB_HIGHLIGHT_REGION = _tab_highlight_region(STORY_TAB_CENTER_X)
+CHARACTER_TAB_HIGHLIGHT_REGION = _tab_highlight_region(CHARACTER_TAB_CENTER_X)
+EVENT_TAB_HIGHLIGHT_REGION = _tab_highlight_region(EVENT_TAB_CENTER_X)
+
 # 2026-08-14 PC UI calibration. Points and regions are relative to the client,
 # not the outer window, and therefore remain valid when the client is scaled.
 BATTLE_GAMEPLAY_CATEGORY_POINT = (
     923 / REFERENCE_WIDTH,
     875 / REFERENCE_HEIGHT,
 )
-BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION = (
-    826 / REFERENCE_WIDTH,
-    840 / REFERENCE_HEIGHT,
-    1025 / REFERENCE_WIDTH,
-    915 / REFERENCE_HEIGHT,
-)
+BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(BATTLE_GAMEPLAY_TAB_CENTER_X)
 BATTLE_GAMEPLAY_CATEGORY_OCR_ROI = (826, 840, 199, 75)
 
 LIFE_GAMEPLAY_CATEGORY_POINT = (
     1126 / REFERENCE_WIDTH,
     875 / REFERENCE_HEIGHT,
 )
-LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION = (
-    1025 / REFERENCE_WIDTH,
-    840 / REFERENCE_HEIGHT,
-    1229 / REFERENCE_WIDTH,
-    915 / REFERENCE_HEIGHT,
-)
+LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(LIFE_GAMEPLAY_TAB_CENTER_X)
 LIFE_GAMEPLAY_CATEGORY_OCR_ROI = (1025, 840, 204, 75)
 
 GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO = 0.05
@@ -88,3 +116,34 @@ def category_highlight_ratio(
         channel_spread <= maximum_channel_spread
     )
     return float(np.mean(highlighted))
+
+
+def quick_switch_tab_regions() -> tuple[tuple[float, float, float, float], ...]:
+    """Every tab's highlight region, left to right."""
+    return (
+        RECENT_CATEGORY_HIGHLIGHT_REGION,
+        SHOPKEEPER_CATEGORY_HIGHLIGHT_REGION,
+        STORY_TAB_HIGHLIGHT_REGION,
+        CHARACTER_TAB_HIGHLIGHT_REGION,
+        BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
+        LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
+        EVENT_TAB_HIGHLIGHT_REGION,
+    )
+
+
+def lit_tab_ratio(frame: np.ndarray, region, ratio=category_highlight_ratio) -> float:
+    """``region``'s highlight when that tab is the lit one, else 0.0.
+
+    One region over a threshold is not enough: the tab must also be clearly
+    brighter than every other tab (TAB_LIT_MARGIN), so another lit tab, a
+    picture in between two tabs, or anything bright under the bar is never
+    taken for this tab.  ``ratio`` measures one region (the Vision method in
+    跑图, so tests can feed numbers)."""
+
+    own = float(ratio(frame, region))
+    others = [
+        float(ratio(frame, other)) for other in quick_switch_tab_regions() if other != region
+    ]
+    if others and own < TAB_LIT_MARGIN * max(others):
+        return 0.0
+    return own

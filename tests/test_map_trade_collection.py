@@ -55,6 +55,7 @@ from src.tasks.map_trade.navigator import (
 from src.tasks.map_trade.navigator_constants import (
     FIRST_CARD_DIALOG_REGION,
     FIRST_CARD_PAID_DIALOG_MESSAGE,
+    STORY_CATEGORY_HIGHLIGHT_REGION,
 )
 from src.tasks.map_trade.progress import (
     UTC_PLUS_8,
@@ -147,6 +148,11 @@ class CollectionCardTest(unittest.TestCase):
             click_client=lambda point, shape, after_sleep=0: client_clicks.append(
                 (point, shape, after_sleep)
             ),
+            # The story tab is the lit one in the badge picture.
+            bright_neutral_ratio=lambda _frame, region: (
+                0.1 if region == STORY_CATEGORY_HIGHLIGHT_REGION else 0.0
+            ),
+            simplify=lambda value: value,
         )
         navigator = Navigator(task, vision)
         navigator.classify = lambda: ScreenState.HOME

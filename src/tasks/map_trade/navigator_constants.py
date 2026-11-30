@@ -20,7 +20,13 @@ from src.tasks.map_trade.action_icons import (
 from src.tasks.map_trade.card_status import StoryCardCompletion
 from src.tasks.map_trade.models import CardSpec, MapPageMode, MatchResult, TemplateSpec
 from src.utils.calibration import FHD_1080, HD_720, reference_rect_to_relative_roi
-from src.utils.cartridge_quick_switch import QUICK_SWITCH_PAGE_LABELS, QUICK_SWITCH_SEARCH_REGIONS
+from src.utils.cartridge_quick_switch import (
+    CHARACTER_TAB_HIGHLIGHT_REGION,
+    EVENT_TAB_HIGHLIGHT_REGION,
+    QUICK_SWITCH_PAGE_LABELS,
+    QUICK_SWITCH_SEARCH_REGIONS,
+    STORY_TAB_HIGHLIGHT_REGION,
+)
 from src.utils.vision_models import FrameGeometry
 
 QUICK_SWITCH_TEMPLATE = TemplateSpec(
@@ -105,31 +111,16 @@ CLASSIFY_COOKING_MATERIALS_RELATIVE_ROI = reference_rect_to_relative_roi(
 )
 QUICK_SWITCH_PAGE_KEYWORDS = QUICK_SWITCH_PAGE_LABELS
 STORY_CATEGORY_POINT = (557 / FHD_1080.width, 877 / FHD_1080.height)
-STORY_CATEGORY_HIGHLIGHT_REGION = (
-    445 / FHD_1080.width,
-    840 / FHD_1080.height,
-    670 / FHD_1080.width,
-    915 / FHD_1080.height,
-)
+# The middle of the tab only, and lit = clearly brighter than every other
+# tab (cartridge_quick_switch.lit_tab_ratio; player 2026-11-30).
+STORY_CATEGORY_HIGHLIGHT_REGION = STORY_TAB_HIGHLIGHT_REGION
 STORY_CATEGORY_HIGHLIGHT_MIN_RATIO = 0.05
-# The 角色游戏卡 tab beside it (live 2K 2026-09-30: highlight 0.084 selected,
-# 0.010 not; the story region reads 0.079 / 0.025).
+# The 角色游戏卡 tab beside it.
 CHARACTER_CATEGORY_POINT = (725 / FHD_1080.width, 877 / FHD_1080.height)
-CHARACTER_CATEGORY_HIGHLIGHT_REGION = (
-    630 / FHD_1080.width,
-    840 / FHD_1080.height,
-    825 / FHD_1080.width,
-    915 / FHD_1080.height,
-)
-# The 活动游戏卡 tab at the bar's right end (live 4K 2026-10-09: highlight
-# 0.083 selected; the story / character regions read 0.007 / 0.010 then).
+CHARACTER_CATEGORY_HIGHLIGHT_REGION = CHARACTER_TAB_HIGHLIGHT_REGION
+# The 活动游戏卡 tab at the bar's right end.
 EVENT_CATEGORY_POINT = (1358 / FHD_1080.width, 877 / FHD_1080.height)
-EVENT_CATEGORY_HIGHLIGHT_REGION = (
-    1255 / FHD_1080.width,
-    840 / FHD_1080.height,
-    1460 / FHD_1080.width,
-    915 / FHD_1080.height,
-)
+EVENT_CATEGORY_HIGHLIGHT_REGION = EVENT_TAB_HIGHLIGHT_REGION
 # The event tab never scrolls (at most 7 cards fit): how long to look.
 EVENT_CARD_SCAN_SECONDS = 3.0
 QUICK_SWITCH_CARTRIDGE_REGION = (0.0, 908 / FHD_1080.height, 1.0, 1.0)

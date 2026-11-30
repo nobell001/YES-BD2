@@ -5872,7 +5872,9 @@ class BuyPhaseAndClassifyTest(unittest.TestCase):
             capture=lambda: np.zeros((1080, 1920, 3), dtype=np.uint8),
             ocr_text=lambda *_args: text["value"],
             simplify=lambda value: value,
-            bright_neutral_ratio=lambda *_args: highlight["value"],
+            bright_neutral_ratio=lambda _frame, region: (
+                highlight["value"] if region == STORY_CATEGORY_HIGHLIGHT_REGION else 0.0
+            ),
         )
         navigator = Navigator(task, vision)
         navigator.ensure_small_minimap = lambda: True
@@ -5886,7 +5888,8 @@ class BuyPhaseAndClassifyTest(unittest.TestCase):
 
     def test_story_category_highlight_region_uses_1920_reference_ratios(self):
         self.assertEqual(
-            (445 / 1920, 840 / 1080, 670 / 1920, 915 / 1080),
+            # The tab's middle only, above the cards' hotkey labels (y 905+).
+            (449 / 1920, 845 / 1080, 589 / 1920, 900 / 1080),
             STORY_CATEGORY_HIGHLIGHT_REGION,
         )
 

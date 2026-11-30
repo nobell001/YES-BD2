@@ -75,7 +75,7 @@ SHOTS_ENV = "BD2_MAIN_STORY_SHOTS"
 # Test runs only (never a setting): prove the E route on a chapter that has
 # 快速进行任务 (Leo 「雪地待會還要不用快速任務做一次」).
 NO_QUICK_ENV = "BD2_MAIN_STORY_NO_QUICK"
-AUTO_AFTER = 60.0  # 「60 秒沒開始就按一次自動」
+AUTO_AFTER = 10.0  # 「60 秒沒開始就按一次自動」→ Leo 11-30 「過劇情1分鐘自動戰鬥改成10秒」
 AUTO_RECHECK = 8.0  # the press gets this long before its second way
 SP_SETTLE = 5.0  # a battle opens showing 15/20, then 0/20: that is no player (live 第13章)
 TURN_GONE_LOOKS = 3  # 「TURN.1」 missing this many looks in a row: the turn ran
@@ -223,7 +223,7 @@ class WalkWatch:
 
 
 class BattleWait:
-    """Whether a battle still waits on TURN 1 (Leo's 60 s rule).
+    """Whether a battle still waits on TURN 1 (Leo's auto-battle rule, AUTO_AFTER).
 
     ``look`` hears each look at a battle and answers True when the auto
     toggle is to be pressed now.  The turn ran (「TURN.1」 gone for some looks
@@ -616,7 +616,7 @@ class MainStoryTask(_ClaimTaskBase):
             self.waiting_for_player = False
 
     def _press_auto(self, nth: int) -> None:
-        """Leo's 60 s rule: the top auto toggle; the second press is the second
+        """Leo's auto-battle rule (AUTO_AFTER): the top auto toggle; the second press is the second
         way, the same button a little to its side."""
         x, y = screen.AUTO_POINT
         self._click_reference(x + (0 if nth == 1 else 8), y)  # 不用确认：下一次看画面就是确认，TURN.1 还在才有第二次

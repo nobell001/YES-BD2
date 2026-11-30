@@ -124,6 +124,7 @@ from src.utils.cartridge_quick_switch import (
     LIFE_GAMEPLAY_CATEGORY_LABEL,
     LIFE_GAMEPLAY_CATEGORY_POINT,
     QUICK_SWITCH_STABLE_FRAMES,
+    lit_tab_ratio,
 )
 from src.utils.colour_rules import switch_knob_side, switch_yellow_ratio
 from src.utils.ocr_utils import keyword_read
@@ -409,10 +410,9 @@ class StoryCardNavigationMixin:
         """One frame of the quick-switch bar: (``category``'s tab is the lit
         one, the bar's tab names all show, the text read, the tab's
         highlight)."""
-        label, _point, region = self._card_category(category)
+        label, _point, _region = self._card_category(category)
         text = self.vision.simplify(self.vision.ocr_text(frame, f"{label}类别"))
-        ratio = self.vision.bright_neutral_ratio(frame, region)
-        self._status(f"{label}类别高亮", f"{ratio:.3f}")
+        ratio = self._tab_lit_ratio(frame, category)
         read = normalize_text(text)
         lit = normalize_text(label) in read and ratio >= STORY_CATEGORY_HIGHLIGHT_MIN_RATIO
         page = all(
@@ -420,6 +420,23 @@ class StoryCardNavigationMixin:
             for name in QUICK_SWITCH_PAGE_KEYWORDS
         )
         return lit, page, text, ratio
+
+    def _tab_lit_ratio(self, frame, category: str) -> float:
+        """``category``'s tab highlight when it is the lit tab, else 0.0.
+
+        The tab name shows whatever tab is lit, so it proves only the page;
+        the highlight must be in this tab and clearly brighter than every
+        other tab (player 2026-11-30: 剧情 read 0.085 while 角色游戏卡 was
+        lit, and all 30 cards were taken as done)."""
+        label, _point, region = self._card_category(category)
+        own = self.vision.bright_neutral_ratio(frame, region)
+        ratio = lit_tab_ratio(frame, region, ratio=self.vision.bright_neutral_ratio)
+        self._status(
+            f"{label}类别高亮",
+            f"{own:.3f}" if ratio or own < STORY_CATEGORY_HIGHLIGHT_MIN_RATIO
+            else f"{own:.3f}（别的分页更亮，不算）",
+        )
+        return ratio
 
     def _warn_category_unlit(self, label: str, ratio: float, text: str) -> None:
         self.task.log_warning(
@@ -2459,6 +2476,21 @@ class StoryCardNavigationMixin:
                 f"未唯一确认{label}{card.number}角标",
             )
         badge_frame, badge = badge_match
+        if self._tab_lit_ratio(badge_frame, category) < STORY_CATEGORY_HIGHLIGHT_MIN_RATIO:
+            # The badge was read on another tab (player 2026-11-30: the
+            # character tab was lit and all 30 cards were taken as done):
+            # nothing is written or entered from it, and the tab is chosen
+            # again on the next look (the collector retries the card).
+            self._menu_confirmed = None
+            self.task.log_warning(
+                f"地图采集：找{card_id}时画面上亮着的不是{label}分页，"
+                "这次看到的图示不算数，重新选分页再看。"
+            )
+            return NavigationResult(
+                False,
+                ScreenState.CARD_MENU,
+                f"快速切换页没确认是{label}分页，{label}{card.number}的图示不算数",
+            )
         self._menu_confirmed = (monotonic(), category)
         self._status(
             "目标卡带",
@@ -2539,9 +2571,10 @@ class StoryCardNavigationMixin:
             return False
         if monotonic() - confirmed[0] > MENU_CONFIRM_REUSE_SECONDS:
             return False
-        _label, _point, region = self._card_category(category)
-        ratio = self.vision.bright_neutral_ratio(self.vision.capture(), region)
-        return ratio >= STORY_CATEGORY_HIGHLIGHT_MIN_RATIO
+        return (
+            self._tab_lit_ratio(self.vision.capture(), category)
+            >= STORY_CATEGORY_HIGHLIGHT_MIN_RATIO
+        )
 
     def _enter_located_story_card(
         self,
@@ -2713,7 +2746,6 @@ class StoryCardNavigationMixin:
                 CollectionCardSelectionOutcome.FAILED,
                 located,
             )
-
         completion = None
         try:
             completion = self.card_status.detect(

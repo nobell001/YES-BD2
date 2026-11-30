@@ -763,19 +763,21 @@ class BattleWaitTest(unittest.TestCase):
     def test_turn_one_alone_is_a_battle(self):
         self.assertEqual(Kind.BATTLE, screen.read(frame_with("turn1_corner_live.jpg", (1550, 930)), []).kind)
 
-    def test_pressed_once_after_sixty_seconds(self):
+    def test_pressed_once_after_ten_seconds(self):
+        # Leo 11-30 「過劇情1分鐘自動戰鬥改成10秒」.
+        self.assertEqual(10.0, story.AUTO_AFTER)
         wait = story.BattleWait(0.0)
-        self.assertFalse(wait.look(30.0, True, "sp0/20"))
-        self.assertFalse(wait.look(59.0, True, "sp0/20"))
-        self.assertTrue(wait.look(60.0, True, "sp0/20"))
-        self.assertFalse(wait.look(61.0, True, "sp0/20"))
+        self.assertFalse(wait.look(5.0, True, "sp0/20"))
+        self.assertFalse(wait.look(9.0, True, "sp0/20"))
+        self.assertTrue(wait.look(10.0, True, "sp0/20"))
+        self.assertFalse(wait.look(11.0, True, "sp0/20"))
 
     def test_second_way_only_if_turn_one_stays_then_no_more(self):
         wait = story.BattleWait(0.0)
-        self.assertTrue(wait.look(60.0, True, ""))
-        self.assertFalse(wait.look(67.0, True, ""))
-        self.assertTrue(wait.look(68.5, True, ""))
-        self.assertFalse(wait.look(90.0, True, ""))
+        self.assertTrue(wait.look(10.0, True, ""))
+        self.assertFalse(wait.look(17.0, True, ""))
+        self.assertTrue(wait.look(18.5, True, ""))
+        self.assertFalse(wait.look(40.0, True, ""))
 
     def test_never_after_the_turn_ran(self):
         wait = story.BattleWait(0.0)
@@ -788,7 +790,7 @@ class BattleWaitTest(unittest.TestCase):
         wait = story.BattleWait(0.0)
         wait.look(1.0, True, "")
         wait.look(2.0, False, "")
-        self.assertTrue(wait.look(60.0, True, ""))
+        self.assertTrue(wait.look(10.0, True, ""))
 
     def test_never_after_the_player_acted(self):
         wait = story.BattleWait(0.0)
@@ -802,8 +804,8 @@ class BattleWaitTest(unittest.TestCase):
         wait = story.BattleWait(0.0)
         wait.look(0.5, True, "15/20")
         wait.look(2.0, True, "0/20")
-        wait.look(30.0, True, "0/20")
-        self.assertTrue(wait.look(60.0, True, "0/20"))
+        self.assertFalse(wait.look(9.0, True, "0/20"))
+        self.assertTrue(wait.look(10.0, True, "0/20"))
 
     def test_auto_already_on_is_never_pressed(self):
         wait = story.BattleWait(0.0)
