@@ -3718,3 +3718,27 @@ msgstr "戦うステージにチェックを入れ、ゲームがホーム画面
 
 msgid "跑商要做料理：料理技能也要放在右下角（哪一组、哪一格都可以）"
 msgstr "交易周回では料理を作る：調理スキルも右下に配置（どのセット・どの枠でも可）"
+
+msgid "提示「身份验证错误」「无法连接到本地安全机构」"
+msgstr "「認証エラーが発生しました」「ローカル セキュリティ機関にアクセスできません」と出る"
+
+msgid "密码过期：按 Ctrl+Alt+Del，选「更改密码」换一组新密码"
+msgstr "パスワードの期限切れ：Ctrl+Alt+Del を押し「パスワードの変更」で新しいパスワードにする"
+
+msgid "公司或学校的电脑：连上公司或学校的网络再试，不行就用一般模式"
+msgstr "会社や学校の PC：会社や学校のネットワークにつないでから再試行、だめなら通常モードで"
+
+msgid "其他情况照分身跳出的说明做"
+msgstr "それ以外は分身が出す説明に従う"
+
+msgid "提示「你的凭据不工作」「登录没有成功」（微软帐户）"
+msgstr "「資格情報が機能しませんでした」「ログオンに失敗しました」と出る（Microsoft アカウント）"
+
+msgid "密码打微软帐户的密码（登录 account.microsoft.com 那组），不是 PIN"
+msgstr "Microsoft アカウントのパスワード（account.microsoft.com に使うもの）を入力、PIN ではない"
+
+msgid "按 Win+R，输入 runas /u:MicrosoftAccount\\你的微软邮箱 winver 再按确定"
+msgstr "Win+R を押し、runas /u:MicrosoftAccount\\あなたの Microsoft メール winver と入力して OK"
+
+msgid "黑色窗口里打一次微软密码（打字不会显示）按 Enter，跳出 Windows 版本窗口就好了"
+msgstr "黒いウィンドウで Microsoft のパスワードを一度入力（入力しても表示されません）して Enter、Windows のバージョン画面が出たら完了"

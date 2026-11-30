@@ -4401,3 +4401,27 @@ msgstr "Tick the stages to fight. With the game on the home screen, press here a
 
 msgid "跑商要做料理：料理技能也要放在右下角（哪一组、哪一格都可以）"
 msgstr "Trade Run cooks dishes: put the Cook skill in the bottom-right skills too (any set, any slot)"
+
+msgid "提示「身份验证错误」「无法连接到本地安全机构」"
+msgstr "Says \"An authentication error has occurred\" / \"The Local Security Authority cannot be contacted\""
+
+msgid "密码过期：按 Ctrl+Alt+Del，选「更改密码」换一组新密码"
+msgstr "Password expired: press Ctrl+Alt+Del, choose \"Change a password\" and set a new one"
+
+msgid "公司或学校的电脑：连上公司或学校的网络再试，不行就用一般模式"
+msgstr "Work or school PC: connect to the work or school network and try again, otherwise use normal mode"
+
+msgid "其他情况照分身跳出的说明做"
+msgstr "Otherwise follow what the clone's message says"
+
+msgid "提示「你的凭据不工作」「登录没有成功」（微软帐户）"
+msgstr "Says \"Your credentials did not work\" / \"The logon attempt failed\" (Microsoft account)"
+
+msgid "密码打微软帐户的密码（登录 account.microsoft.com 那组），不是 PIN"
+msgstr "Type your Microsoft account password (the one for account.microsoft.com), not the PIN"
+
+msgid "按 Win+R，输入 runas /u:MicrosoftAccount\\你的微软邮箱 winver 再按确定"
+msgstr "Press Win+R, type runas /u:MicrosoftAccount\\your-Microsoft-email winver and press OK"
+
+msgid "黑色窗口里打一次微软密码（打字不会显示）按 Enter，跳出 Windows 版本窗口就好了"
+msgstr "In the black window type the Microsoft password once (nothing shows while typing) and press Enter; when the Windows version window opens it is fixed"

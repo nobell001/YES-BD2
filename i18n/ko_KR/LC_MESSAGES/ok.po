@@ -3753,3 +3753,27 @@ msgstr "싸울 스테이지를 체크하고, 게임이 홈 화면일 때 여기�
 
 msgid "跑商要做料理：料理技能也要放在右下角（哪一组、哪一格都可以）"
 msgstr "교역 파밍은 요리를 함: 요리하기 스킬도 오른쪽 아래에 배치(어느 세트, 어느 칸이든 가능)"
+
+msgid "提示「身份验证错误」「无法连接到本地安全机构」"
+msgstr "「인증 오류가 발생했습니다」「로컬 보안 기관에 연결할 수 없습니다」라고 나옴"
+
+msgid "密码过期：按 Ctrl+Alt+Del，选「更改密码」换一组新密码"
+msgstr "비밀번호 만료: Ctrl+Alt+Del을 누르고 「암호 변경」에서 새 비밀번호로 바꾸세요"
+
+msgid "公司或学校的电脑：连上公司或学校的网络再试，不行就用一般模式"
+msgstr "회사나 학교 PC: 회사나 학교 네트워크에 연결한 뒤 다시 시도하고, 안 되면 일반 모드를 쓰세요"
+
+msgid "其他情况照分身跳出的说明做"
+msgstr "그 밖에는 분신이 띄우는 안내를 따르세요"
+
+msgid "提示「你的凭据不工作」「登录没有成功」（微软帐户）"
+msgstr "「자격 증명이 작동하지 않습니다」「로그온하지 못했습니다」라고 나옴 (Microsoft 계정)"
+
+msgid "密码打微软帐户的密码（登录 account.microsoft.com 那组），不是 PIN"
+msgstr "Microsoft 계정 비밀번호(account.microsoft.com 로그인용)를 입력하세요. PIN이 아닙니다"
+
+msgid "按 Win+R，输入 runas /u:MicrosoftAccount\\你的微软邮箱 winver 再按确定"
+msgstr "Win+R을 누르고 runas /u:MicrosoftAccount\\내 Microsoft 이메일 winver 입력 후 확인"
+
+msgid "黑色窗口里打一次微软密码（打字不会显示）按 Enter，跳出 Windows 版本窗口就好了"
+msgstr "검은 창에 Microsoft 비밀번호를 한 번 입력(입력해도 안 보임)하고 Enter, Windows 버전 창이 뜨면 해결"

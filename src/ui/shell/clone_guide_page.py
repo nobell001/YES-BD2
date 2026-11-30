@@ -111,6 +111,31 @@ QUESTIONS = (
         False,
     ),
     (
+        # Remote Desktop's own box (player 2026-11-13).  The clone now closes
+        # it and says which of these it is.
+        "提示「身份验证错误」「无法连接到本地安全机构」",
+        (
+            "密码过期：按 Ctrl+Alt+Del，选「更改密码」换一组新密码",
+            "公司或学校的电脑：连上公司或学校的网络再试，不行就用一般模式",
+            "其他情况照分身跳出的说明做",
+        ),
+        False,
+    ),
+    (
+        # Windows' own box over the clone for a Microsoft account that only
+        # ever signs in with a PIN or face (player 2026-11-30): the password
+        # is right but Windows has never checked it.  The clone now does the
+        # runas step itself once; these are the same steps by hand.
+        "提示「你的凭据不工作」「登录没有成功」（微软帐户）",
+        (
+            "密码打微软帐户的密码（登录 account.microsoft.com 那组），不是 PIN",
+            "按 Win+R，输入 runas /u:MicrosoftAccount\\你的微软邮箱 winver 再按确定",
+            "黑色窗口里打一次微软密码（打字不会显示）按 Enter，跳出 Windows 版本窗口就好了",
+            "再按一次首页的「在桌面分身跑」",
+        ),
+        False,
+    ),
+    (
         "提示「连不上桌面分身」（代码 516 等）",
         (
             "关掉工具，重新打开再按一次",

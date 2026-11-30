@@ -2183,5 +2183,45 @@
   "en": "Tick the stages to fight. With the game on the home screen, press here and they are fought in order; cleared stages are skipped.",
   "ja": "戦うステージにチェックを入れ、ゲームがホーム画面のときにここを押すと順番に戦います。クリア済みのステージは飛ばします。",
   "ko": "싸울 스테이지를 체크하고, 게임이 홈 화면일 때 여기를 누르면 순서대로 싸워요. 클리어한 스테이지는 건너뜁니다."
+ },
+ "提示「身份验证错误」「无法连接到本地安全机构」": {
+  "en": "Says \"An authentication error has occurred\" / \"The Local Security Authority cannot be contacted\"",
+  "ja": "「認証エラーが発生しました」「ローカル セキュリティ機関にアクセスできません」と出る",
+  "ko": "「인증 오류가 발생했습니다」「로컬 보안 기관에 연결할 수 없습니다」라고 나옴"
+ },
+ "密码过期：按 Ctrl+Alt+Del，选「更改密码」换一组新密码": {
+  "en": "Password expired: press Ctrl+Alt+Del, choose \"Change a password\" and set a new one",
+  "ja": "パスワードの期限切れ：Ctrl+Alt+Del を押し「パスワードの変更」で新しいパスワードにする",
+  "ko": "비밀번호 만료: Ctrl+Alt+Del을 누르고 「암호 변경」에서 새 비밀번호로 바꾸세요"
+ },
+ "公司或学校的电脑：连上公司或学校的网络再试，不行就用一般模式": {
+  "en": "Work or school PC: connect to the work or school network and try again, otherwise use normal mode",
+  "ja": "会社や学校の PC：会社や学校のネットワークにつないでから再試行、だめなら通常モードで",
+  "ko": "회사나 학교 PC: 회사나 학교 네트워크에 연결한 뒤 다시 시도하고, 안 되면 일반 모드를 쓰세요"
+ },
+ "其他情况照分身跳出的说明做": {
+  "en": "Otherwise follow what the clone's message says",
+  "ja": "それ以外は分身が出す説明に従う",
+  "ko": "그 밖에는 분신이 띄우는 안내를 따르세요"
+ },
+ "提示「你的凭据不工作」「登录没有成功」（微软帐户）": {
+  "en": "Says \"Your credentials did not work\" / \"The logon attempt failed\" (Microsoft account)",
+  "ja": "「資格情報が機能しませんでした」「ログオンに失敗しました」と出る（Microsoft アカウント）",
+  "ko": "「자격 증명이 작동하지 않습니다」「로그온하지 못했습니다」라고 나옴 (Microsoft 계정)"
+ },
+ "密码打微软帐户的密码（登录 account.microsoft.com 那组），不是 PIN": {
+  "en": "Type your Microsoft account password (the one for account.microsoft.com), not the PIN",
+  "ja": "Microsoft アカウントのパスワード（account.microsoft.com に使うもの）を入力、PIN ではない",
+  "ko": "Microsoft 계정 비밀번호(account.microsoft.com 로그인용)를 입력하세요. PIN이 아닙니다"
+ },
+ "按 Win+R，输入 runas /u:MicrosoftAccount\\你的微软邮箱 winver 再按确定": {
+  "en": "Press Win+R, type runas /u:MicrosoftAccount\\your-Microsoft-email winver and press OK",
+  "ja": "Win+R を押し、runas /u:MicrosoftAccount\\あなたの Microsoft メール winver と入力して OK",
+  "ko": "Win+R을 누르고 runas /u:MicrosoftAccount\\내 Microsoft 이메일 winver 입력 후 확인"
+ },
+ "黑色窗口里打一次微软密码（打字不会显示）按 Enter，跳出 Windows 版本窗口就好了": {
+  "en": "In the black window type the Microsoft password once (nothing shows while typing) and press Enter; when the Windows version window opens it is fixed",
+  "ja": "黒いウィンドウで Microsoft のパスワードを一度入力（入力しても表示されません）して Enter、Windows のバージョン画面が出たら完了",
+  "ko": "검은 창에 Microsoft 비밀번호를 한 번 입력(입력해도 안 보임)하고 Enter, Windows 버전 창이 뜨면 해결"
  }
 }

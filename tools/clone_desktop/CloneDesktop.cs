@@ -158,6 +158,26 @@ static class Program
     [DllImport("wtsapi32.dll")]
     static extern bool WTSGetChildSessionId(out uint sessionId);
 
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool LogonUser(string user, string domain, string password, int logonType, int provider, out IntPtr token);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")]
+    static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
     const string Title = "桌面分身";
     // The tool's 1080p reference size; the window scales it to fit.  The tool
     // in the clone puts the game in fullscreen, which fills exactly this (a
@@ -218,7 +238,194 @@ static class Program
             }
         }
         catch { }
-        return Environment.MachineName + "\\" + Environment.UserName;
+        // A company or school (domain) account is DOMAIN\\user; the PC name
+        // only works for a local account.
+        string domain = Environment.UserDomainName;
+        return (string.IsNullOrEmpty(domain) ? Environment.MachineName : domain) + "\\" + Environment.UserName;
+    }
+
+    // What the player typed in the sign-in box, in the form Remote Desktop
+    // understands. A bare e-mail on a PC that is not in a company domain is a
+    // Microsoft account: sent without 「MicrosoftAccount\\」 Windows looks for
+    // a company server for that e-mail and shows 「無法連接到本地安全機構」.
+    // 「.\\user」 and a bare 「user」 are this PC's own account.
+    internal static string NormalizeAccount(string account)
+    {
+        if (string.IsNullOrEmpty(account)) return account;
+        account = account.Trim();
+        bool inDomain = !string.Equals(Environment.UserDomainName, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        if (account.StartsWith(".\\")) return Environment.MachineName + account.Substring(1);
+        if (account.IndexOf('\\') >= 0) return account;
+        if (account.IndexOf('@') >= 0) return inDomain ? account : "MicrosoftAccount\\" + account;
+        return (inDomain ? Environment.UserDomainName : Environment.MachineName) + "\\" + account;
+    }
+
+    // Windows' own answer for this account and password, asked only after the
+    // clone refused the sign-in: Remote Desktop shows one vague box
+    // (「出現身分驗證錯誤。無法連接到本地安全機構…」, player 2026-11-13) for
+    // several different causes. 0 = Windows accepts them.
+    internal static int CheckSignIn(string account, string password)
+    {
+        string domain = null, user = account ?? "";
+        int slash = user.IndexOf('\\');
+        if (slash >= 0) { domain = user.Substring(0, slash); user = user.Substring(slash + 1); }
+        // A Microsoft account is checked by its e-mail alone.
+        if (domain != null && domain.Equals("MicrosoftAccount", StringComparison.OrdinalIgnoreCase)) domain = null;
+        IntPtr token;
+        // 3 = network sign-in, the kind the clone does; 0 = default provider.
+        if (LogonUser(user, domain, password, 3, 0, out token)) { CloseHandle(token); return 0; }
+        return Marshal.GetLastWin32Error();
+    }
+
+    internal static bool IsMicrosoftAccount(string account)
+    {
+        return account != null && account.StartsWith("MicrosoftAccount\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A Microsoft account that only ever signs in to Windows with a PIN or
+    // face has no password Windows can check on its own, and the clone's
+    // sign-in (network level authentication, no PIN) is then refused with
+    // Windows' 「你的凭据不工作」「登录没有成功」 box even though the
+    // password is right (player 2026-11-30). Microsoft's own fix is
+    // 「runas /u:MicrosoftAccount\<e-mail> winver」 with the password once:
+    // an ordinary (interactive) sign-in that has Windows check the password
+    // with Microsoft and keep it. This is the same sign-in, with the password
+    // the player already gave the clone. 0 = Windows accepted it.
+    internal static int RefreshMicrosoftPassword(string account, string password)
+    {
+        string user = account.Substring(account.IndexOf('\\') + 1);
+        IntPtr token;
+        // 2 = interactive sign-in, what runas does; same domain form as runas.
+        if (LogonUser(user, "MicrosoftAccount", password, 2, 0, out token)) { CloseHandle(token); return 0; }
+        int code = Marshal.GetLastWin32Error();
+        // 1326 = wrong password: one try only, so a typo never locks the account.
+        if (code == 1326) return code;
+        if (LogonUser(user, null, password, 2, 0, out token)) { CloseHandle(token); return 0; }
+        return Marshal.GetLastWin32Error();
+    }
+
+    // CheckSignIn's code in player words; null = no clear answer.
+    internal static string SignInProblem(int code)
+    {
+        switch (code)
+        {
+            case 1326: return null;  // wrong account or password: the usual text
+            case 1330: return "這個 Windows 帳號的密碼已經過期。\n請按 Ctrl+Alt+Del，選「變更密碼」換一組新密碼，再開桌面分身。";
+            case 1907: return "Windows 要求這個帳號先換一組新密碼才能登入。\n請按 Ctrl+Alt+Del，選「變更密碼」換一組新密碼，再開桌面分身。";
+            case 1327: return "Windows 不讓這個帳號用密碼從分身登入（常見原因是帳號沒有設密碼）。\n請到「設定 > 帳戶 > 登入選項 > 密碼」設一組密碼，再開桌面分身。";
+            case 1331: return "這個 Windows 帳號被停用了，不能登入分身。";
+            case 1793: return "這個 Windows 帳號已經過期，不能登入分身。";
+            case 1909: return "密碼輸錯太多次，Windows 暫時鎖住這個帳號。\n請等 10 到 30 分鐘再開桌面分身，這次要打對密碼。";
+            case 1311:
+            case 1786:
+            case 1787:
+            case 1789:
+                return "這台電腦用公司或學校的帳號登入，Windows 要先連到公司或學校的伺服器確認密碼，現在連不到。\n" +
+                       "請連上公司或學校的網路（或 VPN）再開桌面分身；連不到的話請改用一般模式。";
+            case 1385:
+                return "Windows 的安全設定不讓這個帳號從分身登入（常見於公司或學校管理的電腦，或用過安全優化工具）。\n這台電腦不能用桌面分身，請改用一般模式。";
+            default: return null;
+        }
+    }
+
+    // Credential boxes already open before the clone tried to sign in; any
+    // other is the one Remote Desktop opened.
+    internal static readonly System.Collections.Generic.HashSet<IntPtr> CredentialBoxesBefore =
+        new System.Collections.Generic.HashSet<IntPtr>();
+
+    static bool IsCredentialBox(IntPtr window, uint process, out string title)
+    {
+        title = null;
+        var name = new StringBuilder(64);
+        GetClassName(window, name, name.Capacity);
+        if (name.ToString() != "Credential Dialog Xaml Host" || !IsWindowVisible(window)) return false;
+        try
+        {
+            using (var broker = System.Diagnostics.Process.GetProcessById((int)process))
+            {
+                if (!broker.ProcessName.Equals("CredentialUIBroker", StringComparison.OrdinalIgnoreCase)) return false;
+                if (broker.SessionId != System.Diagnostics.Process.GetCurrentProcess().SessionId) return false;
+            }
+        }
+        catch { return false; }
+        var text = new StringBuilder(256);
+        GetWindowText(window, text, text.Capacity);
+        title = text.ToString();
+        return true;
+    }
+
+    internal static void NoteCredentialBoxes()
+    {
+        CredentialBoxesBefore.Clear();
+        EnumWindows(delegate (IntPtr window, IntPtr data)
+        {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            string title;
+            if (IsCredentialBox(window, process, out title)) CredentialBoxesBefore.Add(window);
+            return true;
+        }, IntPtr.Zero);
+    }
+
+    // Remote Desktop's own error box (「遠端桌面連線」) stops everything until
+    // it is closed and tells the player nothing they can act on. Its text goes
+    // to the log, the box is closed, and the clone's own message says why.
+    static string CloseRdpDialogs(IntPtr form, bool signingIn)
+    {
+        string found = null;
+        uint self = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        EnumWindows(delegate (IntPtr window, IntPtr data)
+        {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            string boxTitle;
+            if (signingIn && owner != self && !CredentialBoxesBefore.Contains(window) && IsCredentialBox(window, owner, out boxTitle))
+            {
+                // Windows' 「您的認證無效」 box, asking again for the password
+                // over the clone window (live 2026-11-13): it belongs to
+                // CredentialUIBroker, ignores WM_CLOSE and waits forever. Its
+                // broker is stopped, which cancels it; the clone's message
+                // then says what is wrong with the account.
+                try
+                {
+                    using (var broker = System.Diagnostics.Process.GetProcessById((int)owner))
+                    {
+                        if (broker.ProcessName.Equals("CredentialUIBroker", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Log("closed Windows sign-in box over the clone: " + boxTitle);
+                            broker.Kill();
+                            if (found == null) found = "Windows 說登入的帳號或密碼無效";
+                        }
+                    }
+                }
+                catch (Exception ex) { Log("Windows sign-in box not closed: " + ex.Message); }
+                return true;
+            }
+            if (owner != self || window == form || !IsWindowVisible(window)) return true;
+            var name = new StringBuilder(64);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "#32770") return true;
+            var caption = new StringBuilder(256);
+            GetWindowText(window, caption, caption.Capacity);
+            if (caption.ToString() == Title) return true;  // the clone's own message
+            var text = new StringBuilder();
+            EnumChildWindows(window, delegate (IntPtr child, IntPtr unused)
+            {
+                var childClass = new StringBuilder(64);
+                GetClassName(child, childClass, childClass.Capacity);
+                if (childClass.ToString() != "Static") return true;
+                var line = new StringBuilder(1024);
+                GetWindowText(child, line, line.Capacity);
+                if (line.Length > 0) text.Append(text.Length > 0 ? " " : "").Append(line.ToString().Replace("\r", "").Replace("\n", " "));
+                return true;
+            }, IntPtr.Zero);
+            string said = caption + "：" + text;
+            Log("closed Remote Desktop box: " + said);
+            if (found == null) found = text.ToString();
+            PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);  // WM_CLOSE
+            return true;
+        }, IntPtr.Zero);
+        return found;
     }
 
     static bool ReadSaved(out string account, out string password)
@@ -809,7 +1016,9 @@ static class Program
                 return 1;
             }
         }
-        Log("viewer start, user " + account + (fromSaved ? " (saved password)" : ""));
+        string typed = account;
+        account = NormalizeAccount(account);
+        Log("viewer start, user " + account + (typed != account ? " (typed " + typed + ")" : "") + (fromSaved ? " (saved password)" : ""));
         var form = new Form { Text = Title + "（連線中）", Width = 1360, Height = 820 };
         Icon icon = SystemIcons.Application;
         try { icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -831,11 +1040,15 @@ static class Program
         int failedReconnects = 0;
         int last = -1;
         DateTime lastAttempt = DateTime.Now;
+        string rdpBoxText = null;
+        bool microsoftRetried = false;
+        int microsoftCheck = -1;
         var timer = new Timer { Interval = 2000 };
 
         Action connect = delegate
         {
             lastAttempt = DateTime.Now;
+            NoteCredentialBoxes();
             try
             {
                 ocx.Server = "localhost";
@@ -917,6 +1130,12 @@ static class Program
                     form.Close();
                     return;
                 }
+                // While the first sign-in is still going (state 2), Windows
+                // may ask again for the password in its own box. Elevated,
+                // that box has no owner (live 2026-11-13), so it is found by
+                // its class, process and session, and only if it is new.
+                string boxText = CloseRdpDialogs(form.Handle, !everConnected && last == 2);
+                if (boxText != null) rdpBoxText = boxText;
                 int state = (int)ocx.Connected;  // 0 disconnected, 1 connected, 2 connecting
                 if (state != last)
                 {
@@ -982,12 +1201,53 @@ static class Program
                         form.Close();
                         return;
                     }
-                    if (fromSaved) ForgetSaved();
+                    if (!microsoftRetried && IsMicrosoftAccount(account))
+                    {
+                        // Once: have Windows check the Microsoft account
+                        // password like runas, then sign in to the clone again.
+                        microsoftRetried = true;
+                        microsoftCheck = RefreshMicrosoftPassword(account, password);
+                        Log("Microsoft account password check (as runas): " + (microsoftCheck == 0 ? "accepted, retrying the clone once" : "error " + microsoftCheck));
+                        if (microsoftCheck == 0)
+                        {
+                            rdpBoxText = null;
+                            wantReconnect = true;
+                            connect();
+                            return;
+                        }
+                    }
+                    int check = CheckSignIn(account, password);
+                    // Windows checked the Microsoft account password itself: its answer counts.
+                    if (microsoftCheck == 1326) check = 1326;
+                    string problem = SignInProblem(check);
+                    if (microsoftCheck == 0 && problem == null)
+                        problem = "Windows 已經跟微軟確認這組密碼是對的，但分身還是登不進去。\n" +
+                                  "請按 Win+L 鎖定畫面，選「登入選項」裡的鑰匙圖示，用微軟帳號的密碼（不是 PIN）登入電腦一次；" +
+                                  "還是不行就重新開機，再開桌面分身。";
+                    Log("sign-in check: " + (check == 0 ? "Windows accepts this account and password" : "error " + check));
+                    if (rdpBoxText != null) why = rdpBoxText + (why.StartsWith("（") ? why : "（" + why + "）");
+                    // Only a password Windows itself rejects is forgotten.
+                    if (fromSaved && check != 0 && problem == null) ForgetSaved();
                     if (launchPending) { launchPending = false; WriteLaunchResult("failed 沒有登入分身"); }
+                    if (problem != null || check == 0)
+                    {
+                        if (problem == null)
+                            problem = "帳號和密碼都對，但 Windows 不讓分身用這個帳號登入。\n" +
+                                      "常見於公司或學校管理的電腦（用公司或學校的帳號登入 Windows），這種電腦不能用桌面分身，請改用一般模式。";
+                        MessageBox.Show(
+                            "登入桌面分身失敗。\n\n" + problem + "\n\nWindows 的說明：" + why + "\n帳號：" + account,
+                            Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        closingForReal = true;
+                        form.Close();
+                        return;
+                    }
                     MessageBox.Show(
-                        "登入桌面分身失敗。\n\nWindows 的說明：" + why +
+                        "登入桌面分身失敗：帳號或密碼不對。\n帳號：" + account + "\n\nWindows 的說明：" + why +
                         "\n\n常見原因：登入框裡要打 Windows 帳號的密碼（用 Microsoft 帳號的是微軟密碼），不是 PIN；" +
                         "\n或這個帳號設成只能用 Windows Hello 登入，可以到「設定 > 帳戶 > 登入選項」關掉「只允許 Windows Hello 登入」。" +
+                        (IsMicrosoftAccount(account)
+                            ? "\n微軟帳號要打登入 account.microsoft.com 用的那組密碼；微軟帳號設成「無密碼帳戶」的話，要先到 account.microsoft.com 的「安全性」把密碼加回來。"
+                            : "") +
                         (fromSaved ? "\n記住的密碼已經不能用（可能改過密碼），已經刪掉，下次會再問一次。" : "") +
                         "\n改好之後再打開一次桌面分身。",
                         Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -1012,6 +1272,20 @@ static class Program
         try { File.Delete(endRequestPath); } catch { }
         timer.Start();
 
+        if (IsMicrosoftAccount(account))
+        {
+            // Before the first sign-in, so the player never sees Windows'
+            // 「你的凭据不工作」 box: have Windows check the Microsoft account
+            // password like runas (Leo 2026-11-30 「不能直接修好？」).
+            int first = RefreshMicrosoftPassword(account, password);
+            Log("Microsoft account password check before sign-in (as runas): " + (first == 0 ? "accepted" : "error " + first));
+            if (first == 1326)
+            {
+                // Wrong password: no second try after the clone refuses it.
+                microsoftRetried = true;
+                microsoftCheck = first;
+            }
+        }
         connect();
         Application.Run(form);
         tray.Visible = false;
