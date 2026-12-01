@@ -3768,12 +3768,30 @@ class PvpFreeCocktailGuardTest(unittest.TestCase):
         self.assertIn("「战斗开始」按钮上没认出每场花几杯（读到：战斗开始 | 战斗开始）", message)
         self.assertIn("没认出「自动战斗N次」的场数（读到：没有字）", message)
 
-    def test_over_99_free_cocktails_says_why_it_does_not_fight(self):
-        # Player v0.2.11 2026-10-24: 273/40; Leo kept the 99 limit 「但要說明原因」.
+    def test_over_99_free_cocktails_fight(self):
+        # YES-BD2 #98 (v0.4.24 2026-12-01, 1920x1080 简中): 40 battles set,
+        # then 「右上角读到 341/40 … 取消本次战斗」 and 取消 was pressed.
+        # 273/40 (player v0.2.11 2026-10-24) failed the same way.
+        task = self._task("1倍战斗开始1", "341/40 +1.18K", "自动战斗 40次")
+        self.assertTrue(PVPTask._verify_free_cost(task, 1, 40))
+        task.log_warning.assert_not_called()
+        self.assertEqual(341, task._verified_free)
         task = self._task("10倍战斗开始10", "273/40 +1.18K", "自动战斗 2次")
-        self.assertFalse(PVPTask._verify_free_cost(task, 10, 2))
-        message = task.log_warning.call_args.args[0]
-        self.assertIn("右上角读到 273/40，免费鸡尾酒超过 99 个，工具只认得 99 个以内", message)
+        self.assertTrue(PVPTask._verify_free_cost(task, 10, 2))
+
+    def test_over_99_free_cocktails_still_need_the_free_switch(self):
+        task = self._task("1倍战斗开始1", "341/40", "自动战斗 40次", switch_on=False)
+        self.assertFalse(PVPTask._verify_free_cost(task, 1, 40))
+        self.assertIn("仅使用免费鲜血鸡尾酒未开启", task.log_warning.call_args.args[0])
+
+    def test_max_mode_with_over_99_free_sets_40_cocktails(self):
+        task = self._task("1倍战斗开始1", "341/40 +1.18K", "")
+        task.log_info = Mock()
+        wanted = []
+        task._set_battle_count = lambda target: wanted.append(target) or target
+        self.assertEqual(40, PVPTask._select_max_battle_count(task, 1))
+        self.assertEqual(4, PVPTask._select_max_battle_count(task, 10))
+        self.assertEqual([40, 4], wanted)
 
     def test_wrong_multiplier_count_or_unreadable_text_is_refused(self):
         self.assertFalse(

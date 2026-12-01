@@ -5,6 +5,8 @@ from collections import Counter
 from dataclasses import replace
 from time import monotonic
 
+from ok.task.exceptions import FinishedException, TaskDisabledException
+
 from src.tasks.map_trade.action_icons import (
     ABSORB_ICON,
     SEARCH_ICON,
@@ -15,6 +17,7 @@ from src.tasks.map_trade.action_icons import (
 )
 from src.tasks.map_trade.collector_constants import (
     ABSORB_ACTION,
+    BATTLE_ACTIONS,
     SUMMON_ACTION,
     SUPPRESS_ACTION,
     ACTION_AFTER_CLICK_SECONDS,
@@ -60,6 +63,8 @@ from src.tasks.map_trade import other_skills, skill_layout
 from src.utils import ocr_count
 from src.utils.plain_text import DIAGNOSTIC_PREFIX
 from src.utils import ocr_size
+from src.utils.press_confirm import wait_for
+from src.utils.wait_limits import STUCK_SECONDS
 
 # Used to split a count read without its slash ("7180" -> 7/80) until the
 # HUD has shown today's limit (see ``_known_limit``).
@@ -137,6 +142,10 @@ SLOT_REASON = "固定栏位：图标被背景干扰，以次数判断"
 # A press after which the bar was gone because a field battle began: the
 # collector's _leave_battle runs away and does the map again.
 BATTLE_AFTER_PRESS_MESSAGE = "按下去后撞到怪进了战斗，逃跑后重做这张图"
+# After running from a field battle the field comes back (a short fade);
+# 压制 waits for the skill bar this long at most (the stuck limit).
+SUPPRESS_AFTER_FLEE_WAIT_SECONDS = STUCK_SECONDS
+SUPPRESS_AFTER_FLEE_POLL_SECONDS = 0.3
 
 
 def relative_roi_center(
@@ -606,6 +615,94 @@ class SkillExecutionMixin:
         if tap is not None:
             tap(after_sleep=1.0)
         return "page"
+
+    def suppress_after_flee(self, label: str) -> str:
+        """压制 straight after running from a field battle, before anything
+        else (Leo 2026-12-01 「跑图撞完怪退出后应该直接压制，不然会一直卡在进战斗
+        然后退出」; 2026-11-18 「撞怪後 逃跑 然後清怪」, 「壓制後 怪就消失了」).
+
+        The monster run from still stands by the character.  Until now only
+        the map's own redo put 压制 first, and only after its re-checks (吸收's
+        count, 探查, the skill bar), while every run-away on the way (the walk
+        to a circle, 回主城, the walk's wait, the way home) pressed no 压制 at
+        all and walked or waited on: the same monster touched again, run
+        away, touched again.  Called by every run-away of 每周跑图
+        (MapCollectionTask.leave_field_battle), so no path can miss it.
+
+        Only on the field's skill bar, never blind: the icon seen bright (or
+        the point a 压制 press worked earlier this run, with a number under
+        it).  A grey 压制 (already used here) or a walk going on is left
+        alone.  Nothing is recorded: the map's own presses still prove and
+        record 压制 (a grey one counts as done there).  "pressed", "grey",
+        "walking" or "" (no bar, no icon), never an exception."""
+        try:
+            return self._suppress_after_flee(label)
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:  # the run-away itself already worked
+            self.task.log_info(f"{label}：逃跑后想马上按压制，但没按成（{exc}）。")
+            return ""
+
+    def _suppress_after_flee(self, label: str) -> str:
+        icon = SUPPRESS_ACTION.icon
+        moving = getattr(self.navigator, "_auto_moving", None)
+
+        def field_back() -> str:
+            frame = self.vision.capture()
+            if callable(moving) and moving(frame):
+                return "walking"
+            return "bar" if self._skill_bar_on_screen() else ""
+
+        back = wait_for(
+            field_back,
+            SUPPRESS_AFTER_FLEE_WAIT_SECONDS,
+            sleep=self.task.sleep,
+            poll=SUPPRESS_AFTER_FLEE_POLL_SECONDS,
+            clock=lambda: monotonic(),
+        )
+        if back == "walking":
+            # The game walks on by itself (a catch, or the walk resumed):
+            # it carries the character away from the monster.
+            self.task.log_info(f"{label}：逃跑后游戏自己在走，不按压制。")
+            return "walking"
+        if back is None:
+            self.task.log_info(
+                f"{label}：逃跑后{SUPPRESS_AFTER_FLEE_WAIT_SECONDS:.0f}秒没看到技能栏，"
+                "没能马上按压制。"
+            )
+            return ""
+        if not self._open_skill_menu(
+            tuple(action.icon for action in BATTLE_ACTIONS), allow_group_one_recovery=True
+        ):
+            self.task.log_info(f"{label}：逃跑后没认出采集技能栏，没能马上按压制。")
+            return ""
+        frame, detection = self._detect_action_icon(icon, require_stable=True)
+        if detection.state is ActionIconState.USED and detection.stable:
+            self.task.log_info(f"{label}：逃跑后压制图标是灰的（这张图已压制过），不按。")
+            return "grey"
+        if not (
+            detection.state is ActionIconState.AVAILABLE
+            and detection.stable
+            and detection.match is not None
+        ):
+            proven = self._proven_detection(SUPPRESS_ACTION)
+            if proven is None:
+                self.task.log_info(
+                    f"{label}：逃跑后没认出压制图标（{detection.state.value}），没能马上按压制。"
+                )
+                return ""
+            frame, detection = proven
+        self._status("采集进度", "撞到怪逃跑后，马上按压制清怪")
+        self.task.log_info(f"{label}：逃跑后马上按压制，先把怪清掉。")
+        self.vision.click_client(  # 不用确认：只为清怪，这张图自己的压制之后照常按、照常核对
+            detection.match.center, frame.shape, after_sleep=ACTION_AFTER_CLICK_SECONDS
+        )
+        feedback = self._read_action_feedback(SUPPRESS_ACTION)
+        if feedback.outcome == "success":
+            self.task.log_info(f"{label}：压制生效（{feedback.text}）。")
+        elif feedback.outcome == "failure":
+            self.task.log_info(f"{label}：按了压制，游戏回「{feedback.text}」。")
+        return "pressed"
 
     def _skill_bar_on_screen(self) -> bool:
         frame = self.vision.capture()

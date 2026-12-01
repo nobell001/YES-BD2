@@ -211,8 +211,9 @@ class CookingFlowTest(unittest.TestCase):
         trader.task = CookingTask(**{"5星料理": []})
         self.assertEqual((*DEFAULT_COOKING_RECIPES, FINAL_COOKING_RECIPE),
                          trader._selected_cooking_recipes())
+        # 5 星料理 are cooked in the order they were ticked (2026-12-01).
         trader.task.config["5星料理"] = [DEFAULT_RECIPES[1], DEFAULT_RECIPES[0]]
-        self.assertEqual((*DEFAULT_COOKING_RECIPES, *DEFAULT_RECIPES[:2],
+        self.assertEqual((*DEFAULT_COOKING_RECIPES, DEFAULT_RECIPES[1], DEFAULT_RECIPES[0],
                           FINAL_COOKING_RECIPE), trader._selected_cooking_recipes())
 
     def test_missing_templates_stop_before_navigation(self):
@@ -860,3 +861,44 @@ class RecipeChoiceTest(unittest.TestCase):
         trader = self._trader({"料理清单": ["冰镇甜点", "街头烤鸡肉串"]})
         recipes = trader._selected_cooking_recipes()
         self.assertEqual(("冰镇甜点", "街头烤鸡肉串"), recipes)
+
+    # A player 2026-12-01: 「先点后面的料理，再点前面的料理，还是前面料理先做」.
+    # Leo: the groups keep their order, the dishes inside follow the clicks;
+    # untouched settings keep the old order.
+
+    def test_default_and_saved_lists_keep_the_old_order(self):
+        from src.tasks.map_trade.trader_cooking import MAIN_COOKING_RECIPES
+
+        self.assertEqual(MAIN_COOKING_RECIPES, self._trader({})._selected_cooking_recipes())
+        saved = {"料理清单": list(MAIN_COOKING_RECIPES), "5星料理": []}
+        self.assertEqual(MAIN_COOKING_RECIPES, self._trader(saved)._selected_cooking_recipes())
+
+    def test_regular_dishes_follow_the_click_order(self):
+        trader = self._trader({"料理清单": ["三明治便当", "香草牛排", "冰镇甜点"]})
+        self.assertEqual(
+            ("三明治便当", "香草牛排", "冰镇甜点"), trader._selected_cooking_recipes()
+        )
+
+    def test_chicken_stays_last_wherever_it_was_ticked(self):
+        trader = self._trader(
+            {"料理清单": ["街头烤鸡肉串", "泰瑞丝派", "香草牛排"], "5星料理": ["透明沙拉"]}
+        )
+        self.assertEqual(
+            ("泰瑞丝派", "香草牛排", "透明沙拉", "街头烤鸡肉串"),
+            trader._selected_cooking_recipes(),
+        )
+
+    def test_five_star_dishes_follow_the_click_order_after_the_regular_ones(self):
+        trader = self._trader(
+            {"料理清单": ["冰镇甜点", "街头烤鸡肉串"], "5星料理": ["透明沙拉", "煤炭饼干"]}
+        )
+        self.assertEqual(
+            ("冰镇甜点", "透明沙拉", "煤炭饼干", "街头烤鸡肉串"),
+            trader._selected_cooking_recipes(),
+        )
+
+    def test_doubles_and_unknown_names_are_dropped(self):
+        trader = self._trader(
+            {"料理清单": "火烤鱼板棒，不存在的菜，香草牛排，火烤鱼板棒", "5星料理": []}
+        )
+        self.assertEqual(("火烤鱼板棒", "香草牛排"), trader._selected_cooking_recipes())

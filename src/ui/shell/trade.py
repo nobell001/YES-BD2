@@ -583,6 +583,7 @@ class TradePage(Page):
                 (
                     "一道料理一次最多做 10000 个，材料还够会接着再做",
                     "额外料理排在最后，不想做的点一下就取消",
+                    "同一区照点选的先后做，取消再点就排到最后",
                 )
             )
         )
@@ -592,9 +593,18 @@ class TradePage(Page):
         if task is None:
             return
         options = list((task.config_type.get(key) or {}).get("options") or [])
-        selected = set(task.config.get(key) or [])
-        selected ^= {name}
-        task.config[key] = [option for option in options if option in selected]
+        # The list keeps the order the dishes were ticked: that is the order
+        # they are cooked in, inside their group (2026-12-01 「按照自己点的顺序」).
+        # A dish ticked again goes to the end; 街头烤鸡肉串 stays last.
+        selected = [option for option in (task.config.get(key) or []) if option in options]
+        selected = list(dict.fromkeys(selected))
+        if name in selected:
+            selected.remove(name)
+        else:
+            selected.append(name)
+        if LAST_DISH in selected:
+            selected = [dish for dish in selected if dish != LAST_DISH] + [LAST_DISH]
+        task.config[key] = selected
         self.refresh()
 
     def _build_sell(self) -> None:
@@ -1109,17 +1119,21 @@ class TradePage(Page):
             card.done.set_text("今天已做" if phases.get(phase) else "")
             card.done.setVisible(bool(phases.get(phase)))
 
-        picked = [name for name in self.dishes if name in set(config.get("料理清单") or [])]
+        def in_ticked_order(key: str, tiles: dict) -> list[str]:
+            # The badges show the cooking order = the order they were ticked.
+            return list(dict.fromkeys(name for name in config.get(key) or [] if name in tiles))
+
+        picked = in_ticked_order("料理清单", self.dishes)
         order = [name for name in picked if name != LAST_DISH]
         for name, tile in self.dishes.items():
             if name == LAST_DISH:
                 tile.set_state(name in picked, t("末"))
             else:
                 tile.set_state(name in picked, str(order.index(name) + 1) if name in order else "")
-        five = set(config.get("5星料理") or [])
+        five = in_ticked_order("5星料理", self.five)
         for name, tile in self.five.items():
-            tile.set_state(name in five, "")
-        extra = [name for name in self.extra if name in set(config.get(EXTRA_DISHES_KEY) or [])]
+            tile.set_state(name in five, str(five.index(name) + 1) if name in five else "")
+        extra = in_ticked_order(EXTRA_DISHES_KEY, self.extra)
         for name, tile in self.extra.items():
             tile.set_state(name in extra, str(extra.index(name) + 1) if name in extra else "")
         # They are sold only by the game's new table: cooked from then on.

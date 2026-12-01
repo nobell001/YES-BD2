@@ -195,6 +195,17 @@ COOKING_BACK_TEMPLATE = TemplateSpec(
 MAIN_COOKING_RECIPES = (*DEFAULT_COOKING_RECIPES, FINAL_COOKING_RECIPE)
 
 
+def _ticked_in_click_order(raw, known) -> tuple[str, ...]:
+    """The known dishes in ``raw``, in the order they were saved (= ticked).
+
+    A dish saved twice counts once, at its first place; names the game no
+    longer has are dropped.
+    """
+
+    values = split_items(raw if isinstance(raw, str) else tuple(raw or ()))
+    return tuple(dict.fromkeys(dish for dish in values if dish in known))
+
+
 
 def _stopping() -> bool:
     """A stop (or the player taking over) is unwinding the cooking right now."""
@@ -380,26 +391,25 @@ class CookingFlowMixin:
             return ()
         # The setting's default ticks them all (a dish added later is ticked on
         # load, MapTradeTask._tick_new_extra_dishes); a config without it cooks none.
-        raw = self.task.config.get(EXTRA_COOKING_KEY) or ()
-        chosen = set(split_items(raw if isinstance(raw, str) else tuple(raw)))
-        return tuple(recipe for recipe in EXTRA_COOKING_RECIPES if recipe in chosen)
+        return _ticked_in_click_order(
+            self.task.config.get(EXTRA_COOKING_KEY) or (), EXTRA_COOKING_RECIPES
+        )
 
     def _selected_cooking_recipes(self) -> tuple[str, ...]:
-        raw = self.task.config.get("5星料理", [])
-        values = (
-            split_items(raw)
-            if isinstance(raw, str)
-            else split_items(tuple(raw or ()))
+        # Each group is cooked in the order the player ticked its dishes (a
+        # player 2026-12-01 「按照自己点的顺序」, Leo 「按照分類 一樣最上面那塊先
+        # 只是可以在分類中微調」): the groups keep their order (regular dishes,
+        # 5 星料理, 街头烤鸡肉串 last, then 额外料理), only the dishes inside
+        # one move.  The page saves a ticked dish at the end of its list; the
+        # default lists and every list saved before are in the old order.
+        optional = _ticked_in_click_order(
+            self.task.config.get("5星料理", []), OPTIONAL_COOKING_RECIPES
         )
-        optional = tuple(recipe for recipe in OPTIONAL_COOKING_RECIPES if recipe in values)
         # Each regular dish can be unticked (review 2026-09-27: players keep
-        # different ingredients); the priority order and 街头烤鸡肉串 last stay.
+        # different ingredients); 街头烤鸡肉串 stays last.
         raw_main = self.task.config.get("料理清单", list(MAIN_COOKING_RECIPES))
-        if isinstance(raw_main, str):
-            chosen = set(split_items(raw_main))
-        else:
-            chosen = set(split_items(tuple(raw_main or ())))
-        main = tuple(recipe for recipe in DEFAULT_COOKING_RECIPES if recipe in chosen)
+        main = _ticked_in_click_order(raw_main, DEFAULT_COOKING_RECIPES)
+        chosen = _ticked_in_click_order(raw_main, MAIN_COOKING_RECIPES)
         final = (FINAL_COOKING_RECIPE,) if FINAL_COOKING_RECIPE in chosen else ()
         # 额外料理 have the lowest priority: after everything else.
         return (*main, *optional, *final, *self._extra_cooking_recipes())

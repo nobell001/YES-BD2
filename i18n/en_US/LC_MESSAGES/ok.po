@@ -4166,6 +4166,9 @@ msgstr "One batch makes at most 10000; with ingredients left it cooks again"
 msgid "额外料理排在最后，不想做的点一下就取消"
 msgstr "Extra dishes come last; click one to skip it"
 
+msgid "同一区照点选的先后做，取消再点就排到最后"
+msgstr "Each group is cooked in the order you picked; pick a dish again to move it last"
+
 msgid "招募书"
 msgstr "Contracts"
 

@@ -103,10 +103,11 @@ def _tick_new_extra_dishes(legacy: dict, config) -> None:
     saved = legacy.get(EXTRA_COOKING_KEY)
     if known is not None and isinstance(saved, (list, str)):
         raw = saved if isinstance(saved, str) else tuple(saved)
-        ticked = set(split_items(raw)) | {
-            dish for dish in EXTRA_COOKING_RECIPES if dish not in known
-        }
-        config[EXTRA_COOKING_KEY] = [dish for dish in EXTRA_COOKING_RECIPES if dish in ticked]
+        # The saved order is the order the player ticked them = the cooking
+        # order (2026-12-01): kept, the newly added dishes go at the end.
+        ticked = [dish for dish in split_items(raw) if dish in EXTRA_COOKING_RECIPES]
+        ticked += [dish for dish in EXTRA_COOKING_RECIPES if dish not in known]
+        config[EXTRA_COOKING_KEY] = list(dict.fromkeys(ticked))
     config[EXTRA_COOKING_OPTIONS_KEY] = list(EXTRA_COOKING_RECIPES)
 
 

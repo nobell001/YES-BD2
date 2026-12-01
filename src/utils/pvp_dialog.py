@@ -19,7 +19,14 @@ MULTIPLIER_RANGE = (1, 40)
 
 _MULTIPLIER = re.compile(r"(\d{1,2})\s*倍")
 _BATTLE_COUNT = re.compile(r"自动战斗\s*(\d{1,3})\s*次")
-_FREE_POOL = re.compile(r"(?<![\d,.])(\d{1,2})\s*[/／]\s*(\d{1,2})(?!\d)")
+_FREE_POOL = re.compile(r"(?<![\d,.])(\d{1,4})\s*[/／]\s*(\d{1,2})(?!\d)")
+_THOUSANDS_COMMA = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+# Free cocktails really pile up past 99: 273/40 (player v0.2.11 2026-10-24,
+# proven on the 问题摘要 frame) and 341/40 (YES-BD2 #98, v0.4.24 2026-12-01).
+# A run never needs more than 40, and money is guarded by the
+# 仅使用免费鲜血鸡尾酒 switch (checked on before every start; the game then
+# caps the count at the free pool), not by this number.
+FREE_COCKTAILS_MAX = 9999
 
 
 def parse_multiplier(text: object) -> int | None:
@@ -46,12 +53,16 @@ def parse_free_cocktails(text: object) -> int | None:
     """Free cocktails a from 'a/40' in the top bar; the paid pool follows it.
 
     a may be above 40 ("50/40", player 2026-10-18: rewards pile free
-    cocktails past the daily refill); 倍数 x 场数 stays capped at 40 anyway."""
-    match = _FREE_POOL.search(str(text))
+    cocktails past the daily refill), even past 99 ("341/40", YES-BD2 #98);
+    倍数 x 场数 stays capped at 40 anyway."""
+    match = _FREE_POOL.search(_THOUSANDS_COMMA.sub("", str(text)))
     if not match:
         return None
     return pool_amount(
-        int(match.group(1)), int(match.group(2)), top_range=(1, 99), amount_max=99
+        int(match.group(1)),
+        int(match.group(2)),
+        top_range=(1, 99),
+        amount_max=FREE_COCKTAILS_MAX,
     )
 
 
@@ -64,11 +75,10 @@ def free_cocktails_problem(text: object) -> str:
     if not match:
         return f"右上角读到「{raw[:30]}」，里面没有「数字/40」"
     amount, top = match.group(1), match.group(2)
-    if len(amount) > 2:
-        # 273/40 (player v0.2.11 2026-10-24): left as is by Leo, said plainly.
+    if len(amount) > len(str(FREE_COCKTAILS_MAX)):
         return (
-            f"右上角读到 {amount}/{top}，免费鸡尾酒超过 99 个，"
-            "工具只认得 99 个以内，为免读错不开打"
+            f"右上角读到 {amount}/{top}，免费鸡尾酒超过 {FREE_COCKTAILS_MAX} 个不像真的，"
+            "为免读错不开打"
         )
     return f"右上角读到 {amount}/{top}，后面的上限不是正常的数字"
 

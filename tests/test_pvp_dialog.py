@@ -2,6 +2,7 @@ import unittest
 
 from src.utils.pvp_dialog import (
     adjust_step,
+    free_cocktails_problem,
     parse_battle_count,
     parse_free_cocktails,
     parse_multiplier,
@@ -30,6 +31,20 @@ class PvpDialogParsingTest(unittest.TestCase):
         self.assertEqual(36, parse_free_cocktails("20:20 36/40 +1.42K"))
         self.assertEqual(36, parse_free_cocktails("36/40+1.42K"))
         self.assertIsNone(parse_free_cocktails("+1.42K"))
+
+    def test_free_cocktails_past_99_are_read(self):
+        # YES-BD2 #98 (v0.4.24 2026-12-01): 「右上角读到 341/40」 after 40
+        # battles were set, so 取消 was pressed instead of 战斗开始.  273/40
+        # (player v0.2.11 2026-10-24) was proven real on the 问题摘要 frame.
+        self.assertEqual(341, parse_free_cocktails("341/40 +1.18K"))
+        self.assertEqual(273, parse_free_cocktails("20:20 273/40 +1.18K"))
+        self.assertEqual(1234, parse_free_cocktails("1,234/40 +1.18K"))
+        self.assertEqual(1234, parse_free_cocktails("1234／40"))
+
+    def test_free_cocktails_beyond_four_digits_are_refused_with_why(self):
+        self.assertIsNone(parse_free_cocktails("12345/40"))
+        self.assertIn("超过 9999 个不像真的", free_cocktails_problem("12345/40"))
+        self.assertIsNone(parse_free_cocktails("341/400"))
 
 
 class AdjustStepTest(unittest.TestCase):

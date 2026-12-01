@@ -284,9 +284,10 @@ class ExtraDishChoiceTest(unittest.TestCase):
         self.assertEqual("土豆汤", self._trader(config, night)._selected_cooking_recipes()[-1])
 
     def test_unticked_extras_are_not_cooked(self):
+        # Ticked 水果冰沙 first: cooked first (2026-12-01 click order).
         config = {EXTRA_COOKING_KEY: ["水果冰沙", "凯洛养身汤"]}
         recipes = self._trader(config, AFTER)._selected_cooking_recipes()
-        self.assertEqual(("凯洛养身汤", "水果冰沙"), recipes[-2:])
+        self.assertEqual(("水果冰沙", "凯洛养身汤"), recipes[-2:])
         self.assertNotIn("巧克力面包", recipes)
 
     def test_all_unticked_cooks_none(self):
@@ -326,6 +327,17 @@ class SeventhDishTickedForSavedSettingsTest(unittest.TestCase):
     def test_a_dish_the_player_unticked_stays_off(self):
         ticked = self._load({EXTRA_COOKING_KEY: ["凯洛养身汤", "水果冰沙"]})
         self.assertEqual(["凯洛养身汤", "水果冰沙", "三文鱼芥末寿司"], ticked)
+
+    def test_the_saved_click_order_is_kept_and_the_new_one_goes_last(self):
+        ticked = self._load({EXTRA_COOKING_KEY: ["巧克力面包", "土豆汤"]})
+        self.assertEqual(["巧克力面包", "土豆汤", "三文鱼芥末寿司"], ticked)
+        from src.tasks.MapTradeTask import EXTRA_COOKING_OPTIONS_KEY
+
+        legacy = {
+            EXTRA_COOKING_KEY: ["三文鱼芥末寿司", "水果冰沙"],
+            EXTRA_COOKING_OPTIONS_KEY: list(EXTRA_COOKING_RECIPES),
+        }
+        self.assertEqual(["三文鱼芥末寿司", "水果冰沙"], self._load(legacy))
 
     def test_all_six_unticked_still_gets_the_new_one(self):
         self.assertEqual(["三文鱼芥末寿司"], self._load({EXTRA_COOKING_KEY: []}))

@@ -230,6 +230,33 @@ class TradePageAssetsTest(unittest.TestCase):
         self.assertNotIn("土豆汤", task.config["额外料理"])
         self.assertEqual(len(EXTRA_COOKING_RECIPES) - 1, len(task.config["额外料理"]))
 
+    def test_ticking_puts_the_dish_last_and_the_badges_show_the_order(self):
+        # A player 2026-12-01: cook in the order the dishes are clicked.
+        page, task = self.page(**{"料理清单": ["香草牛排", "冰镇甜点", trade.LAST_DISH]})
+        self.assertEqual("1", page.dishes["香草牛排"]._label)
+        page.dishes["香草牛排"].clicked.emit()  # off
+        page.dishes["香草牛排"].clicked.emit()  # on again: after 冰镇甜点
+        self.assertEqual(["冰镇甜点", "香草牛排", trade.LAST_DISH], task.config["料理清单"])
+        self.assertEqual("1", page.dishes["冰镇甜点"]._label)
+        self.assertEqual("2", page.dishes["香草牛排"]._label)
+        self.assertEqual(trade.t("末"), page.dishes[trade.LAST_DISH]._label)
+
+    def test_chicken_ticked_first_is_still_saved_last(self):
+        page, task = self.page(**{"料理清单": []})
+        for name in (trade.LAST_DISH, "冰镇甜点", "香草牛排"):
+            page.dishes[name].clicked.emit()
+        self.assertEqual(["冰镇甜点", "香草牛排", trade.LAST_DISH], task.config["料理清单"])
+
+    def test_five_star_and_extra_dishes_keep_the_click_order(self):
+        page, task = self.page(**{"5星料理": [], "额外料理": []})
+        page.five["闪闪铁板虾"].clicked.emit()
+        self.assertEqual("1", page.five["闪闪铁板虾"]._label)
+        page.extra["巧克力面包"].clicked.emit()
+        page.extra["土豆汤"].clicked.emit()
+        self.assertEqual(["巧克力面包", "土豆汤"], task.config["额外料理"])
+        self.assertEqual("1", page.extra["巧克力面包"]._label)
+        self.assertEqual("2", page.extra["土豆汤"]._label)
+
 
 class TradeLayoutTest(unittest.TestCase):
     @classmethod
