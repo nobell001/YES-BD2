@@ -1,6 +1,6 @@
 {
  "source": "https://browndust2-db.souseha.com",
- "fetched": "2026-11-22",
+ "fetched": "2026-12-03",
  "note": "names, skills and SP; portraits in costumes/; refresh with tools/fetch_souseha_characters.py",
  "characters": [
   {
@@ -399,7 +399,11 @@
       3,
       2
      ],
-     "burst_sp": []
+     "burst_sp": [
+      1,
+      1,
+      1
+     ]
     },
     {
      "id": "Gray_4",
@@ -693,8 +697,8 @@
      "skill_ja": "ブレイクバレット",
      "skill_ko": "브레이크 불릿",
      "sp": [
-      5,
-      4
+      4,
+      3
      ],
      "burst_sp": []
     },
@@ -962,7 +966,11 @@
       4,
       3
      ],
-     "burst_sp": []
+     "burst_sp": [
+      2,
+      1,
+      1
+     ]
     }
    ]
   },
@@ -1012,7 +1020,11 @@
       3,
       2
      ],
-     "burst_sp": []
+     "burst_sp": [
+      2,
+      1,
+      1
+     ]
     }
    ]
   },
@@ -1736,7 +1748,11 @@
       4,
       3
      ],
-     "burst_sp": []
+     "burst_sp": [
+      2,
+      1,
+      1
+     ]
     },
     {
      "id": "Ventana_2",
@@ -1876,7 +1892,11 @@
       1,
       0
      ],
-     "burst_sp": []
+     "burst_sp": [
+      1,
+      1,
+      1
+     ]
     },
     {
      "id": "Zenith_2",
@@ -2188,7 +2208,11 @@
       3,
       2
      ],
-     "burst_sp": []
+     "burst_sp": [
+      1,
+      1,
+      1
+     ]
     },
     {
      "id": "Refithea_3",
@@ -2559,6 +2583,29 @@
       1,
       1
      ]
+    },
+    {
+     "id": "SacredJustia_2",
+     "name_zh_tw": "純白聖誕",
+     "name_zh_cn": "纯白圣诞",
+     "name_en": "Pure Santa",
+     "name_ja": "ピュア・サンタ",
+     "name_ko": "퓨어 산타",
+     "skill_zh_tw": "聖誕老人的禮物",
+     "skill_zh_cn": "这是圣诞老人的礼物",
+     "skill_en": "Santa's Gift",
+     "skill_ja": "サンタからのプレゼントですよ",
+     "skill_ko": "산타의 선물이에요",
+     "sp": [
+      6,
+      5
+     ],
+     "burst_sp": [
+      1,
+      1,
+      1
+     ],
+     "added": "2026-12-03"
     }
    ]
   },
@@ -2626,8 +2673,8 @@
      "skill_ja": "ビースト・オーバードライブ",
      "skill_ko": "비스트 오버드라이브",
      "sp": [
-      5,
-      4
+      4,
+      3
      ],
      "burst_sp": []
     }
@@ -3721,6 +3768,30 @@
       1,
       1
      ]
+    },
+    {
+     "id": "Mamonir_3",
+     "name_zh_tw": "奇蹟聖誕",
+     "name_zh_cn": "奇迹圣诞",
+     "name_en": "Miracle Santa",
+     "name_ja": "ミラクル・サンタ",
+     "name_ko": "미라클 산타",
+     "skill_zh_tw": "聖誕節永遠不會結束",
+     "skill_zh_cn": "圣诞节还没结束",
+     "skill_en": "Christmas Isn't Over!",
+     "skill_ja": "クリスマスは終わらないよ",
+     "skill_ko": "크리스마스는 끝나지 않아",
+     "sp": [
+      6,
+      5,
+      4
+     ],
+     "burst_sp": [
+      2,
+      1,
+      1
+     ],
+     "added": "2026-12-03"
     }
    ]
   },
