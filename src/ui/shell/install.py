@@ -158,6 +158,8 @@ class Shell(QObject):
 
         clone_flow.run_pending_job_soon()
         clone_flow.watch_paused_startup(window)
+        # What the run in the 桌面分身 notifies shows here (player 2026-12-03).
+        clone_flow.watch_clone_notices(window)
         from src.ui.shell import sound_watch
 
         # 设置「跑的时候游戏静音」 (Leo 2026-10-09).

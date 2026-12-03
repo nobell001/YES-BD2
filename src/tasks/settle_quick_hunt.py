@@ -28,6 +28,7 @@ import re
 from dataclasses import dataclass
 
 import cv2
+import numpy as np
 
 from src.tasks import daily_settle
 from src.tasks.quick_hunt import (
@@ -64,6 +65,14 @@ assert DIFFICULTY_KEYS == QUICK_HUNT_DIFFICULTY_KEYS
 # Offsets from a row's title box top as OCR reads it (116 / 238 / 357 / 476
 # at the top of the page; ☰ at y 177 / 297 / 417 / 537).
 MENU_X, MENU_BELOW_TITLE = 692, 59
+# The ☰ icon itself: three bright lines ~16 px tall (289-305 on 哥布林遗迹).
+# Its centre is the row's anchor; the OCR title box top alone moved 11 px up
+# on a player's 1280x720 window (v0.5.0, 12-03: the 「+100%」 row's badge read
+# with the title), so the ☰ press landed above the icon twice.
+MENU_ICON_LEFT, MENU_ICON_RIGHT = 672, 712
+MENU_ICON_SEARCH = 30  # px above/below where the title says it is
+MENU_ICON_LINE_RATIO = 0.45
+MENU_ICON_CONTRAST = 45
 MAX_X, MAX_BELOW_TITLE = 1611, 60
 COUNT_LEFT, COUNT_WIDTH = 1040, 620  # 「0次」 at x≈1350, on the title's line
 COUNT_ABOVE_TITLE, COUNT_HEIGHT = 14, 54
@@ -111,6 +120,41 @@ def reference_frame(frame):
     if (width, height) == REFERENCE_SIZE:
         return frame
     return cv2.resize(frame, REFERENCE_SIZE, interpolation=cv2.INTER_AREA)
+
+
+def menu_icon_y(frame, title_y: float) -> float | None:
+    """Centre of the row's ☰ icon near ``title_y + MENU_BELOW_TITLE``."""
+    ref = reference_frame(frame)
+    gray = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY) if ref.ndim == 3 else ref
+    expected = title_y + MENU_BELOW_TITLE
+    top = max(0, round(expected - MENU_ICON_SEARCH))
+    bottom = min(gray.shape[0], round(expected + MENU_ICON_SEARCH))
+    band = gray[top:bottom, MENU_ICON_LEFT:MENU_ICON_RIGHT]
+    if band.size == 0:
+        return None
+    bright = band > float(np.median(band)) + MENU_ICON_CONTRAST
+    lines = []
+    start = None
+    for index, on in enumerate(list(bright.mean(axis=1) >= MENU_ICON_LINE_RATIO) + [False]):
+        if on and start is None:
+            start = index
+        elif not on and start is not None:
+            lines.append((start, index - 1))
+            start = None
+    if len(lines) < 3:
+        return None
+    return top + (lines[0][0] + lines[-1][1]) / 2
+
+
+def anchored_titles(frame, titles: dict[str, float]) -> dict[str, float]:
+    """``titles`` moved so each row's ☰ sits exactly MENU_BELOW_TITLE under it
+    (the ☰, MAX, count and 「+100%」 offsets all hang on the title)."""
+    anchored = dict(titles)
+    for label, title_y in titles.items():
+        icon = menu_icon_y(frame, title_y)
+        if icon is not None:
+            anchored[label] = icon - MENU_BELOW_TITLE
+    return anchored
 
 
 def difficulty_index(value: object) -> int:
@@ -254,7 +298,18 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             timeout=daily_settle.LIST_READ_SECONDS + 2.0,
             reference=True,
         )
-        return hunt_row_titles(boxes)
+        titles = hunt_row_titles(boxes)
+        try:
+            anchored = anchored_titles(self.capture_frame(), titles)
+        except Exception as exc:  # a read problem only keeps the OCR rows
+            self.log_info(f"快速狩猎：找☰图示出错（{exc}），用标题位置。")
+            return titles
+        moved = {
+            label: round(anchored[label] - y) for label, y in titles.items() if abs(anchored[label] - y) >= 3
+        }
+        if moved:
+            self.log_info(f"快速狩猎：照☰图示修正行位置 {moved}。")
+        return anchored
 
     def _settle_hunt_locked(self, titles: dict[str, float]) -> set[str]:
         return hunt_rows_locked(getattr(self, "_hunt_boxes", None) or [], titles)

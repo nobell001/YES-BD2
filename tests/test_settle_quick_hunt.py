@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
+import numpy as np
 
 from src.tasks import settle_quick_hunt as sqh
 from src.tasks.quick_hunt import (
@@ -133,6 +134,38 @@ class PageReadTest(unittest.TestCase):
         self.assertEqual(sqh.count_value("O次"), 0)
         self.assertEqual(sqh.count_value("1,200次"), 1200)
         self.assertIsNone(sqh.count_value("MAX"))
+
+
+class MenuIconAnchorTest(unittest.TestCase):
+    """v0.5.0 player 12-03 (1280x720 window, 桌面分身): 「按了哥布林遗迹的☰，
+    没看到设置窗口」 twice.  The press went to y 288, title box top 229 + 59;
+    the ☰ lines are 289-305 there (1 px under the press), the title box read
+    11 px high (the row's 「+100%」 badge above it).  The ☰ itself is the
+    anchor now."""
+
+    def test_icon_centre_of_every_row(self):
+        before = frame("settle_1203_cn_before")
+        for title_y, icon in ((116, 177), (238, 297), (357, 417), (476, 537)):
+            self.assertAlmostEqual(icon, sqh.menu_icon_y(before, title_y), delta=2)
+
+    def test_a_title_read_high_is_moved_onto_its_icon(self):
+        before = frame("settle_1203_cn_before")
+        titles = {"狩猎场": 116, "哥布林遗迹": 229, "史莱姆王国": 357, "圣石洞穴": 476}
+        anchored = sqh.anchored_titles(before, titles)
+        self.assertAlmostEqual(238, anchored["哥布林遗迹"], delta=2)
+        menu_y = anchored["哥布林遗迹"] + sqh.MENU_BELOW_TITLE
+        self.assertTrue(289 <= menu_y <= 305, menu_y)  # on the lines, not above them
+        # Same at the window size the player had, and at 4K-ish sizes.
+        for size in ((1280, 720), (2560, 1440)):
+            scaled = cv2.resize(before, size, interpolation=cv2.INTER_LINEAR)
+            self.assertAlmostEqual(238, sqh.anchored_titles(scaled, titles)["哥布林遗迹"], delta=2)
+
+    def test_no_icon_keeps_the_title(self):
+        # Under the REWARD overlay the icons are dimmed: nothing to anchor on.
+        after = frame("settle_1203_cn_after")
+        titles = {"哥布林遗迹": 229}
+        self.assertEqual(titles, sqh.anchored_titles(after, titles))
+        self.assertIsNone(sqh.menu_icon_y(np.zeros((720, 1280, 3), np.uint8), 238))
 
 
 class SettingsWindowTest(unittest.TestCase):

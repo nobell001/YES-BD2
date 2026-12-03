@@ -667,14 +667,36 @@ class MainStoryTask(_ClaimTaskBase):
         self.log_warning(f"{LABEL}：自动寻路卡住了，试过都不动，已暂停。按继续接着推。", notify=True)
         self.pause()
 
+    def _in_clone(self) -> bool:
+        """In the 桌面分身 nobody is at the game: every pause needs the player."""
+        try:
+            from src.utils import clone_desktop
+
+            return clone_desktop.in_clone()
+        except Exception:
+            return False
+
     def _pause_on_spend(self, word: str) -> None:
         """「進商店頁面 他只是暫停」: nothing is pressed; 继续 goes on."""
         self.info_set("状态", "商店或花费页面，已暂停")
-        self.log_info(f"{LABEL}：画面上有「{word}」，自动暂停。按继续接着推。")
+        if self._in_clone():
+            # Player 2026-12-03: paused in the clone with nothing said.
+            self.log_warning(
+                f"{LABEL}：画面上有「{word}」，自动暂停。请在桌面分身窗口里处理，再按继续接着推。", notify=True
+            )
+        else:
+            self.log_info(f"{LABEL}：画面上有「{word}」，自动暂停。按继续接着推。")
         self.pause()
 
     def _pause_on_home(self) -> None:
         """「偵測回主頁 就自動暫停」: nothing is pressed on 主页; 继续 goes on."""
         self.info_set("状态", "回到主页，已暂停")
-        self.log_info(f"{LABEL}：看到主页，自动暂停。按继续接着推。")
+        if self._in_clone():
+            # The clone's game always opens on 主页 (player 2026-12-03: it sat
+            # there unannounced); the player goes into the story there.
+            self.log_warning(
+                f"{LABEL}：看到主页，自动暂停。请在桌面分身窗口里进到剧情，再按继续接着推。", notify=True
+            )
+        else:
+            self.log_info(f"{LABEL}：看到主页，自动暂停。按继续接着推。")
         self.pause()

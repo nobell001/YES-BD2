@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import json
+import threading
 import time
 
 from ok import Logger
@@ -476,6 +477,7 @@ def run_pending_job_soon() -> None:
     QTimer.singleShot(1500, guarded("clone minimise", _get_out_of_the_way))
     QTimer.singleShot(5000, guarded("clone minimise", _get_out_of_the_way))
     # The tool outside shows this run and sends pause/stop (Leo, 2026-10-03 13:17).
+    _hook_notices()
     _publish_timer = QTimer()
     _publish_timer.timeout.connect(guarded("clone publish", _publish))
     _publish_timer.start(1000)
@@ -893,6 +895,56 @@ def _publish_live() -> None:
         _write_live_picture()
 
 
+# ------------------------------------------------------- notices from the clone
+#
+# A run's notification (「要你自己做」, 卡住了, 战斗输了…) is a Windows toast in
+# the session that shows it: in the clone that is the clone's own desktop,
+# which nobody looks at (player 2026-12-03 「桌面分身推剧情卡住了需要手操不会推送
+# 通知」).  The tool in the clone keeps its last few in the status it
+# publishes; the tool outside shows each new one once, as its own.
+
+NOTICE_KEEP_SECONDS = 300.0
+NOTICE_MAX = 5
+_notices: list[dict] = []
+_notices_lock = threading.Lock()
+_notices_hooked = {"on": False}
+
+
+def remember_notice(message, title=None, error=False, tray=False, *_rest) -> None:
+    """In the clone: a notification the run sent (ok's communicate.notification).
+
+    Only the tray ones: those are the ones a task sends with notify=True; the
+    small in-window notes (开始/暂停成功) stay in the clone."""
+    if not tray or not str(message or "").strip():
+        return
+    with _notices_lock:
+        now = time.time()
+        if _notices and now <= _notices[-1]["at"]:
+            now = _notices[-1]["at"] + 0.001  # each one its own time, the key outside
+        _notices.append(
+            {"at": now, "message": str(message), "title": str(title or ""), "error": bool(error)}
+        )
+        del _notices[:-NOTICE_MAX]
+
+
+def recent_notices(now: float | None = None) -> list[dict]:
+    now = time.time() if now is None else now
+    with _notices_lock:
+        return [dict(n) for n in _notices if now - n["at"] < NOTICE_KEEP_SECONDS]
+
+
+def _hook_notices() -> None:
+    if _notices_hooked["on"]:
+        return
+    try:
+        from ok.core.events import communicate
+
+        communicate.notification.connect(remember_notice)
+        _notices_hooked["on"] = True
+    except Exception as exc:
+        logger.warning(f"clone: notices not hooked ({exc})")
+
+
 def run_status() -> dict:
     from src.tasks import run_report
     from src.tasks.BaseBD2Task import task_info_snapshot
@@ -945,6 +997,7 @@ def run_status() -> dict:
         "started": getattr(current, "start_time", 0) or None,
         "stage": stage,
         "log": str(info.get("Log") or "").strip(),
+        "notices": recent_notices(),
     }
 
 
@@ -1077,6 +1130,56 @@ def active_run() -> tuple[dict | None, object]:
         if remote is not None:
             return remote.status.get("report"), remote
     return report, task
+
+
+_notice_watch: dict = {"timer": None, "since": None}
+NOTICE_CHECK_MS = 1000
+
+
+def new_notices(status: dict | None, since: float) -> list[dict]:
+    """The clone's notices after ``since``, oldest first."""
+    found = []
+    for notice in (status or {}).get("notices") or []:
+        try:
+            at = float(notice.get("at", 0))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if at > since and str(notice.get("message") or "").strip():
+            found.append(notice)
+    return sorted(found, key=lambda notice: float(notice["at"]))
+
+
+def relay_notices(window) -> int:
+    """Outside: show the clone's new notices here (toast + note), each once.
+
+    Notices from before this tool started watching are not shown again."""
+    if clone_desktop.in_clone():
+        return 0
+    since = _notice_watch["since"]
+    if since is None:
+        since = _notice_watch["since"] = time.time()
+    shown = 0
+    for notice in new_notices(clone_desktop.read_status(FRESH_SECONDS), since):
+        _notice_watch["since"] = max(_notice_watch["since"], float(notice["at"]))
+        text = str(notice["message"])
+        logger.info(f"clone: notice from the 桌面分身 shown here: {text}")
+        if window is not None:
+            window.show_notification(
+                text, notice.get("title") or t("桌面分身"), error=bool(notice.get("error")), tray=True
+            )
+        shown += 1
+    return shown
+
+
+def watch_clone_notices(window) -> None:
+    """Outside: every second, show what the run in the clone notified."""
+    if clone_desktop.in_clone() or _notice_watch["timer"] is not None:
+        return
+    _notice_watch["since"] = time.time()
+    timer = QTimer(window)
+    timer.timeout.connect(guarded("clone notices", lambda: relay_notices(window)))
+    timer.start(NOTICE_CHECK_MS)
+    _notice_watch["timer"] = timer
 
 
 def remote_control(command: str) -> None:
