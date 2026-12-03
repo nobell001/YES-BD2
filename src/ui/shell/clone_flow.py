@@ -27,7 +27,7 @@ from PySide6.QtCore import QObject, QTimer
 from src.ui.shell import data
 from src.ui.shell.safe import guarded
 from src.ui.shell.widgets import shell_buttons, t, tf
-from src.utils import clone_desktop
+from src.utils import clone_desktop, player_call
 
 logger = Logger.get_logger(__name__)
 
@@ -994,6 +994,9 @@ def run_status() -> dict:
         "report": report,
         "task": str(getattr(current, "name", "") or ""),
         "paused": bool(getattr(current, "paused", False)),
+        # 推剧情 waits for the player without a pause (their step, a lost
+        # battle): the tool outside keeps its 「需要你」 card up meanwhile.
+        "waiting": bool(getattr(current, "waiting_for_player", False)),
         "started": getattr(current, "start_time", 0) or None,
         "stage": stage,
         "log": str(info.get("Log") or "").strip(),
@@ -1163,10 +1166,15 @@ def relay_notices(window) -> int:
         _notice_watch["since"] = max(_notice_watch["since"], float(notice["at"]))
         text = str(notice["message"])
         logger.info(f"clone: notice from the 桌面分身 shown here: {text}")
+        call = player_call.is_call(notice.get("title"))
         if window is not None:
-            window.show_notification(
-                text, notice.get("title") or t("桌面分身"), error=bool(notice.get("error")), tray=True
-            )
+            title = f"{t('桌面分身')} · {t(player_call.CALL_TITLE)}" if call else notice.get("title") or t("桌面分身")
+            window.show_notification(text, title, error=bool(notice.get("error")), tray=True)
+        if call:
+            # The run in the clone waits for the player: sound + card here.
+            from src.ui.shell import player_call_card
+
+            player_call_card.call_from_clone(text)
         shown += 1
     return shown
 

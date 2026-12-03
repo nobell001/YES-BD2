@@ -4509,3 +4509,39 @@ msgstr "Guild Check-in"
 
 msgid "进入公会领取每日签到奖励。"
 msgstr "Enter the guild and claim the daily check-in reward."
+
+msgid "需要你操作"
+msgstr "Your turn"
+
+msgid "提示音"
+msgstr "Alert sound"
+
+msgid "要你出手时响一声"
+msgstr "Plays when it needs you"
+
+msgid "试听"
+msgstr "Preview"
+
+msgid "跳出提醒卡片"
+msgstr "Show a reminder card"
+
+msgid "右下角跳出，做完会自己收起"
+msgstr "Pops up bottom right, closes by itself when done"
+
+msgid "已关闭，只剩通知和提示音"
+msgstr "Off: only the notification and the sound"
+
+msgid "需要你时"
+msgstr "When it needs you"
+
+msgid "不再跳出"
+msgstr "Don't show again"
+
+msgid "推剧情页「需要你时」可以再打开"
+msgstr "Turn it back on under When it needs you on the Story page"
+
+msgid "多久没进展就叫你"
+msgstr "Call me after no progress for"
+
+msgid "战斗固定 3 分钟"
+msgstr "Battles: always 3 minutes"

@@ -29,6 +29,12 @@ not a 主页 task: it neither goes home first nor goes home when it ends.
 - Leo 2026-11-07: a battle still on TURN 1 sixty seconds after it was first
   seen gets the game's auto battle pressed, once (a second way only if that
   press did nothing).  Otherwise battles stay the player's.
+- Player 2026-12-03 「很久屏幕未变化时需求玩家介入提醒…提示音…弹窗提醒」: every
+  wait for the player is a call (src/utils/player_call.py: toast + sound +
+  card, also out of the 桌面分身), and a story that has not moved on for
+  STALL_CALL (a battle BATTLE_STALL_CALL) calls the player too, whatever the
+  picture does (fireflies and snow never stand still).  The state goes on
+  looking and pressing meanwhile; once the story moves the card closes.
 
 Every press has a second way when the game ignores it (another key, then
 the mouse on the button the screen showed); a screen that stays the same
@@ -49,6 +55,7 @@ from src.tasks.BaseBD2Task import KEY_TAP_SECONDS, _set_foreground_attached
 from src.tasks.main_story import borrow, screen
 from src.tasks.main_story.screen import Kind
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
+from src.utils import player_call
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.wait_limits import HeldFor, is_loading_dark
 
@@ -97,6 +104,14 @@ WALK_STUCK = 8.0  # standing this long under 「自動移動中」: the next rem
 WALK_GONE = 4.0  # the banner away this long: a new walk (E brings it back in 1 s)
 WALK_RUNGS = 4
 STILL_PAUSE = 180.0  # the same picture this long, nothing it knows: pause and tell
+# No progress this long (another known screen, another quest, a new dialog
+# line) calls the player, the picture moving or not; a battle gets longer.
+STALL_CALL = 60.0  # Leo 2026-12-03 「改成1分鐘 3分鐘」; the player sets 30–120 s (player_call)
+BATTLE_STALL_CALL = 180.0
+LOOK_BREAK = 30.0  # looks this far apart: a pause came between, start over
+# Screens that come and go while nothing moves on: our own Esc's menu, a
+# black moment, an unknown picture.
+NOISE_KINDS = {Kind.OTHER, Kind.EXIT_MENU, Kind.LOADING}
 
 # What each screen gets, press after press while it stays the same:
 # ("key", code) / ("f2",) / ("e",) / ("click",) = the point the screen read gave.
@@ -163,6 +178,59 @@ class ArrivedWatch:
         self.plain += 1 if quest else 0
         self.seen = False
         return self.count >= ARRIVED_E or self.plain >= PLAIN_E
+
+
+class ProgressWatch:
+    """How long the story has not moved on (player 2026-12-03).
+
+    Progress is another known screen, another quest line (read the same twice:
+    one odd read is no new quest) or a new dialog line.  The picture alone is
+    not: fireflies or snow keep it moving on a stuck screen.  ``look`` answers
+    True once per stall, when the player is to be called; ``stalled`` stays
+    until the story moves again."""
+
+    def __init__(self):
+        self.kind: Kind | None = None
+        self.quest = ""
+        self.candidate = ""
+        self.since: float | None = None
+        self.looked_at: float | None = None
+        self.stalled = False
+
+    def look(self, now: float, kind: Kind, quest: str = "", new_line: bool = False, waiting: bool = False) -> bool:
+        gap = self.looked_at is not None and now - self.looked_at >= LOOK_BREAK
+        self.looked_at = now
+        moved = kind not in NOISE_KINDS and kind != self.kind
+        if moved:
+            self.kind = kind
+        if quest and (not self.quest or new_quest(quest, self.quest)):
+            if not self.quest or quest == self.candidate:
+                self.quest, self.candidate = quest, ""
+                moved = True
+            else:
+                self.candidate = quest
+        if self.since is None or moved or new_line or waiting or gap:
+            self.since = now
+            self.stalled = False
+            return False
+        if self.stalled:
+            return False
+        waited = now - self.since
+        if waited < player_call.STALL_MIN:
+            return False
+        limit = BATTLE_STALL_CALL if kind == Kind.BATTLE else float(player_call.stall_seconds())
+        if waited >= limit:
+            self.stalled = True
+            return True
+        return False
+
+    def waited(self, now: float) -> str:
+        """「30 秒」「1 分 30 秒」「3 分钟」: how long it has not moved on."""
+        seconds = int(round(now - (now if self.since is None else self.since)))
+        minutes, rest = divmod(seconds, 60)
+        if not minutes:
+            return f"{rest} 秒"
+        return f"{minutes} 分 {rest} 秒" if rest else f"{minutes} 分钟"
 
 
 def player_step_over(kind: Kind, quest: str, at_start: str, last_new: str = "") -> bool:
@@ -414,6 +482,7 @@ class MainStoryTask(_ClaimTaskBase):
         presses = 0  # on this kind of screen; a moving picture does not reset it
         esc_at: float | None = None  # the last-remedy Esc on this screen
         loading_at = -BATTLE_HOLD
+        progress = ProgressWatch()
         try:
             while True:
                 frame = self.capture_frame()
@@ -436,11 +505,13 @@ class MainStoryTask(_ClaimTaskBase):
                     step = 0
                     esc_at = None
                 last_small = small
+                new_line = False
                 if reading.kind == Kind.DIALOG:
                     line = screen.dialog_line(small, reading.point)
                     if screen.moved(last_line, line, 1.0):
                         last_change = now  # a new line, though the picture stands still
                         step = 0
+                        new_line = True
                     last_line = line
                 else:
                     last_line = None
@@ -467,8 +538,11 @@ class MainStoryTask(_ClaimTaskBase):
                 arrived_watch.look(kind, screen.arrived(boxes))
                 if kind == Kind.MANUAL and player_step is None:
                     player_step = screen.quest_text(boxes)
-                    self.log_warning(f"{LABEL}：游戏说这一步无法自动进行，要你自己做。做完会自动接着推。", notify=True)
-                self.waiting_for_player = player_step is not None or lost
+                    self._call_player(f"{LABEL}：游戏说这一步无法自动进行，要你自己做。做完会自动接着推。")
+                waiting = player_step is not None or lost
+                if progress.look(now, kind, screen.quest_text(boxes), new_line, waiting):
+                    self._call_stalled(kind, progress.waited(now))
+                self.waiting_for_player = waiting or progress.stalled
                 if player_step is not None:
                     quest = screen.quest_text(boxes)
                     player_step = player_step or quest
@@ -505,7 +579,7 @@ class MainStoryTask(_ClaimTaskBase):
                     # 重新挑战 may ask first: an unknown screen is theirs too.
                     if not lost:
                         lost = True
-                        self.log_warning(f"{LABEL}：战斗输了，等你重新挑战，打赢会自动接着推。", notify=True)
+                        self._call_player(f"{LABEL}：战斗输了，等你重新挑战，打赢会自动接着推。")
                     self.waiting_for_player = True
                     self.info_set("状态", "战斗失败")
                     last_change = battle_at = now
@@ -580,7 +654,7 @@ class MainStoryTask(_ClaimTaskBase):
                     # (第5章 「找来东西塞住凹槽」).  Esc on the field only opens 结束游戏.
                     player_step = screen.quest_text(boxes) or arrived_watch.quest
                     arrived_watch = ArrivedWatch()
-                    self.log_warning(f"{LABEL}：「{player_step}」E 走不下去了，要你自己做。做完会自动接着推。", notify=True)
+                    self._call_player(f"{LABEL}：「{player_step}」E 走不下去了，要你自己做。做完会自动接着推。")
                     continue
                 if step >= len(ladder) or (kind != Kind.DIALOG and presses >= MANY_PRESSES):
                     if esc_at is None:
@@ -597,7 +671,7 @@ class MainStoryTask(_ClaimTaskBase):
                 if ladder[step][0] == "e" and arrived_watch.pressed(screen.quest_text(boxes)):
                     player_step = arrived_watch.quest
                     arrived_watch = ArrivedWatch()
-                    self.log_warning(f"{LABEL}：「{player_step}」E 走不下去了，要你自己做。做完会自动接着推。", notify=True)
+                    self._call_player(f"{LABEL}：「{player_step}」E 走不下去了，要你自己做。做完会自动接着推。")
                     continue
                 pressed = self._press_step(ladder[step], reading, frame.shape[:2])  # 不用确认：下一次看画面就是确认，没变按下一招
                 step += 1
@@ -641,7 +715,7 @@ class MainStoryTask(_ClaimTaskBase):
     def _pause_stuck(self, kind: Kind) -> None:
         """Everything tried, Esc last: pause and say where."""
         self.info_set("状态", f"卡住了，停在：{kind.value}")
-        self.log_warning(f"{LABEL}：卡住了，停在：{kind.value}。已暂停，按继续接着推。", notify=True)
+        self._call_player(f"{LABEL}：卡住了，停在：{kind.value}。已暂停，按继续接着推。")
         self.pause()
 
     def _walk_remedy(self, rung: int, reading: screen.Reading, small, boxes) -> None:
@@ -664,8 +738,20 @@ class MainStoryTask(_ClaimTaskBase):
 
     def _pause_walk_stuck(self) -> None:
         self.info_set("状态", "自动寻路卡住了")
-        self.log_warning(f"{LABEL}：自动寻路卡住了，试过都不动，已暂停。按继续接着推。", notify=True)
+        self._call_player(f"{LABEL}：自动寻路卡住了，试过都不动，已暂停。按继续接着推。")
         self.pause()
+
+    def _call_player(self, message: str) -> None:
+        """The state waits for the player: toast, sound and card (player_call)."""
+        player_call.call(self, message)
+
+    def _call_stalled(self, kind: Kind, waited: str) -> None:
+        """Nothing moved on for long: call, press on (a change goes on by itself)."""
+        self.info_set("状态", f"{waited}没有进展，等你看看")
+        where = "请到桌面分身窗口里看看" if self._in_clone() else "请看一下游戏"
+        self._call_player(
+            f"{LABEL}：画面停在「{kind.value}」{waited}没有进展，{where}。有变化会自动接着推。"
+        )
 
     def _in_clone(self) -> bool:
         """In the 桌面分身 nobody is at the game: every pause needs the player."""
@@ -681,9 +767,7 @@ class MainStoryTask(_ClaimTaskBase):
         self.info_set("状态", "商店或花费页面，已暂停")
         if self._in_clone():
             # Player 2026-12-03: paused in the clone with nothing said.
-            self.log_warning(
-                f"{LABEL}：画面上有「{word}」，自动暂停。请在桌面分身窗口里处理，再按继续接着推。", notify=True
-            )
+            self._call_player(f"{LABEL}：画面上有「{word}」，自动暂停。请在桌面分身窗口里处理，再按继续接着推。")
         else:
             self.log_info(f"{LABEL}：画面上有「{word}」，自动暂停。按继续接着推。")
         self.pause()
@@ -694,9 +778,7 @@ class MainStoryTask(_ClaimTaskBase):
         if self._in_clone():
             # The clone's game always opens on 主页 (player 2026-12-03: it sat
             # there unannounced); the player goes into the story there.
-            self.log_warning(
-                f"{LABEL}：看到主页，自动暂停。请在桌面分身窗口里进到剧情，再按继续接着推。", notify=True
-            )
+            self._call_player(f"{LABEL}：看到主页，自动暂停。请在桌面分身窗口里进到剧情，再按继续接着推。")
         else:
             self.log_info(f"{LABEL}：看到主页，自动暂停。按继续接着推。")
         self.pause()

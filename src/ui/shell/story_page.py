@@ -11,6 +11,9 @@ up), four 要知道 cards.
 Leo 2026-11-17 「桌面分身也要可以跑劇情」: 「在桌面分身跑」 under the switch, the
 same start as 首页's (that one only ran 一键日常); a run in the clone shows
 here and 停止 here stops it.
+Leo 2026-12-03 「提示音要在推劇情設定頁讓用戶試聽 調音量」「卡片一樣要可以隱藏 然後
+設定裡可以開回來」: 「需要你时」 holds the call's volume with 试听 and the
+「需要你」 card's switch (src/utils/player_call.py).
 """
 
 from __future__ import annotations
@@ -23,8 +26,8 @@ from src.ui.shell import actions, clone_flow, data, hotkeys, icons, theme
 from src.ui.shell.floating import Floating, Panel
 from src.ui.shell.page import Page, pill, set_pill
 from src.ui.shell.run_confirm import HeroIcon
-from src.ui.shell.widgets import Button, Card, Text, Toggle, hbox, t, tf, vbox
-from src.utils import game_status_bar
+from src.ui.shell.widgets import Button, Card, Slider, Text, Toggle, hbox, t, tf, vbox
+from src.utils import game_status_bar, player_call
 
 TASK = "MainStoryTask"
 DIFFICULTIES = ("普通", "困难", "超困难")
@@ -181,6 +184,125 @@ class BarCard(OutlinedCard):
         )
 
 
+class StallCard(OutlinedCard):
+    """Leo 2026-12-03 「1分鐘開放讓用戶設定30秒到2分鐘」: how long without
+    progress before 推剧情 calls (a battle stays at 3 minutes)."""
+
+    def __init__(self):
+        super().__init__()
+        row = hbox(self, (16, 14, 16, 14), 12)
+        row.addWidget(Tile("clock", 30), 0, Qt.AlignVCenter)
+        texts = vbox(None, (0, 0, 0, 0), 2)
+        texts.addWidget(Text("多久没进展就叫你", "h3"))
+        texts.addWidget(Text("战斗固定 3 分钟", "card_desc", wrap=True))
+        row.addLayout(texts, 1)
+        self.slider = Slider(self)
+        self.slider.setRange(player_call.STALL_MIN, player_call.STALL_MAX)
+        self.slider.setSingleStep(10)
+        self.slider.setSuffix("秒")
+        self.slider.setValue(player_call.stall_seconds())
+        self.slider.valueChanged.connect(lambda value: player_call.set_stall_seconds(int(value)))
+        self.slider.setMinimumWidth(280)
+        row.addWidget(self.slider, 0, Qt.AlignVCenter)
+
+    def refresh(self) -> None:
+        if self.slider.value() != player_call.stall_seconds():
+            self.slider.blockSignals(True)
+            self.slider.setValue(player_call.stall_seconds())
+            self.slider.blockSignals(False)
+
+
+class CallSoundCard(OutlinedCard):
+    """「讓用戶試聽 調音量」「要不要聲音」: the sound a call plays."""
+
+    def __init__(self):
+        super().__init__()
+        row = hbox(self, (16, 14, 16, 14), 12)
+        self.tile = Tile("volume-2", 30)
+        row.addWidget(self.tile, 0, Qt.AlignVCenter)
+        texts = vbox(None, (0, 0, 0, 0), 6)
+        texts.addWidget(Text("提示音", "h3"))
+        texts.addWidget(Text("要你出手时响一声", "card_desc", wrap=True))
+        level = hbox(None, (0, 0, 0, 0), 8)
+        self.slider = Slider(self)
+        self.slider.setRange(0, 100)
+        self.slider.setSingleStep(5)
+        self.slider.setSuffix("%")
+        self.slider.setValue(player_call.volume())
+        self.slider.valueChanged.connect(self._set)
+        level.addWidget(self.slider, 1)
+        self.listen = Button("试听", "secondary", "play", on_click=self.preview)
+        level.addWidget(self.listen)
+        texts.addLayout(level)
+        row.addLayout(texts, 1)
+        self.toggle = Toggle(player_call.sound_on())
+        self.toggle.toggled.connect(self._toggled)
+        row.addWidget(self.toggle, 0, Qt.AlignVCenter)
+        self._show()
+
+    def _set(self, value) -> None:
+        player_call.set_volume(int(value))
+        self._show()
+
+    def _toggled(self, on: bool) -> None:
+        player_call.set_sound_on(on)
+        self._show()
+
+    def preview(self) -> None:
+        player_call.play_sound(int(self.slider.value()))
+
+    def _show(self) -> None:
+        on = player_call.sound_on()
+        loud = on and int(self.slider.value()) > 0
+        self.tile.set_icon("volume-2" if loud else "volume-x")
+        self.slider.setEnabled(on)
+        self.listen.setEnabled(loud)
+
+    def refresh(self) -> None:
+        self.toggle.set_checked_quietly(player_call.sound_on())
+        if self.slider.value() != player_call.volume():
+            self.slider.blockSignals(True)
+            self.slider.setValue(player_call.volume())
+            self.slider.blockSignals(False)
+        self._show()
+
+
+class CallCardCard(OutlinedCard):
+    """「卡片一樣要可以隱藏 然後設定裡可以開回來」: the card's 「不再跳出」 turns it
+    off; here it comes back."""
+
+    def __init__(self):
+        super().__init__()
+        row = hbox(self, (16, 14, 16, 14), 12)
+        self.tile = Tile("bell", 30)
+        row.addWidget(self.tile, 0, Qt.AlignVCenter)
+        texts = vbox(None, (0, 0, 0, 0), 2)
+        texts.addStretch(1)  # beside the taller sound card: kept together in the middle
+        texts.addWidget(Text("跳出提醒卡片", "h3"))
+        self.line = Text("", "card_desc", wrap=True)
+        texts.addWidget(self.line)
+        texts.addStretch(1)
+        row.addLayout(texts, 1)
+        self.toggle = Toggle(player_call.card_on())
+        self.toggle.toggled.connect(self._toggled)
+        row.addWidget(self.toggle, 0, Qt.AlignVCenter)
+        self.refresh()
+
+    def _toggled(self, on: bool) -> None:
+        player_call.set_card_on(on)
+        self.refresh()
+
+    def refresh(self) -> None:
+        on = player_call.card_on()
+        self.toggle.set_checked_quietly(on)
+        self.tile.set_icon("bell" if on else "eye-off")
+        self.line.set_text(
+            t("右下角跳出，做完会自己收起")
+            if on
+            else t("已关闭，只剩通知和提示音")
+        )
+
+
 def _grid(cards, columns: int) -> QWidget:
     host = QWidget()
     grid = QGridLayout(host)
@@ -287,6 +409,13 @@ class StoryPage(Page):
         self.body.addWidget(_section("小条"))
         self.bar_card = BarCard()
         self.body.addWidget(self.bar_card)
+
+        self.body.addWidget(_section("需要你时"))
+        self.stall_card = StallCard()
+        self.body.addWidget(self.stall_card)
+        self.sound_card = CallSoundCard()
+        self.call_card = CallCardCard()
+        self.body.addWidget(_grid([self.sound_card, self.call_card], 2))
         self.body.addStretch(1)
 
     def _starts(self):
@@ -389,6 +518,9 @@ class StoryPage(Page):
         self._set_switch(on)
         self.resume.setVisible(paused)
         self.bar_card.refresh()
+        self.stall_card.refresh()
+        self.sound_card.refresh()
+        self.call_card.refresh()
         lit = lit_card(status) if on and not paused else None
         for index, card in enumerate(self.features):
             card.set_on(index == lit)

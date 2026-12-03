@@ -102,7 +102,11 @@ REWARD_WAIT_SECONDS = 60.0
 # Anything that asks for money closes with 取消 (Leo 12-03 「可以」 to
 # 「有付費貨幣就取消」); the button itself never showed one.
 PAID_WORDS = ("钻石", "购买", "付费", "花费")
+# 取消 is pressed where it is read: a window's height (and so its buttons)
+# follows what it holds (the 快速狩猎 ☰ windows: 取消 at y 821 or 616).
+# The point is the tall window's, used only when 取消 is not read.
 PAID_CANCEL_POINT = (848, 821)
+CANCEL_WORDS = ("取消",)
 # Key of _settle_rows' result for the 一键进行 pressed first.
 # 跑完的结算 page: 「一键进行领到的」 pictures.
 SETTLE_PICTURE_KIND = "settle"
@@ -324,7 +328,7 @@ class DailySettleMixin(ClaimPageMixin):
             if paid:
                 self.log_info(f"{label}：出现要花钱的画面（{text}），按取消。")
                 self._note_why("一键进行后出现要花钱的画面，已取消")
-                self._click_reference(*PAID_CANCEL_POINT, after_sleep=1.0)  # 不用确认：取消后回到每日结算由下面的标题检查
+                self._settle_press_cancel()  # 不用确认：取消后回到每日结算由下面的标题检查
                 return False
             if reward:
                 break
@@ -390,6 +394,14 @@ class DailySettleMixin(ClaimPageMixin):
             run_report.save_picture(frame, SETTLE_PICTURE_KIND)
             before = row
         self.log_info(f"{label}：奖励列存满{REWARD_MAX_PAGES}张，不再往右拉。")
+
+    def _settle_press_cancel(self) -> None:
+        boxes = self._reference_boxes(self.capture_frame(), REWARD_ROI, "取消按钮")
+        box = self._box_with(boxes, CANCEL_WORDS)
+        if box is not None:
+            self._click_reference_box(box, after_sleep=1.0)  # 不用确认：调用处回到每日结算由标题检查
+        else:
+            self._click_reference(*PAID_CANCEL_POINT, after_sleep=1.0)  # 不用确认：同上
 
     def _settle_reward_seen(self) -> tuple[bool, bool, str]:
         boxes = self._reference_boxes(self.capture_frame(), REWARD_ROI, "一键进行结果")

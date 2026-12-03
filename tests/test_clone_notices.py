@@ -14,6 +14,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.ui.shell import clone_flow  # noqa: E402
+from src.utils import player_call  # noqa: E402
 
 
 def _clear():
@@ -126,6 +127,7 @@ class StoryPauseInCloneTest(unittest.TestCase):
         task.info_set = mock.Mock()
         task.log_info = mock.Mock()
         task.log_warning = mock.Mock()
+        task.notification = mock.Mock()
         task.pause = mock.Mock()
         task._in_clone = mock.Mock(return_value=in_clone)
         return task
@@ -135,14 +137,16 @@ class StoryPauseInCloneTest(unittest.TestCase):
         task._pause_on_home()
         task.pause.assert_called_once()
         task.log_warning.assert_called_once()
-        self.assertTrue(task.log_warning.call_args.kwargs.get("notify"))
-        self.assertIn("桌面分身", task.log_warning.call_args.args[0])
+        # A call now (player 2026-12-03): the toast carries the call title.
+        self.assertEqual(task.notification.call_args.kwargs.get("title"), player_call.CALL_TITLE)
+        self.assertTrue(task.notification.call_args.kwargs.get("tray"))
+        self.assertIn("桌面分身", task.notification.call_args.args[0])
 
     def test_spend_pause_in_the_clone_notifies(self):
         task = self._task(True)
         task._pause_on_spend("购买")
         task.pause.assert_called_once()
-        self.assertTrue(task.log_warning.call_args.kwargs.get("notify"))
+        self.assertEqual(task.notification.call_args.kwargs.get("title"), player_call.CALL_TITLE)
 
     def test_on_the_desktop_the_pauses_stay_quiet(self):
         for pause in ("_pause_on_home", "_pause_on_spend"):
@@ -150,6 +154,7 @@ class StoryPauseInCloneTest(unittest.TestCase):
             getattr(task, pause)(*(("购买",) if pause == "_pause_on_spend" else ()))
             task.pause.assert_called_once()
             task.log_warning.assert_not_called()
+            task.notification.assert_not_called()
             self.assertFalse(task.log_info.call_args.kwargs.get("notify", False))
 
 

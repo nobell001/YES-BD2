@@ -341,3 +341,155 @@ class OldRouteNotWalkedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# A player's 1080p 简中 summary, v0.5.0 12-03 (桌面分身): 一键日常 stopped at
+# 「按了哥布林遗迹的☰，没看到设置窗口」 with the 哥布林遗迹 window open in its
+# last frame.  That window holds only 难度, so it is short (edges y 409-670)
+# where the 狩猎场 / 圣石洞穴 ones are tall (204-875); the title was looked
+# for at y 238-302 only.  OCR: the app's onnx OCR in the cloud on that frame.
+GOBLIN_WINDOW_CN = [
+    ("MIN", 1070, 288, 34, 16),
+    ("-10", 1244, 286, 36, 24),
+    ("哥布林遗迹 设置", 854, 454, 208, 34),
+    ("难度", 600, 518, 52, 28),
+    ("++100%", 680, 522, 86, 24),
+    ("中游", 848, 516, 52, 32),
+    ("困难", 1028, 516, 52, 32),
+    ("极难", 1210, 516, 50, 32),
+    ("取消", 818, 596, 58, 40),
+    ("确认", 1044, 598, 54, 32),
+]
+HUNT_WINDOW_CN = [
+    ("狩猎场设置", 882, 252, 154, 32),
+    ("中游", 848, 314, 50, 28),
+    ("困难", 1034, 316, 42, 22),
+    ("极难", 1210, 312, 48, 30),
+    ("6.封印指定室", 640, 404, 120, 32),
+]
+PAGE_ONLY_CN = [
+    ("MIN", 1068, 286, 36, 22),
+    ("-10", 1250, 290, 26, 16),
+    ("MIN", 1068, 406, 36, 22),
+]
+
+
+def inside(boxes, roi):
+    x0, y0, w, h = roi
+    return [b for b in boxes if x0 <= b.x and b.x + b.width <= x0 + w and y0 <= b.y and b.y + b.height <= y0 + h]
+
+
+class WindowHeightTest(unittest.TestCase):
+    def test_edges_of_both_window_heights(self):
+        for name, edges in (
+            ("settle_1203_cn_menu_hunt", (204, 875)),
+            ("settle_1203_cn_menu_crystal_end", (204, 875)),
+            ("settle_1203_cn_menu_goblin_player", (409, 670)),
+        ):
+            top, bottom = sqh.window_edges(frame(name))
+            self.assertAlmostEqual(edges[0], top, delta=3, msg=name)
+            self.assertAlmostEqual(edges[1], bottom, delta=3, msg=name)
+
+    def test_no_window_on_the_bare_page_or_reward(self):
+        self.assertIsNone(sqh.window_edges(frame("settle_1203_cn_before")))
+        self.assertIsNone(sqh.window_edges(frame("settle_1203_cn_after")))
+        self.assertIsNone(sqh.window_edges(np.zeros((720, 1280, 3), np.uint8)))
+
+    def test_short_window_title_tabs_and_buttons(self):
+        image = frame("settle_1203_cn_menu_goblin_player")
+        title = sqh.settings_title(inside(read(GOBLIN_WINDOW_CN), sqh.SETTINGS_TITLE_ROI), sqh.GOBLIN.titles)
+        self.assertIsNotNone(title)
+        window = sqh.settings_window(image, sqh.box_centre_y(title))
+        self.assertAlmostEqual(533, window.tab_y, delta=6)  # tabs drawn 512-555
+        self.assertAlmostEqual(616, window.button_y, delta=6)  # 取消/确认 596-638
+        self.assertEqual(2, sqh.lit_tab(image, window))  # 极难
+        # Where the tall window's tabs would be, nothing is lit.
+        self.assertIsNone(sqh.lit_tab(image))
+
+    def test_tall_window_keeps_its_old_points(self):
+        image = frame("settle_1203_cn_menu_hunt")
+        title = sqh.settings_title(read(HUNT_WINDOW_CN), sqh.HUNTING_GROUND.titles)
+        window = sqh.settings_window(image, sqh.box_centre_y(title))
+        self.assertEqual((1071, 821), window.confirm_point)
+        self.assertEqual((848, 821), window.cancel_point)
+        self.assertEqual(328, window.tab_y)
+        self.assertEqual(0, sqh.lit_tab(image, window))
+
+    def test_title_only_when_the_edges_are_not_seen(self):
+        # Centred on y 540: the title alone places the short window too.
+        window = sqh.settings_window(np.zeros((720, 1280, 3), np.uint8), 471)
+        self.assertAlmostEqual(533, window.tab_y, delta=8)
+        self.assertAlmostEqual(616, window.button_y, delta=8)
+
+    def test_title_on_both_clients_and_not_on_the_page(self):
+        for traditional in (False, True):
+            boxes = read(GOBLIN_WINDOW_CN, traditional)
+            self.assertIsNotNone(sqh.settings_title(boxes, sqh.GOBLIN.titles))
+            self.assertIsNone(sqh.settings_title(boxes, sqh.SLIME.titles))
+        # 「哥布林遗迹」 and 「设置」 read as two boxes on one line.
+        split = read([("哥布林遗迹", 854, 454, 140, 34), ("设置", 1010, 456, 52, 32)])
+        self.assertIsNotNone(sqh.settings_title(split, sqh.GOBLIN.titles))
+        self.assertIsNone(sqh.settings_title(read(PAGE_ONLY_CN)))
+        # Any hunt's window by default; a bare 「设置」 (battle pause menu) is not one.
+        self.assertIsNotNone(sqh.settings_title(read(GOBLIN_WINDOW_CN)))
+        self.assertIsNone(sqh.settings_title(read([("设置", 930, 300, 60, 30)])))
+
+
+class WindowFlow(sqh.SettleQuickHuntMixin):
+    """☰ → the window frame; 确认 closes it only when pressed on the button."""
+
+    def __init__(self, window_frame, window_boxes, confirm_rows):
+        self.config = {}
+        self._page = frame("settle_1203_cn_before")
+        self._window = window_frame
+        self._window_boxes = read(window_boxes)
+        self._confirm_rows = confirm_rows
+        self.open = False
+        self.clicks = []
+        self.notes = []
+
+    def capture_frame(self):
+        return self._window if self.open else self._page
+
+    def _reference_boxes(self, _frame, roi, _name):
+        return inside(self._window_boxes if self.open else read(PAGE_ONLY_CN), roi)
+
+    def _click_reference(self, x, y, after_sleep=0.0):
+        self.clicks.append((x, y))
+        if not self.open and abs(x - sqh.MENU_X) < 30:
+            self.open = True
+        elif self.open and abs(x - 1071) < 40 and self._confirm_rows[0] <= y <= self._confirm_rows[1]:
+            self.open = False
+
+    def press_and_confirm(self, _label, press, confirmed, still_before=None, timeout=0.0, **_kw):
+        press()
+        if confirmed():
+            return True
+        if still_before is not None and still_before():
+            press()
+            return bool(confirmed())
+        return False
+
+    def sleep(self, _seconds):
+        pass
+
+    def _status_set(self, *_args):
+        pass
+
+    def log_info(self, *_args, **_kwargs):
+        pass
+
+    def _note_why(self, why):
+        self.notes.append(why)
+
+    def _save_flow_diagnostic(self, _name):
+        pass
+
+
+class ShortWindowFlowTest(unittest.TestCase):
+    def test_goblin_window_opens_and_confirms(self):
+        flow = WindowFlow(frame("settle_1203_cn_menu_goblin_player"), GOBLIN_WINDOW_CN, (596, 638))
+        self.assertTrue(flow._settle_hunt_setup(sqh.GOBLIN, 238), flow.notes)
+        self.assertEqual(2, len(flow.clicks), flow.clicks)  # ☰ once, 确认 once
+        self.assertFalse(flow.open)
+        self.assertFalse(flow.notes)

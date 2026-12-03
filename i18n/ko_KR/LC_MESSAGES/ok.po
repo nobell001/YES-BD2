@@ -3861,3 +3861,39 @@ msgstr "길드 출석"
 
 msgid "进入公会领取每日签到奖励。"
 msgstr "길드에 들어가 매일 출석 보상을 받습니다."
+
+msgid "需要你操作"
+msgstr "직접 조작이 필요해요"
+
+msgid "提示音"
+msgstr "알림음"
+
+msgid "要你出手时响一声"
+msgstr "직접 해야 할 때 울려요"
+
+msgid "试听"
+msgstr "미리 듣기"
+
+msgid "跳出提醒卡片"
+msgstr "알림 카드 띄우기"
+
+msgid "右下角跳出，做完会自己收起"
+msgstr "오른쪽 아래에 뜨고, 끝나면 저절로 닫혀요"
+
+msgid "已关闭，只剩通知和提示音"
+msgstr "꺼짐: 알림과 알림음만"
+
+msgid "需要你时"
+msgstr "직접 해야 할 때"
+
+msgid "不再跳出"
+msgstr "다시 띄우지 않기"
+
+msgid "推剧情页「需要你时」可以再打开"
+msgstr "스토리 페이지 '직접 해야 할 때'에서 다시 켤 수 있어요"
+
+msgid "多久没进展就叫你"
+msgstr "진행이 없으면 부르기까지"
+
+msgid "战斗固定 3 分钟"
+msgstr "전투는 3분 고정"

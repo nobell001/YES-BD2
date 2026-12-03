@@ -141,7 +141,28 @@ CHECKS = {
         lambda nav, frame: _story_row(frame),
         {"story_scene"},
     ),
+    # 快速狩猎 presses ☰ once more only while no 「XX 设置」 title reads, over
+    # both window heights (player 1080p v0.5.0 2026-12-03: the short
+    # 哥布林遗迹 window was taken for 「没看到」).
+    "快速狩猎设置窗口": (
+        lambda nav, frame: _settle_window(nav, frame),
+        {"settle_hunt_menu"},
+    ),
 }
+
+
+def _settle_window(nav, frame):
+    from src.tasks import settle_quick_hunt as sqh
+
+    height, width = frame.shape[:2]
+    sx, sy = 1920 / width, 1080 / height
+    x0, y0, w, h = sqh.SETTINGS_TITLE_ROI
+    boxes = []
+    for box in nav.task.ocr(frame=frame):
+        x, y = float(box.x) * sx, float(box.y) * sy
+        if x0 <= x and x + float(box.width) * sx <= x0 + w and y0 <= y and y + float(box.height) * sy <= y0 + h:
+            boxes.append(SimpleNamespace(name=box.name, x=x, y=y, width=box.width * sx, height=box.height * sy))
+    return sqh.settings_title(boxes) is not None
 
 
 def _notice_over_home(nav, frame):

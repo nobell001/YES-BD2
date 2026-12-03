@@ -442,6 +442,25 @@ class SettleRowTest(unittest.TestCase):
             reward, paid, _text = task._settle_reward_seen()
             self.assertEqual(expected, (reward, paid), rows)
 
+    def test_paid_window_cancel_is_pressed_where_it_reads(self):
+        # A window's buttons move with its height (the 快速狩猎 ☰ windows:
+        # 取消 at y 821 or 616), so 取消 is pressed where it is read.
+        task = object.__new__(RestaurantStoneTask)
+        task.capture_frame = lambda: None
+        clicks = []
+        task._click_reference = lambda x, y, after_sleep=0.0: clicks.append((x, y))
+        for traditional in (False, True):
+            clicks.clear()
+            task._reference_boxes = lambda *_a, tw=traditional: read(
+                [("要使用钻石购买吗？", 760, 500, 400, 30), ("取消", 818, 596, 58, 40)], tw
+            )
+            task._settle_press_cancel()
+            self.assertEqual([(847, 616)], clicks)
+        clicks.clear()
+        task._reference_boxes = lambda *_a: read([("要使用钻石购买吗？", 760, 500, 400, 30)])
+        task._settle_press_cancel()
+        self.assertEqual([daily_settle.PAID_CANCEL_POINT], clicks)
+
     def test_reward_screen_is_saved_before_it_is_closed(self):
         # Leo 12-03 「一鍵運行獲得的物品也要截圖起來 和舊版抽抽樂同理」; a row
         # that fits one screen: one drag, nothing moved, one picture.

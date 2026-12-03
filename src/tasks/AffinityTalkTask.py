@@ -7,6 +7,8 @@ three talks in all (「今日剩余谈心次数」).  At LV20 the first answer i
 pressed without reading (the answer no longer matters); below LV20 the
 answer comes from the souseha bank (affinity/data/counseling.json).
 The plan is in affinity/plan.py, the page reading in affinity/screen.py.
+A panel opened whose 故事 polaroid carries the red ◆「!」 has its new
+episode watched (skipped through) first (Leo 2026-12-03, affinity/story.py).
 
 Keyboard first (Leo 2026-10-21 「鍵盤操作為優先… 可以點快捷鍵 就用快捷鍵」,
 a keyboard stability test): back is Esc, the talk lines F2 (skip) or
@@ -22,12 +24,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 from time import monotonic
+from types import SimpleNamespace
 
 import cv2
 from qfluentwidgets import FluentIcon
 
 from src.tasks import run_report
-from src.tasks.affinity import answers, plan, record, screen
+from src.tasks.affinity import answers, plan, record, screen, story
 from src.tasks.BaseBD2Task import KEY_TAP_SECONDS, PROBE_OUTPUT_DIR
 from src.tasks.claim_page import (
     BACK_BUTTON_POINT,
@@ -482,7 +485,194 @@ class AffinityTalkTask(_ClaimTaskBase):
             self.log_info(f"{LABEL}：点了「{card.costume}」，没读到它的谈心面板。")
             # Back on the list: skip this one and go on with the others.
             return NO_PANEL if self._back_to_list() else None
-        return detail
+        return self._read_new_story(card, detail)
+
+    # -- 故事 (Leo 2026-12-03) ------------------------------------------------------
+
+    def _read_new_story(self, card, detail: screen.Detail) -> screen.Detail | None:
+        """The panel just opened shows the red ◆「!」 on its 故事 polaroid: watch
+        the new episodes (skipped through), then read the panel again.  Only
+        here, on a costume the talk opens anyway (Leo 「觸發時間只有打開該角色有
+        剛好看到筆記處有紅色驚嘆號 就把他解掉」).  A story that will not play is
+        told and left for another day; it never fails the talk."""
+        if not story.card_badge(self.capture_frame()):
+            return detail
+        self.log_info(f"{LABEL}：「{card.costume}」的故事有红色惊叹号（有新的一集），先看掉。")
+        watched = 0
+        why = ""
+        for _episode in range(story.MAX_EPISODES):
+            why = self._watch_one_story(card)
+            if why:
+                break
+            watched += 1
+            if not story.card_badge(self.capture_frame()):
+                break
+        if watched:
+            self.log_info(f"{LABEL}：「{card.costume}」的新故事看了 {watched} 集。")
+            self.info_add("看故事集数", watched)
+        if why:
+            note = f"「{card.costume}」的新故事没看成（{why}），下次打开再看。"
+            self.log_info(f"{LABEL}：{note}")
+            self._save_flow_diagnostic("affinity_story_unread")
+            run_report.add_current_note(note)
+        if not self._back_to_panel(card):
+            return None
+        return self._settled_detail(card.key, f"{card.costume}详情") or detail
+
+    def _watch_one_story(self, card) -> str:
+        """Open the 故事 popup, play the badged episode, skip it, back on the
+        popup and Esc to the panel.  "" when done, else why not."""
+        name = card.costume
+        self.info_set("当前阶段", f"{name}：看新故事")
+        if not self.press_and_confirm(
+            f"{name}故事卡片",
+            lambda: self._click_reference(*story.STORY_CARD_POINT, after_sleep=1.0),  # 不用确认：press_and_confirm 内
+            self._story_popup_open,
+            still_before=lambda: not self._story_popup_open(),
+        ):
+            return "故事窗口没打开"
+        frame = self.capture_frame()
+        badges = story.popup_badges(frame)
+        if not badges:
+            self._leave_story_popup()
+            return "故事窗口里没看到有红色惊叹号的一集"
+        boxes = self._reference_boxes(frame, story.POPUP_BADGE_ROI, "故事列表")
+        point = story.play_point(badges[0], boxes)
+        self.log_info(f"{LABEL}：「{name}」按新的一集的播放 {point}。")
+        if not self.press_and_confirm(
+            f"{name}故事播放",
+            lambda: self._click_reference(*point, after_sleep=1.0),  # 不用确认：press_and_confirm 内
+            lambda: not self._story_popup_open(),
+            still_before=self._story_popup_open,
+            timeout=story.STORY_START_SECONDS,
+        ):
+            self._leave_story_popup()
+            return "按了播放没开始"
+        if not self._skip_story(name):
+            return "故事没跳过、没回到故事窗口"
+        self._leave_story_popup()
+        return ""
+
+    def _skip_story(self, name: str) -> bool:
+        """F2 (else its button) → 「跳过对话」 → Enter (else 确认) → back on the
+        故事 popup; a reward overlay on the way is closed."""
+        asked_at = None  # when F2 or the skip button was last tried
+        asks = 0
+        started = monotonic()
+        while monotonic() - started < story.STORY_END_SECONDS:  # 自己等：每轮看故事窗口、跳过框、奖励，各自处理
+            frame = self.capture_frame()
+            if self._close_story_reward(frame):
+                continue
+            if self._story_popup_open(frame):
+                return True
+            confirm = self._skip_dialog(frame)
+            if confirm is not None:
+                if self._send_game_key(KEY_CODES["Enter"], KEY_TAP_SECONDS) and self._poll(
+                    lambda: self._skip_dialog() is None, 2.0
+                ):
+                    continue
+                self.log_info(f"{LABEL}：「{name}」Enter 没按掉跳过框，改点确认。")
+                self._click_reference(  # 不用确认：下一轮看跳过框还在不在
+                    round(confirm.x + confirm.width / 2),
+                    round(confirm.y + confirm.height / 2),
+                    after_sleep=1.0,
+                )
+                continue
+            boxes = self._roi_boxes(frame, None, "故事画面")
+            if self._close_reward(frame, boxes, self._boxes_text(boxes)):
+                continue
+            if asked_at is not None and monotonic() - asked_at < story.SKIP_DIALOG_SECONDS:
+                self.sleep(0.4)
+                continue
+            # The story itself (Esc does nothing there): F2, then its button.
+            if asks % 2 == 0 and self._send_game_key(KEY_CODES[SKIP_KEY], KEY_TAP_SECONDS):
+                self.log_info(f"{LABEL}：「{name}」故事播放中，按 {SKIP_KEY} 跳过。")
+            else:
+                self.log_info(f"{LABEL}：「{name}」点右上的跳过。")
+                self._click_reference(*story.SKIP_BUTTON_POINT, after_sleep=0.4)  # 不用确认：下一轮看跳过框
+            asks += 1
+            asked_at = monotonic()
+        self._save_flow_diagnostic("affinity_story_skip")
+        return False
+
+    def _close_story_reward(self, frame=None) -> bool:
+        """The first-watch 「REWARD」 banner over the 故事 popup (钻石 80, 4K
+        clone 2026-12-04): Esc closes it (live), a tap on its line when Esc
+        did nothing.  True when one was up."""
+        frame = self.capture_frame() if frame is None else frame
+        line = self._story_reward(frame)
+        if line is None:
+            return False
+        self._save_reward_picture(frame)
+        self.log_info(f"{LABEL}：关闭看故事的奖励弹窗。")
+        self.tap_escape(after_sleep=1.0)
+        if self._poll(lambda: self._story_reward(self.capture_frame()) is None, 2.0):
+            return True
+        word = self._box_with(line, story.REWARD_LINE_WORDS)
+        point = story.REWARD_LINE_POINT
+        if word is not None:
+            point = (round(word.x + word.width / 2), round(word.y + word.height / 2))
+        self._click_reference(*point, after_sleep=1.0)  # 不用确认：调用处循环，还在下一轮再关
+        return True
+
+    def _story_reward(self, frame) -> list | None:
+        """The reward banner's bottom-line boxes when it is up, else None."""
+        if frame is None:
+            return None
+        title = self._reference_boxes(frame, story.REWARD_ROI, "故事奖励")
+        line = self._reference_boxes(frame, story.REWARD_LINE_ROI, "故事奖励说明")
+        if not story.is_reward(self._boxes_text(title), self._boxes_text(line)):
+            return None
+        return line
+
+    def _story_popup_open(self, frame=None) -> bool:
+        frame = self.capture_frame() if frame is None else frame
+        if frame is None:
+            return False
+        boxes = self._reference_boxes(frame, story.STORY_TITLE_ROI, "故事窗口")
+        return story.is_story_title(self._boxes_text(boxes))
+
+    def _skip_dialog(self, frame=None):
+        """The 确认 of the 「跳过对话」 box, or None."""
+        frame = self.capture_frame() if frame is None else frame
+        if frame is None:
+            return None
+        boxes = self._reference_boxes(frame, story.SKIP_DIALOG_ROI, "跳过对话框")
+        if not story.is_skip_dialog(self._boxes_text(boxes)):
+            return None
+        return self._box_with(boxes, (CONFIRM_TEXT,)) or SimpleNamespace(
+            name=CONFIRM_TEXT, x=story.SKIP_CONFIRM_POINT[0] - 1, y=story.SKIP_CONFIRM_POINT[1] - 1,
+            width=2, height=2,
+        )
+
+    def _leave_story_popup(self) -> None:
+        """Esc from the 故事 popup (the panel shows again); its ✕ when Esc did nothing."""
+        self._close_story_reward()  # a reward still on top would take the Esc
+        if not self._story_popup_open():
+            return
+        self.tap_escape(after_sleep=1.0)
+        if self._poll(lambda: not self._story_popup_open(), 2.0):
+            return
+        self._click_reference(*story.STORY_CLOSE_POINT, after_sleep=1.0)  # 不用确认：之后读面板
+
+    def _back_to_panel(self, card) -> bool:
+        """The costume's panel again after the story (Esc once more when a
+        popup is still up)."""
+        for _attempt in range(3):
+            if self._poll(lambda: self._read_detail(card.key) is not None, 3.0):
+                return True
+            if self._story_popup_open():
+                self._leave_story_popup()
+            elif self._list_visible(self.capture_frame()):
+                # Esc went one step too far: open the card again.
+                target = next((c for c in self._grid_cards() if c.key == card.key), None)
+                if target is None:
+                    break
+                self._click_reference(*target.press, after_sleep=1.0)  # 不用确认：下一轮读面板
+            else:
+                self.tap_escape(after_sleep=1.0)
+        self.log_info(f"{LABEL}：看完故事没回到「{card.costume}」的面板。")
+        return False
 
     def _unowned_toast(self) -> bool:
         """The game's 「未拥有穿戴该服装的角色…」 after a press, still on the list."""

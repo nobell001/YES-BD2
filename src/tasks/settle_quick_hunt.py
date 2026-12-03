@@ -85,11 +85,28 @@ BADGE_MIN_RATIO = 0.3  # live doubled 0.75, plain 0.0
 UNLOCK_WORDS = ("可解锁", "可解鎖", "后可解", "後可解")
 UNLOCK_BELOW_TITLE = 90
 
-# The 「XX 设置」 window.
-SETTINGS_TITLE_ROI = (700, 238, 520, 64)
+# The 「XX 设置」 window, centred on the screen (y 540).  Its height follows
+# what it holds: 狩猎场 (stages) and 圣石洞穴 (caves) are tall (edges y
+# 204-875, title 252), 哥布林遗迹 / 史莱姆王国 hold only 难度 and are short
+# (edges 409-670, title 454; player 1080p 简中, v0.5.0 12-03: the title was
+# looked for only at y 238-302, so the open window read as 「没看到」).  So the
+# title is looked for over both heights, and the tabs and buttons hang on
+# the window's measured edges.
+SETTINGS_TITLE_ROI = (640, 180, 640, 360)
 SETTINGS_WORDS = ("设置", "设定")
-TAB_POINTS = ((875, 328), (1055, 328), (1235, 328))
-TAB_HALF_WIDTH, TAB_TOP, TAB_BOTTOM = 60, 312, 345
+WINDOW_CENTRE_Y = 540
+WINDOW_EDGE_LEFT, WINDOW_EDGE_RIGHT = 600, 620  # inside the window's left edge
+WINDOW_EDGE_SEARCH = (150, 950)
+WINDOW_INSIDE_MIN = 28  # window ≈ 41, the dimmed page around it ≈ 10
+WINDOW_OUTSIDE_MAX = 20
+WINDOW_MIN_HEIGHT = 200
+WINDOW_TOP_OVER_TITLE = 64  # window top above the title box centre
+TAB_BELOW_TOP = 124
+BUTTON_ABOVE_BOTTOM = 54
+TAB_XS = (875, 1055, 1235)
+TALL_WINDOW = (204, 875)
+TAB_POINTS = tuple((x, TALL_WINDOW[0] + TAB_BELOW_TOP) for x in TAB_XS)
+TAB_HALF_WIDTH, TAB_HALF_HEIGHT = 60, 16
 # Lit tab: blue (BGR ≈ 106, 80, 66); others dark grey (≈ 48, 42, 42).
 TAB_LIT_MIN_BLUE = 80
 TAB_LIT_MIN_BLUE_OVER_RED = 25
@@ -102,8 +119,9 @@ RADIO_HALF = 3
 RADIO_LIT_MIN = 150  # chosen ≈ 215, empty ≈ 31
 LOCK_WORDS = ("消灭该难度", "首领后", "即可进行")
 STAGE_PATTERN = re.compile(r"^\d{1,2}[.．。,]")
-CONFIRM_POINT = (1071, 821)
-CANCEL_POINT = (848, 821)
+CONFIRM_X, CANCEL_X = 1071, 848
+CONFIRM_POINT = (CONFIRM_X, TALL_WINDOW[1] - BUTTON_ABOVE_BOTTOM)
+CANCEL_POINT = (CANCEL_X, TALL_WINDOW[1] - BUTTON_ABOVE_BOTTOM)
 
 # The bottom bar and the 一键进行 run: src/tasks/daily_settle (the end-of-run
 # look at 每日结算 presses it too).
@@ -174,12 +192,115 @@ def badge_doubled(frame, title_y: float) -> bool:
     return float(orange.mean()) >= BADGE_MIN_RATIO
 
 
-def lit_tab(frame) -> int | None:
+@dataclass(frozen=True)
+class SettingsWindow:
+    """Where the open 「XX 设置」 window is (reference y of its edges)."""
+
+    top: float
+    bottom: float
+
+    @property
+    def tab_y(self) -> int:
+        return round(self.top + TAB_BELOW_TOP)
+
+    @property
+    def button_y(self) -> int:
+        return round(self.bottom - BUTTON_ABOVE_BOTTOM)
+
+    def tab_point(self, index: int) -> tuple[int, int]:
+        return TAB_XS[index], self.tab_y
+
+    @property
+    def confirm_point(self) -> tuple[int, int]:
+        return CONFIRM_X, self.button_y
+
+    @property
+    def cancel_point(self) -> tuple[int, int]:
+        return CANCEL_X, self.button_y
+
+
+TALL = SettingsWindow(*TALL_WINDOW)
+
+
+def window_edges(frame) -> tuple[int, int] | None:
+    """Top and bottom of the centred window: the longest run of window-grey
+    rows just inside its left edge, dark (dimmed page) above and below."""
+    ref = reference_frame(frame)
+    gray = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY) if ref.ndim == 3 else ref
+    lo, hi = WINDOW_EDGE_SEARCH
+    band = gray[lo:hi, WINDOW_EDGE_LEFT:WINDOW_EDGE_RIGHT].astype(float).mean(axis=1)
+    best = None
+    start = None
+    for index, value in enumerate(list(band) + [0.0]):
+        if value >= WINDOW_INSIDE_MIN and start is None:
+            start = index
+        elif value < WINDOW_INSIDE_MIN and start is not None:
+            if best is None or index - start > best[1] - best[0]:
+                best = (start, index)
+            start = None
+    if best is None or best[1] - best[0] < WINDOW_MIN_HEIGHT:
+        return None
+    top, bottom = best
+    # Dark on both sides: on the bare page (no window) the band is grey all
+    # the way, so the run touches the search edges.
+    if top == 0 or bottom >= len(band):
+        return None
+    if band[max(0, top - 6) : top - 2].max(initial=0) > WINDOW_OUTSIDE_MAX:
+        return None
+    if band[bottom + 2 : bottom + 6].max(initial=0) > WINDOW_OUTSIDE_MAX:
+        return None
+    return lo + top, lo + bottom - 1
+
+
+def settings_window(frame, title_centre_y: float | None = None) -> SettingsWindow:
+    """The open window's place: its measured edges when they fit the title,
+    else from the title alone (the window is centred on y 540), else the
+    tall window."""
+    edges = None
+    try:
+        edges = window_edges(frame) if frame is not None else None
+    except Exception:  # a pixel problem keeps the title's estimate
+        edges = None
+    if title_centre_y is None:
+        return SettingsWindow(*edges) if edges else TALL
+    guess_top = title_centre_y - WINDOW_TOP_OVER_TITLE
+    if edges and abs(edges[0] - guess_top) <= 30 and abs(sum(edges) / 2 - WINDOW_CENTRE_Y) <= 30:
+        return SettingsWindow(*edges)
+    return SettingsWindow(guess_top, 2 * WINDOW_CENTRE_Y - 1 - guess_top)
+
+
+def settings_title(boxes: list, titles: tuple[str, ...] = ()):
+    """The 「XX 设置」 title box among ``boxes``: 设置 with one of ``titles``
+    (default: any hunt row's) on its line; OCR may split 「哥布林遗迹」 and
+    「设置」 into two boxes.  A bare 「设置」 is not it: the battle pause menu
+    has one in the same place."""
+    titles = titles or tuple(word for row in HUNT_ROWS for word in row.titles)
+    for box in boxes:
+        text = normalize_ocr_text(getattr(box, "name", ""))
+        if not any(word in text for word in SETTINGS_WORDS):
+            continue
+        y = float(getattr(box, "y", 0)) + float(getattr(box, "height", 0) or 0) / 2
+        line = " ".join(
+            normalize_ocr_text(getattr(other, "name", ""))
+            for other in boxes
+            if abs(float(getattr(other, "y", 0)) + float(getattr(other, "height", 0) or 0) / 2 - y) <= 15
+        )
+        if any(normalize_ocr_text(word) in line for word in titles):
+            return box
+    return None
+
+
+def box_centre_y(box) -> float:
+    return float(box.y) + float(getattr(box, "height", 0) or 0) / 2
+
+
+def lit_tab(frame, window: SettingsWindow = TALL) -> int | None:
     """Which 难度 tab is lit in the open settings window (None: none reads lit)."""
     ref = reference_frame(frame)
     best, best_blue = None, -1.0
-    for index, (x, _y) in enumerate(TAB_POINTS):
-        patch = ref[TAB_TOP:TAB_BOTTOM, x - TAB_HALF_WIDTH : x + TAB_HALF_WIDTH].reshape(-1, 3)
+    tab_top, tab_bottom = window.tab_y - TAB_HALF_HEIGHT, window.tab_y + TAB_HALF_HEIGHT + 1
+    for index, x in enumerate(TAB_XS):
+        patch = ref[tab_top:tab_bottom, x - TAB_HALF_WIDTH : x + TAB_HALF_WIDTH].reshape(-1, 3)
         blue, _green, red = (float(v) for v in patch.mean(0))
         if blue >= TAB_LIT_MIN_BLUE and blue - red >= TAB_LIT_MIN_BLUE_OVER_RED and blue > best_blue:
             best, best_blue = index, blue
@@ -402,17 +523,25 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
 
     # -- one row's ☰ window ---------------------------------------------------
 
+    def _settle_window_read(self, titles: tuple[str, ...], name: str) -> SettingsWindow | None:
+        """The open 「XX 设置」 window (``titles``: one of them in its title), or None."""
+        frame = self.capture_frame()
+        box = settings_title(self._reference_boxes(frame, SETTINGS_TITLE_ROI, name), titles)
+        if box is None:
+            return None
+        return settings_window(frame, box_centre_y(box))
+
     def _settle_hunt_window(self, row: HuntRow) -> bool:
-        boxes = self._reference_boxes(self.capture_frame(), SETTINGS_TITLE_ROI, f"{row.label}设置标题")
-        text = normalize_ocr_text(self._boxes_text(boxes))
-        return any(word in text for word in SETTINGS_WORDS) and any(
-            normalize_ocr_text(word) in text for word in row.titles
-        )
+        window = self._settle_window_read(row.titles, f"{row.label}设置标题")
+        if window is not None:
+            self._settle_open_window = window
+        return window is not None
 
     def _settle_any_window(self) -> bool:
-        boxes = self._reference_boxes(self.capture_frame(), SETTINGS_TITLE_ROI, "设置标题")
-        text = normalize_ocr_text(self._boxes_text(boxes))
-        return any(word in text for word in SETTINGS_WORDS)
+        return self._settle_window_read((), "设置标题") is not None
+
+    def _settle_window(self) -> SettingsWindow:
+        return getattr(self, "_settle_open_window", None) or TALL
 
     def _settle_hunt_setup(self, row: HuntRow, title_y: float) -> bool:
         """Open the row's ☰, pick its 难度 (and cave / stage), 确认."""
@@ -420,6 +549,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         want = difficulty_index(self.config.get(row.difficulty_key, DIFFICULTY_DEFAULT))
         self._status_set("快速狩猎当前阶段", f"{row.label}：选{DIFFICULTIES[want]}")
         menu = (MENU_X, round(title_y + MENU_BELOW_TITLE))
+        self._settle_open_window = None
         opened = self.press_and_confirm(
             f"{label}：打开☰设置",
             lambda: self._click_reference(*menu, after_sleep=0.6),
@@ -432,14 +562,16 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             self._note_why(f"按了{row.label}的☰，没看到设置窗口")
             self._save_flow_diagnostic("settle_quick_hunt_menu_not_opened")
             return False
+        window = self._settle_window()
+        self.log_info(f"{label}：设置窗口 y {window.top:.0f}–{window.bottom:.0f}。")
 
-        if lit_tab(self.capture_frame()) != want:
-            point = TAB_POINTS[want]
+        if lit_tab(self.capture_frame(), window) != want:
+            point = window.tab_point(want)
             picked = self.press_and_confirm(
                 f"{label}：选{DIFFICULTIES[want]}",
                 lambda: self._click_reference(*point, after_sleep=0.5),
-                lambda: lit_tab(self.capture_frame()) == want,
-                still_before=lambda: lit_tab(self.capture_frame()) != want,
+                lambda: lit_tab(self.capture_frame(), window) == want,
+                still_before=lambda: lit_tab(self.capture_frame(), window) != want,
                 timeout=2.0,
             )
             if not picked:
@@ -452,7 +584,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
 
         closed = self.press_and_confirm(
             f"{label}：确认",
-            lambda: self._click_reference(*CONFIRM_POINT, after_sleep=0.6),
+            lambda: self._click_reference(*window.confirm_point, after_sleep=0.6),
             lambda: not self._settle_any_window(),
             still_before=lambda: self._settle_hunt_window(row),
             timeout=3.0,
@@ -466,9 +598,10 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         self.log_info(f"{label}：{why}，按取消。")
         self._note_why(why)
         self._save_flow_diagnostic("settle_quick_hunt_setup_failed")
+        window = self._settle_window()
         self.press_and_confirm(
             f"{label}：取消",
-            lambda: self._click_reference(*CANCEL_POINT, after_sleep=0.6),
+            lambda: self._click_reference(*window.cancel_point, after_sleep=0.6),
             lambda: not self._settle_any_window(),
             still_before=self._settle_any_window,
             timeout=3.0,
@@ -584,6 +717,7 @@ __all__ = [
     "HUNTING_GROUND",
     "HUNT_ROWS",
     "SLIME",
+    "SettingsWindow",
     "SettleQuickHuntMixin",
     "badge_doubled",
     "count_value",
@@ -593,5 +727,8 @@ __all__ = [
     "lit_tab",
     "one_click_lit",
     "radio_chosen",
+    "settings_title",
+    "settings_window",
     "stage_rows",
+    "window_edges",
 ]
