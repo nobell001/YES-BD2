@@ -431,6 +431,7 @@ def _recover_to_home(task, attempts: int) -> bool:
     back_moved = 0
     escape_presses = 0
     escape_stopped = False
+    real_back_pressed = False
     house_presses = 0
     house_blind_pressed = False
     announcement_clears = 0
@@ -617,6 +618,21 @@ def _recover_to_home(task, attempts: int) -> bool:
             channel_seen = True
             back_did_nothing = True
             continue
+        real_click = getattr(task, "real_mouse_click", None)
+        if escape_presses and not real_back_pressed and callable(real_click):
+            # Back, H and Esc have all left this screen as it was: the back
+            # once with the real mouse (player v0.4.26 2026-12-02: after a
+            # remote stream ended the game took no posted click, while the
+            # player's own mouse still worked).  Never on a channel button
+            # (handled above): only the back arrow, a harmless press.
+            real_back_pressed = True
+            if real_click(BACK_BUTTON_POINT, "恢复主页：左上角返回"):  # 不用确认：下一行看结果
+                if _wait_after_back(task, navigator, frame):
+                    return True
+                back_did_nothing = not _frames_differ(
+                    _thumb(frame), _thumb(navigator.vision.capture())
+                )
+                continue
         task.log_info("恢复主页：点击左上角返回。")
         task.operate_click(*BACK_BUTTON_POINT, after_sleep=0.5)
         # Live 2026-09-27: a fixed 1.5 s sleep plus a full classification per
@@ -635,18 +651,39 @@ def _recover_to_home(task, attempts: int) -> bool:
         # (back, 补按, Esc) with nothing changed; H does nothing in a shop
         # (Leo 2026-11-20 「在這個介面按H是沒有用的」).  Stop with the reason
         # instead of pressing on (player v0.4.6: 41 minutes).
-        task._recovery_why = "商店页的返回、补按和 Esc 都没反应，画面一直没变，回不到主页"
+        task._recovery_why = _with_windows_facts(
+            task,
+            "商店页的返回、补按、Esc 和真鼠标点返回都没反应，画面一直没变，回不到主页"
+            if getattr(task, "real_mouse_click", None)
+            else "商店页的返回、补按和 Esc 都没反应，画面一直没变，回不到主页",
+        )
         task.log_warning(f"恢复主页：{task._recovery_why}。", notify=True)
         _keep_failure_picture(task, navigator)
         return False
     if channel_seen:
         task._recovery_why = "还在广场之类的场景里，画面上方的主页按钮没有出现，放开移动键、按 H 和 Esc 也没回到主页"
         task.log_warning(f"恢复主页：{task._recovery_why}。", notify=True)
-    elif navigator_gave_up:
-        task._recovery_why = "返回、补按、H 和 Esc 都按了，画面一直停在同一页没变"
+    elif navigator_gave_up or real_back_pressed:
+        task._recovery_why = _with_windows_facts(
+            task, "返回、补按、H 和 Esc 都按了，画面一直停在同一页没变"
+        )
         task.log_warning(f"恢复主页：{task._recovery_why}。", notify=True)
     _keep_failure_picture(task, navigator)
     return False
+
+
+def _with_windows_facts(task, why: str) -> str:
+    """``why`` and what Windows said about the game taking input, so the stop
+    line itself says it (the 问题摘要 shows only that line: player v0.4.26
+    2026-12-02 had no 「Windows 那边看到」 in it)."""
+    words = getattr(task, "game_input_facts_words", None)
+    try:
+        facts = words() if callable(words) else ""
+    except (TaskDisabledException, FinishedException):
+        raise
+    except Exception:
+        facts = ""
+    return f"{why}（Windows 那边看到：{facts}）" if facts else why
 
 
 def _note_leaving_step(task, navigator) -> None:

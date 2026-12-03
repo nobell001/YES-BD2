@@ -86,11 +86,26 @@ def unsupported_size(executor) -> tuple[int, int] | None:
     return size
 
 
+def stream_hint(size: tuple[int, int]) -> str:
+    """For a game that is not 16:9: a stream to a tablet or phone turns the
+    PC screen into that device's shape, and the game with it (player v0.4.26
+    2026-12-02: Sunshine 基地版 to an iPad, game 1296×972 = 4:3, then 跑商's
+    shop back did nothing).  "" for a 16:9 size."""
+    width, height = size
+    if not width or not height or abs(width / height - 16 / 9) <= 0.02:
+        return ""
+    return (
+        "画面不是 16:9：如果正在用 Sunshine、Moonlight 之类串流到 iPad 或手机，"
+        "串流会把电脑屏幕改成那台设备的比例，请在串流软件里把分辨率设成 16:9"
+        "（例如 1920×1080），或结束串流后再跑。"
+    )
+
+
 def message(size: tuple[int, int], reason: str = "") -> str:
     head = (
         f"游戏画面是 {size[0]}×{size[1]}，不是 1920×1080、2560×1440、3840×2160，"
         "很容易认不准、卡住，任务很可能失败。"
-    )
+    ) + stream_hint(size)
     if "窗口模式" in reason:
         # The game's own 全屏 keeps it at the screen's size (a 16:10 screen,
         # 2026-10-12): the reason already says what to change in the game,

@@ -8,7 +8,6 @@ the player in plain words.  The viewer is C# built on the player's PC, so
 these tests read its source; the real run is checked on Windows.
 """
 
-import re
 import unittest
 from pathlib import Path
 
@@ -46,10 +45,11 @@ class SignInProblemTextTest(unittest.TestCase):
 
 
 class FailureFlowTest(unittest.TestCase):
-    def test_windows_is_asked_only_after_the_clone_refused(self):
-        self.assertEqual(1, len(re.findall(r"CheckSignIn\(account, password\)", SOURCE)))
-        refused = SOURCE.index("first logon failed, not retrying")
-        self.assertGreater(SOURCE.index("CheckSignIn(account, password)"), refused)
+    def test_windows_is_asked_again_after_the_clone_refused(self):
+        # Before the clone opens (CheckBeforeSignIn, player 2026-12-03) and
+        # again after a refused sign-in, for the reason.
+        flow = SOURCE[SOURCE.index("first logon failed, not retrying") :]
+        self.assertIn("int check = CheckSignIn(account, password);", flow)
 
     def test_saved_password_forgotten_only_when_windows_rejects_it(self):
         self.assertIn("if (fromSaved && check != 0 && problem == null) ForgetSaved();", SOURCE)
@@ -123,14 +123,14 @@ class MicrosoftAccountPasswordTest(unittest.TestCase):
         self.assertIn('StartsWith("MicrosoftAccount\\\\", StringComparison.OrdinalIgnoreCase)', _method("IsMicrosoftAccount"))
 
     def test_checked_before_the_first_sign_in(self):
-        # Leo 2026-11-30 「不能直接修好？」: the player should never see the box.
-        start = SOURCE.index("timer.Start();")
-        first = SOURCE[start : SOURCE.index("connect();", start)]
-        self.assertIn("if (IsMicrosoftAccount(account))", first)
-        self.assertIn("RefreshMicrosoftPassword(account, password)", first)
-        # a wrong password is not tried a second time after the refusal
-        self.assertIn("microsoftRetried = true;", first)
-        self.assertIn("if (first == 1326)", first)
+        # Leo 2026-11-30 「不能直接修好？」: the player should never see the
+        # box.  Since 2026-12-03 the check runs right after the sign-in box,
+        # before the clone window opens (CheckBeforeSignIn).
+        self.assertIn("IsMicrosoftAccount(account) ? RefreshMicrosoftPassword(account, password)", _method("CheckBeforeSignIn"))
+        run = _method("Run")
+        self.assertLess(run.index("CheckBeforeSignIn("), run.index("new Form"))
+        # the runas retry after a refusal only when the check accepted it
+        self.assertIn("bool microsoftRetried = !(IsMicrosoftAccount(account) && preCheck == 0);", run)
 
     def test_guide_page_has_the_runas_steps(self):
         found = {q: steps for q, steps, _f in clone_guide_page.QUESTIONS}

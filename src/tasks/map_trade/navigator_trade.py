@@ -1349,6 +1349,27 @@ class TradeNavigationMixin:
                 return False  # closed, but not where it should lead: no more presses
             if done:
                 return True
+        back_point = (
+            DISCOUNT_SHOP_CLOSE_CONTROL_REFERENCE_POINT[0] / MAP_TRADE_REFERENCE.width,
+            DISCOUNT_SHOP_CLOSE_CONTROL_REFERENCE_POINT[1] / MAP_TRADE_REFERENCE.height,
+        )
+        real_click = getattr(self.task, "real_mouse_click", None)
+        if (
+            callable(real_click)
+            and not self._discount_close_dialog_shown()
+            and self.classify_trade() == ScreenState.SHOP
+        ):
+            # Still the shop after the posted back, 补按 and Esc: the back
+            # once with the real mouse (player v0.4.26 2026-12-02: after a
+            # remote stream ended the game took none of them, while his own
+            # mouse still worked).  Only the back pill, a harmless press.
+            if real_click(back_point, "跑商：商店的返回"):  # 不用确认：下一行看结果
+                done = answered()
+                if done is None:
+                    return False
+                if done:
+                    self.task.log_info("跑商：真鼠标点了商店的返回，商店关上了。")
+                    return True
         if self.classify_trade() == ScreenState.SHOP:
             # Every press and Esc left the shop page: say what Windows saw
             # (game in front, answering, the back pill's spot on screen and
@@ -1356,13 +1377,7 @@ class TradeNavigationMixin:
             # 2026-11-20, 41 minutes on the 出售 page with no reason given).
             say_why = getattr(self.task, "say_why_presses_did_nothing", None)
             if callable(say_why):
-                say_why(
-                    "跑商：商店的返回",
-                    (
-                        DISCOUNT_SHOP_CLOSE_CONTROL_REFERENCE_POINT[0] / MAP_TRADE_REFERENCE.width,
-                        DISCOUNT_SHOP_CLOSE_CONTROL_REFERENCE_POINT[1] / MAP_TRADE_REFERENCE.height,
-                    ),
-                )
+                say_why("跑商：商店的返回", back_point)
         return False
 
     def _shop_close_answered(self) -> bool:

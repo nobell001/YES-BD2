@@ -519,6 +519,75 @@ def _game_hung(handles) -> bool | None:
         return None
 
 
+# Keys and mouse buttons a remote session (串流, 远程桌面) can leave held
+# down when it ends mid-press: Windows then keeps them down for every
+# program, and a game that sees Alt or a mouse button still held takes no
+# posted click (player v0.4.26 2026-12-02: after the player ended a remote
+# stream, 跑商's shop back, 补按 and Esc all did nothing; his own runs
+# without streaming were fine).  (virtual key, player word, mouse up flag)
+STUCK_INPUTS = (
+    (0x10, "Shift", 0),
+    (0x11, "Ctrl", 0),
+    (0x12, "Alt", 0),
+    (0x5B, "Win", 0),
+    (0x5C, "Win", 0),
+    (0x01, "鼠标左键", 0x0004),  # MOUSEEVENTF_LEFTUP
+    (0x02, "鼠标右键", 0x0010),  # MOUSEEVENTF_RIGHTUP
+    (0x04, "鼠标中键", 0x0040),  # MOUSEEVENTF_MIDDLEUP
+)
+# Tapped before an Alt or Win key-up: a lone Alt release opens the window's
+# menu mode and a lone Win release the Start menu.  0xE8 is unassigned.
+QUIET_KEY_CODE = 0xE8
+REAL_CLICK_DOWN_SECONDS = 0.05
+
+
+def _held_inputs(state=None) -> list[tuple[int, str, int]]:
+    """The keys and buttons Windows reports held right now."""
+    if state is None:
+        try:
+            import ctypes
+
+            state = ctypes.windll.user32.GetAsyncKeyState
+        except Exception:
+            return []
+    held = []
+    for code, word, mouse_up in STUCK_INPUTS:
+        try:
+            if int(state(code)) & 0x8000:
+                held.append((code, word, mouse_up))
+        except Exception:
+            pass
+    return held
+
+
+def _held_words(held) -> str:
+    return "、".join(dict.fromkeys(word for _code, word, _up in held))
+
+
+def _release_held_inputs(held=None, keybd_event=None, mouse_event=None) -> list[tuple[int, str, int]]:
+    """Let go of every key and button Windows still reports held (a no-op
+    when nothing is): an up for something not down does nothing anywhere.
+    Returns what was let go."""
+    if held is None:
+        held = _held_inputs()
+    if not held:
+        return []
+    if keybd_event is None or mouse_event is None:
+        import win32api
+
+        keybd_event = keybd_event or win32api.keybd_event
+        mouse_event = mouse_event or win32api.mouse_event
+    if any(code in (0x12, 0x5B, 0x5C) for code, _word, _up in held):
+        keybd_event(QUIET_KEY_CODE, 0, 0, 0)
+        keybd_event(QUIET_KEY_CODE, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
+    for code, _word, mouse_up in held:
+        if mouse_up:
+            mouse_event(mouse_up, 0, 0, 0, 0)
+        else:
+            keybd_event(code, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
+    return list(held)
+
+
 def _game_input_facts(task, relative_point=None) -> list[str]:
     """What Windows says about the game taking input, in player words."""
     try:
@@ -537,6 +606,9 @@ def _game_input_facts(task, relative_point=None) -> list[str]:
         facts.append("游戏窗口「没有响应」（游戏卡住了，不是工具没按）")
     elif hung is False:
         facts.append("游戏有响应")
+    held = _held_inputs()
+    if held:
+        facts.append(f"Windows 认为 {_held_words(held)} 还按着（串流或远程断开时可能没放开）")
     try:
         in_front = task._game_in_foreground()
     except Exception:
@@ -1902,6 +1974,76 @@ class BaseBD2Task(BaseTask):
             logged.add(line)
             self.log_warning(line)
         return line
+
+    def game_input_facts_words(self, relative_point: tuple[float, float] | None = None) -> str:
+        """What Windows says about the game taking input, one line ("" when
+        nothing could be asked), for a stop reason of its own."""
+        return "；".join(_game_input_facts(self, relative_point))
+
+    def real_mouse_click(self, relative_point: tuple[float, float], label: str) -> bool:
+        """Press a harmless button (a back) with the real mouse, once, after
+        the posted clicks, their 补按 and Esc all left the screen as it was.
+
+        Clicks normally reach the game as posted messages (they work with
+        the game behind other windows).  After a remote stream ends the game
+        may take none of them while the player's own mouse still works
+        (player v0.4.26 2026-12-02, 简中, 1920x1080 at 125%: 跑商's shop
+        back, 补按 and Esc ignored, 「我远程串流退出串流之后就会有问题」).
+        A real press goes the player's own way: keys and buttons Windows
+        still holds from the stream are let go first, the game is brought to
+        the front, and the point must show the game (nothing over it).
+        The cursor goes back where it was.  False when it was not pressed."""
+
+        pressed: list[tuple[int, int]] = []
+        refused: list[str] = []
+        released: list[tuple[int, str, int]] = []
+
+        def action():
+            import win32api
+            import win32con
+
+            released.extend(_release_held_inputs())
+            if not self._bring_game_to_foreground():
+                why = getattr(self, "_foreground_why", "")
+                refused.append("游戏窗口没能换到最前面" + (f"（{why}）" if why else ""))
+                return
+            interaction = getattr(self.executor, "interaction", None)
+            capture = getattr(interaction, "capture", None)
+            x = round(float(relative_point[0]) * int(self.width))
+            y = round(float(relative_point[1]) * int(self.height))
+            point = tuple(int(value) for value in capture.get_abs_cords(x, y))
+            if not self._point_on_game(point):
+                refused.append(f"要点的地方被{_window_at_words(point)}盖住（屏幕 {point[0]},{point[1]}）")
+                return
+            win32api.SetCursorPos(point)
+            time.sleep(0.03)
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            try:
+                time.sleep(REAL_CLICK_DOWN_SECONDS)
+            finally:
+                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            time.sleep(0.05)
+            pressed.append(point)
+
+        from src.utils import game_status_bar
+
+        # A real press: the in-game status bar's buttons let it through.
+        with game_status_bar.hold_clicks():
+            self.operate(action, block=True, restore_cursor=True)
+        if released:
+            self.log_info(
+                f"{label}：Windows 认为 {_held_words(released)} 还按着"
+                "（串流或远程断开时可能没放开），已放开。"
+            )
+        if not pressed:
+            self.log_info(f"{label}：没用真鼠标点：{refused[0] if refused else '看不到游戏窗口'}。")
+            return False
+        self.log_info(
+            f"{label}：送给游戏的点击、补按和 Esc 都没反应，改用真鼠标点一下"
+            "（串流或远程结束后游戏可能只认真鼠标）。"
+        )
+        self.info_set("鼠标点击", f"{label}：真鼠标 {pressed[0][0]},{pressed[0][1]}")
+        return True
 
     def _game_in_foreground(self) -> bool:
         import win32gui

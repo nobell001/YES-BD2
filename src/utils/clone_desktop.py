@@ -31,6 +31,9 @@ LAUNCH_RESULT = DATA_DIR / "launch-result.txt"
 # Leo 2026-11-08): the viewer does what its own X does, 「直接關掉」 ("end") or
 # 「搬回桌面」 ("move": sign out, then open the game on the player's desktop).
 END_REQUEST = DATA_DIR / "end-request.txt"
+# The tool's language for the viewer's own words (CloneDesktop.cs
+# languagePath): written in 繁中, shown in 简中 when the tool is in 简中.
+VIEWER_LANGUAGE = DATA_DIR / "language.txt"
 END_JUST_CLOSE = "end"
 END_MOVE_TO_DESKTOP = "move"
 # Written by setup.ps1 at the first setup, deleted by 还原.
@@ -615,6 +618,26 @@ def update_viewer() -> None:
             pass
 
 
+def write_viewer_language() -> None:
+    """Tell the viewer the tool's language (zh_CN, zh_TW, ...): a 简中 player
+    could not read its 繁中 sign-in errors (player 2026-12-03).  A file, not
+    an argument, so an older viewer that was not rebuilt still starts."""
+    try:
+        from src.ui.quest_theme import _app_locale_name
+
+        name = _app_locale_name()
+    except Exception:
+        name = ""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if name:
+            VIEWER_LANGUAGE.write_text(name, encoding="utf-8")
+        else:
+            VIEWER_LANGUAGE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def open_viewer(launch_tool: bool = True) -> bool:
     """Open the clone desktop; after sign-in the viewer starts this tool in it.
 
@@ -629,6 +652,7 @@ def open_viewer(launch_tool: bool = True) -> bool:
         except OSError:
             pass
     update_viewer()
+    write_viewer_language()
     write_startup_list()
     try:
         open_paused[:] = pause_startup_programs()

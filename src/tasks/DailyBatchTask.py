@@ -17,7 +17,6 @@ from src.tasks.DailyTask import DailyTask
 from src.tasks.DoomBookTask import DoomBookTask
 from src.tasks.EventBattleTask import EventBattleTask
 from src.tasks.EventRewardTask import EventRewardTask
-from src.tasks.GearTasks import DailyRefineTask
 from src.tasks.JunkGearTask import AFTER_GACHA_KEY, JunkGearTask
 from src.tasks.map_trade.phase_ledger import ONLY_INCOMPLETE_KEY
 from src.tasks.MapCollectionTask import MapCollectionTask
@@ -203,8 +202,8 @@ DAILY_BATCH_CHILDREN = (
     DailyBatchChild("末日之书", DoomBookTask, weekly=True),
     # On the gear the 抽抽乐 and the battles above just gave.
     DailyBatchChild("爛装强化分解", JunkGearTask),
-    # After 爛装: refines with what the dismantling gave.
-    DailyBatchChild("每日精炼一次", DailyRefineTask),
+    # 每日精炼一次 left the daily run with the 12-03 game update (Leo 「現在不需要
+    # 每日精煉了」); it stays as a task of its own.
     # After 爛装, so the gear just made is never dismantled.
     DailyBatchChild("制作装备", CraftGearTask, weekly=True),
     # Leo 2026-10-21: LV20 costumes talked up to 15/15, three talks a day below.
@@ -275,7 +274,7 @@ class ChildBatchTask(BaseTask):
         self.name = self.batch_label
         self.description = (
             "按顺序执行已开启的每日结算（快速狩猎和一键进行，抽抽乐、收菜、常客一起领）、公会签到、PVP、活动战斗、救赎之塔、"
-            "末日之书、烂装分解、精炼、制作装备、谈心、跑商，再领任务奖励、通行证和邮件。"
+            "末日之书、烂装分解、制作装备、谈心、跑商，再领任务奖励、通行证和邮件。"
         )
         self.icon = FluentIcon.COMPLETED
         self.group_name = "日常/周常"

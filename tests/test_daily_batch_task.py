@@ -115,7 +115,7 @@ class DailyBatchTaskTest(unittest.TestCase):
             # weekly missions, so both are gone.
             "末日之书",
             "爛装强化分解",
-            "每日精炼一次",
+            # Leo 2026-12-03 「現在不需要每日精煉了」: no 每日精炼一次.
             "制作装备",
             "亲密度谈心",
             "跑商",
