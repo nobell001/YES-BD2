@@ -318,51 +318,5 @@ class GuildGraceTest(unittest.TestCase):
         self.assertEqual(4, len(frames))
 
 
-class BusinessGreyTest(unittest.TestCase):
-    """一键收菜: 一键获得 still fading in reads grey for about a second."""
-
-    def test_a_button_fading_in_for_1_second_is_pressed(self):
-        from src.tasks.DailyTask import DailyTask
-
-        def box(name, ref_x, ref_y):
-            # OCR boxes are in client pixels; a 4K client.
-            return SimpleNamespace(
-                name=name, x=(ref_x - 40) * 2, y=(ref_y - 15) * 2, width=160, height=60
-            )
-
-        popup = [
-            box("餐馆营业额现状", 700, 300),
-            box("助手工作情况", 700, 500),
-            box("取消", 832, 814),
-            box("一键获得", 1090, 814),
-        ]
-        clock = Clock()
-        first_look = []
-
-        def greyed(_frame, _claim):
-            first_look.append(clock.now) if not first_look else None
-            return clock.now - first_look[0] < 1.0
-
-        task = object.__new__(DailyTask)
-        task.config = {"一键收菜菜单等待秒数": 8.0}
-        task.info_set = lambda *a, **k: None
-        task.log_info = lambda *a, **k: None
-        task.capture_frame = lambda: np.zeros((2160, 3840, 3), dtype=np.uint8)
-        task._daily_ocr_boxes = lambda *a, **k: popup
-        task._frame_confirms_home = lambda *a, **k: True
-        task._wait_for_home_confirmation = lambda *a, **k: True
-        task.sleep = clock.sleep
-        task._business_claim_greyed = greyed
-        task._business_claim_colour = lambda *a: 100
-        task._click_reference = lambda x, y, after_sleep=0.0: None
-        clicks = []
-        task.operate_click = lambda x, y, after_sleep=0.0: clicks.append(
-            (round(x * 1920), round(y * 1080))
-        )
-        with mock.patch("src.tasks.DailyTask.BUSINESS_CLAIM_CONFIRM_SECONDS", 0.0):
-            DailyTask.run_business_collect(task)
-        self.assertIn((1090, 814), clicks)
-
-
 if __name__ == "__main__":
     unittest.main()

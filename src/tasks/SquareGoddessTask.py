@@ -23,7 +23,6 @@ from src.utils import day_record, task_vision
 from src.utils.calibration import FHD_1080, HD_720
 from src.utils.cartridge_quick_switch import (
     CHARACTER_CATEGORY_LABEL,
-    EVENT_CATEGORY_LABEL,
     FIXED_CARTRIDGE_SLOT_PRE_CLICK_DELAY_SECONDS,
     GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO,
     LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
@@ -33,6 +32,7 @@ from src.utils.cartridge_quick_switch import (
     QUICK_SWITCH_SEARCH_REGIONS,
     QUICK_SWITCH_STABLE_FRAMES,
     SHOPKEEPER_CATEGORY_LABEL,
+    STORY_CATEGORY_LABEL,
     lit_tab_ratio,
 )
 from src.utils.fantasia_square import (
@@ -114,11 +114,12 @@ GODDESS_WALK_BANNER = "移动中"
 # for this long (Leo 2026-10-14 「頂多等8秒到10秒」: was 20 s of banner,
 # moving or not; a walk that keeps going is the game working).
 GODDESS_WALK_STUCK_SECONDS = STUCK_SECONDS
+# 12-03 the 活动游戏卡 tab went away; 剧情游戏卡 takes its place here.
 QUICK_SWITCH_PAGE_PATTERNS = (
     SHOPKEEPER_CATEGORY_LABEL,
+    STORY_CATEGORY_LABEL,
     CHARACTER_CATEGORY_LABEL,
     LIFE_GAMEPLAY_CATEGORY_LABEL,
-    EVENT_CATEGORY_LABEL,
 )
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_DIR = PROJECT_ROOT / "recognition-assets" / "template-assets"

@@ -1,13 +1,10 @@
-"""活动游戏卡 in 每周跑图 (Leo 2026-10-09): cards, maps, cover art, routes."""
+"""活动游戏卡 in 每周跑图 (Leo 2026-10-09): cards, maps, routes; since 12-03\nthey sit in the character tab."""
 
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
-import cv2
 import numpy as np
 
-from src.tasks.map_trade import event_card_art
 from src.tasks.map_trade.collector import chapter_filter
 from src.tasks.map_trade.models import (
     CARD_BY_ID,
@@ -18,19 +15,9 @@ from src.tasks.map_trade.models import (
     ScreenState,
 )
 from src.tasks.map_trade.navigator import Navigator
+from src.tasks.map_trade.vision import Vision
 from src.ui.shell.map_page import range_text
-
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "quick_switch"
-# Slot order on Leo's bar (live 4K 2026-10-09): card number -> slot 0..4.
-SLOTS = {1: 0, 2: 1, 3: 2, 5: 3, 7: 4}
-
-
-def _frame(name: str, height: int | None = None) -> np.ndarray:
-    frame = cv2.imread(str(FIXTURES / name))
-    if height is not None and height != frame.shape[0]:
-        width = round(frame.shape[1] * height / frame.shape[0])
-        frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
-    return frame
+from tests.helpers import quick_bar_1203
 
 
 class EventCardModelTest(unittest.TestCase):
@@ -91,28 +78,61 @@ class EventCardModelTest(unittest.TestCase):
         self.assertFalse(any(edge[0] == "Q_ep2" for edge in EVENT_WALK_EDGES))
 
 
-class EventCardArtTest(unittest.TestCase):
-    def test_every_card_is_found_in_its_slot(self):
-        for name in ("event_bar_card1_playing_fhd.png", "event_bar_card2_playing_fhd.png"):
-            for height in (1080, 1440, 2160):
-                frame = _frame(name, height)
-                for number, slot in SLOTS.items():
-                    with self.subTest(fixture=name, height=height, card=number):
-                        check = event_card_art.find_card(frame, number)
-                        self.assertTrue(check.ok, check.reason)
-                        self.assertAlmostEqual(80 + 180 * slot, check.target.card_left, delta=6)
+class EventCardsOnTheCharacterTabTest(unittest.TestCase):
+    """12-03 game update: the 活动游戏卡 tab is gone and the five event cards
+    are character cards 13-17 (live 4K 繁中, the character tab scrolled to
+    its end).  Their names, routes and range tokens (E1...) stay."""
 
-    def test_the_played_card_is_still_found(self):
-        # Dimmed with 游戏中 over it: 0.87-0.88, other cards <= 0.45.
-        check = event_card_art.find_card(_frame("event_bar_card2_playing_fhd.png"), 2)
-        self.assertTrue(check.ok, check.reason)
-        self.assertGreater(check.target.score - check.other.score, 0.3)
+    def test_each_event_card_has_its_character_number(self):
+        places = {card.card_id: Navigator._bar_place(card) for card in EVENT_CARDS}
+        self.assertEqual(
+            {
+                "Q_ep1": ("character", 13),
+                "Q_ep2": ("character", 14),
+                "Q_ep3": ("character", 15),
+                "Q_ep5": ("character", 16),
+                "Q_ep7": ("character", 17),
+            },
+            places,
+        )
+        self.assertEqual(("story", 14), Navigator._bar_place(CARD_BY_ID["Q_sp14"]))
+        self.assertEqual("角色游戏卡", Navigator._card_category("event")[0])
 
-    def test_a_bar_without_the_card_finds_nothing(self):
-        frame = _frame("event_bar_card1_playing_fhd.png").copy()
-        left = 80 + 180 * SLOTS[5]
-        frame[900:1050, left - 10 : left + 170] = 30
-        self.assertFalse(event_card_art.find_card(frame, 5).ok)
+    def test_an_event_card_is_looked_for_as_its_character_card(self):
+        frame = quick_bar_1203.frame("character_end")
+        task = SimpleNamespace(
+            config={},
+            info_set=lambda *_a: None,
+            log_info=lambda *_a, **_k: None,
+            log_warning=lambda *_a, **_k: None,
+            ocr=lambda **_k: [],
+        )
+        navigator = Navigator(task, Vision(task))
+        navigator.vision.capture = lambda: frame
+        navigator._menu_still_confirmed = lambda _category: True
+        navigator._ensure_battle_rewards_shown = lambda: None
+        asked = []
+        badge = SimpleNamespace(
+            best=SimpleNamespace(
+                number=13,
+                result=SimpleNamespace(score=0.99, pixel_score=0.99, zncc_score=0.99),
+            ),
+            margin=0.2,
+            ocr_number=None,
+        )
+
+        def badge_search(number):
+            asked.append((number, navigator._badge_category))
+            return frame, badge
+
+        navigator._wait_for_story_badge_with_scroll = badge_search
+
+        located = navigator._locate_story_card("Q_ep1")
+
+        self.assertNotIsInstance(located, NavigationResult)
+        self.assertEqual([(13, "character")], asked)
+        self.assertEqual("Q_ep1", located.card.card_id)
+        self.assertEqual("character", navigator._menu_confirmed[1])
 
 
 class EventWalkTest(unittest.TestCase):

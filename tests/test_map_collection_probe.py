@@ -159,8 +159,8 @@ class MapCollectionProbeTaskTest(unittest.TestCase):
             TELEPORT_MAP_TITLE_OCR_RELATIVE_ROI,
         )
         self.assertEqual((136 / 1920, 52 / 1080), TELEPORT_MAP_RETURN_RELATIVE_POINT)
-        self.assertEqual((43 / 1920, 974 / 1080), PROBE_QUICK_SWITCH_SCROLL_POINT)
-        self.assertEqual((43 / 1920, 974 / 1080), QUICK_SWITCH_SCROLL_FOCUS_POINT)
+        self.assertEqual((43 / 1920, 934 / 1080), PROBE_QUICK_SWITCH_SCROLL_POINT)
+        self.assertEqual((43 / 1920, 934 / 1080), QUICK_SWITCH_SCROLL_FOCUS_POINT)
 
     def test_probe_can_select_one_card_or_an_inclusive_range(self):
         task = object.__new__(BD2MapCollectionProbeTask)

@@ -36,7 +36,11 @@ from src.ui.shell.widgets import (
 from src.utils import accounts
 
 STATE_TEXT = {run_log.DONE: "完成", run_log.FAIL: "失败", run_log.SKIP: "跳过"}
-PICTURE_KINDS = (("gacha", "抽到的", "白嫖抽抽乐"), ("mail", "邮件领到的", "领取邮件"))
+PICTURE_KINDS = (
+    ("settle", "一键进行领到的", "每日结算"),
+    ("gacha", "抽到的", "白嫖抽抽乐"),
+    ("mail", "邮件领到的", "领取邮件"),
+)
 
 
 def via_text(via: str) -> str:

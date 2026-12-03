@@ -37,7 +37,7 @@
 
 ## Features
 
-- **Run All Dailies**: Guild, House, Tavern, Regulars' Magic Crystals, Quick Hunt, free Draw, junk gear, Refine, Goddess Statue, Mirror Wars, Event battles, Tower of Redemption, Affinity Counseling, quest rewards, Pass, Mail and Event rewards, in order with one press. The weeklies (Arcade menu, House popularity, Craft Gear, Last Night) are in it too.
+- **Run All Dailies**: Guild, Tavern, Daily Settlement (Collect All, Regulars' Magic Crystals, Content Rewards), Quick Hunt, free Draw, junk gear, Refine, Mirror Wars, Event battles, Tower of Redemption, Affinity Counseling, quest rewards, Pass, Mail and Event rewards, in order with one press. The weeklies (Craft Gear, Last Night) are in it too.
 - **Weekly Farming**: uses Absorb, Assemble and Overpower on the Story Packs for you, spread over the days of the week.
 - **Daily Trade Run**: buys, cooks and sells by the sale calendar; you choose how much to keep.
 - **Talos textbook**: the month's 9 stages, fought with built-in plans; cleared ones are skipped.

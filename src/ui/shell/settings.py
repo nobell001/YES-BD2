@@ -135,6 +135,53 @@ def set_move_mode(mode: str) -> None:
         pvp.config[MOVE_KEY] = mode
 
 
+# 游戏版本 (Leo 2026-12-03 「讓用戶選擇」): with 原版 and 独立客户端 both installed
+# under the Starter, the player picks which one the tool opens.  Shown only
+# when more than one copy is installed.
+def game_versions() -> list:
+    from src.game_path import installed_games
+
+    try:
+        return installed_games()
+    except Exception:
+        return []
+
+
+def game_version(installs: list) -> str:
+    from src.game_path import get_launch_game_id
+
+    try:
+        current = get_launch_game_id()
+    except Exception:
+        current = ""
+    ids = [install.game_id for install in installs]
+    return current if current in ids else (ids[0] if ids else "")
+
+
+def set_game_version(game_id: str) -> None:
+    from src.game_path import set_chosen_game_id
+
+    try:
+        set_chosen_game_id(game_id)
+    except OSError:
+        pass
+
+
+def version_button_text() -> str:
+    """原版 / 独立客户端 the tool opens, 「选择」 before any copy is known."""
+    from src.game_path import GAME_VERSION_LABELS, chosen_game_id
+
+    try:
+        chosen = chosen_game_id()
+    except Exception:
+        chosen = ""
+    if chosen in GAME_VERSION_LABELS:
+        return GAME_VERSION_LABELS[chosen]
+    installs = game_versions()
+    current = game_version(installs)
+    return GAME_VERSION_LABELS.get(current, "选择")
+
+
 # Hairlines between settings rows start under the text, past the icon
 # (oink-ui Group, 2026-11-09): row margin 2 + icon 32 + gap 12.
 ROW_INDENT = 46
@@ -221,6 +268,21 @@ class SettingsPage(Page):
         self._build_hotkeys()
 
         game = self._section("游戏")
+        # Always here (Leo 2026-12-03): opens the 原版 / 独立客户端 card, which
+        # finds each copy's folder and lets the player point at another.
+        self.version_switch = None
+        self.version_button = Button(
+            version_button_text(), "secondary", "gamepad-2", on_click=self._pick_version
+        )
+        game.addWidget(
+            HubRow(
+                "gamepad-2",
+                "游戏版本",
+                "原版或独立客户端：选工具要打开哪一个、游戏装在哪里；已经开着的就直接用",
+                control=self.version_button,
+            )
+        )
+        game.addWidget(Separator(indent=ROW_INDENT))
         login = data.task_by_class_name("AutoLoginTask")
         self.login_toggle = None
         if login is not None:
@@ -521,12 +583,20 @@ class SettingsPage(Page):
         else:
             login.disable()
 
+    def _pick_version(self) -> None:
+        from src.ui.shell import game_version_picker
+
+        game_version_picker.ask(
+            self.window(), lambda _saved: self.version_button.setText(t(version_button_text()))
+        )
+
     def refresh(self) -> None:
         self._show_language()
         self.notify_toggle.set_checked_quietly(system_notification_on())
         self.mute_toggle.set_checked_quietly(game_sound.enabled())
         self.status_bar_toggle.set_checked_quietly(game_status_bar.enabled())
         self.move_switch.set_value(move_mode(), quiet=True)
+        self.version_button.setText(t(version_button_text()))
         self.wait_row.set_sub(self._waits_text())
         self.wechat_toggle.set_checked_quietly(self._wechat_on())
         self._show_wechat()

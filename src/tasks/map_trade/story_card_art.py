@@ -39,14 +39,14 @@ ART_NUMBERS = tuple(range(1, 20))
 # pictures are assets/ui/cartridges/S*.png and R*.png, unchanged.
 ART_SETS = {
     "story": (ART_FILE, ART_NUMBERS),
-    "character": ("character_cartridge_art_{:02d}.png", tuple(range(1, 8))),
+    "character": ("character_cartridge_art_{:02d}.png", tuple(range(1, 8)) + tuple(range(13, 18))),
 }
 # Template pixels to 1080p client pixels (best fit 1.70 on Leo's frame).
 ART_SCALE_1080 = 1.7
 ART_SCALE_STEPS = (0.97, 1.0, 1.03)
 # Rows of the 1080p client that hold the cartridges (art top 920, 105 high).
-ART_BAND_TOP_1080 = 895
-ART_BAND_BOTTOM_1080 = 1050
+ART_BAND_TOP_1080 = 855
+ART_BAND_BOTTOM_1080 = 1010
 # The number badge sits on the art's top-left corner (1080p): badge 10 at
 # (453, 922), its art at (453, 920).
 BADGE_FROM_ART_1080 = (0.0, 2.0)

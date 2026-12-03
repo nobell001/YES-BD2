@@ -50,9 +50,16 @@ QUICK_HUNT_STONE_LEAST = "最少"
 QUICK_HUNT_STONE_ELEMENTS = ("火", "水", "风", "光", "暗")
 QUICK_HUNT_STONE_CHOICES = (QUICK_HUNT_STONE_LEAST, *QUICK_HUNT_STONE_ELEMENTS)
 
+# 难度 of each 每日结算 hunt row, picked in its ☰ window (Leo 2026-12-03
+# 「難度要讓用戶選 預設都極難」).
+QUICK_HUNT_DIFFICULTY_KEYS = ("狩猎场难度", "哥布林遗迹难度", "史莱姆王国难度", "圣石洞穴难度")
+QUICK_HUNT_DIFFICULTIES = ("中游", "困难", "极难")
+QUICK_HUNT_DIFFICULTY_DEFAULT = "极难"
+
 QUICK_HUNT_CHILD_CONFIG_KEYS = (
     *QUICK_HUNT_TARGET_DEFAULTS,
     QUICK_HUNT_STONE_KEY,
+    *QUICK_HUNT_DIFFICULTY_KEYS,
     "快速狩猎模板阈值",
     "快速狩猎像素相似度阈值",
     "快速狩猎界面等待秒数",
@@ -218,7 +225,13 @@ QUICK_HUNT_BUTTON_ROI = _quick_hunt_relative_roi(1720, 1018, 1599, 963)
 
 QUICK_HUNT_COUNT_ROI = _quick_hunt_relative_roi(1298, 826, 623, 257)
 
-QUICK_HUNT_START_ROI = _quick_hunt_relative_roi(1136, 805, 963, 764)
+# The 狩猎 ●cost button.  Game update 2026-12-03: past 20 hunts the dialog
+# shows one more line (每次进行20次狩猎，如果在进行途中结束游戏，将归还未使用的
+# 白饭), grows both ways, and the button text moves from y 768-796 to 796-824
+# (live 4K 繁中 12-03, before/after MAX).  The old band 764-805 cut it, the
+# cost read empty and 快速狩猎 cancelled every MAX run.  The band holds both
+# and stops under the reward's 1.3M label (y≤757).
+QUICK_HUNT_START_ROI = _quick_hunt_relative_roi(1136, 845, 963, 762)
 
 QUICK_HUNT_REWARD_ROI = _quick_hunt_relative_roi(1055, 1019, 857, 965)
 # After the 点击画面即可返回 tap: how long the reward page may take to go.
@@ -339,6 +352,7 @@ class QuickHuntConfigMixin:
         '执行快速狩猎': True,
         **QUICK_HUNT_TARGET_DEFAULTS,
         QUICK_HUNT_STONE_KEY: QUICK_HUNT_STONE_LEAST,
+        **{key: QUICK_HUNT_DIFFICULTY_DEFAULT for key in QUICK_HUNT_DIFFICULTY_KEYS},
         '快速狩猎模板阈值': 0.78,
         '快速狩猎像素相似度阈值': 0.72,
         '快速狩猎界面等待秒数': 8.0,
@@ -355,6 +369,10 @@ class QuickHuntConfigMixin:
         '史莱姆双倍时': "只有史莱姆航线双倍时，免费米饭全部打这里。",
         '都双倍时': "金币和史莱姆航线都双倍时，免费米饭全部打这里。",
         QUICK_HUNT_STONE_KEY: "火把全部打这个属性的圣石洞穴；「最少」是每次自动挑目前最少的属性。",
+        '狩猎场难度': "每日结算里狩猎场用的难度（关卡不动，这个难度还没选关卡时选最后一个能打的）。",
+        '哥布林遗迹难度': "每日结算里哥布林遗迹（金币）用的难度。",
+        '史莱姆王国难度': "每日结算里史莱姆王国用的难度。",
+        '圣石洞穴难度': "每日结算里圣石洞穴用的难度。",
         '快速狩猎模板阈值': "快速狩猎模板匹配最低分数。",
         '快速狩猎像素相似度阈值': "快速狩猎模板还必须达到的像素相似度。",
         '快速狩猎界面等待秒数': "等待狩猎菜单、地图和按钮出现的最长时间。",
@@ -375,6 +393,7 @@ class QuickHuntConfigMixin:
                     True: [
                         *QUICK_HUNT_TARGET_DEFAULTS,
                         QUICK_HUNT_STONE_KEY,
+                        *QUICK_HUNT_DIFFICULTY_KEYS,
                         "快速狩猎模板阈值",
                         "快速狩猎像素相似度阈值",
                         "快速狩猎界面等待秒数",
@@ -402,6 +421,14 @@ class QuickHuntConfigMixin:
                 "type": "drop_down",
                 "options": list(QUICK_HUNT_STONE_CHOICES),
                 "widget": "segmented",
+            },
+            **{
+                key: {
+                    "type": "drop_down",
+                    "options": list(QUICK_HUNT_DIFFICULTIES),
+                    "widget": "segmented",
+                }
+                for key in QUICK_HUNT_DIFFICULTY_KEYS
             },
             '快速狩猎模板阈值': {"min": 0.5, "max": 0.95, "step": 0.01},
             '快速狩猎像素相似度阈值': {

@@ -8,10 +8,8 @@ from unittest.mock import patch
 import numpy as np
 from ok.util.config import Config
 
-from src.tasks import business_entry
 from src.tasks.BaseBD2Task import RECOGNITION_SETTLE_SECONDS
 from src.tasks.DailyTask import (
-    BUSINESS_COLLECT_KEYWORDS,
     GUILD_FINISHED_TEMPLATE,
     GUILD_MAIN_ACTIVE_TEMPLATE,
     GUILD_MAIN_FINISHED_TEMPLATE,
@@ -19,14 +17,12 @@ from src.tasks.DailyTask import (
     GUILD_SIGNUP_SUCCESS_TEMPLATE,
     GUILD_SUCCESS_KEYWORDS,
     GUILD_TEMPLATE,
-    MY_HOME_TEMPLATE,
-    MY_HOME_TITLE_RELATIVE_ROI,
     STEP_SKIPPED,
     DailyTask,
 )
 from src.tasks.map_trade.models import MatchResult
-from src.tasks.map_trade.vision import Vision
 from src.tasks.quick_hunt import (
+    QuickHuntFeatureMixin,
     QUICK_HUNT_ADVENTURE_LABEL_PATTERNS,
     QUICK_HUNT_ADVENTURE_LIST_ROI,
     QUICK_HUNT_ADVENTURE_MAP_PATTERNS,
@@ -61,8 +57,6 @@ from src.tasks.task_vision_mixin import (
 from src.utils.image_utils import crop_relative
 
 
-
-ENTRY = business_entry.ENTRY_POINT
 
 class DailyTaskHelperTest(unittest.TestCase):
     def test_daily_task_is_renamed_and_has_no_quick_hunt_configuration(self):
@@ -330,57 +324,6 @@ class DailyTaskHelperTest(unittest.TestCase):
             ),
         )
 
-    def test_business_collect_keywords_ignore_traditional_frames(self):
-        # BUG-20260829-06 的繁体服帧：2026-08-29 起取消繁体识别，
-        # 仅「取消」繁简同形可命中（1 < minimum_matches=2，判定失败为预期）。
-        traditional_frame = (
-            "Lv.30 餐廳營業額現狀 - 立即前往 累計獎勵 結算 "
-            "Lv.3 魚籠捕獲現狀 立即前往 LV.21釣魚 907/10000(9%) "
-            "回收 助手工作現況 可於夢幻廣場遊戲卡帶>领地中配置助手工作後解鎖 "
-            "取消 一鍵獲得"
-        )
-        mixed_script_frame = traditional_frame.replace(
-            "餐廳營業額現狀", "餐廳營業额現狀"
-        ).replace("一鍵獲得", "一键獲得")
-
-        for frame in (traditional_frame, mixed_script_frame):
-            self.assertEqual(
-                1,
-                DailyTask._keyword_match_count(frame, BUSINESS_COLLECT_KEYWORDS),
-            )
-
-    def test_business_collect_keywords_match_simplified_client_ocr_frames(self):
-        # BUG-20260829-011：RPT-20260829-190031 国服简体客户端两帧失败 OCR 的弹窗相关
-        # 原文。「一键获得」被 OCR 漏读首字成「键获得」，靠其余弹窗文案命中。
-        cn_frame_one = (
-            "永远DE刹那 X269K 124,565 39,784,979 154,429 ！ Q D-4 我的小屋 好友 公会 "
-            "24:00:00 经营管理 格鲁TALK D-24 X Lv.30餐馆营业额现状 亲 立刻前往 战术教材 "
-            "通行证 快速狩 ● 累计奖励 24:00:00 99360 2592 结算 心契之约 "
-            "LV.3 渔笼收获情况 立刻前往 LV.28 钓鱼 5782/17700(32%) 获得经验值+1027 "
-            "● 累计奖励 D-4 24:00:00 回收 助手工作情况 立刻前往 •• ©累计奖励 0 D-11 "
-            "24:00:00 12 16 获得 TAME 取消 键获得 普通战斗解锁 Evil Castle"
-        )
-        cn_frame_two = cn_frame_one.replace(
-            "12 16 获得 TAME 取消 键获得", "获得 VITTAMER 取消 键获得"
-        )
-
-        for frame in (cn_frame_one, cn_frame_two):
-            count = DailyTask._keyword_match_count(frame, BUSINESS_COLLECT_KEYWORDS)
-            self.assertEqual(4, count)
-            # run_business_collect 的 minimum_matches=2 门槛。
-            self.assertGreaterEqual(count, 2)
-
-    def test_business_collect_keywords_do_not_match_home_screen(self):
-        # BUG-20260829-011：主页画面（含经营管理入口文字）不得误命中弹窗关键字。
-        home_frame = (
-            "D-4 我的小屋 好友 公会联合战 0 0 24:00:00 经营管理 格鲁TALK 亲密度 街机 儿游戏"
-        )
-
-        self.assertEqual(
-            0,
-            DailyTask._keyword_match_count(home_frame, BUSINESS_COLLECT_KEYWORDS),
-        )
-
     def test_reference_click_uses_1920_by_1080_ratios(self):
         task = object.__new__(DailyTask)
         calls = {}
@@ -546,14 +489,8 @@ class DailyTaskHelperTest(unittest.TestCase):
         self.assertFalse(DailyTask.run_guild_sign_in(task))
         self.assertEqual(["公会签到入口前主页确认"], confirmations)
 
-    def test_my_home_sign_in_requires_home_confirmation_before_entry(self):
-        task, confirmations = self._guard_task({"小屋页面等待秒数": 12.0})
-
-        self.assertFalse(DailyTask.run_my_home_sign_in(task))
-        self.assertEqual(["小屋签到入口前主页确认"], confirmations)
-
     def test_business_collect_requires_home_confirmation_before_entry(self):
-        task, confirmations = self._guard_task({"一键收菜菜单等待秒数": 8.0})
+        task, confirmations = self._guard_task({})
 
         self.assertFalse(DailyTask.run_business_collect(task))
         self.assertEqual(["一键收菜入口前主页确认"], confirmations)
@@ -563,8 +500,8 @@ class DailyTaskHelperTest(unittest.TestCase):
         task.config = {
             "启用": True,
             "执行公会签到": True,
-            "执行小屋签到": False,
             "执行一键收菜": False,
+            "执行游戏内容奖励": False,
         }
         task.info_set = lambda *_args, **_kwargs: None
         task.log_info = lambda *_args, **_kwargs: None
@@ -940,89 +877,6 @@ class DailyTaskHelperTest(unittest.TestCase):
             self.assertEqual(template.shape, mask.shape)
             self.assertGreater(mask.size, int(np.count_nonzero(mask)))
 
-    def test_my_home_sign_in_continues_when_loading_is_missing(self):
-        task = object.__new__(DailyTask)
-        task.config = {"小屋页面等待秒数": 12.0}
-        task.log_info = lambda *_args, **_kwargs: None
-        task.sleep = lambda *_args, **_kwargs: None
-        clicks = []
-        task._click_reference = lambda x, y, **_kwargs: clicks.append((x, y))
-        task._wait_my_home_page = lambda _timeout: True
-        task._wait_for_home_confirmation = lambda *_args, **_kwargs: True
-        backs = []
-        task._back_to_home = lambda name, point, page, _seen: backs.append(page) or clicks.append(point) or True
-
-        self.assertTrue(DailyTask.run_my_home_sign_in(task))
-        self.assertEqual([(166, 158), (100, 50)], clicks)
-        self.assertEqual(["小屋页面"], backs)
-
-    def test_my_home_back_that_stays_on_the_page_goes_home_by_recovery(self):
-        # Press back, expect 主页 (MaaEnd's next): still 小屋 after the
-        # re-press, Esc and the arrow → the sign-in is done, home by recovery.
-        task = object.__new__(DailyTask)
-        task.config = {"小屋页面等待秒数": 12.0}
-        task.log_info = lambda *_args, **_kwargs: None
-        task.sleep = lambda *_args, **_kwargs: None
-        task._click_reference = lambda *_args, **_kwargs: None
-        task._wait_my_home_page = lambda _timeout: True
-        task._wait_for_home_confirmation = lambda *_args, **_kwargs: True
-        task._back_to_home = lambda *_args: False
-        done = []
-        task._home_after_done = lambda name: done.append(name) or True
-
-        self.assertTrue(DailyTask.run_my_home_sign_in(task))
-        self.assertEqual(["小屋签到"], done)
-
-    def test_my_home_page_is_found_by_its_title_on_the_first_poll(self):
-        # The title bar (not the player's room, which differs per player) is
-        # read on every poll; the 4K template miss no longer costs ~19 s.
-        for title, expected in (("我的小屋", True), ("其他页面", False)):
-            with self.subTest(title=title):
-                task = object.__new__(DailyTask)
-                task.config = {}
-                task.info_set = lambda *_args: None
-                task.sleep = lambda *_args, **_kwargs: None
-                task.capture_frame = lambda: np.zeros((1080, 1920, 3), dtype=np.uint8)
-                task._match = lambda *_args: SimpleNamespace(score=-1.0)
-                task._passes = lambda *_args: False
-                ocr_calls = []
-
-                def ocr_text(_frame, _name, **kwargs):
-                    ocr_calls.append(kwargs)
-                    return title
-
-                task._quick_vision = lambda: SimpleNamespace(ocr_text=ocr_text)
-                self.assertIs(expected, DailyTask._wait_my_home_page(task, 0.0))
-                self.assertEqual(1, len(ocr_calls))
-                self.assertEqual((0.11, 0.01, 0.25, 0.10), ocr_calls[0]["relative_roi"])
-
-    def test_my_home_title_ocr_region_scales_with_client(self):
-        for width, height, expected in (
-            (1920, 1080, (211, 11, 269, 97)),
-            (1280, 720, (141, 7, 179, 65)),
-        ):
-            with self.subTest(size=(width, height)):
-                crops = []
-
-                def ocr(*, frame, **_kwargs):
-                    crops.append(frame.shape[:2])
-                    return [SimpleNamespace(name="我的小屋", x=0, y=0, width=10, height=10)]
-
-                task = SimpleNamespace(
-                    config={"日常 OCR 阈值": 0.2},
-                    ocr_threshold_key="日常 OCR 阈值",
-                    ocr=ocr,
-                    info_set=lambda *_args, **_kwargs: None,
-                )
-                frame = np.zeros((height, width, 3), dtype=np.uint8)
-                boxes = Vision(task).ocr_boxes(
-                    frame, "小屋页面标题", relative_roi=MY_HOME_TITLE_RELATIVE_ROI,
-                    target_height=0,
-                )
-
-                self.assertEqual([(expected[3], expected[2])], crops)
-                self.assertEqual((expected[0], expected[1]), (boxes[0].x, boxes[0].y))
-
     def test_loading_wait_prioritizes_next_template(self):
         task = object.__new__(DailyTask)
         task.config = {"loading 出现等待秒数": 1.0, "loading 消失等待秒数": 1.0}
@@ -1036,7 +890,7 @@ class DailyTaskHelperTest(unittest.TestCase):
             calls.append(spec.name)
             if spec is LOADING_TEMPLATE:
                 return MatchResult(0.9, (0, 0), (1, 1), pixel_score=0.9)
-            if spec is MY_HOME_TEMPLATE and calls.count(MY_HOME_TEMPLATE.name) >= 2:
+            if spec is GUILD_TEMPLATE and calls.count(GUILD_TEMPLATE.name) >= 2:
                 return MatchResult(0.9, (0, 0), (1, 1), pixel_score=0.9)
             return MatchResult(-1.0, (0, 0), (0, 0))
 
@@ -1044,10 +898,10 @@ class DailyTaskHelperTest(unittest.TestCase):
 
         self.assertEqual(
             ("target", True),
-            DailyTask._wait_loading_or_template(task, "小屋签到", MY_HOME_TEMPLATE, "my_home"),
+            DailyTask._wait_loading_or_template(task, "公会签到", GUILD_TEMPLATE, "guild"),
         )
         self.assertEqual(
-            [MY_HOME_TEMPLATE.name, LOADING_TEMPLATE.name, MY_HOME_TEMPLATE.name],
+            [GUILD_TEMPLATE.name, LOADING_TEMPLATE.name, GUILD_TEMPLATE.name],
             calls,
         )
 
@@ -1081,227 +935,6 @@ class DailyTaskHelperTest(unittest.TestCase):
                 "guild_sign_in",
             ),
         )
-
-    @staticmethod
-    def _business_box(name, ref_x, ref_y, scale=2.0):
-        # OCR boxes are in client pixels; the tests run on a 4K client.
-        return SimpleNamespace(
-            name=name,
-            x=(ref_x - 40) * scale,
-            y=(ref_y - 15) * scale,
-            width=80 * scale,
-            height=30 * scale,
-        )
-
-    def _business_task(self, ocr_frames, home_frames=None):
-        confirm_wait = patch("src.tasks.DailyTask.BUSINESS_CLAIM_CONFIRM_SECONDS", 0.0)
-        confirm_wait.start()
-        self.addCleanup(confirm_wait.stop)
-        task = object.__new__(DailyTask)
-        task.config = {"一键收菜菜单等待秒数": 8.0}
-        task.info_set = lambda *_args, **_kwargs: None
-        task.log_info = lambda *_args, **_kwargs: None
-        task.capture_frame = lambda: np.zeros((2160, 3840, 3), dtype=np.uint8)
-        frames = list(ocr_frames)
-        task._daily_ocr_boxes = lambda *_args, **_kwargs: frames.pop(0) if frames else []
-        homes = list(home_frames or [])
-        task._frame_confirms_home = lambda *_args, **_kwargs: homes.pop(0) if homes else True
-        task._wait_for_home_confirmation = lambda *_args, **_kwargs: True
-        task.sleep = lambda *_args, **_kwargs: None
-        reference_clicks = []
-        clicks = []
-        task._click_reference = lambda x, y, after_sleep=0.0: reference_clicks.append((x, y))
-        task.operate_click = lambda x, y, after_sleep=0.0: clicks.append(
-            (round(x * 1920), round(y * 1080))
-        )
-        return task, reference_clicks, clicks
-
-    def _popup(self, claim_y=None, cancel_y=None):
-        boxes = [
-            self._business_box("餐馆营业额现状", 700, 300),
-            self._business_box("助手工作情况", 700, 500),
-        ]
-        if cancel_y is not None:
-            boxes.append(self._business_box("取消", 832, cancel_y))
-        if claim_y is not None:
-            boxes.append(self._business_box("一键获得", 1090, claim_y))
-        return boxes
-
-    def test_business_collect_clicks_ocr_found_claim_button(self):
-        # A taller popup moved the buttons from y=814 down to y=900.
-        popup = self._popup(claim_y=900, cancel_y=900)
-        overlay = [self._business_box("点击画面即可返回", 960, 1000)]
-        task, reference_clicks, clicks = self._business_task(
-            # The overlay stays until tapped: read once as the claim's
-            # proof, once more when it is closed.
-            [popup, overlay, overlay, self._popup(claim_y=900, cancel_y=900), []]
-        )
-
-        self.assertTrue(DailyTask.run_business_collect(task))
-        self.assertEqual([ENTRY], reference_clicks)
-        self.assertEqual([(1090, 900), (960, 1000), (832, 900)], clicks)
-
-    def test_business_collect_unread_claim_is_pressed_in_the_cancel_row(self):
-        # 一键获得 outside the popup band is not the popup's button; the real
-        # one, not read, is pressed right of 取消 in its row (Leo 2026-10-11:
-        # a player's run left it lit and the day's 结算营业额 was missed).
-        popup = self._popup(cancel_y=760) + [self._business_box("一键获得", 1750, 900)]
-        overlay = [self._business_box("点击画面即可返回", 960, 1000)]
-        task, reference_clicks, clicks = self._business_task([popup, overlay, overlay, []])
-        recheck = patch("src.tasks.DailyTask.BUSINESS_CLAIM_RECHECK_SECONDS", 0.0)
-        recheck.start()
-        self.addCleanup(recheck.stop)
-
-        self.assertTrue(DailyTask.run_business_collect(task))
-        self.assertEqual([ENTRY], reference_clicks)
-        self.assertEqual((1090, 760), clicks[0])
-
-    def test_business_collect_waits_for_a_claim_button_that_fades_in(self):
-        # Live 1080p 2026-09-28: the popup gate passed before 一键获得 showed.
-        task, _reference_clicks, clicks = self._business_task(
-            [self._popup(), self._popup(claim_y=814, cancel_y=814), []]
-        )
-        DailyTask.run_business_collect(task)
-        self.assertIn((1090, 814), clicks)
-
-    def test_business_collect_without_any_button_presses_the_usual_spot(self):
-        # Neither button read: 一键获得 is pressed at its usual spot; grey after
-        # it means collected already.
-        task, reference_clicks, clicks = self._business_task([self._popup()])
-        self._paint_button(task, (128, 128, 128), 814)
-        statuses = {}
-        task._status_set = statuses.__setitem__
-
-        self.assertTrue(DailyTask.run_business_collect(task))
-        self.assertEqual((1090, 814), clicks[0])
-        self.assertEqual([ENTRY], reference_clicks[:1])
-        self.assertEqual("按钮是灰的", statuses["一键收菜结果"])
-
-    def test_business_collect_unread_lit_spot_without_reward_is_not_done(self):
-        task, _reference_clicks, clicks = self._business_task([self._popup()])
-        self._paint_button(task, (250, 250, 250), 814)
-        statuses = {}
-        task._status_set = statuses.__setitem__
-
-        self.assertFalse(DailyTask.run_business_collect(task))
-        self.assertEqual((1090, 814), clicks[0])
-        self.assertEqual("未确认领取", statuses["一键收菜结果"])
-
-    def test_business_collect_presses_again_while_home_still_shows(self):
-        # Player 2026-10-12: one lost press on 经营管理 failed 一键收菜.
-        task, reference_clicks, _clicks = self._business_task([])
-        task.config = {"一键收菜菜单等待秒数": 0.0}
-        task._home_still_showing = lambda *_args: True
-
-        self.assertFalse(DailyTask.run_business_collect(task))
-        # Then the 「经营管理」 word under the icon (player 2026-11-01).
-        self.assertEqual(
-            [ENTRY, ENTRY, business_entry.LABEL_POINT],
-            reference_clicks,
-        )
-
-    def test_business_collect_is_not_pressed_again_once_home_is_gone(self):
-        task, reference_clicks, _clicks = self._business_task([])
-        task.config = {"一键收菜菜单等待秒数": 0.0}
-        task._home_still_showing = lambda *_args: False
-
-        self.assertFalse(DailyTask.run_business_collect(task))
-        self.assertEqual([ENTRY], reference_clicks)
-
-    def test_business_collect_skips_when_popup_is_not_found(self):
-        task, reference_clicks, clicks = self._business_task([])
-        task.config = {"一键收菜菜单等待秒数": 0.0}
-
-        self.assertFalse(DailyTask.run_business_collect(task))
-        self.assertEqual([ENTRY], reference_clicks)
-        self.assertEqual([], clicks)
-
-    def test_business_collect_limits_blind_taps_on_unknown_overlay(self):
-        popup = self._popup(claim_y=814, cancel_y=814)
-        task, reference_clicks, clicks = self._business_task(
-            [popup], home_frames=[False] * 20
-        )
-
-        # No reward overlay was read, so the claim is not counted.
-        self.assertFalse(DailyTask.run_business_collect(task))
-        self.assertEqual([(1090, 814)], clicks)
-        self.assertEqual([ENTRY, (832, 814), (832, 814)], reference_clicks)
-
-    def test_business_collect_lost_claim_click_is_not_a_success(self):
-        # The popup stays as it was: 一键获得 is pressed once more, then the
-        # step reports not done instead of closing the popup as collected.
-        popup = self._popup(claim_y=814, cancel_y=814)
-        task, _reference_clicks, clicks = self._business_task([popup] * 6)
-        statuses = {}
-        task._status_set = statuses.__setitem__
-
-        self.assertFalse(DailyTask.run_business_collect(task))
-        self.assertEqual([(1090, 814), (1090, 814), (832, 814)], clicks)
-        self.assertEqual("未确认领取", statuses["一键收菜结果"])
-
-    def test_business_collect_claim_is_not_pressed_again_under_the_reward(self):
-        # Shown late: the overlay is there when the re-press would be due.
-        popup = self._popup(claim_y=814, cancel_y=814)
-        overlay = [self._business_box("点击画面即可返回", 960, 1000)]
-        task, _reference_clicks, clicks = self._business_task(
-            [popup, [], overlay, overlay, []]
-        )
-
-        self.assertTrue(DailyTask.run_business_collect(task))
-        self.assertEqual([(1090, 814), (960, 1000)], clicks)
-
-    def _paint_claim(self, task, bgr):
-        frame = np.zeros((2160, 3840, 3), dtype=np.uint8)
-        box = self._business_box("一键获得", 1090, 814)
-        frame[int(box.y) : int(box.y + box.height), int(box.x) : int(box.x + box.width)] = bgr
-        task.capture_frame = lambda: frame
-
-    def _paint_button(self, task, bgr, ref_y):
-        # The whole button (about 235×47 at 1080p) on the 4K test client.
-        frame = np.zeros((2160, 3840, 3), dtype=np.uint8)
-        frame[(ref_y - 23) * 2 : (ref_y + 23) * 2, (1090 - 117) * 2 : (1090 + 117) * 2] = bgr
-        task.capture_frame = lambda: frame
-
-    def test_business_collect_grey_claim_button_is_pressed_and_counts_as_done(self):
-        # Live 4K 2026-10-10: already collected, 一键获得 greyed out; pressing
-        # it gave no reward and failed 公会小屋酒馆.  It is still pressed (Leo
-        # 2026-10-11 「灰的 亮的 都要按」); grey afterwards counts as done.
-        popup = self._popup(claim_y=814, cancel_y=814)
-        task, _reference_clicks, clicks = self._business_task([popup])
-        self._paint_claim(task, (128, 128, 128))
-        statuses = {}
-        task._status_set = statuses.__setitem__
-
-        self.assertTrue(DailyTask.run_business_collect(task))
-        self.assertEqual((1090, 814), clicks[0])
-        self.assertEqual("按钮是灰的", statuses["一键收菜结果"])
-
-    def test_business_collect_claim_button_dim_while_fading_in_is_pressed(self):
-        popup = self._popup(claim_y=814, cancel_y=814)
-        overlay = [self._business_box("点击画面即可返回", 960, 1000)]
-        task, _reference_clicks, clicks = self._business_task([popup, popup, overlay, overlay, []])
-        self._paint_claim(task, (128, 128, 128))
-        dim = task.capture_frame()
-        self._paint_claim(task, (40, 190, 240))
-        lit = task.capture_frame()
-        frames = [dim, lit]
-        task.capture_frame = lambda: frames.pop(0) if len(frames) > 1 else frames[0]
-
-        self.assertTrue(DailyTask.run_business_collect(task))
-        self.assertEqual((1090, 814), clicks[0])
-
-    def test_business_collect_coloured_or_white_claim_button_is_pressed(self):
-        for bgr in ((40, 190, 240), (250, 250, 250)):
-            with self.subTest(bgr=bgr):
-                popup = self._popup(claim_y=814, cancel_y=814)
-                overlay = [self._business_box("点击画面即可返回", 960, 1000)]
-                task, _reference_clicks, clicks = self._business_task(
-                    [popup, overlay, overlay, []]
-                )
-                self._paint_claim(task, bgr)
-
-                self.assertTrue(DailyTask.run_business_collect(task))
-                self.assertEqual((1090, 814), clicks[0])
 
     def test_mf_reference_click_uses_1280_by_720_ratios(self):
         task = object.__new__(QuickHuntTask)
@@ -1370,7 +1003,7 @@ class DailyTaskHelperTest(unittest.TestCase):
             QUICK_HUNT_COUNT_ROI,
         )
         self.assertEqual(
-            (963 / 1920, 764 / 1080, 1136 / 1920, 805 / 1080),
+            (963 / 1920, 762 / 1080, 1136 / 1920, 845 / 1080),  # 2026-12-03 note line
             QUICK_HUNT_START_ROI,
         )
         self.assertEqual(
@@ -2195,7 +1828,8 @@ class DailyTaskHelperTest(unittest.TestCase):
         task._quick_hunt_run_crystal_cave = lambda: calls.append("crystal") or True
         task._quick_hunt_return_home = lambda: calls.append("home") or True
 
-        self.assertTrue(task.run_quick_hunt())
+        # The old map route (QuickHuntTask now runs 每日结算, settle_quick_hunt).
+        self.assertTrue(QuickHuntFeatureMixin.run_quick_hunt(task))
         self.assertEqual(["open", "rice", "crystal", "home"], calls)
 
     def test_quick_hunt_rice_failure_skips_crystal_and_returns_home(self):
@@ -2208,7 +1842,7 @@ class DailyTaskHelperTest(unittest.TestCase):
         task._quick_hunt_run_crystal_cave = lambda: calls.append("crystal") or True
         task._quick_hunt_return_home = lambda: calls.append("home") or True
 
-        self.assertFalse(task.run_quick_hunt())
+        self.assertFalse(QuickHuntFeatureMixin.run_quick_hunt(task))
         self.assertEqual(["rice-failed", "home"], calls)
 
     def test_quick_hunt_return_home_uses_fixed_point_and_three_signal_confirmation(self):
@@ -2302,8 +1936,8 @@ class DailyTaskHelperTest(unittest.TestCase):
         task.config = {
             "启用": True,
             "执行公会签到": True,
-            "执行小屋签到": True,
             "执行一键收菜": True,
+            "执行游戏内容奖励": True,
         }
         infos = {}
         task.info_set = infos.__setitem__
@@ -2319,17 +1953,17 @@ class DailyTaskHelperTest(unittest.TestCase):
             return guild_result
 
         task.run_guild_sign_in = guild
-        task.run_my_home_sign_in = lambda: calls.append("home") or True
         task.run_business_collect = lambda: calls.append("business") or True
+        task.run_content_rewards = lambda: calls.append("content") or True
         task._wait_for_home_confirmation = lambda name, **_kwargs: (
             calls.append(name) or home_back
         )
         return task, calls, infos
 
     def test_daily_run_goes_on_after_a_failed_step_back_on_home(self):
-        # Finding 24: a failed guild step no longer drops 小屋签到/一键收菜.
+        # Finding 24: a failed guild step no longer drops 一键收菜.
         # A failed step back on home is now tried once more (player
-        # 2026-10-12), so the guild step runs twice before 小屋签到.
+        # 2026-10-12), so the guild step runs twice before 一键收菜.
         task, calls, infos = self._run_task(False, home_back=True)
 
         self.assertFalse(DailyTask.run(task))
@@ -2339,8 +1973,8 @@ class DailyTaskHelperTest(unittest.TestCase):
                 "公会签到失败后主页确认",
                 "guild",
                 "公会签到失败后主页确认",
-                "home",
                 "business",
+                "content",
             ],
             calls,
         )
@@ -2354,8 +1988,10 @@ class DailyTaskHelperTest(unittest.TestCase):
         task.run_guild_sign_in = lambda: calls.append("guild") or next(results)
 
         self.assertTrue(DailyTask.run(task))
-        self.assertEqual(["guild", "公会签到失败后主页确认", "guild", "home", "business"], calls)
-        self.assertEqual("['公会签到', '小屋签到', '一键收菜']", infos["完成"])
+        self.assertEqual(
+            ["guild", "公会签到失败后主页确认", "guild", "business", "content"], calls
+        )
+        self.assertEqual("['公会签到', '一键收菜', '游戏内容奖励']", infos["完成"])
 
     def test_a_failed_step_off_home_is_not_tried_again(self):
         task, calls, _infos = self._run_task(False, home_back=False)
@@ -2370,7 +2006,7 @@ class DailyTaskHelperTest(unittest.TestCase):
         with patch("src.tasks.DailyTask.recover_to_home", return_value=True) as recover:
             self.assertFalse(DailyTask.run(task))
         recover.assert_called_once_with(task)
-        self.assertEqual(["home", "business"], calls[-2:])
+        self.assertEqual(["business", "content"], calls[-2:])
 
     def test_daily_run_stops_when_home_cannot_be_confirmed_after_a_failure(self):
         task, calls, infos = self._run_task(False, home_back=False)
@@ -2378,13 +2014,23 @@ class DailyTaskHelperTest(unittest.TestCase):
         with patch("src.tasks.DailyTask.recover_to_home", return_value=False):
             self.assertFalse(DailyTask.run(task))
         self.assertEqual(["guild", "公会签到失败后主页确认"], calls)
-        self.assertEqual("['小屋签到', '一键收菜']", infos["跳过"])
+        self.assertEqual("['一键收菜', '游戏内容奖励']", infos["跳过"])
+
+    def test_my_room_visit_is_gone_from_the_daily_steps(self):
+        # 2026-12-03 game update: the daily mission 「参观我的小屋」 was removed,
+        # so the run no longer opens 小屋 at all and has no switch for it.
+        task, calls, infos = self._run_task(True, home_back=True)
+
+        self.assertTrue(DailyTask.run(task))
+        self.assertEqual(["guild", "business", "content"], calls)
+        self.assertEqual("['公会签到', '一键收菜', '游戏内容奖励']", infos["完成"])
+        self.assertFalse(hasattr(DailyTask, "run_my_home_sign_in"))
 
     def test_daily_run_counts_no_guild_entry_as_skipped(self):
         task, calls, infos = self._run_task(STEP_SKIPPED, home_back=True)
 
         self.assertTrue(DailyTask.run(task))
-        self.assertEqual(["guild", "home", "business"], calls)
+        self.assertEqual(["guild", "business", "content"], calls)
         self.assertEqual("['公会签到']", infos["跳过"])
         self.assertEqual("[]", infos["失败"])
 
@@ -2416,7 +2062,7 @@ class DailyTaskHelperTest(unittest.TestCase):
         self.assertEqual(["guild"], calls)
         self.assertEqual("公会签到做完后没能回到主页，后面的没做", task._why)
         self.assertEqual("['公会签到']", infos["完成"])
-        self.assertEqual("['小屋签到', '一键收菜']", infos["跳过"])
+        self.assertEqual("['一键收菜', '游戏内容奖励']", infos["跳过"])
 
 
 class GuildSignInProofTest(unittest.TestCase):

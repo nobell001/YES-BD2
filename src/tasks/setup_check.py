@@ -179,11 +179,26 @@ def look(task, now: float | None = None) -> str:
                 except Exception:
                     pass
         _check_colours(task, frame, now)
+        _note_game_version(task)
     except (TaskDisabledException, FinishedException):
         raise
     except Exception as exc:  # a check must never break the run itself
         logger.warning(f"setup check failed: {exc}")
     return ""
+
+
+GAME_VERSION_INFO_KEY = "游戏版本"
+
+
+def _note_game_version(task) -> None:
+    """原版 or 独立客户端 (2026-12-03), for the report when two copies are installed."""
+    from src.game_path import installed_games, running_game_label
+
+    if len(installed_games()) < 2:
+        return
+    label = running_game_label()
+    if label:
+        task.info_set(GAME_VERSION_INFO_KEY, label)
 
 
 def reset() -> None:

@@ -130,7 +130,7 @@ class CharacterTabTest(unittest.TestCase):
             navigator._wait_for_story_category(timeout=0.2, category="character", warn=False)
         )
         self.assertTrue(navigator._wait_for_story_category(timeout=0.2))
-        self.assertEqual((725 / 1920, 877 / 1080), CHARACTER_CATEGORY_POINT)
+        self.assertEqual((945 / 1920, 832 / 1080), CHARACTER_CATEGORY_POINT)  # 12-03 layout
         self.assertNotEqual(STORY_CATEGORY_POINT, CHARACTER_CATEGORY_POINT)
 
 

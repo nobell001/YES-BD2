@@ -11,13 +11,14 @@ from src.utils.vision_models import TemplateSpec
 # where the square sits on Leo's account.  Only a fallback now: a player's
 # row can be in another order (problem summary v0.1.42, 2026-10-15: slot 2
 # opened 格鲁菲餐厅), so the card is found by its picture first.
-SQUARE_CARTRIDGE_SLOT_POINT = (331 / FHD_1080.width, 970 / FHD_1080.height)
+# The cards sit 40 px higher since 2026-12-03 (centre y 970 -> 930).
+SQUARE_CARTRIDGE_SLOT_POINT = (331 / FHD_1080.width, 930 / FHD_1080.height)
 
 # The four 生活玩法 slots, for when the square's picture can't be read: slot
 # 2 first (Leo's order), then the others.
 LIFE_SLOT_NUMBERS = (2, 1, 3, 4)
 LIFE_SLOT_POINTS = tuple(
-    (x / FHD_1080.width, 970 / FHD_1080.height) for x in (331, 149, 509, 689)
+    (x / FHD_1080.width, 930 / FHD_1080.height) for x in (331, 149, 509, 689)
 )
 
 
@@ -52,7 +53,7 @@ SQUARE_CARD_TEMPLATE = TemplateSpec(
     file_name="SquareCartridgeCard.png",
     threshold_key="广场卡带图阈值",
     default_threshold=0.75,
-    roi=(40, 900, 1860, 150),
+    roi=(40, 860, 1860, 150),
     scale_ratios=(0.95, 1.0, 1.05),
 )
 

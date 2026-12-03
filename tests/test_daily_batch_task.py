@@ -95,24 +95,30 @@ class DailyBatchTaskTest(unittest.TestCase):
         executor = SimpleNamespace(scene=None)
         task = DailyBatchTask(executor, SimpleNamespace())
         expected = [
-            "公会、小屋、酒馆",
-            "领取常客圣石",
+            # Leo 2026-12-03 「每日結算先好了 而且你怎麼又把爛裝分解排在抽抽樂
+            # 前面」: the 每日结算 card first, its gear there for 爛装 later;
+            # its 任务奖励 waits for the end so every mission is claimed.
+            # Leo 12-03 「點一鍵進行 也會抽抽樂 所以抽抽樂也可以移除了」: no
+            # 免费抽抽乐 item, 快速狩猎's 一键进行 does it.
             "快速狩猎",
-            "免费抽抽乐",
-            "爛装强化分解",
-            "每日精炼一次",
+            # 2026-12-03 game update: 每日结算's 游戏内容奖励 gives the
+            # 女神像 reward, so the square walk left the daily run; 一键进行
+            # does 收菜/常客 too (Leo 「公會酒館 常客 已經可以都拿掉了」):
+            # 公会签到 only, no 常客圣石 item.
+            "公会、小屋、酒馆",
             "自动PVP",
-            "广场女神像",
-            "跑商",
             "活动每日战斗",
             # Leo 2026-10-21: 恶魔城 救赎之塔 快速战斗.
             "救赎之塔",
-            "亲密度谈心",
             # Leo 2026-10-09: the 周常 run in 一键日常, skipped once done this week.
-            "浏览街机菜单",
-            "小屋增加人气",
-            "制作装备",
+            # 2026-12-03 game update: 浏览街机菜单 and 小屋增加人气 are no longer
+            # weekly missions, so both are gone.
             "末日之书",
+            "爛装强化分解",
+            "每日精炼一次",
+            "制作装备",
+            "亲密度谈心",
+            "跑商",
             "领取任务奖励",
             "领取通行证",
             "领取邮件",
@@ -120,6 +126,9 @@ class DailyBatchTaskTest(unittest.TestCase):
             "领取活动奖励",
             # User 2026-09-28: collection runs daily until the week is done;
             # 2026-10-03: as the very last item, after the mail.
+            # Leo 2026-12-03: the 人气投票 tickets (about 28 days), after
+            # the daily items, before the long map run.
+            "领取人气投票",
             "每周跑图",
         ]
         from src.tasks.DailyBatchTask import DAILY_BATCH_CHILDREN
@@ -1951,12 +1960,14 @@ class CrashRestartTest(unittest.TestCase):
 
 
 class JunkAfterGachaFlagTest(unittest.TestCase):
-    """Leo 2026-10-11: 爛装强化分解 right after a finished 免费抽抽乐 looks at
-    the yellow 「!」 items first; otherwise it goes straight to the filter."""
+    """Leo 2026-10-11: 爛装强化分解 after a finished 免费抽抽乐 (earlier in the
+    same run; since 12-03 快速狩猎's 一键进行 does it) looks at the yellow
+    「!」 items first; otherwise it goes straight to the filter."""
 
     def _run(self, gacha_on=True, gacha_ok=True):
-        from src.tasks.FreeGachaTask import FreeGachaTask
         from src.tasks.JunkGearTask import AFTER_GACHA_KEY, JunkGearTask
+        from src.tasks.PVPTask import PVPTask
+        from src.tasks.QuickHuntTask import QuickHuntTask
 
         seen = []
 
@@ -1974,14 +1985,24 @@ class JunkAfterGachaFlagTest(unittest.TestCase):
                 seen.append((self.name, self.config.get(AFTER_GACHA_KEY)))
                 return self.result
 
-        tasks = {FreeGachaTask: Child("免费抽抽乐", gacha_ok), JunkGearTask: Child("爛装", True)}
+        tasks = {
+            QuickHuntTask: Child("快速狩猎", gacha_ok),
+            PVPTask: Child("镜中之战", True),
+            JunkGearTask: Child("爛装", True),
+        }
         task = object.__new__(DailyBatchTask)
+        # 2026-12-03: the 每日结算 card (抽抽乐 in it) runs first and the
+        # battles come before 爛装, so 抽抽乐 is no longer right before it.
         task.child_tasks = (
-            DailyBatchChild("免费抽抽乐", FreeGachaTask),
+            DailyBatchChild("快速狩猎", QuickHuntTask),
+            DailyBatchChild("自动PVP", PVPTask),
             DailyBatchChild("爛装强化分解", JunkGearTask),
         )
         task.config = {
-            "启用": True, "免费抽抽乐": gacha_on, "爛装强化分解": True, "失败后继续": True
+            "启用": True, "快速狩猎": gacha_on, "自动PVP": True, "爛装强化分解": True,
+            "失败后继续": True,
+            # 每日结算 is one switch: the card off is every item off.
+            "领取任务奖励": gacha_on,
         }
         task.info = {}
         task.info_set = lambda key, value: None
@@ -2003,7 +2024,7 @@ class JunkAfterGachaFlagTest(unittest.TestCase):
             DailyBatchTask.run(task, RUN_MODE_ALL)
         return dict(seen)
 
-    def test_right_after_a_finished_gacha(self):
+    def test_after_a_finished_gacha_earlier_in_the_run(self):
         self.assertIs(True, self._run()["爛装"])
 
     def test_gacha_not_ticked(self):

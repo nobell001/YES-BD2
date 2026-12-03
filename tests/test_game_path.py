@@ -3,15 +3,20 @@ import sys
 import tempfile
 import types
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 from src.game_path import (
     _existing_game_path,
     _registry_install_values,
     _windows_drive_roots,
+    GameInstall,
     calculate_pc_exe_path,
+    chosen_game_id,
     get_launch_game_id,
+    installed_games,
+    running_game_label,
+    set_chosen_game_id,
     get_launcher_exe_names,
     resolve_game_exe_path,
     resolve_launcher_exe_path,
@@ -21,6 +26,12 @@ from src.game_path import (
 
 
 class LaunchGameIdTest(unittest.TestCase):
+    def setUp(self):
+        # A dev PC's configs/game_version.json must not leak into these.
+        patcher = patch("src.game_path.chosen_game_id", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_env_override_wins(self):
         self.assertEqual(
             get_launch_game_id({"OK_BD2_LAUNCH_GAME_ID": "10000009"}),
@@ -68,6 +79,132 @@ class LaunchGameIdTest(unittest.TestCase):
                     resolve_game_exe_path(env={}),
                     str(game_path),
                 )
+
+
+class GameVersionChoiceTest(unittest.TestCase):
+    """原版 (10000001, GPG) and 独立客户端 (10000002) under one Starter, 2026-12-03."""
+
+    def _two_installs(self, temp_dir):
+        original = Path(temp_dir) / "Browndust2_10000001"
+        uncensored = Path(temp_dir) / "BrownDust2_10000002"
+        original.mkdir()
+        uncensored.mkdir()
+        return [
+            ("10000001", str(original), "BrownDust II.exe"),
+            ("10000002", str(uncensored), "BrownDust II.exe"),
+        ]
+
+    def test_without_a_choice_the_original_opens_as_before(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            games = self._two_installs(temp_dir)
+            with (
+                patch("src.game_path._neowiz_registered_games", return_value=games),
+                patch("src.game_path.chosen_game_id", return_value=""),
+            ):
+                self.assertEqual("10000001", get_launch_game_id(env={}))
+
+    def test_the_picked_version_opens(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            games = self._two_installs(temp_dir)
+            with (
+                patch("src.game_path._neowiz_registered_games", return_value=games),
+                patch("src.game_path.chosen_game_id", return_value="10000002"),
+            ):
+                self.assertEqual("10000002", get_launch_game_id(env={}))
+
+    def test_a_picked_version_that_was_uninstalled_falls_back(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            games = self._two_installs(temp_dir)
+            games[1] = ("10000002", str(Path(temp_dir) / "gone"), "BrownDust II.exe")
+            with (
+                patch("src.game_path._neowiz_registered_games", return_value=games),
+                patch("src.game_path.chosen_game_id", return_value="10000002"),
+            ):
+                self.assertEqual("10000001", get_launch_game_id(env={}))
+
+    def test_env_override_still_wins_over_the_choice(self):
+        with patch("src.game_path.chosen_game_id", return_value="10000002"):
+            self.assertEqual(
+                "10000009", get_launch_game_id({"OK_BD2_LAUNCH_GAME_ID": "10000009"})
+            )
+
+    def test_installed_games_lists_present_folders_with_names(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            games = self._two_installs(temp_dir)
+            games.append(("10000003", str(Path(temp_dir) / "gone"), "BrownDust II.exe"))
+            with (
+                patch("src.game_path._neowiz_registered_games", return_value=games),
+                patch(
+                    "src.game_path._neowiz_registered_titles",
+                    return_value={"10000001": "棕色塵埃2 (GPG)", "10000002": "棕色塵埃2"},
+                ),
+            ):
+                installs = installed_games()
+        self.assertEqual(["10000001", "10000002"], [i.game_id for i in installs])
+        self.assertEqual(["原版", "独立客户端"], [i.label for i in installs])
+
+    def test_an_unknown_id_is_named_by_the_starter_title(self):
+        self.assertEqual("某版本", GameInstall("10000009", "x", "某版本").label)
+        self.assertEqual("10000009", GameInstall("10000009", "x").label)
+
+    def test_the_choice_is_saved_and_read_back(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            settings = Path(temp_dir) / "configs" / "game_version.json"
+            self.assertEqual("", chosen_game_id(settings))
+            set_chosen_game_id("10000002", settings)
+            self.assertEqual("10000002", chosen_game_id(settings))
+            settings.write_text("not json", encoding="utf-8")
+            self.assertEqual("", chosen_game_id(settings))
+
+    def test_the_new_install_folder_is_a_default_candidate(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            game_path = Path(temp_dir) / "BrownDust2_10000002" / "BrownDust II.exe"
+            game_path.parent.mkdir()
+            game_path.write_bytes(b"")
+            with (
+                patch("src.game_path.find_running_game_path", return_value=""),
+                patch("src.game_path._registry_install_values", return_value=[]),
+                patch("src.game_path._neowiz_registered_games", return_value=[]),
+            ):
+                self.assertEqual(str(game_path), resolve_game_exe_path(temp_dir, env={}))
+
+
+class RunningVersionTest(unittest.TestCase):
+    def test_the_running_copy_is_named_by_its_folder(self):
+        installs = [
+            GameInstall("10000001", r"C:\Neowiz\Browndust2\Browndust2_10000001"),
+            GameInstall("10000002", r"C:\Neowiz\Browndust2\BrownDust2_10000002"),
+        ]
+        cases = (
+            (r"C:\Neowiz\Browndust2\BrownDust2_10000002\BrownDust II.exe", "独立客户端"),
+            (r"C:\Neowiz\Browndust2\Browndust2_10000001\BrownDust II.exe", "原版"),
+            (r"D:\elsewhere\BrownDust II.exe", ""),
+            ("", ""),
+        )
+        for running, label in cases:
+            with (
+                self.subTest(running=running),
+                patch("src.game_path.installed_games", return_value=installs),
+                patch("src.game_path.find_running_game_path", return_value=running),
+                patch("src.game_path.Path", PureWindowsPath),
+            ):
+                self.assertEqual(label, running_game_label())
+
+    def test_setup_check_notes_the_version_only_with_two_copies(self):
+        from types import SimpleNamespace
+
+        from src.tasks import setup_check
+
+        for count, expected in ((1, {}), (2, {"游戏版本": "独立客户端"})):
+            infos = {}
+            task = SimpleNamespace(info_set=infos.__setitem__)
+            with (
+                self.subTest(count=count),
+                patch("src.game_path.installed_games", return_value=[object()] * count),
+                patch("src.game_path.running_game_label", return_value="独立客户端"),
+            ):
+                setup_check._note_game_version(task)
+            self.assertEqual(expected, infos)
 
 
 class GamePathTest(unittest.TestCase):

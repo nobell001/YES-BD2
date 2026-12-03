@@ -109,16 +109,37 @@ class TaskRow(QWidget):
             painter.drawRoundedRect(QRectF(0, 8, 3, self.height() - 16), 1.5, 1.5)
 
 
+SETTLE_TEXT = (
+    "游戏「每日结算」页上的几项放在一起，一键日常一开始就跑：快速狩猎设好次数后按一键进行，"
+    "免费抽抽乐、收菜、任务奖励一起领，抽到的装备后面给烂装分解。"
+    "任务奖励留到最后再看一次，后面完成的任务也领得到。"
+)
+
+
 class _Item:
     """A task shown on the page (a batch child or a standalone task)."""
 
-    def __init__(self, key: str, task, name: str, icon: str, kind: str, included: bool | None):
+    def __init__(
+        self,
+        key: str,
+        task,
+        name: str,
+        icon: str,
+        kind: str,
+        included: bool | None,
+        child: data.Child | None = None,
+    ):
         self.key = key
         self.task = task
         self.name = name
         self.icon = icon
         self.kind = kind
         self.included = included  # None: not part of a batch
+        self.child = child
+
+    @property
+    def parts(self) -> tuple:
+        return self.child.parts if self.child is not None else ()
 
 
 class TaskPage(Page):
@@ -143,6 +164,8 @@ class TaskPage(Page):
         self._rows: dict[str, TaskRow] = {}
         self._row_keys: list = []
         self._detail_key = None
+        self._focus_part: str | None = None  # 每日结算 item a walk-through asked for
+        self._part_forms: dict[str, ConfigForm] = {}
 
         if batch_name:
             self.start_button = self.add_action(
@@ -184,20 +207,39 @@ class TaskPage(Page):
     def items(self) -> list[_Item]:
         if not self.batch_name:
             return []
-        children = [child for child in data.batch_children(self.batch()) if child.task is not None]
+        children = [
+            child
+            for child in data.batch_cards(self.batch())
+            if child.task is not None or child.parts
+        ]
         self._weekly_names = {child.name for child in children if child.weekly}
         return [
-            _Item(child.key, child.task, child.name, child.icon, child.kind, child.included)
+            _Item(child.key, child.task, child.name, child.icon, child.kind, child.included, child)
             for child in children
         ]
 
-    def _done(self, name: str) -> bool:
-        weekly = self.weekly or name in self._weekly_names
-        return data.done_this_week(name) if weekly else data.done_today(name)
+    def _done(self, item: _Item) -> bool:
+        if item.parts:
+            return data.child_done(item.child)
+        weekly = self.weekly or item.name in self._weekly_names
+        return data.done_this_week(item.name) if weekly else data.done_today(item.name)
+
+    @staticmethod
+    def _record(item: _Item) -> dict:
+        if item.child is not None:
+            return data.child_record(item.child) or {}
+        return data.last_run(item.name) or {}
 
     def select(self, key: str | None) -> None:
+        if key in data.SETTLE_PARTS:
+            # A 每日结算 item: its card, with that item's settings in front.
+            self._focus_part = key
+            key = data.SETTLE_KEY
         self._selected = key
         self.refresh()
+        form = self._part_forms.get(self._focus_part or "")
+        if key == data.SETTLE_KEY and form is not None:
+            self.form = form
 
     # ---------------------------------------------------------------- refresh
 
@@ -206,7 +248,7 @@ class TaskPage(Page):
         included = [item for item in items if item.included]
         batch = self.batch()
         if self.batch_name:
-            done = sum(1 for item in included if self._done(item.name))
+            done = sum(1 for item in included if self._done(item))
             self.set_sub(
                 tf(
                     "一键运行会照左边的顺序跑 {n} 项 · 本周做完 {done} 项"
@@ -231,8 +273,8 @@ class TaskPage(Page):
                 continue
             row.set_selected(item.key == self._selected)
             weekly = self.weekly or item.name in self._weekly_names
-            if self._done(item.name):
-                record = data.last_run(item.name) or {}
+            if self._done(item):
+                record = self._record(item)
                 stamp = data.clock_text(record.get("finished"))
                 if weekly and data.day_text(record.get("finished")) != "今天":
                     stamp = data.day_text(record.get("finished")) or stamp
@@ -277,12 +319,13 @@ class TaskPage(Page):
     def _build_detail(self, item: _Item) -> None:
         self._detail_key = item.key
         clear_layout(self.detail_layout)
+        self._part_forms = {}
         task = item.task
         head = hbox(None, (0, 0, 0, 0), 14)
         head.addWidget(IconTile(item.icon, 46, 24, kind=item.kind), 0, Qt.AlignTop)
         titles = vbox(None, (0, 0, 0, 0), 3)
         titles.addWidget(Text(item.name, "h2"))
-        description = str(getattr(task, "description", "") or "")
+        description = SETTLE_TEXT if item.parts else str(getattr(task, "description", "") or "")
         if description:
             titles.addWidget(Text(description, "sub", wrap=True))
         head.addLayout(titles, 1)
@@ -290,7 +333,10 @@ class TaskPage(Page):
             "开始" if item.included is None else "单独跑一次",
             "secondary",
             "play",
-            on_click=lambda t=task: self._start_one(t),
+            on_click=(
+                (lambda i=item: self._start_parts(i)) if item.parts
+                else (lambda t=task: self._start_one(t))
+            ),
         )
         head.addWidget(self.run_one, 0, Qt.AlignTop)
         self.detail_layout.addLayout(head)
@@ -338,7 +384,9 @@ class TaskPage(Page):
 
         self.form = None
         own = OWN_PAGES.get(type(task).__name__) if task is not None else None
-        if own is not None and self._navigate is not None:
+        if item.parts:
+            self._build_parts(item)
+        elif own is not None and self._navigate is not None:
             page_key, page_name, hint = own
             pointer = Inset()
             pointer_row = hbox(pointer, (16, 10, 16, 10), 12)
@@ -382,10 +430,52 @@ class TaskPage(Page):
             else:
                 form.deleteLater()
 
+    def _build_parts(self, item: _Item) -> None:
+        """每日结算: each item's settings, one under the other.  No switch of
+        their own: 一键进行 needs them all (Leo 2026-12-03 「結算裡面的不要給
+        各自關了 沒意義 而且沒有全開 就不能點一鍵了」), the card's is enough."""
+        forms = []
+        for part in item.parts:
+            self.detail_layout.addWidget(Separator())
+            row = hbox(None, (0, 0, 0, 0), 12)
+            row.addWidget(IconTile(part.icon, 30, 17, kind=part.kind), 0, Qt.AlignVCenter)
+            row.addWidget(Text(part.short, "h3"), 1, Qt.AlignVCenter)
+            self.detail_layout.addLayout(row)
+            if part.task is None:
+                continue
+            form = ConfigForm(part.task, skip=("启用",), right_inset=16)
+            if form.is_empty():
+                form.deleteLater()
+                continue
+            self.detail_layout.addWidget(form)
+            self._part_forms[part.key] = form
+            forms.append(form)
+        if forms:
+            foot = hbox(None, (0, 4, 0, 0), 12)
+            foot.addWidget(
+                Button("恢复默认", "ghost", size="sm", on_click=lambda: [f.reset() for f in forms])
+            )
+            foot.addWidget(Text("改了马上生效", "muted"))
+            foot.addStretch(1)
+            self.detail_layout.addLayout(foot)
+            self.form = self._part_forms.get(self._focus_part or "") or forms[0]
+
+    def _start_parts(self, item: _Item) -> None:
+        """每日结算's 单独跑一次: 一键日常 with only its items, each at its own
+        place."""
+        from src.tasks.DailyBatchTask import RUN_MODE_ALL
+        from src.utils import scheduled_start
+
+        keys = [part.key for part in data.card_parts(item.child)]
+        scheduled_start.set_run_tasks(keys)
+        if not actions.start(self.batch(), self.window(), RUN_MODE_ALL):
+            scheduled_start.set_run_tasks(None)
+        self.refresh()
+
     def _refresh_detail(self, item: _Item) -> None:
         name = item.name
-        record = data.last_run(name) or {}
-        if self._done(name):
+        record = self._record(item)
+        if self._done(item):
             when = data.clock_text(record.get("finished"))
             if self.weekly or name in self._weekly_names:
                 when = f"{data.day_text(record.get('finished'))} {when}".strip()
@@ -403,15 +493,17 @@ class TaskPage(Page):
             self.stat_state.set_role("h3")
         duration = record.get("duration")
         self.stat_time.set_text(fmt_duration(duration) if duration else "-")
-        self.stat_week.set_days(data.recent_days(name))
-        self.run_one.setEnabled(actions.can_start() and item.task is not None)
+        self.stat_week.set_days(
+            data.child_recent_days(item.child) if item.child is not None else data.recent_days(name)
+        )
+        self.run_one.setEnabled(
+            actions.can_start() and (item.task is not None or bool(item.parts))
+        )
         if self.include_toggle is not None:
             self.include_toggle.set_checked_quietly(bool(item.included))
 
     def _set_included(self, key: str, on: bool) -> None:
-        batch = self.batch()
-        if batch is not None:
-            batch.config[key] = bool(on)
+        data.set_included(self.batch(), key, on)
         self.refresh()
 
     def _start_one(self, task) -> None:

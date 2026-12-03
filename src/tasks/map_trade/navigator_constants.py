@@ -21,11 +21,14 @@ from src.tasks.map_trade.card_status import StoryCardCompletion
 from src.tasks.map_trade.models import CardSpec, MapPageMode, MatchResult, TemplateSpec
 from src.utils.calibration import FHD_1080, HD_720, reference_rect_to_relative_roi
 from src.utils.cartridge_quick_switch import (
+    CHARACTER_TAB_CENTER_X,
     CHARACTER_TAB_HIGHLIGHT_REGION,
-    EVENT_TAB_HIGHLIGHT_REGION,
+    QUICK_BAR_CARD_SHIFT_Y,
     QUICK_SWITCH_PAGE_LABELS,
     QUICK_SWITCH_SEARCH_REGIONS,
+    STORY_TAB_CENTER_X,
     STORY_TAB_HIGHLIGHT_REGION,
+    tab_point,
 )
 from src.utils.vision_models import FrameGeometry
 
@@ -93,7 +96,11 @@ CLASSIFY_CARD_MENU_TITLE_RELATIVE_ROI = reference_rect_to_relative_roi(
     CLASSIFY_CARD_MENU_TITLE_REFERENCE_ROI,
     FHD_1080,
 )
-CLASSIFY_CARD_MENU_CATEGORY_REFERENCE_ROI = (0, 840, 700, 240)
+# The tab names sit at y 832 since 2026-12-03 (875 before), and the new
+# 每周奖励 tab pushed 剧情游戏卡 right to x 684-792: a 700 px wide box cut it
+# to 「剧」, so the bar over a dark scene (no field keycaps seen) was
+# never the card menu (解放版 live 12-03: four 每周跑图 cards skipped).
+CLASSIFY_CARD_MENU_CATEGORY_REFERENCE_ROI = (0, 795, 1020, 285)
 CLASSIFY_CARD_MENU_CATEGORY_RELATIVE_ROI = reference_rect_to_relative_roi(
     CLASSIFY_CARD_MENU_CATEGORY_REFERENCE_ROI,
     FHD_1080,
@@ -110,33 +117,39 @@ CLASSIFY_COOKING_MATERIALS_RELATIVE_ROI = reference_rect_to_relative_roi(
     FHD_1080,
 )
 QUICK_SWITCH_PAGE_KEYWORDS = QUICK_SWITCH_PAGE_LABELS
-STORY_CATEGORY_POINT = (557 / FHD_1080.width, 877 / FHD_1080.height)
+STORY_CATEGORY_POINT = tab_point(STORY_TAB_CENTER_X)
 # The middle of the tab only, and lit = clearly brighter than every other
 # tab (cartridge_quick_switch.lit_tab_ratio; player 2026-11-30).
 STORY_CATEGORY_HIGHLIGHT_REGION = STORY_TAB_HIGHLIGHT_REGION
 STORY_CATEGORY_HIGHLIGHT_MIN_RATIO = 0.05
 # The 角色游戏卡 tab beside it.
-CHARACTER_CATEGORY_POINT = (725 / FHD_1080.width, 877 / FHD_1080.height)
+CHARACTER_CATEGORY_POINT = tab_point(CHARACTER_TAB_CENTER_X)
 CHARACTER_CATEGORY_HIGHLIGHT_REGION = CHARACTER_TAB_HIGHLIGHT_REGION
-# The 活动游戏卡 tab at the bar's right end.
-EVENT_CATEGORY_POINT = (1358 / FHD_1080.width, 877 / FHD_1080.height)
-EVENT_CATEGORY_HIGHLIGHT_REGION = EVENT_TAB_HIGHLIGHT_REGION
-# The event tab never scrolls (at most 7 cards fit): how long to look.
-EVENT_CARD_SCAN_SECONDS = 3.0
-QUICK_SWITCH_CARTRIDGE_REGION = (0.0, 908 / FHD_1080.height, 1.0, 1.0)
-QUICK_SWITCH_SCROLL_FOCUS_POINT = (43 / FHD_1080.width, 974 / FHD_1080.height)
+# 2026-12-03 the 活动游戏卡 tab went away and its cards joined the character
+# tab (live 4K 繁中): E1 Summer Knight = 13, E2 Nightmare Winter = 14,
+# E3 Beachside Angels = 15, E5 Memory Edge = 16, E7 Splash Queen = 17.
+EVENT_CARD_CHARACTER_NUMBERS = {1: 13, 2: 14, 3: 15, 5: 16, 7: 17}
+# Cards, number badges and ✦/💀 badges: 40 px higher since 2026-12-03
+# (cartridge_quick_switch.QUICK_BAR_CARD_SHIFT_Y).
+QUICK_SWITCH_CARTRIDGE_REGION = (0.0, (908 + QUICK_BAR_CARD_SHIFT_Y) / FHD_1080.height, 1.0, 1.0)
+QUICK_SWITCH_SCROLL_FOCUS_POINT = (
+    43 / FHD_1080.width,
+    (974 + QUICK_BAR_CARD_SHIFT_Y) / FHD_1080.height,
+)
 # 「查看战场奖励」 switch at the quick bar's right end.  Off, the cards show no
 # 吸取/压制 badges under them, so no card can be confirmed done (player
 # v0.2.31 2560x1440 2026-11-05: switch off, 活动卡3/7 「未同时确认吸取与压制
 # 完成」; every frame of Leo's and the other fixtures has it on).  Box around
 # the switch (1080p: track 1730-1790, knob 1760 +- 15) and its middle.
+# 2026-12-03 it left the tab row for the bar's bottom-right corner (renamed
+# 查看场域奖励资讯; live 4K 12-03: yellow track x 1729-1790, y 1020-1052).
 BATTLE_REWARDS_SWITCH_REGION = (
     1722 / FHD_1080.width,
-    856 / FHD_1080.height,
+    1015 / FHD_1080.height,
     1798 / FHD_1080.width,
-    898 / FHD_1080.height,
+    1057 / FHD_1080.height,
 )
-BATTLE_REWARDS_SWITCH_POINT = (1760 / FHD_1080.width, 877 / FHD_1080.height)
+BATTLE_REWARDS_SWITCH_POINT = (1760 / FHD_1080.width, 1036 / FHD_1080.height)
 # Yellow share of the region: 0.32-0.35 on (all fixtures), 0.00 off.
 BATTLE_REWARDS_SWITCH_ON_YELLOW = 0.15
 BATTLE_REWARDS_SWITCH_OFF_YELLOW = 0.05
@@ -186,7 +199,12 @@ STORY_BADGE_CANDIDATE_SCORE = 0.70
 STORY_BADGE_CANDIDATE_PIXEL_SCORE = 0.70
 STORY_BADGE_CANDIDATE_ZNCC_SCORE = 0.50
 STORY_BADGE_OCR_MIN_CONFIDENCE = 0.75
-STORY_BADGE_CENTER_REGION = (0.0, 919 / FHD_1080.height, 1.0, 953 / FHD_1080.height)
+STORY_BADGE_CENTER_REGION = (
+    0.0,
+    (919 + QUICK_BAR_CARD_SHIFT_Y) / FHD_1080.height,
+    1.0,
+    (953 + QUICK_BAR_CARD_SHIFT_Y) / FHD_1080.height,
+)
 STORY_BADGE_OCR_INNER_RADIUS_RATIO = 12.5 / 29
 STORY_BADGE_OCR_BINARY_THRESHOLD = 140
 STORY_BADGE_OCR_INNER_HEIGHT = 208
@@ -268,7 +286,8 @@ CHARACTER_BADGE_SPECS = tuple(
             scale_ratios=(0.97, 1.0, 1.03),
         ),
     )
-    for number in range(1, 11)
+    # 11 and 12 are never searched for; 13-17 are the old event cards.
+    for number in (*range(1, 11), *range(13, 18))
 )
 BARGAIN_POINT = (191 / FHD_1080.width, 900 / FHD_1080.height)
 BARGAIN_CONFIRM_POINT = (1047 / FHD_1080.width, 652 / FHD_1080.height)

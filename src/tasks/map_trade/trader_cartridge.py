@@ -13,6 +13,7 @@ from src.tasks.map_trade.data import (
     SHOP_CARTRIDGE_ROW_INDEX,
     SHOP_FAVORITE_POINTS,
     SHOP_PURCHASE_REFERENCES,
+    SHOP_CHARACTER_EVENT_IDS,
     ShopCartridgePage,
     shop_purchase_reference,
 )
@@ -258,7 +259,7 @@ class ShopCartridgeNavigationMixin:
                 after_sleep=0.5,
             )
         page = SHOP_CARTRIDGE_PAGES[target]
-        if not self._wait_for_shop_page(page.confirmation_shop_ids):
+        if not self._wait_for_shop_page(page.confirmation_shop_ids, target=shop_id):
             # 落点偏差时按 OCR 实测顶部行号修正一次。
             frame = self.vision.capture()
             top_row_index = self._shop_list_top_row_index(frame)
@@ -282,7 +283,7 @@ class ShopCartridgeNavigationMixin:
                     interval=0.0,
                     after_sleep=SHOP_UP_SCROLL_RECOGNITION_INTERVAL,
                 )
-            if not self._wait_for_shop_page(page.confirmation_shop_ids):
+            if not self._wait_for_shop_page(page.confirmation_shop_ids, target=shop_id):
                 if self._target_cartridge_in_view(shop_id, target):
                     return self._select_purchase_cartridge(shop_id)
                 # 修正滚动后落点仍未确认，页号已失真，作废以强制下次重新定位。
@@ -342,7 +343,17 @@ class ShopCartridgeNavigationMixin:
         confirmation_shop_ids: tuple[str, ...],
         timeout: float = 4.0,
         interval: float = 0.25,
+        target: str = "",
     ) -> bool:
+        """The page's boundary cartridges are seen, or the ``target`` itself.
+
+        The cartridge to sell in, read on screen, is enough (Leo's rule: an
+        extra cue may only help).  Waiting for a boundary cartridge the list
+        no longer has (12-03: the 活动 cartridges became character ones,
+        page 3 wanted E5) held the still list for 2 × 4 s with R6 right
+        there, and the 10 s still-screen guard stopped 卖 first (解放版 live
+        12-03, 黑啤酒炖锅 → R6 four times).
+        """
         end_at = monotonic() + max(0.0, timeout)
         while monotonic() <= end_at:
             frame = self.vision.capture()
@@ -351,7 +362,11 @@ class ShopCartridgeNavigationMixin:
                 self._status("商品卡带页确认", "、".join(confirmation_shop_ids))
                 self._recent_shop_scan = (monotonic(), frame, confirmed)
                 return True
-            self.task.sleep(interval)
+            if target and target in confirmed:
+                self._status("商品卡带页确认", f"要找的{target}就在画面上")
+                self._recent_shop_scan = (monotonic(), frame, confirmed)
+                return True
+            self.task.sleep(interval)  # 自己等：列表刚滚完，等它停稳再认
         return False
 
     def _cartridge_spec(self, shop_id: str, template: str = "") -> TemplateSpec:
@@ -425,9 +440,9 @@ class ShopCartridgeNavigationMixin:
             label = normalize_text(category.text)
             match = SHOP_CARTRIDGE_CATEGORY_PATTERN.search(label)
             if match is not None:
-                shop_ids = [
-                    f"{SHOP_CARTRIDGE_CATEGORY_PREFIX[match.group(1)]}{int(match.group(2))}"
-                ]
+                read_id = f"{SHOP_CARTRIDGE_CATEGORY_PREFIX[match.group(1)]}{int(match.group(2))}"
+                # 角色游戏卡13-17 are the old 活动 shops since 12-03.
+                shop_ids = [SHOP_CHARACTER_EVENT_IDS.get(read_id, read_id)]
             else:
                 # The number alone is often not read at all (繁中 故事遊戲卡帶 1,
                 # 10-24 clone): the cartridge name below it says which one.
@@ -438,7 +453,8 @@ class ShopCartridgeNavigationMixin:
                 shop_ids = [
                     shop_id
                     for shop_id in SHOP_PURCHASE_REFERENCES
-                    if shop_id[0] == prefix and shop_id[1:].isdigit()
+                    if (shop_id[0] == prefix or (prefix == "R" and shop_id in SHOP_CHARACTER_EVENT_IDS.values()))
+                    and shop_id[1:].isdigit()
                 ]
             shop_ids = [shop_id for shop_id in shop_ids if shop_id in SHOP_PURCHASE_REFERENCES]
             if not shop_ids:

@@ -850,7 +850,7 @@ class HomePage(Page):
         self.schedule_card.refresh()
         batch = data.task_by_name(data.DAILY_BATCH)
         data.sync_weekly_ticks(batch)
-        children = data.batch_children(batch)
+        children = data.batch_cards(batch)
         included = [child for child in children if child.included]
         done = [child for child in included if data.child_done(child)]
         remaining = [child for child in included if not data.child_done(child)]
@@ -861,7 +861,9 @@ class HomePage(Page):
             self.hero_sub.set_text("到「任务设定」把要跑的项目加进一键日常")
         elif remaining:
             self.hero_title.set_text(tf("还剩 {n} 项", n=len(remaining)))
-            estimate = data.estimate_seconds(child.name for child in remaining)
+            estimate = data.estimate_seconds(
+                name for child in remaining for name in data.child_names(child)
+            )
             self.hero_sub.set_text(
                 tf("预计 {time}（照上次的用时估算）", time=fmt_minutes(estimate))
                 if estimate
@@ -973,7 +975,7 @@ class HomePage(Page):
                 tile.order.setEnabled(not busy)
             tile.set_included(child.included)
             if data.child_done(child):
-                record = data.last_run(child.name) or {}
+                record = data.child_record(child) or {}
                 finished = record.get("finished")
                 when = data.clock_text(finished)
                 if child.weekly and data.day_text(finished) != "今天":
@@ -1002,7 +1004,7 @@ class HomePage(Page):
         # Lay out now (not on the next event) so the cards can be put back and slid.
         self.tiles.activate()
         batch = data.task_by_name(data.DAILY_BATCH)
-        self._tile_keys = [child.key for child in data.batch_children(batch)]
+        self._tile_keys = [child.key for child in data.batch_cards(batch)]
         tile.order.set_first(first)
         self.map_order.set_text("跑图顺序：最先跑" if first else "跑图顺序：最后跑")
 
@@ -1072,9 +1074,7 @@ class HomePage(Page):
 
     def _set_included(self, key: str, on: bool) -> None:
         """Same switch as 「加入一键完成日常」 on the item's settings page."""
-        batch = data.task_by_name(data.DAILY_BATCH)
-        if batch is not None:
-            batch.config[key] = bool(on)
+        data.set_included(data.task_by_name(data.DAILY_BATCH), key, on)
         self.refresh()
 
     def _confirm(self, batch, clone: bool) -> str | None:
@@ -1090,7 +1090,7 @@ class HomePage(Page):
         if picked is None:
             return None
         mode, ticks = picked
-        for key, on in ticks.items():
+        for key, on in data.expand_ticks(ticks).items():
             if bool(batch.config.get(key, True)) != on:
                 batch.config[key] = on
         return RUN_MODE_INCOMPLETE if mode == run_confirm.MODE_LEFT else RUN_MODE_ALL
@@ -1430,8 +1430,11 @@ class HomePage(Page):
         self.problem_card = ProblemCard()
         self.problem_card.hide()
         side.addWidget(self.problem_card)
+        # Leo 2026-12-03: what 每日结算's 一键进行 gave (抽抽乐 too).
+        self.settle_card, self.settle_grid = self._picture_card("一键进行领到的", "每日结算 · 点图看大图")
         self.gacha_card, self.gacha_grid = self._picture_card("抽到的", "白嫖抽抽乐 · 点图看大图")
         self.mail_card, self.mail_grid = self._picture_card("邮件领到的", "领取邮件 · 点图看大图")
+        side.addWidget(self.settle_card)
         side.addWidget(self.gacha_card)
         side.addWidget(self.mail_card)
         side.addStretch(1)
@@ -1511,11 +1514,13 @@ class HomePage(Page):
         if key != self._shown_summary_key:
             self._shown_summary_key = key
             images = report.get("images") or {}
+            has_settle = self._fill_pictures(self.settle_grid, images.get("settle") or [])
             has_gacha = self._fill_pictures(self.gacha_grid, images.get("gacha") or [])
             has_mail = self._fill_pictures(self.mail_grid, images.get("mail") or [])
+            self.settle_card.setVisible(has_settle)
             self.gacha_card.setVisible(has_gacha)
             self.mail_card.setVisible(has_mail)
-            self._summary_pictures = has_gacha or has_mail
+            self._summary_pictures = has_settle or has_gacha or has_mail
             self._problem_found = False
             self._problem_looked = False
         # A stop the player pressed is not a problem to report: the run stays

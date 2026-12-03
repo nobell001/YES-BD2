@@ -531,7 +531,7 @@ class Sidebar(QWidget):
         report, current = clone_flow.active_run()
         for key, batch_name in (("daily", data.DAILY_BATCH),):
             batch = data.task_by_name(batch_name)
-            children = [child for child in data.batch_children(batch) if child.included]
+            children = [child for child in data.batch_cards(batch) if child.included]
             done = sum(1 for child in children if data.child_done(child))
             running = report is not None and report.get("label") == batch_name
             if running:

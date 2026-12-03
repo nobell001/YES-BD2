@@ -291,6 +291,9 @@ def hbox(widget: QWidget | None = None, margins=(0, 0, 0, 0), spacing: int = 0) 
 class Text(QLabel):
     """A label with a style role; long single-line text is cut with an ellipsis."""
 
+    # Where the ellipsis goes; a folder path keeps both ends (ElideMiddle).
+    elide_mode = Qt.ElideRight
+
     def __init__(
         self,
         text: str = "",
@@ -390,7 +393,7 @@ class Text(QLabel):
         width = max(0, self.width())
         shown = self._full
         if width > 0 and metrics.horizontalAdvance(shown) > width:
-            shown = metrics.elidedText(shown, Qt.ElideRight, width)
+            shown = metrics.elidedText(shown, self.elide_mode, width)
         if self.text() != shown:
             self.setText(shown)
 

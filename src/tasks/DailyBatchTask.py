@@ -17,7 +17,6 @@ from src.tasks.DailyTask import DailyTask
 from src.tasks.DoomBookTask import DoomBookTask
 from src.tasks.EventBattleTask import EventBattleTask
 from src.tasks.EventRewardTask import EventRewardTask
-from src.tasks.FreeGachaTask import FreeGachaTask
 from src.tasks.GearTasks import DailyRefineTask
 from src.tasks.JunkGearTask import AFTER_GACHA_KEY, JunkGearTask
 from src.tasks.map_trade.phase_ledger import ONLY_INCOMPLETE_KEY
@@ -26,15 +25,12 @@ from src.tasks.MapTradeTask import MapTradeTask
 from src.tasks.PVPTask import PVPTask
 from src.tasks.QuickHuntTask import QuickHuntTask
 from src.tasks.RedemptionTowerTask import RedemptionTowerTask
-from src.tasks.RestaurantTask import RestaurantStoneTask
-from src.tasks.RewardClaimTasks import MailRewardTask, MissionRewardTask, PassRewardTask
+from src.tasks.RewardClaimTasks import MailRewardTask, MissionRewardTask, PassRewardTask, VoteRewardTask
 from src.tasks.run_history import day_start_ts
-from src.tasks.SquareGoddessTask import SquareGoddessTask
 from src.tasks.task_notifications import (
     log_task_completion,
     suppress_task_completion_notifications,
 )
-from src.tasks.WeeklyTasks import ArcadeBrowseTask, HomePopularityTask
 from src.utils import game_process, game_size, keep_awake, scheduled_start
 
 RUN_MODE_ALL = "all"
@@ -169,35 +165,56 @@ class DailyBatchChild:
     weekly: bool = False
 
 
-GACHA_CHILD_KEY = "免费抽抽乐"
+# The item whose 一键进行 does the free 抽抽乐 (Leo 12-03 「我用了新帳號測試了
+# 點一鍵進行 也會抽抽樂 所以抽抽樂也可以移除了」): 爛装 after it looks at the
+# new 「!」 gear first.
+GACHA_CHILD_KEY = "快速狩猎"
+GUILD_CHILD_KEY = "公会、小屋、酒馆"
+# DailyTask's 每日结算 steps, never run by the 公会签到 card (一键进行 does them).
+GUILD_SETTLE_STEPS = ("执行一键收菜", "执行游戏内容奖励")
 
 DAILY_BATCH_CHILDREN = (
-    DailyBatchChild("公会、小屋、酒馆", DailyTask),
-    DailyBatchChild("领取常客圣石", RestaurantStoneTask),
-    DailyBatchChild("快速狩猎", QuickHuntTask),
-    DailyBatchChild(GACHA_CHILD_KEY, FreeGachaTask),
-    DailyBatchChild("爛装强化分解", JunkGearTask),
-    DailyBatchChild("每日精炼一次", DailyRefineTask),
-    # 镜中之战 first, where the "!" followers usually get sent away; then the
-    # square, and 跑商 at the square's merchant right after, so the recent
-    # cartridge is already the square (Leo 2026-10-20).
+    # Order (Leo 2026-12-03 「你沒有抽抽樂 怎麼強化分解爛裝」, then 「每日結算
+    # 先好了 而且你怎麼又把爛裝分解排在抽抽樂前面」): the 每日结算 card first
+    # (快速狩猎's 一键进行 with the free 抽抽乐) and 公会签到, so the gear it
+    # gives is
+    # there for 爛装 later; then the battles, 爛装 on all that gear, 精炼 on
+    # what it gave, the other mission items, and 任务奖励 (the card's last
+    # item) after all of them so every mission of the run is claimed; then
+    # 通行证 (it needs the missions claimed), mail, 活动, and the map run.
+    # 快速狩猎's 一键进行 also does both 免费抽抽乐 rows, 收菜, 任务奖励 and
+    # 游戏内容奖励 in one press (the old 抽抽乐 item is gone); the 每日结算
+    # items after it press whatever row is still lit.
+    DailyBatchChild(GACHA_CHILD_KEY, QuickHuntTask),
+    # 2026-12-03 game update: 每日结算's 游戏内容奖励 hands out the 派遣 and
+    # 广场女神像 rewards, so the square walk is gone from the daily run (Leo
+    # 12-03 「所以以後不用等小精靈派遣 也不用去領女神像了」); 广场女神像
+    # stays as a task of its own.  一键进行 does 收菜, 内容奖励 and 常客 too
+    # (Leo 12-03 「裡面的 公會酒館 常客 已經可以都拿掉了」): 常客圣石 is no
+    # longer an item, and 公会、小屋、酒馆 is its own small card 公会签到,
+    # on by default, outside 每日结算 (「把工會簽到拆出來一個小卡 預設打開」).
+    DailyBatchChild(GUILD_CHILD_KEY, DailyTask),
     DailyBatchChild("自动PVP", PVPTask),
-    DailyBatchChild("广场女神像", SquareGoddessTask),
-    DailyBatchChild("跑商", MapTradeTask),
     DailyBatchChild("活动每日战斗", EventBattleTask),
     # 恶魔城 救赎之塔 快速战斗 (Leo 2026-10-21).
     DailyBatchChild("救赎之塔", RedemptionTowerTask),
+    # 周常 run with the daily ones and are skipped once done this week (Leo
+    # 2026-10-09, YES-BD2 issue #1: no separate 一键完成周常).
+    DailyBatchChild("末日之书", DoomBookTask, weekly=True),
+    # On the gear the 抽抽乐 and the battles above just gave.
+    DailyBatchChild("爛装强化分解", JunkGearTask),
+    # After 爛装: refines with what the dismantling gave.
+    DailyBatchChild("每日精炼一次", DailyRefineTask),
+    # After 爛装, so the gear just made is never dismantled.
+    DailyBatchChild("制作装备", CraftGearTask, weekly=True),
     # Leo 2026-10-21: LV20 costumes talked up to 15/15, three talks a day below.
     DailyBatchChild("亲密度谈心", AffinityTalkTask),
-    # 周常 run with the daily ones and are skipped once done this week (Leo
-    # 2026-10-09, YES-BD2 issue #1: no separate 一键完成周常).  Before the
-    # rewards, so the weekly missions they finish are claimed in the same run.
-    DailyBatchChild("浏览街机菜单", ArcadeBrowseTask, weekly=True),
-    DailyBatchChild("小屋增加人气", HomePopularityTask, weekly=True),
-    DailyBatchChild("制作装备", CraftGearTask, weekly=True),
-    DailyBatchChild("末日之书", DoomBookTask, weekly=True),
-    # 收尾：先领任务奖励，再领通行证（通行证任务依赖每日任务完成数），再收邮件。
+    # 料理 in 跑商 is a weekly mission (12-03 notice), so before 任务奖励.
+    DailyBatchChild("跑商", MapTradeTask),
+    # 每日结算's last item, kept at the end: missions everything above
+    # finished (镜中之战, 料理, 公会签到 ...) are claimed here.
     DailyBatchChild("领取任务奖励", MissionRewardTask),
+    # 收尾：通行证（通行证任务依赖每日任务完成数），再收邮件。
     DailyBatchChild("领取通行证", PassRewardTask),
     DailyBatchChild("领取邮件", MailRewardTask),
     # Red-badged 活动 pages after the mail (Leo 2026-10-03), before the long map run.
@@ -205,12 +222,20 @@ DAILY_BATCH_CHILDREN = (
     # Weekly progress, spread over the days: at most 7 cards a day.  Last of
     # all, after the mail (Leo 2026-10-03), so the long run never holds up
     # the daily rewards.
+    # 人气投票 (12-03 to about 12-30, Leo 「最後面多一個人氣投票 … 只要點領取就好」):
+    # its 投票券任务 count today's missions, 镜中之战 and 料理, so after all
+    # the daily items; before the long map run, which it does not need.  It
+    # ends at once when the home screen has no 人气投票 icon any more.
+    DailyBatchChild("领取人气投票", VoteRewardTask),
     DailyBatchChild("每周跑图", MapCollectionTask),
 )
 
 # 每周跑图 runs last by default; the player can move it to the front on 首页
 # (Leo 2026-10-21), so the long map run goes first instead.
 MAP_CHILD_KEY = "每周跑图"
+# The 每日结算 card's items (src.ui.shell.data.SETTLE_PARTS): one switch.
+SETTLE_CHILD_KEYS = (GACHA_CHILD_KEY, "领取任务奖励")
+VOTE_CHILD_KEY = "领取人气投票"
 MAP_FIRST_KEY = "每周跑图最先跑"
 
 
@@ -249,8 +274,8 @@ class ChildBatchTask(BaseTask):
         super().__init__(*args, **kwargs)
         self.name = self.batch_label
         self.description = (
-            "按顺序执行已开启的公会、小屋、酒馆、常客圣石、快速狩猎、抽抽乐、烂装分解、精炼、"
-            "PVP、广场、跑商、活动战斗、救赎之塔、本周还没做的周常，最后领取任务奖励、通行证和邮件。"
+            "按顺序执行已开启的每日结算（快速狩猎和一键进行，抽抽乐、收菜、常客一起领）、公会签到、PVP、活动战斗、救赎之塔、"
+            "末日之书、烂装分解、精炼、制作装备、谈心、跑商，再领任务奖励、通行证和邮件。"
         )
         self.icon = FluentIcon.COMPLETED
         self.group_name = "日常/周常"
@@ -549,10 +574,29 @@ class ChildBatchTask(BaseTask):
 
     def _ticked(self, key: str) -> bool:
         """This run does ``key``: the 定时启动 slot's own list, else the tick."""
+        if key == VOTE_CHILD_KEY and self._vote_over():
+            return False  # the event is over; its card is gone too
         slot = getattr(self, "_slot_ticks", None)
+        if key in SETTLE_CHILD_KEYS:
+            # One switch for the 每日结算 card: 一键进行 needs every row (Leo
+            # 2026-12-03 「沒有全開 就不能點一鍵了」).  An item switched off
+            # alone before that (old config, old slot list) runs with the rest.
+            if slot is not None:
+                return any(part in slot for part in SETTLE_CHILD_KEYS)
+            return any(bool(self.config.get(part, True)) for part in SETTLE_CHILD_KEYS)
         if slot is not None:
             return key in slot
         return bool(self.config.get(key, True))
+
+    def _vote_over(self) -> bool:
+        for child in self.child_tasks:
+            if child.config_key == VOTE_CHILD_KEY:
+                try:
+                    task = self._child_task(child.task_class)
+                    return bool(task is not None and task.event_over())
+                except Exception:
+                    return False
+        return False
 
     def _setup_stops(self) -> bool:
         """One look at the game's settings before the first item (差異化點子 5).
@@ -644,13 +688,11 @@ class ChildBatchTask(BaseTask):
         failed: list[str] = []
         skipped: list[str] = []
         stop_remaining = False
-        # The child that ran last and whether it finished (爛装强化分解 right
-        # after a finished 抽抽乐 looks at the new 「!」 items first).
-        last_ran: tuple[str, bool] | None = None
         # Each child's own finish time: run_history stamps children with it,
         # not with the batch's end (a child done at 07:58 is yesterday's).
         self._child_finished: dict[str, float] = {}
         self._child_started: dict[str, float] = {}
+        self._gacha_finished: set[str] = set()  # GACHA_CHILD_KEY once it finished
         self._title_screen_hit = False
         self._game_crashed = False
         # 闪退 is only told when the game ran at the start: a game that was not
@@ -774,14 +816,22 @@ class ChildBatchTask(BaseTask):
                 own = (getattr(self, "_slot_settings", None) or {}).get(child.config_key) or {}
                 overlay = {**own, ONLY_INCOMPLETE_KEY: only_incomplete}
                 if child.task_class is JunkGearTask:
-                    overlay[AFTER_GACHA_KEY] = last_ran == (GACHA_CHILD_KEY, True)
+                    # 一键进行 (抽抽乐) finished earlier in this run (not
+                    # right before: the battles' gear comes in between, all
+                    # of it marked 「!」 as new too).
+                    overlay[AFTER_GACHA_KEY] = GACHA_CHILD_KEY in self._gacha_finished
+                if child.config_key == GUILD_CHILD_KEY:
+                    # The card is 公会签到 only, nothing on 每日结算 (Leo
+                    # 2026-12-03 「不要跑在每日結算裡面 因為他們是不同東西」).
+                    overlay["执行公会签到"] = True
+                    overlay.update({key: False for key in GUILD_SETTLE_STEPS})
                 task.config = ChainMap(overlay, original_config or {})
                 task.info_clear()
                 task.done_already_note = ""
-                last_ran = (child.config_key, False)
                 with suppress_task_completion_notifications(task):
                     child_ok = bool(task.run())
-                    last_ran = (child.config_key, child_ok)
+                    if child_ok and child.config_key == GACHA_CHILD_KEY:
+                        self._gacha_finished.add(GACHA_CHILD_KEY)
                     self._raise_if_stopped()
                     self._child_finished[child.config_key] = time.time()
                     already = child_ok and getattr(task, "done_already_note", "")
@@ -1434,7 +1484,7 @@ class WeeklyBatchTask(ChildBatchTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.description = (
-            "按顺序执行已开启的周常：浏览街机菜单、小屋增加人气、制作装备、末日之书。"
+            "按顺序执行已开启的周常：制作装备、末日之书。"
         )
         self.icon = FluentIcon.DATE_TIME
         # Shutdown and auto-run on open are daily-batch features.

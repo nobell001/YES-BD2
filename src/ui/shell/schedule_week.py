@@ -104,11 +104,17 @@ def name_of(account_id: str, known: list) -> str:
     return display_name(account)
 
 
+def _count_cards(keys) -> int:
+    from src.ui.shell import data
+
+    return data.count_cards(keys)
+
+
 def tag_text(slot: Slot) -> str:
     """The card's small line: its own items and settings, if any."""
     parts = []
     if slot.tasks is not None:
-        parts.append(tf("自选 {n} 项", n=len(slot.tasks)))
+        parts.append(tf("自选 {n} 项", n=_count_cards(slot.tasks)))
     if slot.settings:
         parts.append(t("有自己的设定"))
     return " · ".join(parts)
@@ -767,9 +773,9 @@ class SlotEditor(Floating):
 
     def _show_tasks(self) -> None:
         if self.slot.tasks is None:  # not picked yet: that 帳號's ticks
-            n = len(account_ticks(self.slot.account))
+            n = _count_cards(account_ticks(self.slot.account))
         else:
-            n = len(self.slot.tasks)
+            n = _count_cards(self.slot.tasks)
         text = tf("{n} 项", n=n)
         if self.slot.settings:
             text = f"{text} · {t('有自己的设定')}"

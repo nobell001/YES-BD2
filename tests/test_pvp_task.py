@@ -1369,7 +1369,7 @@ class PVPTaskHelperTest(unittest.TestCase):
         self.assertTrue(PVPTask._wait_for_home(task, timeout=0.0))
 
     def test_pvp_uses_fixed_first_gameplay_cartridge_slot(self):
-        self.assertEqual((152 / 1920, 970 / 1080), PVP_CARTRIDGE_SLOT_POINT)
+        self.assertEqual((152 / 1920, 930 / 1080), PVP_CARTRIDGE_SLOT_POINT)  # 12-03: 40 px up
 
     def test_battle_gameplay_category_requires_ocr_and_visual_highlight(self):
         task = object.__new__(PVPTask)
@@ -1390,7 +1390,7 @@ class PVPTaskHelperTest(unittest.TestCase):
         frame["value"][top:bottom, left:right] = 255
 
         self.assertTrue(PVPTask._wait_for_battle_gameplay_category(task))
-        self.assertEqual((826, 840, 199, 75), BATTLE_GAMEPLAY_CATEGORY_OCR_ROI)
+        self.assertEqual((1051, 797, 200, 75), BATTLE_GAMEPLAY_CATEGORY_OCR_ROI)  # 12-03 layout
         self.assertEqual(0.05, GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO)
 
     def test_pvp_hub_uses_1920_roi_and_calibrated_template_scale(self):

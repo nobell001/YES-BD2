@@ -18,6 +18,7 @@ import numpy as np
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.navigator_story import STORY_BAR_WHEEL_STEPS
 from src.tasks.map_trade.vision import Vision
+from tests.helpers import quick_bar_1203
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "map_trade" / "story_badge_grid"
 
@@ -141,7 +142,10 @@ class PinnedFixtureTest(unittest.TestCase):
     """Leo's real 720p bar with 6, 18 and 20 pinned before 1, 2, 3..."""
 
     def test_a_pinned_card_the_count_puts_off_screen_is_found_by_its_art(self):
-        frame = cv2.imread(str(FIXTURE / "native_720_q6_visible.png"), cv2.IMREAD_COLOR)
+        # Cards raised to where the 12-03 bar draws them.
+        frame = quick_bar_1203.raised(
+            cv2.imread(str(FIXTURE / "native_720_q6_visible.png"), cv2.IMREAD_COLOR)
+        )
         task = SimpleNamespace(config={}, info_set=lambda *_a: None, ocr=lambda **_k: [])
         navigator = Navigator(task, Vision(task))
         navigator.vision.capture = lambda: frame

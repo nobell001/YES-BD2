@@ -28,6 +28,8 @@ from src.utils.cartridge_quick_switch import (
     REFERENCE_WIDTH,
     category_highlight_ratio,
 )
+from src.utils.ocr_utils import keyword_read, normalize_ocr_text
+from tests.helpers import quick_bar_1203
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "quick_switch"
 
@@ -36,7 +38,9 @@ class CartridgeQuickSwitchLayoutTest(unittest.TestCase):
     def test_fixed_slot_pre_click_delay_is_800_ms(self):
         self.assertEqual(0.8, FIXED_CARTRIDGE_SLOT_PRE_CLICK_DELAY_SECONDS)
 
-    def test_new_page_labels_and_category_points_follow_left_to_right_layout(self):
+    def test_page_labels_and_category_points_follow_the_12_03_layout(self):
+        # Live 4K 繁中 12-03: 最近 每周奖励 店长 剧情 角色 战斗 生活, names at y
+        # 832.  每周奖励 is not required (简中 wording not seen yet).
         self.assertEqual(
             (
                 "最近",
@@ -45,32 +49,28 @@ class CartridgeQuickSwitchLayoutTest(unittest.TestCase):
                 "角色游戏卡",
                 BATTLE_GAMEPLAY_CATEGORY_LABEL,
                 LIFE_GAMEPLAY_CATEGORY_LABEL,
-                "活动游戏卡",
             ),
             QUICK_SWITCH_PAGE_LABELS,
         )
         self.assertEqual(
-            (923 / REFERENCE_WIDTH, 875 / REFERENCE_HEIGHT),
+            (1151 / REFERENCE_WIDTH, 832 / REFERENCE_HEIGHT),
             BATTLE_GAMEPLAY_CATEGORY_POINT,
         )
         self.assertEqual(
-            (1126 / REFERENCE_WIDTH, 875 / REFERENCE_HEIGHT),
+            (1359 / REFERENCE_WIDTH, 832 / REFERENCE_HEIGHT),
             LIFE_GAMEPLAY_CATEGORY_POINT,
         )
 
-    def test_live_fhd_fixtures_separate_battle_and_life_selected_states(self):
-        battle = cv2.imread(
-            str(FIXTURE_ROOT / "battle_gameplay_selected_fhd.png"),
-            cv2.IMREAD_COLOR,
-        )
-        life = cv2.imread(
-            str(FIXTURE_ROOT / "life_gameplay_selected_fhd.png"),
-            cv2.IMREAD_COLOR,
-        )
-        self.assertIsNotNone(battle)
-        self.assertIsNotNone(life)
-        self.assertEqual((REFERENCE_HEIGHT, REFERENCE_WIDTH), battle.shape[:2])
-        self.assertEqual((REFERENCE_HEIGHT, REFERENCE_WIDTH), life.shape[:2])
+    def test_every_page_label_reads_on_the_12_03_tab_row(self):
+        text = normalize_ocr_text(quick_bar_1203.TAB_ROW_TEXT)
+        for label in QUICK_SWITCH_PAGE_LABELS:
+            with self.subTest(label=label):
+                self.assertTrue(keyword_read(normalize_ocr_text(label), text))
+        self.assertFalse(keyword_read("活动游戏卡", text))
+
+    def test_live_fixtures_separate_battle_and_life_selected_states(self):
+        battle = quick_bar_1203.frame("battle")
+        life = quick_bar_1203.frame("life")
 
         battle_selected = category_highlight_ratio(
             battle,

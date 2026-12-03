@@ -1,0 +1,542 @@
+"""快速狩猎 on the 每日结算 page (game update 2026-12-03).
+
+Leo 12-03: 「照理來說已經不用進餐廳 和 狩獵場畫面了吧」, 「先點三條線 看數字
+然後選好下面一鍵進行」, 「難度要讓用戶選 預設都極難」.  The page's first four
+rows are the hunts, each with its own ☰ settings window:
+
+    狩猎场      9.守山人休息处·中游   ☰   0次  MIN -10 +10 MAX   狩猎
+    哥布林遗迹  哥布林遗迹·极难       ☰   …                       (+100%)
+    史莱姆王国  史莱姆王国·极难       ☰   …                       (+100%)
+    圣石洞穴    火之洞穴·极难         ☰   …                       (+100%)
+
+☰ opens 「XX 设置」 over the page: 难度 tabs 中游 / 困难 / 极难, then the
+stage list (狩猎场) or the five caves (圣石洞穴, the five stone counts at the
+top right), 取消 / 确认.  A doubled row has an orange 「+100%」 pill above its
+狩猎 button.  MAX sets the row to all the rice (shared by the first three
+rows: Leo's run 12-03 put all 180 on 狩猎场) or all the torches; the bottom
+一键进行 then runs every row at once: free, no confirm dialog, about 20 s of
+「正在进行每日结算。进行中（n/5）」, then 「REWARD 获得N种」 closed by a tap
+(live 解放版 简中 4K, 12-03 06:15Z).  It also settles 餐馆 / 渔笼 / 任务奖励.
+
+All points are 1920x1080 reference, read off the 解放版 简中 4K frames.  The
+row positions come from the row titles read on screen, not fixed y values.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+import cv2
+
+from src.tasks import daily_settle
+from src.tasks.quick_hunt import (
+    QUICK_HUNT_DIFFICULTIES as DIFFICULTIES,
+    QUICK_HUNT_DIFFICULTY_DEFAULT as DIFFICULTY_DEFAULT,
+    QUICK_HUNT_DIFFICULTY_KEYS,
+    QUICK_HUNT_TARGET_DEFAULTS,
+    QUICK_HUNT_TARGET_KEYS,
+    QUICK_HUNT_TARGETS,
+)
+from src.tasks.daily_settle import one_click_lit
+from src.utils.ocr_utils import normalize_ocr_text
+
+REFERENCE_SIZE = (1920, 1080)
+
+
+@dataclass(frozen=True)
+class HuntRow:
+    label: str
+    titles: tuple[str, ...]
+    difficulty_key: str
+    # The rice target name of the 快速狩猎 settings (金币双倍时 → …); "" for 圣石洞穴.
+    target: str = ""
+
+
+HUNTING_GROUND = HuntRow("狩猎场", ("狩猎场",), "狩猎场难度", "狩猎场")
+GOBLIN = HuntRow("哥布林遗迹", ("哥布林遗迹", "哥布林"), "哥布林遗迹难度", "金币")
+SLIME = HuntRow("史莱姆王国", ("史莱姆王国", "史莱姆"), "史莱姆王国难度", "史莱姆")
+CRYSTAL = HuntRow("圣石洞穴", ("圣石洞穴", "圣石洞"), "圣石洞穴难度")
+HUNT_ROWS = (HUNTING_GROUND, GOBLIN, SLIME, CRYSTAL)
+DIFFICULTY_KEYS = tuple(row.difficulty_key for row in HUNT_ROWS)
+assert DIFFICULTY_KEYS == QUICK_HUNT_DIFFICULTY_KEYS
+
+# Offsets from a row's title box top as OCR reads it (116 / 238 / 357 / 476
+# at the top of the page; ☰ at y 177 / 297 / 417 / 537).
+MENU_X, MENU_BELOW_TITLE = 692, 59
+MAX_X, MAX_BELOW_TITLE = 1611, 60
+COUNT_LEFT, COUNT_WIDTH = 1040, 620  # 「0次」 at x≈1350, on the title's line
+COUNT_ABOVE_TITLE, COUNT_HEIGHT = 14, 54
+# The 「+100%」 pill: x 1722-1806, y ≈ title - 16 … title + 7.
+BADGE_LEFT, BADGE_RIGHT = 1724, 1804
+BADGE_ABOVE_TITLE, BADGE_BELOW_TOP = 12, 16
+BADGE_MIN_RATIO = 0.3  # live doubled 0.75, plain 0.0
+# 「完成冒险航线游戏卡带所有主线任务后可解锁」 ~45 px under a locked row's title
+# (new account, 繁中 原版, Leo's frames 12-03).
+UNLOCK_WORDS = ("可解锁", "可解鎖", "后可解", "後可解")
+UNLOCK_BELOW_TITLE = 90
+
+# The 「XX 设置」 window.
+SETTINGS_TITLE_ROI = (700, 238, 520, 64)
+SETTINGS_WORDS = ("设置", "设定")
+TAB_POINTS = ((875, 328), (1055, 328), (1235, 328))
+TAB_HALF_WIDTH, TAB_TOP, TAB_BOTTOM = 60, 312, 345
+# Lit tab: blue (BGR ≈ 106, 80, 66); others dark grey (≈ 48, 42, 42).
+TAB_LIT_MIN_BLUE = 80
+TAB_LIT_MIN_BLUE_OVER_RED = 25
+LIST_ROI = (590, 380, 740, 400)
+LIST_SCROLL_POINT = (960 / 1920, 580 / 1080)
+LIST_SCROLL_NOTCHES = 3
+LIST_MAX_SCROLLS = 4
+RADIO_X = 616
+RADIO_HALF = 3
+RADIO_LIT_MIN = 150  # chosen ≈ 215, empty ≈ 31
+LOCK_WORDS = ("消灭该难度", "首领后", "即可进行")
+STAGE_PATTERN = re.compile(r"^\d{1,2}[.．。,]")
+CONFIRM_POINT = (1071, 821)
+CANCEL_POINT = (848, 821)
+
+# The bottom bar and the 一键进行 run: src/tasks/daily_settle (the end-of-run
+# look at 每日结算 presses it too).
+ONE_CLICK_POINT = daily_settle.ONE_CLICK_POINT
+
+RESULT_SKIPPED = "skipped"
+RESULT_RAN = "ran"
+RESULT_FAILED = "failed"
+
+
+def reference_frame(frame):
+    """``frame`` at 1920x1080, for pixel checks at reference points."""
+    height, width = frame.shape[:2]
+    if (width, height) == REFERENCE_SIZE:
+        return frame
+    return cv2.resize(frame, REFERENCE_SIZE, interpolation=cv2.INTER_AREA)
+
+
+def difficulty_index(value: object) -> int:
+    text = str(value or "")
+    return DIFFICULTIES.index(text) if text in DIFFICULTIES else DIFFICULTIES.index(DIFFICULTY_DEFAULT)
+
+
+def badge_doubled(frame, title_y: float) -> bool:
+    """The row's orange 「+100%」 pill is there."""
+    ref = reference_frame(frame)
+    top = max(0, round(title_y - BADGE_ABOVE_TITLE))
+    hsv = cv2.cvtColor(ref[top : top + BADGE_BELOW_TOP, BADGE_LEFT:BADGE_RIGHT], cv2.COLOR_BGR2HSV)
+    if hsv.size == 0:
+        return False
+    hue, sat, val = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    orange = ((hue <= 15) | (hue >= 170)) & (sat > 140) & (val > 140)
+    return float(orange.mean()) >= BADGE_MIN_RATIO
+
+
+def lit_tab(frame) -> int | None:
+    """Which 难度 tab is lit in the open settings window (None: none reads lit)."""
+    ref = reference_frame(frame)
+    best, best_blue = None, -1.0
+    for index, (x, _y) in enumerate(TAB_POINTS):
+        patch = ref[TAB_TOP:TAB_BOTTOM, x - TAB_HALF_WIDTH : x + TAB_HALF_WIDTH].reshape(-1, 3)
+        blue, _green, red = (float(v) for v in patch.mean(0))
+        if blue >= TAB_LIT_MIN_BLUE and blue - red >= TAB_LIT_MIN_BLUE_OVER_RED and blue > best_blue:
+            best, best_blue = index, blue
+    return best
+
+
+def radio_chosen(frame, y: float) -> bool:
+    ref = reference_frame(frame)
+    cy = round(y)
+    patch = ref[cy - RADIO_HALF : cy + RADIO_HALF + 1, RADIO_X - RADIO_HALF : RADIO_X + RADIO_HALF + 1]
+    return patch.size > 0 and float(patch.mean()) >= RADIO_LIT_MIN
+
+
+def count_value(text: str) -> int | None:
+    """「12次」 → 12 (the row's run count)."""
+    # 「0次」 is now and then read 「O次」.
+    cleaned = re.sub(r"[Oo](?=\s*次)", "0", str(text).replace(",", ""))
+    matched = re.search(r"(\d{1,4})\s*次", cleaned)
+    return int(matched.group(1)) if matched else None
+
+
+def hunt_row_titles(boxes: list) -> dict[str, float]:
+    """Each hunt row's title top (reference y) among the list's boxes.
+
+    Anywhere on the list: a row not unlocked yet sits at the bottom (new
+    account, Leo 12-03: 哥布林遗迹 / 史莱姆王国 under 任务奖励)."""
+    found = {}
+    for row in HUNT_ROWS:
+        y = daily_settle.row_title_y(boxes, daily_settle.SettleRow(row.label, row.titles))
+        if y is not None:
+            found[row.label] = y
+    return found
+
+
+def hunt_rows_locked(boxes: list, titles: dict[str, float]) -> set[str]:
+    """Rows with 「…后可解锁」 under their title (not unlocked yet)."""
+    locked = set()
+    for label, title_y in titles.items():
+        for box in boxes:
+            text = normalize_ocr_text(getattr(box, "name", ""))
+            y = float(getattr(box, "y", -1e9))
+            if any(word in text for word in UNLOCK_WORDS) and title_y < y <= title_y + UNLOCK_BELOW_TITLE:
+                locked.add(label)
+    return locked
+
+
+def usable_hunt_rows(titles: dict[str, float], locked: set[str]) -> list[str]:
+    """Rows to set up: read, unlocked, with ☰ and MAX above the 一键进行 bar.
+    Unlocked rows come first on the page, so one pushed below the bar is a
+    locked one whose lock line was not read."""
+    return [
+        row.label
+        for row in HUNT_ROWS
+        if row.label in titles
+        and row.label not in locked
+        and titles[row.label] + MAX_BELOW_TITLE + 20 <= daily_settle.LIST_BOTTOM
+    ]
+
+
+def stage_rows(boxes: list) -> list[tuple[float, bool]]:
+    """(centre y, locked) of each stage in the 狩猎场 list, top to bottom."""
+    stages = []
+    locks = []
+    for box in boxes:
+        text = normalize_ocr_text(getattr(box, "name", ""))
+        centre = float(box.y) + float(getattr(box, "height", 0) or 0) / 2
+        if STAGE_PATTERN.match(text):
+            stages.append(centre)
+        elif any(word in text for word in LOCK_WORDS):
+            locks.append(centre)
+    stages.sort()
+    return [(y, any(abs(y - lock) < 40 for lock in locks)) for y in stages]
+
+
+def double_case(doubled: dict[str, bool]) -> str | None:
+    """"金币" / "史莱姆" / "都" from the 哥布林 / 史莱姆 pills; None: neither read."""
+    gold, slime = doubled.get(GOBLIN.label, False), doubled.get(SLIME.label, False)
+    if gold and slime:
+        return "都"
+    if gold:
+        return "金币"
+    if slime:
+        return "史莱姆"
+    return None
+
+
+class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
+    """快速狩猎 through 每日结算; host also has QuickHuntFeatureMixin (settings, stone counts)."""
+
+    def run_quick_hunt(self) -> bool:
+        # The old route (首页 快速狩猎 icon → 冒险航线/狩猎场 maps) is no longer
+        # walked (Leo 12-03 「已經不用進餐廳 和 狩獵場畫面了吧」).
+        return self.run_settle_quick_hunt()
+
+    def run_settle_quick_hunt(self) -> bool:
+        self._status_set("快速狩猎当前阶段", "打开每日结算")
+        if not self._open_daily_settle():
+            self._status_set("快速狩猎结果", "没打开每日结算")
+            return False
+        success = True
+        try:
+            success = self._settle_quick_hunt_on_page()
+        finally:
+            if not self._leave_to_home(daily_settle.LABEL, daily_settle.TITLE_KEYWORDS):
+                success = False
+        self._status_set("快速狩猎结果", "完成" if success else "失败")
+        return success
+
+    # -- the page ----------------------------------------------------------
+
+    def _settle_hunt_titles(self) -> dict[str, float]:
+        boxes = self._hunt_boxes = self._wait_boxes(
+            daily_settle.LIST_ROI,
+            "每日结算狩猎行",
+            ready=lambda found: len(hunt_row_titles(found)) == len(HUNT_ROWS),
+            timeout=daily_settle.LIST_READ_SECONDS + 2.0,
+            reference=True,
+        )
+        return hunt_row_titles(boxes)
+
+    def _settle_hunt_locked(self, titles: dict[str, float]) -> set[str]:
+        return hunt_rows_locked(getattr(self, "_hunt_boxes", None) or [], titles)
+
+    def _settle_quick_hunt_on_page(self) -> bool:
+        """Set the hunts up (what can be), then 一键进行 whatever happened:
+        it also does the 免费抽抽乐, 收菜, 任务奖励 and 游戏内容奖励 (Leo 12-03
+        「點一鍵進行 也會抽抽樂」)."""
+        ok, maxed = self._settle_hunts_set_up()
+        return self._settle_one_click(maxed) and ok
+
+    def _settle_hunts_set_up(self) -> tuple[bool, list[str]]:
+        titles = self._settle_hunt_titles()
+        locked = self._settle_hunt_locked(titles)
+        usable = usable_hunt_rows(titles, locked)
+        left_out = [row.label for row in HUNT_ROWS if row.label not in usable]
+        if left_out:
+            self._status_set("快速狩猎没解锁", "、".join(left_out))
+            self.log_info(f"快速狩猎：{'、'.join(left_out)}没解锁（或不在页面上），不打。")
+        if not usable:
+            self._note_why("每日结算上没有能打的狩猎")
+            self._save_flow_diagnostic("settle_quick_hunt_rows_missing")
+            return False, []
+
+        rice_rows = {row.label for row in HUNT_ROWS if row is not CRYSTAL}
+        if GOBLIN.label in usable or SLIME.label in usable:
+            doubled = self._settle_doubled(
+                self.capture_frame(),
+                {label: titles[label] for label in (GOBLIN.label, SLIME.label) if label in usable},
+            )
+            self._status_set(
+                "快速狩猎双倍识别",
+                "、".join(f"{label}={'双倍' if on else '-'}" for label, on in doubled.items()),
+            )
+            target = self._settle_rice_target(doubled)
+        else:
+            # Neither unlocked (new account): the rice goes to 狩猎场.
+            target = HUNTING_GROUND.target if HUNTING_GROUND.label in usable else None
+            if target:
+                self.log_info("快速狩猎：哥布林遗迹和史莱姆王国都没解锁，米饭打狩猎场。")
+                self._status_set("快速狩猎米饭目标", "没解锁双倍关卡：狩猎场")
+        ok = target is not None or not (rice_rows & set(usable))
+        chosen = next((row for row in HUNT_ROWS if row.target == target), None)
+        if chosen is not None and chosen.label not in usable:
+            fallback = HUNTING_GROUND if HUNTING_GROUND.label in usable else None
+            self.log_info(
+                f"快速狩猎：米饭目标{chosen.label}没解锁，"
+                + (f"改打{fallback.label}。" if fallback else "米饭不打。")
+            )
+            target = fallback.target if fallback else None
+
+        rows = [
+            row for row in HUNT_ROWS
+            if row.label in usable and (row is CRYSTAL or (target and row.target == target))
+        ]
+        for row in rows:
+            if not self._settle_hunt_setup(row, titles[row.label]):
+                return False, []
+        maxed = []
+        for row in rows:
+            count = self._settle_hunt_max(row, titles[row.label])
+            if count is None:
+                ok = False
+            elif count > 0:
+                maxed.append(row.label)
+        if not maxed:
+            self._status_set("快速狩猎米饭", "米饭和火把都没有")
+            self.log_info("快速狩猎：没有要打的次数，一键进行只领其他几行。")
+        return ok, maxed
+
+    @staticmethod
+    def _settle_doubled(frame, titles: dict[str, float]) -> dict[str, bool]:
+        return {label: badge_doubled(frame, y) for label, y in titles.items()}
+
+    def _settle_rice_target(self, doubled: dict[str, bool]) -> str | None:
+        case = double_case(doubled)
+        if case is None:
+            # One of the two is always doubled (Leo 2026-10-12 「不會沒有雙倍」).
+            self.log_info("快速狩猎：哥布林遗迹和史莱姆王国都没认出 +100%，米饭先不打。")
+            self._note_why("每日结算上没认出哥布林遗迹/史莱姆王国的 +100%")
+            self._save_flow_diagnostic("settle_quick_hunt_no_double")
+            return None
+        key = QUICK_HUNT_TARGET_KEYS[case]
+        target = str(self.config.get(key, QUICK_HUNT_TARGET_DEFAULTS[key]) or "")
+        if target not in QUICK_HUNT_TARGETS:
+            target = QUICK_HUNT_TARGET_DEFAULTS[key]
+        self.log_info(f"快速狩猎：{key}，米饭全部打{target}。")
+        self._status_set("快速狩猎米饭目标", f"{key}：{target}")
+        return target
+
+    # -- one row's ☰ window ---------------------------------------------------
+
+    def _settle_hunt_window(self, row: HuntRow) -> bool:
+        boxes = self._reference_boxes(self.capture_frame(), SETTINGS_TITLE_ROI, f"{row.label}设置标题")
+        text = normalize_ocr_text(self._boxes_text(boxes))
+        return any(word in text for word in SETTINGS_WORDS) and any(
+            normalize_ocr_text(word) in text for word in row.titles
+        )
+
+    def _settle_any_window(self) -> bool:
+        boxes = self._reference_boxes(self.capture_frame(), SETTINGS_TITLE_ROI, "设置标题")
+        text = normalize_ocr_text(self._boxes_text(boxes))
+        return any(word in text for word in SETTINGS_WORDS)
+
+    def _settle_hunt_setup(self, row: HuntRow, title_y: float) -> bool:
+        """Open the row's ☰, pick its 难度 (and cave / stage), 确认."""
+        label = f"快速狩猎·{row.label}"
+        want = difficulty_index(self.config.get(row.difficulty_key, DIFFICULTY_DEFAULT))
+        self._status_set("快速狩猎当前阶段", f"{row.label}：选{DIFFICULTIES[want]}")
+        menu = (MENU_X, round(title_y + MENU_BELOW_TITLE))
+        opened = self.press_and_confirm(
+            f"{label}：打开☰设置",
+            lambda: self._click_reference(*menu, after_sleep=0.6),
+            lambda: self._settle_hunt_window(row),
+            still_before=lambda: not self._settle_any_window(),
+            timeout=3.0,
+        )
+        if not opened:
+            self.log_info(f"{label}：按了☰，没看到「{row.label} 设置」。")
+            self._note_why(f"按了{row.label}的☰，没看到设置窗口")
+            self._save_flow_diagnostic("settle_quick_hunt_menu_not_opened")
+            return False
+
+        if lit_tab(self.capture_frame()) != want:
+            point = TAB_POINTS[want]
+            picked = self.press_and_confirm(
+                f"{label}：选{DIFFICULTIES[want]}",
+                lambda: self._click_reference(*point, after_sleep=0.5),
+                lambda: lit_tab(self.capture_frame()) == want,
+                still_before=lambda: lit_tab(self.capture_frame()) != want,
+                timeout=2.0,
+            )
+            if not picked:
+                return self._settle_hunt_give_up(label, f"{row.label}的难度「{DIFFICULTIES[want]}」没选上")
+
+        if row is CRYSTAL and not self._settle_pick_cave(label):
+            return self._settle_hunt_give_up(label, "圣石洞穴没选上要打的洞穴")
+        if row is HUNTING_GROUND and not self._settle_keep_stage(label):
+            return self._settle_hunt_give_up(label, "狩猎场这个难度没有能打的关卡")
+
+        closed = self.press_and_confirm(
+            f"{label}：确认",
+            lambda: self._click_reference(*CONFIRM_POINT, after_sleep=0.6),
+            lambda: not self._settle_any_window(),
+            still_before=lambda: self._settle_hunt_window(row),
+            timeout=3.0,
+        )
+        if not closed:
+            return self._settle_hunt_give_up(label, f"{row.label}设置按了确认没关掉")
+        self.log_info(f"{label}：难度{DIFFICULTIES[want]}，已确认。")
+        return True
+
+    def _settle_hunt_give_up(self, label: str, why: str) -> bool:
+        self.log_info(f"{label}：{why}，按取消。")
+        self._note_why(why)
+        self._save_flow_diagnostic("settle_quick_hunt_setup_failed")
+        self.press_and_confirm(
+            f"{label}：取消",
+            lambda: self._click_reference(*CANCEL_POINT, after_sleep=0.6),
+            lambda: not self._settle_any_window(),
+            still_before=self._settle_any_window,
+            timeout=3.0,
+        )
+        return False
+
+    def _settle_list_boxes_now(self, name: str) -> list:
+        return self._reference_boxes(self.capture_frame(), LIST_ROI, name)
+
+    def _settle_pick_cave(self, label: str) -> bool:
+        element = self._quick_hunt_stone_element()  # the setting, or the least held
+        if element is None:
+            return False
+        pattern = re.compile(rf"{re.escape(element)}.?之?.?洞穴")
+        for scroll in range(LIST_MAX_SCROLLS + 1):
+            boxes = self._settle_list_boxes_now(f"{element}之洞穴")
+            box = next(
+                (b for b in boxes if pattern.search(normalize_ocr_text(getattr(b, "name", "")))),
+                None,
+            )
+            if box is not None:
+                y = float(box.y) + float(box.height) / 2
+                if radio_chosen(self.capture_frame(), y):
+                    return True
+                return bool(
+                    self.press_and_confirm(
+                        f"{label}：选{element}属性洞穴",
+                        lambda: self._click_reference_box(box, after_sleep=0.5),
+                        lambda: radio_chosen(self.capture_frame(), y),
+                        still_before=lambda: not radio_chosen(self.capture_frame(), y),
+                        timeout=2.0,
+                    )
+                )
+            if scroll < LIST_MAX_SCROLLS:
+                self.scroll_client(LIST_SCROLL_POINT, -LIST_SCROLL_NOTCHES, after_sleep=0.6)
+        self.log_info(f"{label}：洞穴列表里没找到{element}属性洞穴。")
+        return False
+
+    def _settle_keep_stage(self, label: str) -> bool:
+        """Keep the chosen 狩猎场 stage; none chosen in this 难度 → the last open one."""
+        last_text = None
+        last_open = None
+        for scroll in range(LIST_MAX_SCROLLS + 1):
+            frame = self.capture_frame()
+            boxes = self._reference_boxes(frame, LIST_ROI, "狩猎场关卡")
+            stages = stage_rows(boxes)
+            if any(radio_chosen(frame, y) for y, _locked in stages):
+                return True
+            open_stages = [y for y, locked in stages if not locked]
+            if open_stages:
+                last_open = open_stages[-1]
+            text = self._boxes_text(boxes)
+            if text == last_text:
+                break
+            last_text = text
+            if scroll < LIST_MAX_SCROLLS:
+                self.scroll_client(LIST_SCROLL_POINT, -LIST_SCROLL_NOTCHES, after_sleep=0.6)
+        if last_open is None:
+            return False
+        y = last_open
+        self.log_info(f"{label}：这个难度还没选关卡，选最后一个能打的。")
+        return bool(
+            self.press_and_confirm(
+                f"{label}：选关卡",
+                lambda: self._click_reference(RADIO_X, round(y), after_sleep=0.5),
+                lambda: radio_chosen(self.capture_frame(), y),
+                still_before=lambda: not radio_chosen(self.capture_frame(), y),
+                timeout=2.0,
+            )
+        )
+
+    # -- MAX and 一键进行 -------------------------------------------------------
+
+    def _settle_row_count(self, title_y: float) -> int | None:
+        roi = (COUNT_LEFT, max(0, round(title_y - COUNT_ABOVE_TITLE)), COUNT_WIDTH, COUNT_HEIGHT)
+        boxes = self._reference_boxes(self.capture_frame(), roi, "狩猎次数")
+        return count_value(self._boxes_text(boxes))
+
+    def _settle_hunt_max(self, row: HuntRow, title_y: float) -> int | None:
+        """Press the row's MAX; the run count after it (None: never read)."""
+        label = f"快速狩猎·{row.label}"
+        before = self._settle_row_count(title_y)
+        point = (MAX_X, round(title_y + MAX_BELOW_TITLE))
+        outcome = self.press_and_confirm(
+            f"{label}：MAX",
+            lambda: self._click_reference(*point, after_sleep=0.5),
+            lambda: (self._settle_row_count(title_y) or 0) > 0,
+            # 0 rice/torches: MAX leaves 0次; one look again is enough.
+            still_before=lambda: self._settle_row_count(title_y) == before,
+            timeout=1.5,
+        )
+        count = self._settle_row_count(title_y)
+        resource = "火把" if row is CRYSTAL else "米饭"
+        if count is None:
+            self.log_info(f"{label}：按了 MAX，没读到次数。")
+            self._note_why(f"{row.label}按了 MAX 没读到次数")
+            return None
+        if not outcome or count == 0:
+            self._status_set(f"快速狩猎{resource}", "0，跳过")
+            self.log_info(f"{label}：MAX 后还是 0 次（{resource}用完了）。")
+            return 0
+        self._status_set(f"快速狩猎{resource}", f"{row.label} {count} 次")
+        self.log_info(f"{label}：MAX = {count} 次。")
+        return count
+
+
+__all__ = [
+    "CRYSTAL",
+    "DIFFICULTIES",
+    "DIFFICULTY_DEFAULT",
+    "DIFFICULTY_KEYS",
+    "GOBLIN",
+    "HUNTING_GROUND",
+    "HUNT_ROWS",
+    "SLIME",
+    "SettleQuickHuntMixin",
+    "badge_doubled",
+    "count_value",
+    "difficulty_index",
+    "double_case",
+    "hunt_row_titles",
+    "lit_tab",
+    "one_click_lit",
+    "radio_chosen",
+    "stage_rows",
+]

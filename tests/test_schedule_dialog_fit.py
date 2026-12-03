@@ -377,8 +377,8 @@ class ScheduleDialogFitTest(unittest.TestCase):
         from src.ui.shell import data
 
         names = [
-            "公会、小屋、酒馆",
             "快速狩猎",
+            "领取任务奖励",
             "白嫖抽抽乐",
             "广场女神像",
             "镜中之战",
@@ -436,7 +436,12 @@ class ScheduleDialogFitTest(unittest.TestCase):
         with mock.patch.object(self.ui.accounts, "current_id", lambda: "1"):
             dialog = self._pick(Slot(hour=21))
             # It starts as the 帳號's ticks, free to change (no 「照帳號勾選」).
-            self.assertEqual([i.included for i in items], [b.isChecked() for b in dialog.boxes])
+            # 快速狩猎 + 领取任务奖励 are one 每日结算 box (Leo 2026-12-03),
+            # ticked while either is.
+            self.assertEqual("每日结算", dialog.boxes[0].text())
+            self.assertEqual(
+                [True] + [i.included for i in items[2:]], [b.isChecked() for b in dialog.boxes]
+            )
             self.assertTrue(all(box.isEnabled() for box in dialog.boxes))
             # The 全选 box on top ticks all, then clears all.
             dialog.every.setChecked(True)
@@ -444,10 +449,10 @@ class ScheduleDialogFitTest(unittest.TestCase):
             self.assertEqual([i.key for i in items], dialog.tasks())
             dialog.every.setChecked(False)
             self.assertFalse(dialog.ok.isEnabled())  # nothing ticked never runs anything
-            dialog.boxes[1].setChecked(True)
-            dialog.boxes[9].setChecked(True)
+            dialog.boxes[0].setChecked(True)
+            dialog.boxes[8].setChecked(True)
             self.assertTrue(dialog.ok.isEnabled())
-            self.assertEqual(["快速狩猎", "领取邮件"], dialog.tasks())
+            self.assertEqual(["快速狩猎", "领取任务奖励", "领取邮件"], dialog.tasks())
 
 
 class ItemSettingsTest(unittest.TestCase):
@@ -502,6 +507,23 @@ class ItemSettingsTest(unittest.TestCase):
         dialog._same_as_item()
         self.assertEqual({}, dialog.changed())
         self.assertEqual("普通", dialog.task.config["难度"])
+
+    def test_settle_card_holds_each_items_own_settings(self):
+        # 每日结算 (Leo 2026-12-03): one ⚙, each item's form under its name,
+        # each item's changes kept under its own key.
+        bare = SimpleNamespace(key="领取任务奖励", short="任务奖励", task=None)
+        pvp = SimpleNamespace(key="快速狩猎", short="快速狩猎", task=self.task)
+        card = SimpleNamespace(key="每日结算", name="每日结算", parts=(pvp, bare))
+        dialog = self.ui.ItemSettingsDialog(card, {"快速狩猎": {"难度": "困难"}}, None)
+        self.addCleanup(dialog.close)
+        self.assertEqual(["快速狩猎"], list(dialog.tasks))
+        self.assertEqual("困难", dialog.tasks["快速狩猎"].config["难度"])
+        dialog.tasks["快速狩猎"].config["自动战斗"] = False
+        self.assertEqual(
+            {"快速狩猎": {"难度": "困难", "自动战斗": False}}, dialog.changed_by_key()
+        )
+        dialog._same_as_item()
+        self.assertEqual({"快速狩猎": {}}, dialog.changed_by_key())
 
     def test_items_without_settings_have_no_gear(self):
         self.assertEqual([], self.ui.item_setting_keys(None))

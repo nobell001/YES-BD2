@@ -3,25 +3,40 @@
 Player v0.2.31 2560x1440 (2026-11-05): the switch at the quick bar's right
 end was off, the cards showed no 吸取/压制 badges, and 活动卡3/7 could never be
 confirmed done.  Leo: 「工具要把她打開 也要提示用戶打開」.
+
+12-03 game update: the switch (now 「查看场域奖励资讯」) sits in the bottom-right
+corner.  ON is a 12-03 picture; no 12-03 picture has it off, so OFF is that
+picture with the switch drawn off (mirrored, grey), as the old player frame
+showed it.
 """
 
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 import cv2
+import numpy as np
 
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.navigator_story import (
     BATTLE_REWARDS_STILL_OFF_MESSAGE,
     BATTLE_REWARDS_TURNED_ON_MESSAGE,
 )
+from tests.helpers import quick_bar_1203
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "quick_switch"
-# The player's last frame, cut out of the 问题摘要 picture (small).
-OFF = cv2.imread(str(FIXTURES / "battle_rewards_off_player_summary_472x266.png"))
-ON = cv2.imread(str(FIXTURES / "event_bar_card1_playing_fhd.png"))
+ON = quick_bar_1203.frame("character")
+# The switch: yellow track x 1729-1790, y 1020-1052 (1080p).
+SWITCH = (slice(1016, 1056), slice(1724, 1796))
+
+
+def _switched_off(frame: np.ndarray) -> np.ndarray:
+    off = frame.copy()
+    grey = cv2.cvtColor(off[SWITCH][:, ::-1], cv2.COLOR_BGR2GRAY)
+    off[SWITCH] = cv2.cvtColor(grey, cv2.COLOR_GRAY2BGR)
+    return off
+
+
+OFF = _switched_off(ON)
 
 
 class _Vision:
@@ -74,7 +89,7 @@ class BattleRewardsSwitchTest(unittest.TestCase):
         self.assertEqual(1, len(navigator.task.clicks))
         x, y = navigator.task.clicks[0]
         self.assertAlmostEqual(1760 / 1920, x, places=3)
-        self.assertAlmostEqual(877 / 1080, y, places=3)
+        self.assertAlmostEqual(1036 / 1080, y, places=3)
         self.assertEqual(BATTLE_REWARDS_TURNED_ON_MESSAGE, navigator.task.infos[-1])
         # Once on, later cards do not look again.
         navigator._ensure_battle_rewards_shown()
@@ -94,7 +109,7 @@ class BattleRewardsSwitchTest(unittest.TestCase):
         self.assertTrue(navigator._battle_rewards_still_off)
 
     def test_other_pages_are_never_pressed(self):
-        home = cv2.imread(str(FIXTURES / "home_bottom_strip_1600x901.png"))
+        home = cv2.imread(str(quick_bar_1203.FIXTURES / "home_bottom_strip_1600x901.png"))
         navigator = _navigator(home)
         navigator._ensure_battle_rewards_shown()
         self.assertEqual([], navigator.task.clicks)

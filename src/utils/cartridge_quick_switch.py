@@ -20,13 +20,18 @@ QUICK_SWITCH_SEARCH_REGIONS = (
 QUICK_SWITCH_STABLE_FRAMES = 2
 
 RECENT_CATEGORY_LABEL = "最近"
+# Game update 2026-12-03: a 每周奖励 tab between 最近 and 店长, and the
+# 活动游戏卡 tab gone (its cards became 角色游戏卡带 ones).
+WEEKLY_REWARD_CATEGORY_LABEL = "每周奖励"
 SHOPKEEPER_CATEGORY_LABEL = "店长游戏卡"
 STORY_CATEGORY_LABEL = "剧情游戏卡"
 CHARACTER_CATEGORY_LABEL = "角色游戏卡"
 BATTLE_GAMEPLAY_CATEGORY_LABEL = "战斗玩法游戏卡带"
 LIFE_GAMEPLAY_CATEGORY_LABEL = "生活玩法游戏卡带"
-EVENT_CATEGORY_LABEL = "活动游戏卡"
 
+# Every one must be read for the page to count.  每周奖励 (new 12-03, left
+# of 店长) is left out until the 简中 client's wording is seen: the six
+# older tabs are still there in both clients.
 QUICK_SWITCH_PAGE_LABELS = (
     RECENT_CATEGORY_LABEL,
     SHOPKEEPER_CATEGORY_LABEL,
@@ -34,8 +39,15 @@ QUICK_SWITCH_PAGE_LABELS = (
     CHARACTER_CATEGORY_LABEL,
     BATTLE_GAMEPLAY_CATEGORY_LABEL,
     LIFE_GAMEPLAY_CATEGORY_LABEL,
-    EVENT_CATEGORY_LABEL,
 )
+
+# Game update 2026-12-03 moved the whole quick bar up (live 4K 繁中 12-03,
+# 11 bar pictures, every tab): the tab names from y 875 to 832, the cards,
+# their number badges and the ✦/💀 badges under them 40 px up (number badge
+# top 907 -> 867, card bottom line 1015 -> 975).  The 查看场域奖励资讯 switch
+# (was 查看战场奖励) left the tab row for the bottom-right corner.
+QUICK_BAR_CARD_SHIFT_Y = -40
+TAB_LABEL_Y = 832
 
 # Highlight of the lit tab: the white bracket box and white name (1080p).
 # Only the middle of each tab is measured, above the 1..0 hotkey labels of
@@ -45,16 +57,19 @@ QUICK_SWITCH_PAGE_LABELS = (
 # 剧情 read 0.085 while 角色游戏卡 was lit, 30 cards taken as done).  On every
 # real quick bar picture (720p..4K) the lit tab's middle reads 0.06..0.14 and
 # every other tab's middle 0.000.
-TAB_HIGHLIGHT_TOP = 845
-TAB_HIGHLIGHT_BOTTOM = 900
+# 12-03: the band follows the names up (845-900 around y 875 before) and
+# stays above the cards' number badges (top 864).
+TAB_HIGHLIGHT_TOP = 802
+TAB_HIGHLIGHT_BOTTOM = 857
 TAB_HIGHLIGHT_HALF_WIDTH = 70
-RECENT_TAB_CENTER_X = 118
-SHOPKEEPER_TAB_CENTER_X = 319
-STORY_TAB_CENTER_X = 519
-CHARACTER_TAB_CENTER_X = 720
-BATTLE_GAMEPLAY_TAB_CENTER_X = 937
-LIFE_GAMEPLAY_TAB_CENTER_X = 1121
-EVENT_TAB_CENTER_X = 1359
+# Seven tabs 207 px apart; name centres read on the 12-03 bar.
+RECENT_TAB_CENTER_X = 117
+WEEKLY_REWARD_TAB_CENTER_X = 324
+SHOPKEEPER_TAB_CENTER_X = 531
+STORY_TAB_CENTER_X = 740
+CHARACTER_TAB_CENTER_X = 945
+BATTLE_GAMEPLAY_TAB_CENTER_X = 1151
+LIFE_GAMEPLAY_TAB_CENTER_X = 1359
 # A tab counts as lit only when it is this many times brighter than every
 # other tab (two tabs both reading bright = a picture in between, not lit).
 TAB_LIT_MARGIN = 2.0
@@ -70,26 +85,30 @@ def _tab_highlight_region(center_x: int) -> tuple[float, float, float, float]:
 
 
 RECENT_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(RECENT_TAB_CENTER_X)
+WEEKLY_REWARD_HIGHLIGHT_REGION = _tab_highlight_region(WEEKLY_REWARD_TAB_CENTER_X)
 SHOPKEEPER_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(SHOPKEEPER_TAB_CENTER_X)
 STORY_TAB_HIGHLIGHT_REGION = _tab_highlight_region(STORY_TAB_CENTER_X)
 CHARACTER_TAB_HIGHLIGHT_REGION = _tab_highlight_region(CHARACTER_TAB_CENTER_X)
-EVENT_TAB_HIGHLIGHT_REGION = _tab_highlight_region(EVENT_TAB_CENTER_X)
+
 
 # 2026-08-14 PC UI calibration. Points and regions are relative to the client,
 # not the outer window, and therefore remain valid when the client is scaled.
-BATTLE_GAMEPLAY_CATEGORY_POINT = (
-    923 / REFERENCE_WIDTH,
-    875 / REFERENCE_HEIGHT,
-)
-BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(BATTLE_GAMEPLAY_TAB_CENTER_X)
-BATTLE_GAMEPLAY_CATEGORY_OCR_ROI = (826, 840, 199, 75)
+def tab_point(center_x: int) -> tuple[float, float]:
+    """Client ratios of a tab's name (where it is clicked)."""
+    return (center_x / REFERENCE_WIDTH, TAB_LABEL_Y / REFERENCE_HEIGHT)
 
-LIFE_GAMEPLAY_CATEGORY_POINT = (
-    1126 / REFERENCE_WIDTH,
-    875 / REFERENCE_HEIGHT,
-)
+
+def _tab_ocr_roi(center_x: int) -> tuple[int, int, int, int]:
+    return (center_x - 100, TAB_LABEL_Y - 35, 200, 75)
+
+
+BATTLE_GAMEPLAY_CATEGORY_POINT = tab_point(BATTLE_GAMEPLAY_TAB_CENTER_X)
+BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(BATTLE_GAMEPLAY_TAB_CENTER_X)
+BATTLE_GAMEPLAY_CATEGORY_OCR_ROI = _tab_ocr_roi(BATTLE_GAMEPLAY_TAB_CENTER_X)
+
+LIFE_GAMEPLAY_CATEGORY_POINT = tab_point(LIFE_GAMEPLAY_TAB_CENTER_X)
 LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(LIFE_GAMEPLAY_TAB_CENTER_X)
-LIFE_GAMEPLAY_CATEGORY_OCR_ROI = (1025, 840, 204, 75)
+LIFE_GAMEPLAY_CATEGORY_OCR_ROI = _tab_ocr_roi(LIFE_GAMEPLAY_TAB_CENTER_X)
 
 GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO = 0.05
 # Only fixed slot selections wait here; recognition-derived center clicks do not.
@@ -122,12 +141,12 @@ def quick_switch_tab_regions() -> tuple[tuple[float, float, float, float], ...]:
     """Every tab's highlight region, left to right."""
     return (
         RECENT_CATEGORY_HIGHLIGHT_REGION,
+        WEEKLY_REWARD_HIGHLIGHT_REGION,
         SHOPKEEPER_CATEGORY_HIGHLIGHT_REGION,
         STORY_TAB_HIGHLIGHT_REGION,
         CHARACTER_TAB_HIGHLIGHT_REGION,
         BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
         LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
-        EVENT_TAB_HIGHLIGHT_REGION,
     )
 
 

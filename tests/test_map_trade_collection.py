@@ -437,12 +437,12 @@ class CollectionCardTest(unittest.TestCase):
             ],
             scrolls,
         )
-        self.assertEqual((43 / 1920, 974 / 1080), QUICK_SWITCH_SCROLL_POINT)
+        self.assertEqual((43 / 1920, 934 / 1080), QUICK_SWITCH_SCROLL_POINT)
         self.assertEqual(
             [((QUICK_SWITCH_SCROLL_FOCUS_POINT), {"after_sleep": 0.0})],
             clicks,
         )
-        self.assertEqual((43 / 1920, 974 / 1080), QUICK_SWITCH_SCROLL_FOCUS_POINT)
+        self.assertEqual((43 / 1920, 934 / 1080), QUICK_SWITCH_SCROLL_FOCUS_POINT)
         self.assertEqual(1, QUICK_SWITCH_SCROLL_UP_AMOUNT)
 
     def test_collection_card_scroll_stops_on_badge_ambiguity(self):
@@ -540,7 +540,7 @@ class CollectionCardTest(unittest.TestCase):
             ],
             scrolls,
         )
-        self.assertEqual((43 / 1920, 974 / 1080), PROBE_QUICK_SWITCH_SCROLL_POINT)
+        self.assertEqual((43 / 1920, 934 / 1080), PROBE_QUICK_SWITCH_SCROLL_POINT)
         self.assertEqual(1, PROBE_QUICK_SWITCH_SCROLL_AMOUNT)
         self.assertEqual(5, PROBE_QUICK_SWITCH_SCROLL_COUNT)
         self.assertEqual(0.1, PROBE_QUICK_SWITCH_SCROLL_INTERVAL_SECONDS)

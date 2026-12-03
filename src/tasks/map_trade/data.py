@@ -190,11 +190,14 @@ SHOP_CARTRIDGE_LABELS: dict[str, str] = {
     "R5": "角色游戏卡5 鲁的迷宫",
     "R6": "角色游戏卡6 御剑传",
     "R7": "角色游戏卡7 合约之战",
-    "E1": "活动游戏卡1 夏日骑士",
-    "E2": "活动游戏卡2 恶梦之冬",
-    "E3": "活动游戏卡3 海滨天使",
-    "E5": "活动游戏卡5 记忆边缘",
-    "E7": "活动游戏卡7 戏水女王",
+    # 2026-12-03 game update: the 活动 cartridges are character ones now;
+    # the shop list shows them as 角色游戏卡13-17 right under 角色游戏卡7
+    # (解放版 live frame 12-03).  The ids stay E1..E7 (price list, records).
+    "E1": "角色游戏卡13 夏日骑士",
+    "E2": "角色游戏卡14 恶梦之冬",
+    "E3": "角色游戏卡15 海滨天使",
+    "E5": "角色游戏卡16 记忆边缘",
+    "E7": "角色游戏卡17 戏水女王",
 }
 
 
@@ -283,7 +286,9 @@ SHOP_CARTRIDGE_PAGES: tuple[ShopCartridgePage, ...] = (
             "E3",
             "E5",
         ),
-        confirmation_shop_ids=("E5", "R2"),
+        # R7 rather than E5 (角色游戏卡16 now): the E crops still hold the old
+        # 「活动游戏卡」 label, so E5 was never seen (解放版 live 12-03).
+        confirmation_shop_ids=("R2", "R7"),
     ),
     ShopCartridgePage(
         page_number=4,
@@ -292,6 +297,9 @@ SHOP_CARTRIDGE_PAGES: tuple[ShopCartridgePage, ...] = (
         confirmation_shop_ids=("E7",),
     ),
 )
+
+# 2026-12-03: character cartridges 13-17 are the old 活动 shops (E ids).
+SHOP_CHARACTER_EVENT_IDS: dict[str, str] = {"R13": "E1", "R14": "E2", "R15": "E3", "R16": "E5", "R17": "E7"}
 
 # 商店卡带列表从上到下为剧情→角色→活动递增，与分页表顺序一致；出售会话按
 # 此行号（从 0 起）估算滚动距离，一格滚轮约移动一行。

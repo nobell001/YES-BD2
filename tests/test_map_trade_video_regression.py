@@ -13,6 +13,7 @@ from src.tasks.map_trade.action_icons import (
 )
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.vision import Vision
+from tests.helpers import quick_bar_1203
 from tests.helpers.recognition_fixtures import load_fhd_bgr
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "map_trade" / "video_fhd"
@@ -98,7 +99,8 @@ class MapTradeVideoRegressionTest(unittest.TestCase):
         self._assert_near(self, selected.center, (834, 625), tolerance=6)
 
     def test_encoded_q5_badge_is_selected_but_q6_is_not(self) -> None:
-        frame = load_fhd_bgr(FIXTURE_ROOT / "story_badge_05_encoded.png")
+        # Cards raised to where the 12-03 bar draws them (40 px up).
+        frame = quick_bar_1203.raised(load_fhd_bgr(FIXTURE_ROOT / "story_badge_05_encoded.png"))
 
         q5, _q5_reason = self.navigator._find_story_badge(frame, 5)
         q6, _q6_reason = self.navigator._find_story_badge(frame, 6)
@@ -106,7 +108,7 @@ class MapTradeVideoRegressionTest(unittest.TestCase):
         self.assertIsNotNone(q5)
         assert q5 is not None
         self.assertEqual(5, q5.best.number)
-        self._assert_near(self, q5.best.result.center, (1353, 936), tolerance=6)
+        self._assert_near(self, q5.best.result.center, (1353, 896), tolerance=6)
         self.assertIsNone(q6)
 
 

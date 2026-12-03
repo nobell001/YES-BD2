@@ -432,14 +432,15 @@ def ask(
     clone: bool = False,
     open_guide: Callable[[], None] | None = None,
 ) -> tuple[str, dict[str, bool]] | None:
-    """Show the window; returns (mode, checks) on 开始, ``None`` on 取消
+    """Show the window; returns (mode, checks) on 开始 (checks by card key:
+    data.expand_ticks gives the batch's own), ``None`` on 取消
     (and on 看教学, which then opens the 桌面分身 page)."""
-    children = data.batch_children(batch)
+    children = data.batch_cards(batch)
     done, done_text = {}, {}
     for child in children:
         done[child.key] = data.child_done(child)
         if done[child.key]:
-            record = data.last_run(child.name) or {}
+            record = data.child_record(child) or {}
             finished = record.get("finished")
             when = data.clock_text(finished)
             if child.weekly and data.day_text(finished) != "今天":

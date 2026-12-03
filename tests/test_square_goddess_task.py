@@ -150,11 +150,11 @@ class SquareGoddessEntryTest(unittest.TestCase):
 
     def test_fixed_points_are_relative_to_1920_by_1080(self):
         self.assertEqual(
-            (1126 / REFERENCE_WIDTH, 875 / REFERENCE_HEIGHT),
+            (1359 / REFERENCE_WIDTH, 832 / REFERENCE_HEIGHT),
             LIFE_GAMEPLAY_CATEGORY_POINT,
         )
         self.assertEqual(
-            (331 / REFERENCE_WIDTH, 970 / REFERENCE_HEIGHT),
+            (331 / REFERENCE_WIDTH, 930 / REFERENCE_HEIGHT),
             SQUARE_CARTRIDGE_SLOT_POINT,
         )
 
@@ -419,24 +419,25 @@ class SquareGoddessEntryTest(unittest.TestCase):
         task.sleep = lambda seconds: sleeps.append(seconds)
 
         self.assertFalse(SquareGoddessTask._wait_for_quick_switch_page(task))
-        text["value"] += " 活动游戏卡"
+        text["value"] += " 剧情游戏卡"
         self.assertTrue(SquareGoddessTask._wait_for_quick_switch_page(task))
         self.assertEqual(
-            ("店长游戏卡", "角色游戏卡", "生活玩法游戏卡带", "活动游戏卡"),
+            ("店长游戏卡", "剧情游戏卡", "角色游戏卡", "生活玩法游戏卡带"),
             QUICK_SWITCH_PAGE_PATTERNS,
         )
         self.assertEqual(2, sleeps.count(1.0))
 
     def test_quick_switch_page_label_with_its_last_character_cut(self):
-        # 问题摘要 2026-10-27: the open bar read 「活动游戏」 for 活动游戏卡.
+        # 问题摘要 2026-10-27: the open bar read 「活动游戏」 for 活动游戏卡;
+        # 12-03 a cut 「生活玩法游戏卡」 the same way.
         task = object.__new__(SquareGoddessTask)
         task.config = {"卡带选择页确认等待秒数": 0.0}
         task.info_set = lambda *_args, **_kwargs: None
         task.log_info = lambda *_args, **_kwargs: None
         task.capture_frame = lambda: np.zeros((1080, 1920, 3), dtype=np.uint8)
         task._ocr_text = lambda *_args, **_kwargs: (
-            "最近 店长游戏卡 剧情游戏卡 角色游戏卡 战斗玩法游戏卡带 生活玩法游戏卡带 "
-            "活动游戏 查看战场奖励 123"
+            "最近 每周奖励 店长游戏卡带 剧情游戏卡带 角色游戏卡带 战斗玩法游戏卡带 "
+            "生活玩法游戏卡 查看场域奖励资讯 123"
         )
         task.sleep = lambda seconds: None
         self.assertTrue(SquareGoddessTask._wait_for_quick_switch_page(task))
@@ -460,7 +461,7 @@ class SquareGoddessEntryTest(unittest.TestCase):
         frame["value"][top:bottom, left:right] = 255
 
         self.assertTrue(SquareGoddessTask._wait_for_life_gameplay_category(task))
-        self.assertEqual((1025, 840, 204, 75), LIFE_GAMEPLAY_CATEGORY_OCR_ROI)
+        self.assertEqual((1259, 797, 200, 75), LIFE_GAMEPLAY_CATEGORY_OCR_ROI)  # 12-03
         self.assertEqual(0.05, GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO)
 
     def test_goddess_flow_uses_notice_joint_daily_signal_then_prayer(self):

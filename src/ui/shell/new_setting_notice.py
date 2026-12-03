@@ -610,6 +610,18 @@ def schedule(shell, delay_ms: int = 2500) -> None:
         if not _ready():
             QTimer.singleShot(RETRY_MS, guarded("new setting notice", check))
             return
-        show_pending(shell)
+        if not show_game_version_card(shell, lambda: show_pending(shell)):
+            show_pending(shell)
 
     QTimer.singleShot(delay_ms, guarded("new setting notice", check))
+
+
+def show_game_version_card(shell, on_done: Callable[[], None]) -> bool:
+    """The 原版 / 独立客户端 card before the walk-throughs, while no version was
+    picked (Leo 2026-12-03 「不要藏在設定裡 彈一張卡片出來 讓用戶二選一」)."""
+    from src.ui.shell import game_version_picker
+
+    if not game_version_picker.needs_asking():
+        return False
+    window = getattr(shell, "window", None)
+    return game_version_picker.ask(window, lambda _saved: on_done()) is not None

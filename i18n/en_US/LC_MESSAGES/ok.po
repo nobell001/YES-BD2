@@ -225,8 +225,8 @@ msgstr "Quick Hunt resource preference"
 msgid "忽视双倍"
 msgstr "Ignore double"
 
-msgid "打开经营管理弹窗并执行一键获得。"
-msgstr "Opens the Management popup and runs Collect All."
+msgid "打开每日结算，按「餐馆营业额」的结算和「渔笼」的回收。"
+msgstr "Opens Daily Settlement and presses Settle on Restaurant Sales and Collect on the Fish Trap."
 
 msgid "执行一键收菜"
 msgstr "Run Collect All"
@@ -728,8 +728,8 @@ msgstr "Quick Battle after full clear"
 msgid "全部都跑"
 msgstr "Run every one"
 
-msgid "公会小屋酒馆"
-msgstr "Guild, House, Tavern"
+msgid "公会酒馆"
+msgstr "Guild, Tavern"
 
 msgid "六"
 msgstr "Sat"
@@ -1339,8 +1339,8 @@ msgstr "System notifications"
 msgid "繁體中文"
 msgstr "繁體中文"
 
-msgid "经营管理 → 前往格鲁菲餐厅 → 点「常客」一次领取常客带来的圣石。"
-msgstr ""
+msgid "每日结算 → 「格鲁菲餐厅」那一行按「结算」，领取常客带来的圣石。"
+msgstr "Daily Settlement → press Settle on the Glupy Diner row to claim the Magic Crystals your regulars brought."
 "Management → Go to Glupy Diner → tap \"Regulars\" once to claim the Magic "
 "Crystals your regulars brought."
 
@@ -4428,3 +4428,84 @@ msgstr "Press Win+R, type runas /u:MicrosoftAccount\\your-Microsoft-email winver
 
 msgid "黑色窗口里打一次微软密码（打字不会显示）按 Enter，跳出 Windows 版本窗口就好了"
 msgstr "In the black window type the Microsoft password once (nothing shows while typing) and press Enter; when the Windows version window opens it is fixed"
+
+msgid "游戏版本"
+msgstr "Game version"
+
+msgid "原版"
+msgstr "Original"
+
+msgid "独立客户端"
+msgstr "Standalone Client"
+
+msgid "电脑装了两个版本时，选工具要打开哪一个；已经开着的就直接用"
+msgstr "With both versions installed, pick the one the tool opens; one already open is used as it is"
+
+msgid "执行游戏内容奖励"
+msgstr "Claim Content Rewards"
+
+msgid "打开每日结算，按「游戏内容奖励」的完成：派遣、末日之书、恶魔城、广场女神像的奖励一次领完（12/3 游戏更新）。"
+msgstr "Opens Daily Settlement and presses Complete on Content Rewards: Dispatch, Book of Doom, Demon Castle and Square Goddess Statue rewards in one go (12/3 game update)."
+
+msgid "执行公会签到，在每日结算里一键收菜、领游戏内容奖励。"
+msgstr "Guild check-in, then Collect All and Content Rewards on Daily Settlement."
+
+msgid "狩猎场难度"
+msgstr "Hunting ground difficulty"
+
+msgid "哥布林遗迹难度"
+msgstr "Goblin Ruins difficulty"
+
+msgid "史莱姆王国难度"
+msgstr "Slime Kingdom difficulty"
+
+msgid "圣石洞穴难度"
+msgstr "Crystal cave difficulty"
+
+msgid "中游"
+msgstr "Normal"
+
+msgid "困难"
+msgstr "Hard"
+
+msgid "极难"
+msgstr "Very hard"
+
+msgid "领取人气投票"
+msgstr "Claim Popularity Vote"
+
+msgid "人气投票"
+msgstr "Popularity Vote"
+
+msgid "人气投票活动期间：打开人气投票的投票券任务，点全部领取（活动结束就跳过）。"
+msgstr "During the popularity vote event: open Vote Ticket Missions and press Claim All (skipped once the event ends)."
+
+msgid "每日结算"
+msgstr "Daily Settlement"
+
+msgid "关掉后一键运行不跑这项"
+msgstr "Off: the one-click run skips this item"
+
+msgid "游戏「每日结算」页上的几项放在一起，一键日常一开始就跑：快速狩猎设好次数后按一键进行，免费抽抽乐、收菜、任务奖励一起领，抽到的装备后面给烂装分解。任务奖励留到最后再看一次，后面完成的任务也领得到。"
+msgstr "The items of the game's Daily Settlement page together, run first in the one-click daily: Quick Hunt sets its counts and presses One-Click, which also claims the free gacha, restaurant and mission rewards; the gear goes to dismantling later. Mission rewards are looked at once more at the end, so missions finished later are claimed too."
+
+msgid "最后再看一次每日结算"
+msgstr "Check Daily Settlement again at the end"
+
+msgid "一键日常最后领任务奖励时，在每日结算再按一次一键进行，还亮着的收菜、常客圣石、游戏内容奖励也一起领。"
+msgstr "When the one-click daily claims mission rewards at the end, press One-Click on Daily Settlement once more, and claim restaurant sales, fish trap, regulars and content rewards still lit."
+
+msgid "快速狩猎和一键进行"
+msgstr "Quick Hunt and One-Click"
+
+msgid "一键进行领到的"
+msgstr "From One-Click"
+
+msgid "每日结算 · 点图看大图"
+msgstr "Daily Settlement · click to enlarge"
+
+msgid "公会签到"
+msgstr "Guild Check-in"
+
+msgid "进入公会领取每日签到奖励。"
+msgstr "Enter the guild and claim the daily check-in reward."

@@ -102,6 +102,13 @@ def mark_run_pending(
     _run_settings = {k: dict(v) for k, v in (settings or {}).items()} if pending else {}
 
 
+def set_run_tasks(tasks: list[str] | None) -> None:
+    """The next 一键日常 run does only ``tasks`` (任务设定's 每日结算
+    「单独跑一次」); None takes it back.  Nothing else of a scheduled run."""
+    global _run_tasks
+    _run_tasks = list(tasks) if tasks is not None else None
+
+
 def take_run_settings() -> dict[str, dict]:
     """Once: each item's own settings for the scheduled run ({} = none)."""
     global _run_settings

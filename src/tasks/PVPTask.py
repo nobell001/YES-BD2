@@ -140,7 +140,8 @@ PVP_SUCCESS_LEAVE_REFERENCE_ROI = (1594, 987, 240, 66)  # 1920×1080 参考
 PVP_BACK_HOME_REFERENCE_POINT = (1797, 63)  # 1920×1080 参考
 # Top-left back arrow of the pre-battle stage screen (same as every page's).
 PVP_STAGE_BACK_REFERENCE_POINT = (150, 50)
-PVP_CARTRIDGE_SLOT_POINT = (152 / REFERENCE_WIDTH, 970 / REFERENCE_HEIGHT)
+# Card 1 of the quick bar (40 px higher since 2026-12-03).
+PVP_CARTRIDGE_SLOT_POINT = (152 / REFERENCE_WIDTH, 930 / REFERENCE_HEIGHT)
 # Hub entry: how long to stand for the "!" followers, and the pause after the
 # F key that goes when no press was seen to clear them (Leo 2026-10-20).
 PVP_FOLLOWERS_STAND_SECONDS = 5.0

@@ -19,11 +19,13 @@ from src.tasks.quick_hunt import (
 QUICK_HUNT_NOTICE_KEY = "_米饭目标新设定提示"
 # Set once for players who had the tool before 圣石属性 could be picked.
 STONE_NOTICE_KEY = "_圣石属性新设定提示"
+from src.tasks.settle_quick_hunt import SettleQuickHuntMixin
 from src.tasks.task_vision_mixin import TaskVisionMixin
 from src.utils.home_confirmation import HOME_DIMMED_P95_THRESHOLD_DEFAULT
 
 
 class QuickHuntTask(
+    SettleQuickHuntMixin,
     QuickHuntFeatureMixin,
     QuickHuntConfigMixin,
     TaskVisionMixin,
@@ -82,7 +84,7 @@ class QuickHuntTask(
         self.group_name = "日常/周常"
         self.group_icon = FluentIcon.CALENDAR
         self.name = "快速狩猎"
-        self.description = "从首页进入快速狩猎，调度米饭并补充数量最少的属性圣石。"
+        self.description = "在每日结算选好难度，米饭和火把按 MAX，再按一键进行。"
         self.icon = FluentIcon.GAME
 
         self.default_config.pop("执行快速狩猎", None)

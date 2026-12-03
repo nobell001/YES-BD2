@@ -27,9 +27,10 @@ WEEKLY_BATCH = "一键完成周常"
 # Batch config key -> (short name, icon, kind).  Order follows the batch.
 # The kind (theme.KINDS) tints the icon in 深色.
 CHILD_META = {
-    "公会、小屋、酒馆": ("公会小屋酒馆", "house", "claim"),
+    "每日结算": ("每日结算", "calendar-check", "claim"),
+    "公会、小屋、酒馆": ("公会签到", "house", "claim"),
     "领取常客圣石": ("常客圣石", "gem", "claim"),
-    "快速狩猎": ("快速狩猎", "crosshair", "fight"),
+    "快速狩猎": ("快速狩猎和一键进行", "crosshair", "fight"),
     "免费抽抽乐": ("抽抽乐", "gift", "claim"),
     "爛装强化分解": ("烂装分解", "recycle", "grow"),
     "每日精炼一次": ("每日精炼", "sparkles", "grow"),
@@ -44,10 +45,9 @@ CHILD_META = {
     "领取通行证": ("通行证", "ticket", "claim"),
     "领取邮件": ("邮件", "mail", "claim"),
     "领取活动奖励": ("活动奖励", "star", "claim"),
-    "浏览街机菜单": ("街机菜单", "gamepad-2", "week"),
-    "小屋增加人气": ("小屋人气", "heart", "week"),
     "制作装备": ("制作装备", "hammer", "week"),
     "末日之书": ("末日之书", "book-open", "week"),
+    "领取人气投票": ("人气投票", "heart", "claim"),
 }
 # Task display name -> (icon, kind) for tasks outside the batches.
 TASK_ICONS = {
@@ -165,6 +165,20 @@ class Child:
     kind: str  # theme.KINDS
     included: bool  # switched on in the batch
     weekly: bool = False  # a 周常: done once a game week (Leo 2026-10-09)
+    parts: tuple = ()  # the items of a card that stands for several (每日结算)
+
+
+# 每日结算 card (Leo 2026-12-03 「抽抽樂 快速狩獵 公會酒館 這三個設定和卡片可以
+# 結合成 每日結算」, 「還有任務獎勵也是」; 常客圣石 is a row of the same game page):
+# on 首页, 任务设定 and the 一键日常 window these items are one card with one
+# tick, its settings one under the other.  Each item keeps its own run
+# record and place in 一键日常: the card is first (Leo 「每日結算先好了」), only
+# 任务奖励 waits for the end so every mission of the run is claimed.
+SETTLE_KEY = "每日结算"
+# No 免费抽抽乐: 快速狩猎's 一键进行 does it (Leo 12-03 「抽抽樂也可以移除了」).
+# Leo 2026-12-03 「裡面的 公會酒館 常客 已經可以都拿掉了」: 一键进行 does them.
+SETTLE_PARTS = ("快速狩猎", "领取任务奖励")
+SETTLE_AT = "快速狩猎"  # the card sits where it starts
 
 
 def batch_children(batch) -> list[Child]:
@@ -178,6 +192,13 @@ def batch_children(batch) -> list[Child]:
             if type(candidate) is child.task_class:
                 task = candidate
                 break
+        over = getattr(task, "event_over", None)
+        if callable(over):
+            try:
+                if over():
+                    continue  # a time-limited item whose event ended (人气投票)
+            except Exception:
+                pass
         name = str(getattr(task, "name", None) or child.config_key)
         short, icon, kind = CHILD_META.get(child.config_key, (name, "circle-dashed", "plain"))
         children.append(
@@ -193,6 +214,85 @@ def batch_children(batch) -> list[Child]:
             )
         )
     return children
+
+
+def batch_cards(batch) -> list[Child]:
+    """The batch as the player sees it: the 每日结算 items as one card."""
+    return cards_of(batch_children(batch))
+
+
+def cards_of(children) -> list:
+    """``children`` (data.Child) with the 每日结算 items made one card."""
+    children = list(children)
+    parts = tuple(child for child in children if child.key in SETTLE_PARTS)
+    if not parts:
+        return children
+    short, icon, kind = CHILD_META[SETTLE_KEY]
+    card = Child(
+        SETTLE_KEY,
+        None,
+        SETTLE_KEY,
+        short,
+        icon,
+        kind,
+        any(bool(getattr(part, "included", True)) for part in parts),
+        False,
+        parts,
+    )
+    at = SETTLE_AT if any(part.key == SETTLE_AT for part in parts) else parts[-1].key
+    cards = []
+    for child in children:
+        if child.key == at:
+            cards.append(card)
+        elif child.key not in SETTLE_PARTS:
+            cards.append(child)
+    return cards
+
+
+def card_parts(child: Child) -> tuple:
+    """The items a card stands for: its parts, or itself."""
+    return getattr(child, "parts", ()) or (child,)
+
+
+def live_parts(child: Child) -> tuple:
+    """The parts that count for done: all of them (no own switch, Leo
+    2026-12-03 「沒有全開 就不能點一鍵了」)."""
+    return card_parts(child)
+
+
+def card_keys(key: str) -> tuple:
+    """Batch config keys behind a card key."""
+    return SETTLE_PARTS if key == SETTLE_KEY else (key,)
+
+
+def expand_ticks(ticks: dict) -> dict:
+    """Card ticks -> batch config ticks (每日结算 -> each of its items)."""
+    out = {}
+    for key, on in ticks.items():
+        for each in card_keys(key):
+            out[each] = bool(on)
+    return out
+
+
+def count_cards(keys) -> int:
+    """How many cards a list of batch keys makes (每日结算's items count once)."""
+    keys = list(keys or ())
+    settle = any(key in SETTLE_PARTS for key in keys)
+    return len([key for key in keys if key not in SETTLE_PARTS]) + int(settle)
+
+
+def card_on(child: Child, keys) -> bool:
+    """A card is in ``keys`` when any item behind it is."""
+    keys = set(keys or ())
+    return any(part.key in keys for part in card_parts(child))
+
+
+def set_included(batch, key: str, on: bool) -> None:
+    """Tick a card in the batch: every item behind it."""
+    if batch is None:
+        return
+    for each in card_keys(key):
+        batch.config[each] = bool(on)
 
 
 def map_first() -> bool:
@@ -227,8 +327,50 @@ def sync_weekly_ticks(batch) -> None:
 
 
 def child_done(child: Child) -> bool:
-    """Done today, or for a 周常 done this game week."""
+    """Done today, or for a 周常 done this game week; a card when all its
+    ticked items are."""
+    if child.parts:
+        return all(child_done(part) for part in live_parts(child))
     return done_this_week(child.name) if child.weekly else done_today(child.name)
+
+
+def child_record(child: Child) -> dict | None:
+    """The last run of an item; of a card, its ticked items' runs together
+    (latest finish, time added up, ok when all were)."""
+    if not child.parts:
+        return last_run(child.name)
+    records = [last_run(part.name) for part in live_parts(child)]
+    records = [record for record in records if record and record.get("finished")]
+    if not records:
+        return None
+    durations = [r.get("duration") for r in records if isinstance(r.get("duration"), (int, float))]
+    return {
+        "finished": max(r["finished"] for r in records),
+        "duration": sum(durations) if durations else None,
+        "ok": all(bool(r.get("ok")) for r in records),
+    }
+
+
+def child_names(child: Child) -> list[str]:
+    """Run-record names behind a card."""
+    return [part.name for part in live_parts(child)]
+
+
+def child_recent_days(child: Child) -> list:
+    """Last 7 game days of an item; of a card: done when every ticked item was,
+    not done when any ran, nothing when none ran."""
+    if not child.parts:
+        return recent_days(child.name)
+    rows = [recent_days(part.name) for part in live_parts(child)]
+    days = []
+    for day in zip(*rows):
+        if all(value is True for value in day):
+            days.append(True)
+        elif any(value is not None for value in day):
+            days.append(False)
+        else:
+            days.append(None)
+    return days
 
 
 def task_look(task) -> tuple[str, str]:

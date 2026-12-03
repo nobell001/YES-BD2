@@ -34,6 +34,7 @@ from src.tasks.RedemptionTowerTask import (
     row_below,
     swept_note,
 )
+from tests.helpers import quick_bar_1203
 
 MODULE = "src.tasks.RedemptionTowerTask"
 FIXTURES = Path(__file__).parent / "fixtures" / "redemption_tower"
@@ -44,10 +45,11 @@ def load(name):
 
 
 def bar_frame(name):
-    """The bottom 200 rows of a 2K clone frame (1080) back in a full frame."""
+    """The bottom 200 rows of a 2K clone frame (1080) back in a full frame,
+    cards raised to where the 12-03 bar draws them."""
     frame = np.zeros((1080, 1920, 3), np.uint8)
     frame[880:] = load(name)
-    return frame
+    return quick_bar_1203.raised(frame)
 
 
 class CardTest(unittest.TestCase):
@@ -114,16 +116,20 @@ class PlayingSlotTest(unittest.TestCase):
             ("event_bar_card2_playing_fhd.png", 330),
         ):
             with self.subTest(name):
-                self.assertEqual(slot, playing_mark_slot(cv2.imread(str(event / name))))
+                frame = quick_bar_1203.raised(cv2.imread(str(event / name)))
+                self.assertEqual(slot, playing_mark_slot(frame))
+        # 12-03 bar: 镜中之战 (card 1 of 最近 and of 战斗玩法) was in use.
+        for name in ("recent", "battle"):
+            with self.subTest(name):
+                self.assertEqual(150, playing_mark_slot(quick_bar_1203.frame(name)))
 
     def test_no_mark_no_slot(self):
-        event = Path(__file__).parent / "fixtures" / "quick_switch"
-        for name in ("battle_gameplay_selected_fhd.png", "life_gameplay_selected_fhd.png"):
+        for name in ("weekly", "shopkeeper", "story", "character", "character_end", "life"):
             with self.subTest(name):
-                self.assertIsNone(playing_mark_slot(cv2.imread(str(event / name))))
+                self.assertIsNone(playing_mark_slot(quick_bar_1203.frame(name)))
         self.assertIsNone(playing_mark_slot(load("field_spawn_2k.jpg")))
         frame = bar_frame("quick_bar_evil_castle_playing_2k.png")
-        frame[940:1000, 300:360] = 40  # the ▶ painted over
+        frame[900:960, 300:360] = 40  # the ▶ painted over
         self.assertIsNone(playing_mark_slot(frame))
 
     def test_unrecognised_slot_falls_back_to_the_second_card(self):

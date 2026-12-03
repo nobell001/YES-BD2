@@ -19,6 +19,7 @@ from src.tasks.map_trade.navigator_constants import (
     StoryBadgeDetection,
 )
 from src.tasks.map_trade.vision import Vision
+from tests.helpers import quick_bar_1203
 
 FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures" / "map_trade" / "story_badge_grid"
 
@@ -37,10 +38,12 @@ class _FixtureTask:
 
 
 def _load_fixture(name: str) -> np.ndarray:
+    """A real bar from before 12-03, its cards raised to where the 12-03 bar
+    draws them."""
     frame = cv2.imread(str(FIXTURE_ROOT / name), cv2.IMREAD_COLOR)
     if frame is None:
         raise AssertionError(f"fixture missing: {name}")
-    return frame
+    return quick_bar_1203.raised(frame)
 
 
 def _anchor(center_x: int, center_y: int, number: int = 1) -> StoryBadgeDetection:
@@ -89,7 +92,7 @@ class StoryBadgeGridTest(unittest.TestCase):
         assert recovered is not None
         self.assertEqual("slot_grid", recovered.recovery_mode)
         self.assertEqual(6, recovered.best.number)
-        self.assertEqual((53, 615), recovered.best.result.position)
+        self.assertEqual((53, 588), recovered.best.result.position)
         self.assertEqual((18, 18), recovered.best.result.size)
         self.assertGreaterEqual(recovered.best.result.score, STORY_BADGE_GRID_TEMPLATE_SCORE)
         self.assertGreaterEqual(recovered.best.result.pixel_score, STORY_BADGE_GRID_PIXEL_SCORE)
@@ -104,7 +107,7 @@ class StoryBadgeGridTest(unittest.TestCase):
         self.assertIsNotNone(recovered)
         assert recovered is not None
         self.assertEqual("slot_grid", recovered.recovery_mode)
-        self.assertEqual((784, 738), recovered.best.result.position)
+        self.assertEqual((784, 706), recovered.best.result.position)
         self.assertEqual((22, 22), recovered.best.result.size)
         self.assertGreaterEqual(recovered.margin, STORY_BADGE_GRID_MIN_MARGIN)
 
@@ -185,7 +188,8 @@ class StoryBadgeGridTest(unittest.TestCase):
                     self.assertEqual(number, detection.best.number)
                     badge_x = 467.5 + (number - 10) * 180
                     self.assertLess(abs(detection.best.result.center[0] / factor - badge_x), 6.0)
-                    self.assertLess(abs(detection.best.result.center[1] / factor - 936.5), 6.0)
+                    # 12-03: the badges sit 40 px higher (936.5 before).
+                    self.assertLess(abs(detection.best.result.center[1] / factor - 896.5), 6.0)
 
     def test_art_finds_pinned_cards_out_of_number_order(self):
         # Pinned cards come first (6, 18, 20, then 1, 2, 3 ...), so the bar

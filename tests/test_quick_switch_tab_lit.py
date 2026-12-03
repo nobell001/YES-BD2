@@ -11,14 +11,15 @@ that was never confirmed were then trusted.
 Now only the middle of each tab is measured, the tab must be clearly
 brighter than every other tab, and the picture the badges are read from must
 show the card's own tab lit, or nothing is written or entered.
+
+12-03 game update: the tab row moved up and changed (每周奖励 new, 活动游戏卡
+gone); the pictures are the 12-03 ones (tests/helpers/quick_bar_1203.py).
 """
 
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from time import monotonic
 
-import cv2
 import numpy as np
 
 from src.tasks.map_trade.card_status import CollectionCardSelectionOutcome
@@ -26,7 +27,6 @@ from src.tasks.map_trade.models import MatchResult, NavigationResult
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.navigator_constants import (
     CHARACTER_CATEGORY_HIGHLIGHT_REGION,
-    EVENT_CATEGORY_HIGHLIGHT_REGION,
     STORY_CATEGORY_HIGHLIGHT_MIN_RATIO,
     STORY_CATEGORY_HIGHLIGHT_REGION,
     StoryBadgeCandidate,
@@ -37,53 +37,48 @@ from src.utils.cartridge_quick_switch import (
     BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
     GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO,
     LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
+    RECENT_CATEGORY_HIGHLIGHT_REGION,
+    SHOPKEEPER_CATEGORY_HIGHLIGHT_REGION,
+    WEEKLY_REWARD_HIGHLIGHT_REGION,
     category_highlight_ratio,
     lit_tab_ratio,
     quick_switch_tab_regions,
 )
+from tests.helpers import quick_bar_1203
 
-FIXTURES = Path(__file__).parent / "fixtures"
 STORY = STORY_CATEGORY_HIGHLIGHT_REGION
 CHARACTER = CHARACTER_CATEGORY_HIGHLIGHT_REGION
-EVENT = EVENT_CATEGORY_HIGHLIGHT_REGION
 BATTLE = BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION
 LIFE = LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION
-
-# Real quick bars (720p..4K sources) and the tab lit on each.
-REAL_BARS = {
-    "map_trade/story_badge_grid/native_1080_clone_q8_q17_bar.png": STORY,
-    "map_trade/story_badge_grid/native_720_q6_absent.png": STORY,
-    "map_trade/story_badge_grid/native_720_q6_visible.png": STORY,
-    "map_trade/story_badge_grid/native_864_q6_visible.png": STORY,
-    "quick_switch/character_tab_pinned_2to5_issue41_1488x837.png": CHARACTER,
-    "quick_switch/event_bar_card1_playing_fhd.png": EVENT,
-    "quick_switch/event_bar_card2_playing_fhd.png": EVENT,
-    "quick_switch/battle_rewards_off_player_summary_472x266.png": EVENT,
-    "quick_switch/battle_gameplay_selected_fhd.png": BATTLE,
-    "quick_switch/life_gameplay_selected_fhd.png": LIFE,
+REGION_OF_TAB = {
+    "recent": RECENT_CATEGORY_HIGHLIGHT_REGION,
+    "weekly": WEEKLY_REWARD_HIGHLIGHT_REGION,
+    "shopkeeper": SHOPKEEPER_CATEGORY_HIGHLIGHT_REGION,
+    "story": STORY,
+    "character": CHARACTER,
+    "battle": BATTLE,
+    "life": LIFE,
 }
-CHARACTER_BAR = "quick_switch/character_tab_pinned_2to5_issue41_1488x837.png"
-STORY_BAR = "map_trade/story_badge_grid/native_1080_clone_q8_q17_bar.png"
 
 
-def _bar(name: str) -> np.ndarray:
-    frame = cv2.imdecode(np.fromfile(str(FIXTURES / name), dtype=np.uint8), cv2.IMREAD_COLOR)
-    assert frame is not None, name
-    return frame
+def _bar(name: str, height: int = 1080) -> np.ndarray:
+    return quick_bar_1203.frame(name, height)
 
 
 class RealBarTabsTest(unittest.TestCase):
     def test_only_the_lit_tab_counts_on_every_real_bar(self):
-        for name, lit in REAL_BARS.items():
-            frame = _bar(name)
-            for region in quick_switch_tab_regions():
-                with self.subTest(picture=name, region=region):
-                    ratio = lit_tab_ratio(frame, region)
-                    if region == lit:
-                        self.assertGreaterEqual(ratio, STORY_CATEGORY_HIGHLIGHT_MIN_RATIO)
-                        self.assertGreaterEqual(ratio, GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO)
-                    else:
-                        self.assertEqual(0.0, ratio)
+        for name, tab in quick_bar_1203.LIT_TAB.items():
+            lit = REGION_OF_TAB[tab]
+            for height in (720, 1080, 1440, 2160):
+                frame = _bar(name, height)
+                for region in quick_switch_tab_regions():
+                    with self.subTest(picture=name, height=height, region=region):
+                        ratio = lit_tab_ratio(frame, region)
+                        if region == lit:
+                            self.assertGreaterEqual(ratio, STORY_CATEGORY_HIGHLIGHT_MIN_RATIO)
+                            self.assertGreaterEqual(ratio, GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO)
+                        else:
+                            self.assertEqual(0.0, ratio)
 
     def test_tab_regions_do_not_overlap(self):
         regions = sorted(quick_switch_tab_regions())
@@ -91,9 +86,12 @@ class RealBarTabsTest(unittest.TestCase):
             self.assertLessEqual(left[2], right[0])
 
     def test_tab_regions_stay_above_the_cards_hotkey_labels(self):
-        # The 1..0 labels over the cards start at y 905 (1080p).
+        # The 1..0 labels over the cards start at y 862 since 12-03 (1080p).
         for region in quick_switch_tab_regions():
-            self.assertLessEqual(region[3] * 1080, 900)
+            self.assertLessEqual(region[3] * 1080, 860)
+
+    def test_every_tab_has_a_region(self):
+        self.assertEqual(set(REGION_OF_TAB.values()), set(quick_switch_tab_regions()))
 
 
 class TwoBrightTabsTest(unittest.TestCase):
@@ -158,7 +156,7 @@ class BadgesOnAnotherTabTest(unittest.TestCase):
 
     def test_story_card_found_on_the_character_tab_is_not_read_or_entered(self):
         # Real character-tab picture; story templates find a 「6」 there.
-        frame = cv2.resize(_bar(CHARACTER_BAR), (1920, 1080), interpolation=cv2.INTER_AREA)
+        frame = _bar("character")
         navigator, task, read, entered = self._navigator(frame, 6)
 
         located = navigator._locate_story_card("Q_sp6")
@@ -174,7 +172,7 @@ class BadgesOnAnotherTabTest(unittest.TestCase):
         self.assertTrue(any("亮着的不是剧情游戏卡分页" in line for line in task.warnings))
 
     def test_story_card_on_the_story_tab_is_used(self):
-        frame = _bar(STORY_BAR)
+        frame = _bar("story")
         navigator, _task, _read, _entered = self._navigator(frame, 12)
 
         located = navigator._locate_story_card("Q_sp12")
@@ -185,10 +183,10 @@ class BadgesOnAnotherTabTest(unittest.TestCase):
     def test_the_same_check_on_the_tab_wait(self):
         # _wait_for_story_category reads the same way: the character tab
         # lit never confirms 剧情.
-        frame = cv2.resize(_bar(CHARACTER_BAR), (1920, 1080), interpolation=cv2.INTER_AREA)
+        frame = _bar("character")
         navigator, _task, _read, _entered = self._navigator(frame, 6)
         navigator.vision.capture = lambda: frame
-        navigator.vision.ocr_text = lambda *_args, **_kwargs: "最近 店长游戏卡 剧情游戏卡 角色游戏卡"
+        navigator.vision.ocr_text = lambda *_args, **_kwargs: quick_bar_1203.TAB_ROW_TEXT
         navigator.task.sleep = lambda *_args: None
         self.assertFalse(navigator._wait_for_story_category(timeout=0.0, warn=False))
         self.assertTrue(
@@ -198,7 +196,7 @@ class BadgesOnAnotherTabTest(unittest.TestCase):
 
 class OldRatioStillMeasuresOneRegionTest(unittest.TestCase):
     def test_category_highlight_ratio_is_the_raw_reading(self):
-        frame = _bar(STORY_BAR)
+        frame = _bar("story")
         self.assertGreater(category_highlight_ratio(frame, STORY), 0.05)
         self.assertEqual(
             category_highlight_ratio(frame, STORY), Vision.bright_neutral_ratio(frame, STORY)

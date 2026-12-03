@@ -153,7 +153,7 @@ class ShopAndCatalogTest(unittest.TestCase):
             shop_purchase_reference("E4:旧编号")
 
     def test_event_shop_labels_align_with_actual_cartridge_numbers(self):
-        # 实机编号：记忆边缘为活动游戏卡5、戏水女王为活动游戏卡7；旧表把
+        # 实机编号：记忆边缘为活动游戏卡5、戏水女王为活动游戏卡7（12-03 起是角色游戏卡16、17）；旧表把
         # 戏水女王编为 E5，会让 E7 价表被拒、E5 价表导航到错误卡带。
         self.assertEqual(
             ("E5:记忆边缘", "E7:戏水女王"),
@@ -165,11 +165,11 @@ class ShopAndCatalogTest(unittest.TestCase):
             shop_purchase_reference("E7:戏水女王"),
         )
         self.assertEqual(
-            "活动游戏卡7 戏水女王",
+            "角色游戏卡17 戏水女王",
             shop_purchase_reference("E7:戏水女王").label,
         )
         self.assertEqual(
-            "活动游戏卡5 记忆边缘",
+            "角色游戏卡16 记忆边缘",
             shop_purchase_reference("E5:记忆边缘").label,
         )
 
@@ -194,7 +194,7 @@ class ShopAndCatalogTest(unittest.TestCase):
         self.assertEqual((1, 2, 3, 4), tuple(page.page_number for page in SHOP_CARTRIDGE_PAGES))
         self.assertEqual(expected_pages, tuple(page.shop_ids for page in SHOP_CARTRIDGE_PAGES))
         self.assertEqual(
-            (("S1",), ("R1", "S11"), ("E5", "R2"), ("E7",)),
+            (("S1",), ("R1", "S11"), ("R2", "R7"), ("E7",)),
             tuple(page.confirmation_shop_ids for page in SHOP_CARTRIDGE_PAGES),
         )
         flattened = tuple(shop_id for page in SHOP_CARTRIDGE_PAGES for shop_id in page.shop_ids)
@@ -223,7 +223,7 @@ class ShopAndCatalogTest(unittest.TestCase):
         trader.task = task
         trader.progress = progress
         trader._reset_shop_to_first_page = lambda: True
-        trader._wait_for_shop_page = lambda shop_ids: confirmed.append(shop_ids) or True
+        trader._wait_for_shop_page = lambda shop_ids, **_kw: confirmed.append(shop_ids) or True
         trader._scroll_shop_cartridges = lambda scroll_amount, count, interval, after_sleep: (
             scrolls.append((scroll_amount, count, interval, after_sleep))
         )
@@ -263,7 +263,7 @@ class ShopAndCatalogTest(unittest.TestCase):
         trader.progress = progress
         trader._reset_shop_to_first_page = lambda: True
         confirmations = iter((True, False, True, True, True))
-        trader._wait_for_shop_page = lambda _shop_ids: next(confirmations)
+        trader._wait_for_shop_page = lambda _shop_ids, **_kw: next(confirmations)
         # 第2页落点低一格：顶部行号实测到 S10（行 9），锚点 S11（行 10）。
         trader._shop_list_top_row_index = lambda _frame: 9
         trader.vision = SimpleNamespace(
@@ -304,7 +304,7 @@ class ShopAndCatalogTest(unittest.TestCase):
         trader.progress = progress
         trader._reset_shop_to_first_page = lambda: True
         confirmations = iter((True, False, False))
-        trader._wait_for_shop_page = lambda _shop_ids: next(confirmations)
+        trader._wait_for_shop_page = lambda _shop_ids, **_kw: next(confirmations)
         trader._shop_list_top_row_index = lambda _frame: 9
         trader.vision = SimpleNamespace(
             capture=lambda: np.zeros((1080, 1920, 3), dtype=np.uint8)
@@ -340,7 +340,7 @@ class ShopAndCatalogTest(unittest.TestCase):
         trader.progress = progress
         trader._reset_shop_to_first_page = lambda: True
         confirmations = iter((True, False))
-        trader._wait_for_shop_page = lambda _shop_ids: next(confirmations)
+        trader._wait_for_shop_page = lambda _shop_ids, **_kw: next(confirmations)
         trader._shop_list_top_row_index = lambda _frame: None
         trader.vision = SimpleNamespace(
             capture=lambda: np.zeros((1080, 1920, 3), dtype=np.uint8)
@@ -1069,6 +1069,33 @@ class TraditionalShopCartridgeTest(unittest.TestCase):
         rows = trader._shop_cartridge_ocr_rows(np.zeros((1080, 1920, 3), dtype=np.uint8))
         self.assertEqual(["S1"], [row.shop_id for row in rows])
         self.assertEqual(1.0, rows[0].name_similarity)
+
+    def test_character_cartridges_13_to_17_are_the_old_event_shops(self):
+        # 2026-12-03: the shop list shows the 活动 cartridges as 角色游戏卡13-17
+        # under 角色游戏卡7 (解放版 live frame, 1080p reads).
+        live = [
+            ("角色游戏卡7", 592, "合约之战", 618, "R7"),
+            ("角色游戏卡13", 687, "夏日骑士", 715, "E1"),
+            ("角色游戏卡14", 779, "恶梦之冬", 807, "E2"),
+            ("角色游戏卡15", 876, "海滨天使", 903, "E3"),
+            ("角色游戏卡16", 969, "记忆边缘", 996, "E5"),
+        ]
+        boxes = []
+        for label, label_y, name, name_y, _id in live:
+            boxes.append(SimpleNamespace(name=label, confidence=1.0, x=317, y=label_y - 11, width=130, height=23))
+            boxes.append(SimpleNamespace(name=name, confidence=1.0, x=316, y=name_y - 12, width=80, height=24))
+        trader = self._trader(lambda *_args, **_kwargs: (), boxes)
+        rows = trader._shop_cartridge_ocr_rows(np.zeros((1080, 1920, 3), dtype=np.uint8))
+        self.assertEqual([row[4] for row in live], [row.shop_id for row in rows])
+        self.assertTrue(all(row.name_similarity == 1.0 for row in rows))
+        # A label read without its number still finds the old event shop by name.
+        bare = [
+            SimpleNamespace(name="角色游戏卡带", confidence=0.95, x=318, y=676, width=150, height=23),
+            SimpleNamespace(name="夏日骑士", confidence=0.99, x=316, y=703, width=80, height=24),
+        ]
+        trader = self._trader(lambda *_args, **_kwargs: (), bare)
+        rows = trader._shop_cartridge_ocr_rows(np.zeros((1080, 1920, 3), dtype=np.uint8))
+        self.assertEqual(["E1"], [row.shop_id for row in rows])
 
     def test_a_bare_label_over_an_unknown_name_is_no_row(self):
         boxes = [

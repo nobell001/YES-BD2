@@ -10,6 +10,7 @@ from qfluentwidgets import FluentIcon
 
 from src.tasks import run_report
 from src.tasks.BaseBD2Task import BaseBD2Task
+from src.tasks import daily_settle
 from src.tasks.claim_page import (
     CLAIM_GREY,
     CLAIM_NO_BUTTON,
@@ -142,18 +143,67 @@ class MailRewardTask(_ClaimTaskBase):
         return True
 
 
-class MissionRewardTask(_ClaimTaskBase):
+# Leo 2026-12-03 「可以在結尾的時候 你再打開一次每日結算來確認」, 「任務獎勵也
+# 包含在每日結算的一鍵領取裡面」: 任务奖励 runs last in 一键日常, so its visit
+# to 每日结算 presses 一键进行 once more (what lit up during the run: missions,
+# more 营业额, the 末日之书 / 恶魔城 battles' 游戏内容奖励), then any of these
+# rows still lit.  The hunts have no count set by then, so nothing is spent.
+SETTLE_AGAIN_KEY = "最后再看一次每日结算"
+SETTLE_AGAIN_TEXT = "一键日常最后领任务奖励时，在每日结算再按一次一键进行，还亮着的收菜、常客圣石、游戏内容奖励也一起领。"
+SETTLE_AGAIN_ROWS = (
+    daily_settle.RESTAURANT_SALES,
+    daily_settle.FISH_TRAP,
+    daily_settle.REGULARS,
+    daily_settle.CONTENT_REWARDS,
+)
+
+
+class MissionRewardTask(daily_settle.DailySettleMixin, _ClaimTaskBase):
+    """每日结算's 任务奖励 row (game update 2026-12-03, Leo 「任務獎勵也可以在每日
+    結算裡面領吧」): one 领取 there takes the daily and weekly mission rewards.
+    The old 任务 page is the way back when that row is not on the page."""
+
     claim_log_name = "mission"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "领取任务奖励"
-        self.description = "打开任务页，一键领取每日任务与每周任务的全部奖励。"
+        self.description = "在每日结算按「任务奖励」的领取，每日和每周任务奖励一起领。"
         self.icon = FluentIcon.ACCEPT
         self.default_config["领取每周任务"] = True
         self.config_description["领取每周任务"] = "领完每日任务后切到每周任务页再领取一次。"
+        self.default_config[SETTLE_AGAIN_KEY] = True
+        self.config_description[SETTLE_AGAIN_KEY] = SETTLE_AGAIN_TEXT
+
+    def _settle_rows_to_press(self) -> tuple:
+        if not bool(self.config.get(SETTLE_AGAIN_KEY, True)):
+            return (daily_settle.MISSION_REWARDS,)
+        return (daily_settle.MISSION_REWARDS,) + SETTLE_AGAIN_ROWS
 
     def run_claim(self) -> bool:
+        again = bool(self.config.get(SETTLE_AGAIN_KEY, True))
+        results = self._settle_rows(
+            self._settle_rows_to_press(), one_click_first="任务奖励" if again else ""
+        )
+        row = results.get(daily_settle.MISSION_REWARDS.label)
+        if row in (daily_settle.ROW_CLAIMED, daily_settle.ROW_DONE):
+            self.info_set("任务奖励结果", daily_settle.results_text(results))
+            for extra in SETTLE_AGAIN_ROWS:
+                if results.get(extra.label) == daily_settle.ROW_FAILED:
+                    # 任务奖励 is in; the extra row stays for tomorrow's look.
+                    run_report.add_current_note(f"每日结算「{extra.label}」按了没确认领到")
+            if results.get(daily_settle.HOME_KEY) == daily_settle.ROW_FAILED:
+                return self._claim_fail("每日结算返回主页")
+            return True
+        if row == daily_settle.ROW_FAILED:
+            return self._claim_fail("每日结算领取任务奖励")
+        # Page not opened, or no 任务奖励 row on it: the old 任务 page.
+        self.log_info("领取任务奖励：每日结算上没找到任务奖励，改走任务页。")
+        if results and not self._wait_for_home_confirmation("任务奖励回主页", timeout=5.0):
+            return self._claim_fail("每日结算返回主页")
+        return self._claim_on_mission_page()
+
+    def _claim_on_mission_page(self) -> bool:
         if not self._open_page_from_home("任务", MISSION_ENTRY_POINT, MISSION_TITLE_KEYWORDS):
             return self._claim_fail("打开任务页")
         if not self._switch_tab("每日任务", FIRST_TAB_POINT, DAILY_MISSION_TITLE):
@@ -397,3 +447,206 @@ class PassRewardTask(_ClaimTaskBase):
             if tab not in tabs:
                 tabs.append(tab)
         return tabs
+
+
+# 人气投票 (5th anniversary character vote, 2026-12-03 to about 12-30): Leo
+# 12-03 「多一個限時日常 … 只要點領取就好」.  Home right column icon → vote
+# page → 投票券任务 → 全部领取.  Measured on Leo's 4K 繁中 frames (12-03),
+# in 1080p reference coordinates.
+VOTE_ENTRY_ROI = (1430, 220, 470, 280)
+VOTE_ENTRY_KEYWORDS = ("人气投票", "人氣投票")
+# The icon sits above its label.
+VOTE_ICON_ABOVE_LABEL = 40
+# The vote page has no title top-left (only 帮助): its four buttons along the
+# bottom say it is open.
+VOTE_PAGE_BUTTONS_ROI = (540, 945, 840, 100)
+VOTE_PAGE_KEYWORDS = ("投票券任务", "总排名", "荣誉殿堂")
+VOTE_MISSIONS_KEYWORDS = ("投票券任务", "投票券任務")
+# The 投票券任务 popup: title, then 取消 / 全部领取 at its foot.
+VOTE_POPUP_TITLE_ROI = (680, 205, 560, 75)
+VOTE_POPUP_FOOT_ROI = (700, 775, 620, 80)
+VOTE_CLAIM_BUTTON = ClaimButton((960, 775, 360, 80), ("全部领取", "全部領取"))
+VOTE_CANCEL_KEYWORDS = ("取消",)
+VOTE_BACK_POINT = (130, 72)
+# The 投票券任务 button's word, when OCR misses it.
+VOTE_MISSIONS_POINT = (1275, 973)
+
+
+def vote_entry_point(boxes: list) -> tuple[int, int] | None:
+    """The 人气投票 icon above its label, from reference boxes; None when no label."""
+    for box in boxes:
+        text = to_simplified(str(getattr(box, "name", "")))
+        if any(to_simplified(word) in text for word in VOTE_ENTRY_KEYWORDS):
+            x = round(float(box.x) + float(box.width) / 2)
+            y = round(float(box.y) - VOTE_ICON_ABOVE_LABEL)
+            return x, max(0, y)
+    return None
+
+
+# The event runs about 28 days from 2026-12-03 (Leo).  Its card goes away by
+# itself once it is over (Leo 12-03 「123可以做」): when the home screen had
+# no 人气投票 icon on two game days from VOTE_SURELY_ON_UNTIL on, or at the
+# latest on VOTE_HIDE_BY.  Before that a missed icon (a popup over it) never
+# hides it.
+VOTE_MISSED_KEY = "_人气投票没入口的日子"
+VOTE_SURELY_ON_UNTIL = "2026-12-25"
+VOTE_HIDE_BY = "2027-01-10"
+VOTE_MISSED_DAYS = 2
+
+
+def vote_event_over(config, now: float | None = None) -> bool:
+    """The 人气投票 event is over: its card is hidden and 一键日常 skips it."""
+    import time
+
+    from src.tasks.run_history import game_day_key
+
+    today = game_day_key(time.time() if now is None else now)
+    if today >= VOTE_HIDE_BY:
+        return True
+    days = [day for day in str((config or {}).get(VOTE_MISSED_KEY, "") or "").split(",") if day]
+    late = [day for day in days if day >= VOTE_SURELY_ON_UNTIL]
+    return len(set(late)) >= VOTE_MISSED_DAYS
+
+
+def note_vote_entry(config, seen: bool, now: float | None = None) -> None:
+    """Keep the game days the icon was missing; seeing it clears them."""
+    import time
+
+    from src.tasks.run_history import game_day_key
+
+    if seen:
+        config[VOTE_MISSED_KEY] = ""
+        return
+    today = game_day_key(time.time() if now is None else now)
+    days = [day for day in str(config.get(VOTE_MISSED_KEY, "") or "").split(",") if day]
+    if today not in days:
+        days.append(today)
+    config[VOTE_MISSED_KEY] = ",".join(days[-5:])
+
+
+class VoteRewardTask(_ClaimTaskBase):
+    """Leo 2026-12-03: the 人气投票 voting-ticket missions, claimed with one
+    全部领取.  Time-limited: when the home screen has no 人气投票 icon the
+    event is over and the task ends without pressing anything."""
+
+    claim_log_name = "vote"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.name = "领取人气投票"
+        self.description = "人气投票活动期间：打开人气投票的投票券任务，点全部领取（活动结束就跳过）。"
+        self.icon = FluentIcon.HEART
+        self.default_config[VOTE_MISSED_KEY] = ""
+
+    def event_over(self) -> bool:
+        return vote_event_over(self.config)
+
+    # The pages here have no title top-left: the vote page is told by its
+    # bottom buttons, the popup by its own title.
+    def _page_title_text(self, frame, name: str) -> str:
+        rois = (VOTE_POPUP_TITLE_ROI, VOTE_PAGE_BUTTONS_ROI) if name.startswith("投票券任务") else (VOTE_PAGE_BUTTONS_ROI,)
+        text = " ".join(self._boxes_text(self._roi_boxes(frame, roi, f"{name}标题")) for roi in rois).strip()
+        self.info_set(f"{name}标题 OCR", text or "-")
+        return text
+
+    def _popup_open(self) -> bool:
+        boxes = self._roi_boxes(self.capture_frame(), VOTE_POPUP_FOOT_ROI, "投票券任务弹窗")
+        return self._box_with(boxes, VOTE_CLAIM_BUTTON.keywords) is not None or (
+            self._box_with(boxes, VOTE_CANCEL_KEYWORDS) is not None
+        )
+
+    def run_claim(self) -> bool:
+        if not self._wait_for_home_confirmation("人气投票入口前主页确认", timeout=3.0):  # 有备案：不在主页先回主页再确认
+            from src.tasks.recovery import recover_to_home
+
+            if not recover_to_home(self) or not self._wait_for_home_confirmation(
+                "人气投票入口前主页确认", timeout=3.0
+            ):
+                self._note_why("不在主页，也没能回到主页，所以没点「人气投票」入口")
+                return self._claim_fail("打开人气投票")
+        boxes = self._wait_boxes(
+            VOTE_ENTRY_ROI,
+            "人气投票入口",
+            lambda found: vote_entry_point(found) is not None,
+            timeout=2.0,
+            reference=True,
+        )
+        point = vote_entry_point(boxes)
+        if point is None:
+            # A login popup may cover the icon while home still reads as home
+            # (the 公告 / 礼包 banners): close it and look once more.
+            self._clear_home_popup("人气投票")
+            point = vote_entry_point(
+                self._wait_boxes(
+                    VOTE_ENTRY_ROI,
+                    "人气投票入口",
+                    lambda found: vote_entry_point(found) is not None,
+                    timeout=2.0,
+                    reference=True,
+                )
+            )
+        note_vote_entry(self.config, point is not None)
+        if point is None:
+            self.info_set("人气投票", "主页没有入口")
+            self.log_info("人气投票：主页右边没有「人气投票」入口（活动已结束或还没开），跳过。")
+            run_report.add_current_note("主页没有人气投票入口，活动已结束或还没开")
+            return True
+        if not self._open_page_from_home("人气投票", point, VOTE_PAGE_KEYWORDS):
+            return self._claim_fail("打开人气投票")
+        page = self._wait_boxes(
+            VOTE_PAGE_BUTTONS_ROI,
+            "人气投票按钮",
+            lambda found: self._box_with(found, VOTE_MISSIONS_KEYWORDS) is not None,
+            timeout=3.0,
+            reference=True,
+        )
+        missions = self._box_with(page, VOTE_MISSIONS_KEYWORDS)
+        if missions is None:
+            # Not read: the button where it was measured (4K 12-03), and the
+            # popup it opens confirms the press either way.
+            self.log_info("人气投票：没读到「投票券任务」字样，按量到的位置。")
+            press = lambda: self._click_reference(*VOTE_MISSIONS_POINT, after_sleep=0.8)  # noqa: E731  # 不用确认：press_and_confirm 看弹窗
+        else:
+            press = lambda: self._click_reference_box(missions, after_sleep=0.8)  # noqa: E731  # 不用确认：press_and_confirm 看弹窗
+        opened = self.press_and_confirm(
+            "投票券任务",
+            press,
+            self._popup_open,
+            still_before=lambda: not self._popup_open(),
+        )
+        if not opened:
+            self._note_why("按了「投票券任务」，没看到任务弹窗")
+            self._save_flow_diagnostic("vote_popup_not_opened")
+            return self._claim_fail("打开投票券任务")
+        if not self._claim_all("投票券任务", VOTE_CLAIM_BUTTON, VOTE_MISSIONS_KEYWORDS):
+            return self._claim_fail("领取投票券任务")
+        if self._popup_open():
+            foot = self._reference_boxes(self.capture_frame(), VOTE_POPUP_FOOT_ROI, "投票券任务取消")
+            cancel = self._box_with(foot, VOTE_CANCEL_KEYWORDS)
+            if cancel is not None:
+                self.press_and_confirm(
+                    "关闭投票券任务",
+                    lambda: self._click_reference_box(cancel, after_sleep=0.6),
+                    lambda: not self._popup_open(),
+                    still_before=self._popup_open,
+                )
+        return self._leave_vote_page()
+
+    def _leave_vote_page(self) -> bool:
+        for attempt in range(1, 4):
+            self.info_set("当前阶段", "人气投票：返回主页")
+            self._click_reference(*VOTE_BACK_POINT, after_sleep=1.0)  # 不用确认：循环三次，没回主页再按
+            if self._wait_for_home_confirmation("人气投票返回主页", timeout=5.0):
+                return True
+            self.log_info(f"人气投票：第{attempt}次返回未生效，重试。")
+        # The back arrow did nothing three times: Esc, then the tool's own
+        # way home.
+        if self.tap_escape(after_sleep=1.0) and self._wait_for_home_confirmation("人气投票返回主页", timeout=5.0):
+            return True
+        from src.tasks.recovery import recover_to_home
+
+        if recover_to_home(self) and self._wait_for_home_confirmation("人气投票返回主页", timeout=5.0):
+            return True
+        self._note_why("从「人气投票」按了返回，没认出主页")
+        self._save_flow_diagnostic("vote_home_failed")
+        return self._claim_fail("人气投票返回主页")

@@ -111,10 +111,12 @@ DOOM_PAGE_BACK_POINT = (172, 50)
 # and the skill HUD (SPACE / TAB labels) at the bottom right.
 FIELD_QUICK_SWITCH_POINT = (851, 997)
 FIELD_SKILL_HUD_ROI = (1640, 940, 120, 125)
-QUICK_BAR_ROI = (0, 840, 1920, 70)
-QUICK_SLOTS_ROI = (60, 920, 1800, 110)
+# The quick bar moved 40 px up on 2026-12-03 (tab names y 875 -> 832, cards
+# with them; cartridge_quick_switch.QUICK_BAR_CARD_SHIFT_Y).
+QUICK_BAR_ROI = (0, 797, 1920, 70)
+QUICK_SLOTS_ROI = (60, 880, 1800, 110)
 QUICK_SLOT_XS = (150, 330, 510, 690, 870, 1050)
-QUICK_SLOT_Y = 970
+QUICK_SLOT_Y = 930
 PLAYING_TEXT = "游戏中"
 # The cartridge in use also carries a yellow ▶ on its art; on the battle
 # cards a SEASON badge hides 「游戏中」, so only the ▶ shows (Evil Castle, 2K
@@ -124,7 +126,7 @@ PLAYING_MARK_TEMPLATE = (
     Path(__file__).resolve().parents[2]
     / "recognition-assets" / "template-assets" / "quick_switch_cartridges" / "playing_mark.png"
 )
-PLAYING_MARK_CENTRE_Y = 968
+PLAYING_MARK_CENTRE_Y = 928
 PLAYING_MARK_SEARCH = 30
 PLAYING_MARK_MIN_SCORE = 0.6
 PLAYING_MARK_MIN_LEAD = 0.2
