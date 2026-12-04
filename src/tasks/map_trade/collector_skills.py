@@ -114,6 +114,7 @@ COUNT_ACTIONS_BY_ICON = {
     SUMMON_ACTION.icon.name: SUMMON_ACTION,
     SUPPRESS_ACTION.icon.name: SUPPRESS_ACTION,
 }
+ACTIONS_BY_ICON = {SEARCH_ACTION.icon.name: SEARCH_ACTION, **COUNT_ACTIONS_BY_ICON}
 
 
 # Action records that already count as done on their map.
@@ -367,10 +368,10 @@ class SkillExecutionMixin:
             return True
         detections, opened = inspect_window()
         if opened or self._counts_prove_menu(expected_icons):
-            self._check_skill_layout()
+            self._menu_confirmed(expected_icons)
             return True
         if self._siblings_prove_menu(expected_icons, detections):
-            self._check_skill_layout()
+            self._menu_confirmed(expected_icons)
             return True
 
         states = ", ".join(
@@ -431,7 +432,8 @@ class SkillExecutionMixin:
                 or self._siblings_prove_menu(expected_icons, detections)
             ):
                 self._collection_skill_group = group
-                self._check_skill_layout()
+                self._present_in_group = set()
+                self._menu_confirmed(expected_icons)
                 return True
         states = ", ".join(
             f"{icon.name}={value.state.value}"
@@ -465,6 +467,165 @@ class SkillExecutionMixin:
         for skill, slot in moved.items():
             self._place(skill, slot)
         self._skill_layout_checked = True
+
+    # Player v0.5.5 (1920x1080, 简中, 2026-12-04): 每周跑图 stopped with
+    # 「技能栏第4格是制作装备，不是压制，其他格也没找到压制」 while the player had
+    # put the skills in skill group 2 (「已经放在tab2了」).  Group 1 was on
+    # screen and held 吸收/召集 too, so it passed as the collection group
+    # (_siblings_prove_menu) and the groups were never switched: the group
+    # search ran only when the bar showed none of the skills.  Now a skill
+    # proven absent from the group on screen (a blacklisted skill in its
+    # slot, or neither its icon nor a number under it, and its icon in no
+    # other slot 1-5) sends the tool to the other groups once a run; a group
+    # is kept only when it shows Leo's order bottom to top, 探查、吸收、召集、
+    # 压制 in slots 1-4 (two looks; 「我就是要 由下往上 探查 吸收 召集 壓制」),
+    # and the player's group is put back at the end (SkillGroupKeeper).
+
+    def _menu_confirmed(self, expected_icons) -> None:
+        self._seek_skills_in_other_groups(expected_icons)
+        self._check_skill_layout()
+
+    def _seek_skills_in_other_groups(self, expected_icons) -> None:
+        missing = getattr(self, "_menu_missing_icons", frozenset())
+        actions = [
+            ACTIONS_BY_ICON[icon.name]
+            for icon in expected_icons
+            if icon.name in missing and icon.name in ACTIONS_BY_ICON
+        ]
+        sought = getattr(self, "_skills_sought_in_groups", None)
+        if sought is None or not actions:
+            return
+        # A skill once seen in this group (its icon in a slot, or a number
+        # under it) is not looked at again this run: the bar's other menus
+        # on this and later maps skip the check (Leo 2026-12-04 「這樣效率很差
+        # 吧」).  A group switch forgets it (_use_group, the group search).
+        present = getattr(self, "_present_in_group", None)
+        if present is None:
+            present = self._present_in_group = set()
+        actions = [
+            action for action in actions if action.name not in sought and action.name not in present
+        ]
+        absent = []
+        for action in actions:
+            verdict = self._not_in_this_group(action)
+            if verdict is True:
+                absent.append(action)
+            elif verdict is False:
+                present.add(action.name)
+        if absent:
+            self._seek_in_other_groups(absent, expected_icons)
+
+    def _seek_in_other_groups(self, actions, expected_icons) -> bool:
+        """Once a run per skill: True when another group shows ``actions``
+        among the collection skills and is now on screen."""
+        sought = getattr(self, "_skills_sought_in_groups", None)
+        if sought is None:  # a helper called alone, not a formal run
+            return False
+        actions = [action for action in actions if action.name not in sought]
+        if not actions:
+            return False
+        sought.update(action.name for action in actions)
+        names = "、".join(action.name for action in actions)
+        current = selected_skill_group(self.vision.capture())
+        if current is None:
+            self.task.log_info(
+                f"地图采集：这组技能栏没有{names}，但认不出现在是第几组，不去别组找。"
+            )
+            return False
+        keeper = getattr(self, "skill_group_keeper", None)
+        if keeper is not None:
+            keeper.before_switch()
+        for group in sorted(SKILL_GROUP_RELATIVE_POINTS):
+            if group == current:
+                continue
+            self._status("技能组切换", f"第{current}组没有{names}，切到第{group}组找")
+            self.task.operate_click(  # 不用确认：下面读技能组和图标确认
+                *SKILL_GROUP_RELATIVE_POINTS[group], after_sleep=SKILL_GROUP_SWITCH_SETTLE_SECONDS
+            )
+            if selected_skill_group(self.vision.capture()) != group:
+                continue
+            reads = self._group_shows(actions)
+            if reads is None:
+                continue
+            self._use_group(group, reads, expected_icons)
+            self._status("技能组切换", f"{names}在第{group}组，换到第{group}组跑")
+            self.task.log_info(
+                f"地图采集：{names}不在第{current}组，在第{group}组，换到第{group}组跑"
+                f"（跑完切回第{current}组）。"
+            )
+            return True
+        self._status("技能组切换", f"第1～3组都没找到{names}，切回第{current}组")
+        self.task.log_warning(
+            f"地图采集：第{current}组没有{names}，其他技能组也不是由下往上{skill_layout.LAYOUT_TEXT}。"
+        )
+        self.task.operate_click(  # 不用确认：只是切回原本那组，之后照常认图标
+            *SKILL_GROUP_RELATIVE_POINTS[current], after_sleep=SKILL_GROUP_SWITCH_SETTLE_SECONDS
+        )
+        missing = getattr(self, "_skills_in_no_group", None)
+        if missing is None:
+            missing = self._skills_in_no_group = set()
+        missing.update(action.name for action in actions)
+        return False
+
+    def _not_in_this_group(self, action: SkillAction) -> bool | None:
+        """True: the group on screen clearly lacks ``action`` (its icon in
+        none of slots 1-5, and a blacklisted skill in its slot or, for the
+        three counted skills, no number under it).  False: it is there (its
+        icon in a slot, or a number under it).  None: not clear (探查 has no
+        number under it)."""
+        frame = self.vision.capture()
+        for _number, slot in skill_layout.ALL_SLOTS:
+            spec = skill_layout.icon_at_slot(action.icon, slot)
+            if self.action_icons.detect(frame, spec).state in skill_layout.SEEN:
+                return False
+        if self._other_skill_in(action) is not None:
+            return True
+        if action.name == SEARCH_ACTION.name:
+            return None
+        return not self._slot_has_number(action)
+
+    def _group_shows(self, actions):
+        """Two layout reads of the group on screen, when both show Leo's
+        order (2026-12-04 「我就是要 由下往上 探查 吸收 召集 壓制」): every
+        collection skill seen sits in its own slot 1-4, at least two are
+        seen, and each of ``actions`` is seen in its own slot."""
+        own = {number: skill for number, _slot, skill, _icon in skill_layout.FIXED_SLOTS}
+        reads = []
+        for look in range(2):
+            if look:
+                self.task.sleep(ACTION_ICON_DETECTION_INTERVAL)
+            layout = skill_layout.read_layout(self.action_icons, self.vision.capture())
+            if not skill_layout.conclusive(layout):
+                return None
+            if any(
+                seen is not None and own.get(number) != seen for number, seen in layout.items()
+            ):
+                return None
+            if any(
+                layout.get(skill_layout.slot_number(action.name)) != action.name
+                for action in actions
+            ):
+                return None
+            reads.append(layout)
+        return reads
+
+    def _use_group(self, group: int, reads, expected_icons) -> None:
+        """The run goes on in ``group``: what was learnt about the slots of
+        the old group (places, proven points, bad slots) no longer holds."""
+        self._collection_skill_group = group
+        self._present_in_group = set()
+        self._placement = {}
+        self._proven_points = {}
+        self._clicked_points = {}
+        self._bad_slots = set()
+        seen = {skill for skill in reads[-1].values() if skill}
+        self._menu_missing_icons = frozenset(
+            icon.name for icon in expected_icons if ICON_SKILL.get(icon.name) not in seen
+        )
+        self._skill_layout_checked = False  # read again on this group
+
+    def _in_no_group(self, action: SkillAction) -> bool:
+        return action.name in (getattr(self, "_skills_in_no_group", None) or ())
 
     # Leo 2026-11-09 (option A): a collection skill found in any of slots
     # 1-5 is pressed where it is; its icon, count and countdown are read
@@ -737,9 +898,16 @@ class SkillExecutionMixin:
         other = self._other_skill_in(action)
         if other is not None:
             raise skill_layout.SkillLayoutWrong(
-                skill_layout.other_skill_message(action.name, other, self._slot_no(action.name))
+                skill_layout.other_skill_message(
+                    action.name,
+                    other,
+                    self._slot_no(action.name),
+                    groups_searched=self._in_no_group(action),
+                )
             )
-        raise skill_layout.SkillLayoutWrong(skill_layout.missing_message(action.name))
+        raise skill_layout.SkillLayoutWrong(
+            skill_layout.missing_message(action.name, groups_searched=self._in_no_group(action))
+        )
 
     def _proven_bar_shows(self, expected_icons) -> bool:
         proven = getattr(self, "_proven_points", None) or {}
@@ -756,7 +924,7 @@ class SkillExecutionMixin:
             action.icon.name for action in actions if action.name not in proven
         )
         self._status("技能栏确认", "技能下方有数字，之前按成功过，直接按")
-        self._check_skill_layout()
+        self._menu_confirmed(expected_icons)
         return True
 
     def _proven_detection(self, action: SkillAction):
@@ -1113,10 +1281,19 @@ class SkillExecutionMixin:
             other = self._other_skill_in(search_action)
             if other is not None:
                 found = self._find_elsewhere(search_action)
+                if found is None and self._seek_in_other_groups(
+                    [search_action], (SEARCH_ICON, ABSORB_ICON)
+                ):
+                    # Another group shows 探查 among the collection skills
+                    # and is on screen now: start again there.
+                    return self._start_search(map_role=map_role, slot_fallback=slot_fallback)
                 if found is None:
                     raise skill_layout.SkillLayoutWrong(
                         skill_layout.other_skill_message(
-                            search_action.name, other, self._slot_no(search_action.name)
+                            search_action.name,
+                            other,
+                            self._slot_no(search_action.name),
+                            groups_searched=self._in_no_group(search_action),
                         )
                     )
                 countdown_roi = self._countdown_roi()
@@ -1869,7 +2046,10 @@ class SkillExecutionMixin:
                 if elsewhere is None and other is not None:
                     raise skill_layout.SkillLayoutWrong(
                         skill_layout.other_skill_message(
-                            action.name, other, self._slot_no(action.name)
+                            action.name,
+                            other,
+                            self._slot_no(action.name),
+                            groups_searched=self._in_no_group(action),
                         )
                     )
                 if elsewhere is None:

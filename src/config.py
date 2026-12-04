@@ -209,6 +209,7 @@ config = {
         ["src.tasks.MapCollectionTask", "MapCollectionTask"],
         ["src.tasks.MapCollectionTask", "MapRouteTestTask"],
         ["src.tasks.FreeGachaTask", "FreeGachaTask"],
+        ["src.tasks.InfiniteGachaTask", "InfiniteGachaTask"],
         ["src.tasks.PVPTask", "PVPTask"],
         ["src.tasks.EventBattleTask", "EventBattleTask"],
         ["src.tasks.RedemptionTowerTask", "RedemptionTowerTask"],

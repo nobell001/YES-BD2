@@ -121,13 +121,12 @@ MOVE_KEY_CODES = (0x57, 0x41, 0x53, 0x44, 0x25, 0x26, 0x27, 0x28)
 # 2026-10-11), so P is never sent while 主页 shows.
 HOME_KEY = "H"
 RECENT_CARTRIDGE_KEY = "F"
-# The field F button that sends the "!" followers away, and how 镜中之战 / the
-# square look for them (Leo 2026-10-20 「先等5秒等這些靠過來」).
+# The field F button that sends the "!" followers away.  Since the
+# 2026-12-03 game update 派遣 is handed out by 每日结算 (一键进行), so no field
+# waits for the crowd any more (Leo 12-04 「現在都不需要派遣了 已經包含在一鍵
+# 裡面」): only a quick look, two frames, and a press when one is seen.
 FIELD_FOLLOWERS_KEY = "F"
-FIELD_FOLLOWERS_LOOK_SECONDS = 5.0
-FIELD_FOLLOWERS_GATHER_SECONDS = 5.0
 FIELD_FOLLOWERS_SETTLE_SECONDS = 1.5
-# After today's press: two frames, no waiting.
 FIELD_FOLLOWERS_QUICK_LOOK_SECONDS = 0.5
 QUICK_SWITCH_KEY = "P"
 # 广场 and 竞技场 are busy scenes where the game drops the quick-switch press
@@ -2564,24 +2563,18 @@ class BaseBD2Task(BaseTask):
         return True
 
     def clear_field_followers(self) -> str:
-        """The square (Leo 2026-10-20): wait 5 s in place once the "!" shows so
-        the crowd has come over, press it, and fall back to the F key.  Once
-        they were sent away today (镜中之战 runs first) there is no wait, only
-        a quick look (「鏡中之戰趕走過 工具就記錄一下 廣場就不用等了」)."""
-        from src.utils.field_followers import FOLLOWERS_DISMISSED, dismissed_today
+        """The square, 末日之书, 救赎之塔 and the 跑商/跑图 entry: a quick look
+        for the F "!" and a press when it shows, falling back to the F key.
+        No more 5 s look + 5 s gather when 派遣 was not claimed today: it comes
+        from 每日结算 since the 2026-12-03 game update (Leo 12-04 「現在都不
+        需要派遣了 已經包含在一鍵裡面」)."""
+        from src.utils.field_followers import FOLLOWERS_DISMISSED
 
-        if dismissed_today():
-            outcome = self.dismiss_field_followers(
-                appear_seconds=FIELD_FOLLOWERS_QUICK_LOOK_SECONDS,
-                use_key=True,
-                even_if_done_today=True,
-            )
-        else:
-            outcome = self.dismiss_field_followers(
-                appear_seconds=FIELD_FOLLOWERS_LOOK_SECONDS,
-                gather_seconds=FIELD_FOLLOWERS_GATHER_SECONDS,
-                use_key=True,
-            )
+        outcome = self.dismiss_field_followers(
+            appear_seconds=FIELD_FOLLOWERS_QUICK_LOOK_SECONDS,
+            use_key=True,
+            even_if_done_today=True,
+        )
         if outcome == FOLLOWERS_DISMISSED:
             # 「點掉也要等個1.5秒 才走」 (Leo 2026-10-20).
             self.sleep(FIELD_FOLLOWERS_SETTLE_SECONDS)
@@ -2667,10 +2660,8 @@ class BaseBD2Task(BaseTask):
             self.info_set("派遣头上感叹号", str(seen))
             return seen >= MIN_CROWD
 
-        # No 派遣 yet today: a crowd still walking over is waited for (Leo
-        # 2026-11-09); claimed today: only the after-press check uses it.
-        from src.utils.field_followers import CROWD_WAIT_SECONDS
-
+        # A crowd still walking over is no longer waited for (派遣 comes from
+        # 每日结算 since 2026-12-03); only the after-press check uses it.
         started = monotonic()
         outcome = dismiss_field_followers(
             observe,
@@ -2680,7 +2671,7 @@ class BaseBD2Task(BaseTask):
             gather_seconds=gather_seconds,
             press_key=press_key if use_key else None,
             crowd=crowd,
-            crowd_wait_seconds=0.0 if dismissed_today() else CROWD_WAIT_SECONDS,
+            crowd_wait_seconds=0.0,
         )
         waited = monotonic() - started
         where = str(getattr(self, "name", "") or "箱庭")
@@ -2704,9 +2695,8 @@ class BaseBD2Task(BaseTask):
         record = field_followers.note_look(outcome, where, waited=waited)
         if record is None:
             return
-        info_set = getattr(self, "info_set", None)
-        if callable(info_set):
-            info_set("派遣", field_followers.record_text(record))
+        # No 派遣 row on the status page any more (Leo 12-04 「最下面的派遣提示
+        # 不需要了」); the record stays for the log only.
         if outcome == field_followers.FOLLOWERS_DISMISSED:
             note = "派遣已领"
         elif outcome == field_followers.FOLLOWERS_STILL_VISIBLE:

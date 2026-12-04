@@ -4545,3 +4545,195 @@ msgstr "Call me after no progress for"
 
 msgid "战斗固定 3 分钟"
 msgstr "Battles: always 3 minutes"
+
+msgid "无限抽抽乐"
+msgstr "Infinite Draw"
+
+msgid "想要的服装"
+msgstr "Costumes you want"
+
+msgid "选择服装"
+msgstr "Choose costumes"
+
+msgid "结果里选的服装全部都有才停；点头像移出"
+msgstr "Stops only when every chosen costume is in the result; click a portrait to remove it"
+
+msgid "最少 SSR（5★）张数"
+msgstr "Least SSR (5★) cards"
+
+msgid "不看"
+msgstr "Any"
+
+msgid "张"
+msgstr "cards"
+
+msgid "两个都设定时，两个都满足才停"
+msgstr "With both set, it stops only when both hold"
+
+msgid "最多再抽几次"
+msgstr "Most redraws"
+
+msgid "开始抽"
+msgstr "Start drawing"
+
+msgid "先在游戏里打开特别无限抽抽乐，抽一次停在结果页再开始；抽到了会停下叫你，「确定结果/购买」一定由你自己按"
+msgstr "Open the Special Infinite Draw in the game, draw once and stay on the result page, then start. It stops and calls you when it gets there; Confirm/Buy is always yours to press"
+
+msgid "正在抽"
+msgstr "Drawing"
+
+msgid "先选服装或 SSR 张数"
+msgstr "Choose costumes or SSR cards first"
+
+msgid "已选 {n} 套"
+msgstr "{n} chosen"
+
+msgid "没选"
+msgstr "None chosen"
+
+msgid "一直再抽一次，抽到想要的服装或 SSR 数量就停下叫你；绝不按购买"
+msgstr "Redraws until the costumes or SSR count you want show up, then stops and calls you; never presses Buy"
+
+msgid "已重抽"
+msgstr "Redrawn"
+
+msgid "选择想要的服装"
+msgstr "Choose the costumes you want"
+
+msgid "清空"
+msgstr "Clear"
+
+msgid "输入角色或服装名（中文或英文）"
+msgstr "Search character or costume (Chinese or English)"
+
+msgid "没有符合的服装"
+msgstr "No costume matches"
+
+msgid "已选 {n} 套 · 点头像移出，点下面的服装加入；结果里全部都有才停"
+msgstr "{n} chosen · click a portrait to remove, a costume below to add; stops only when all are in the result"
+
+msgid "把 {name} 移出"
+msgstr "Remove {name}"
+
+msgid "抽取中"
+msgstr "Drawing"
+
+msgid "抽取完成"
+msgstr "Got it"
+
+msgid "特别无限抽抽乐"
+msgstr "Special Infinite Draw"
+
+msgid "没在抽"
+msgstr "Not drawing"
+
+msgid "停止抽"
+msgstr "Stop drawing"
+
+msgid "想要的服装（最多 {max} 套）"
+msgstr "Costumes you want (up to {max})"
+
+msgid "结果里选的服装全部都有才停；点头像移出，点 + 加入"
+msgstr "Stops only when every chosen costume is in the result; click a portrait to remove, + to add"
+
+msgid "已选 {n}/{max}"
+msgstr "{n}/{max} chosen"
+
+msgid "停止条件"
+msgstr "When to stop"
+
+msgid "SSR 至少几张"
+msgstr "At least how many SSR"
+
+msgid "跟服装都设定时，两个都满足才停"
+msgstr "With costumes set too, it stops only when both hold"
+
+msgid "抽满这么多次还没抽到也停下"
+msgstr "Stops after this many redraws even without a hit"
+
+msgid "先停在结果页"
+msgstr "Start on the result page"
+
+msgid "游戏里打开特别无限抽抽乐，抽一次停在结果页再开始"
+msgstr "Open the Special Infinite Draw in the game, draw once and stay on the result page, then start"
+
+msgid "购买你自己按"
+msgstr "Buy is yours to press"
+
+msgid "抽到了停下叫你；「确定结果/购买」绝不会按"
+msgstr "It stops and calls you when it gets there; it never presses Confirm/Buy"
+
+msgid "先在游戏里抽一次停在结果页，再按开始抽"
+msgstr "Draw once in the game and stay on the result page, then press Start drawing"
+
+msgid "最多选 {max} 套：先点上面的头像移出一套，再加新的"
+msgstr "Up to {max}: remove one above first, then add a new one"
+
+msgid "已选 {n}/{max} 套 · 点头像移出，点下面的服装加入；结果里全部都有才停"
+msgstr "{n}/{max} chosen · click a portrait to remove, a costume below to add; stops only when all are in the result"
+
+msgid "游戏在独立的分身窗口里抽，你照常用电脑；先在分身窗口里停在抽抽乐结果页"
+msgstr "The game draws in its own clone window while you use the PC; first stay on the draw result page in the clone window"
+
+msgid "分身打开后，在分身窗口进到特别无限抽抽乐、抽一次停在结果页，再按一次「在桌面分身跑」"
+msgstr "When the clone is open, go to the Special Infinite Draw in the clone window, draw once and stay on the result page, then press Run on Clone Desktop again"
+
+msgid "停止键已关闭"
+msgstr "Stop key is off"
+
+msgid "用这页的「停止抽」或小条的停止；按键在设置里改"
+msgstr "Use Stop drawing on this page or Stop on the bar; set the key in Settings"
+
+msgid "按 {key} 停止"
+msgstr "Press {key} to stop"
+
+msgid "抽的时候随时可以停；按键在设置里改"
+msgstr "Stops any time while drawing; set the key in Settings"
+
+msgid "抽到想要的就停，购买你自己按"
+msgstr "Stops when it gets what you want; Buy is yours to press"
+
+msgid "想要 {n}/{max}"
+msgstr "Want {n}/{max}"
+
+msgid "SSR 至少"
+msgstr "SSR at least"
+
+msgid "最多再抽"
+msgstr "Most redraws"
+
+msgid "游戏上的小条"
+msgstr "Bar on the game"
+
+msgid "先停在结果页再开始"
+msgstr "Start on the result page"
+
+msgid "不会按购买"
+msgstr "Never presses Buy"
+
+msgid "结果里这几套全部都有才停"
+msgstr "Stops only when all of these are in the result"
+
+msgid "游戏上显示小条；小条右边的眼睛也能把它藏起来"
+msgstr "Show the bar on the game; its eye hides it too"
+
+msgid "选好卡带开启，一路推完"
+msgstr "Pick the cartridge, turn it on, it plays through"
+
+msgid "服装和 SSR 都满足才停"
+msgstr "Stops only when both the costumes and SSR hold"
+
+msgid "SSR 设「不看」就只看服装；没选服装就只看 SSR"
+msgstr "With SSR set to Any only the costumes count; with no costume chosen only SSR counts"
+
+msgid "最小化到托盘"
+msgstr "Minimize to tray"
+
+msgid "最小化时收进右下角托盘、不占任务栏，点一下图标就打开；桌面分身窗口也一样，分身照样继续跑"
+msgstr "When minimized, the window goes to the tray icon instead of the taskbar; click the icon to open it. The clone desktop window does the same and keeps running"
+
+msgid "YES-BD2 缩到右下角的托盘了，点一下图标就能打开"
+msgstr "YES-BD2 is in the tray at the bottom right. Click the icon to open it"
+
+msgid "显示"
+msgstr "Show"

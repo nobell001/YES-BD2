@@ -126,7 +126,22 @@ FAIL_SETTLE_SECONDS = 300.0
 BANNER_CLICK_ATTEMPTS = 3
 BANNER_POSITION_TOLERANCE = 24
 HUB_RETRY_SECONDS = 6.0
+# The way home after the battles looks for the stage page / hub this long.
+ROUTE_LOOK_SECONDS = 1.0
 MODE_CLICK_ATTEMPTS = 3
+# A mode press the game did not take leaves the hub as it was; a taken one
+# turns the screen dark within ~1.5 s (Leo's 2K clone run 2026-12-04
+# 11:48:55: first 「普通战斗」 press dropped, the hub stayed and the run waited
+# 9 s before pressing again).  This many looks in a row (~1.2 s apart, the
+# first 1.5 s after the press) still on the untouched hub = press again now;
+# 3 looks re-pressed 4.9 s after the press in the clone (13:53-13:55), while a
+# taken press was already dark at the first look.
+DROPPED_PRESS_HUB_LOOKS = 2
+# The first mode press comes at least this long after the hub was first seen
+# from the banner: in the clone all 4 first presses ~0.6 s after it were not
+# taken (2026-12-04), the morning run on the main desktop pressed ~1.8 s
+# after the hub began to show and was taken.
+HUB_FIRST_PRESS_SETTLE_SECONDS = 2.0
 # The hub check reads the row's boxes as one text, so OCR cutting a button in
 # two (「挑战」「战斗」) passes it while a one-box lookup finds nothing.  A
 # player's 2560x1440 run stopped 「活动页里没找到「挑战战斗」」 right after the
@@ -196,7 +211,10 @@ HUB_KEYWORDS = MODES
 # 普通战斗解锁; both open the event.  Fixed in the code, not a setting (Leo
 # 2026-10-04).  追踪者 alone (Leo 2026-10-27 「只要認到追蹤者就可以了」): the
 # 繁中 banner 魔獸追蹤者解鎖 simplifies to it.
-BANNER_KEYWORDS = ("战斗解锁", "普通战斗", "挑战战斗", "追踪者")
+# 「般战斗」: the 繁中 banner 「一般戰鬥開始」 with its 「一」 dropped by OCR,
+# read so 9 times out of 9 in Leo's 2K clone (2026-12-04 13:41-13:42); the
+# run took it for 「没有活动」 and skipped the event battles.
+BANNER_KEYWORDS = ("战斗解锁", "普通战斗", "挑战战斗", "追踪者", "般战斗")
 AUTO_TOGGLE_TEXT = "自动战斗"
 QUICK_BATTLE_TEXT = "快速战斗"
 DIALOG_KEYWORDS = ("将按照指定次数", "自动进行战斗", "MAX")
@@ -572,9 +590,31 @@ class EventBattleTask(_ClaimTaskBase):
         self._pause_guard()
         self.info_set("活动战斗结果", f"{message}，本次战斗 {self._battles_done} 场")
         self.log_info(f"活动每日战斗：{message}，本次战斗 {self._battles_done} 场。")
-        if not recover_to_home(self):
+        if not (self._back_home_by_route() or recover_to_home(self)):
             return self._claim_fail("返回主页")
         return True
+
+    def _back_home_by_route(self) -> bool:
+        """关卡页 → 活动页 → 主页 with the back arrow, each step confirmed.
+
+        The way out of the event is always the same; the general recovery
+        worked out each page first (~4 s a look) and read for notices, 22 s
+        from the stage page to 主页 (Leo's 2K run 2026-12-04 08:31:15-37).
+        False (nothing more pressed) as soon as a page is not the expected
+        one: the general recovery takes over from there.
+        """
+        if self._wait_for_home_confirmation("活动结束主页确认", timeout=0.0):
+            return True
+        where = self._where_in_event(grace=ROUTE_LOOK_SECONDS)
+        if not where:
+            return False
+        self.info_set("当前阶段", "活动：按返回回主页")
+        if where != "hub":
+            self._click_reference(*BACK_BUTTON_POINT, after_sleep=1.0)  # 不用确认：下一行等活动首页，没等到交给一般恢复
+            if not self._wait_for_hub(timeout=HUB_RETRY_SECONDS):  # 有备案：一般恢复（recover_to_home）接手
+                return False
+        self._click_reference(*BACK_BUTTON_POINT, after_sleep=1.0)  # 不用确认：下一行等主页（含加载），没等到交给一般恢复
+        return self._wait_for_home_confirmation("活动返回主页")
 
     def _failed(self, why: str) -> str:
         """Keep why this step failed for the 问题摘要; returns "failed"."""
@@ -666,18 +706,22 @@ class EventBattleTask(_ClaimTaskBase):
         again (user, 2026-09-27).
         """
         self.info_set("当前阶段", "进活动页")
-        where = self._where_in_event()
-        if where == "hub":
-            return "ok"
-        if where:
-            self._click_reference(*BACK_BUTTON_POINT, after_sleep=1.0)  # 不用确认：下面等活动首页，没等到就回主页
-            if self._wait_for_hub(timeout=HUB_RETRY_SECONDS):
+        # Already on 主页 (一键日常 comes from the task before): straight to
+        # the banner.  Looking for the event page first, with its grace,
+        # cost ~6 s there (Leo's 2K run 2026-12-04 08:28:14-08:28:20).
+        if not self._wait_for_home_confirmation("活动入口前主页确认", timeout=0.0):
+            where = self._where_in_event()
+            if where == "hub":
                 return "ok"
-        self.info_set("当前阶段", "回主页去点活动横幅")
-        if not self._unguarded(lambda: recover_to_home(self)):
-            return self._failed("回不到主页，没能去点活动横幅")
-        if not self._unguarded(lambda: self._wait_for_home_confirmation("活动入口前主页确认")):
-            return self._failed("没认出主页，没去点活动横幅")
+            if where:
+                self._click_reference(*BACK_BUTTON_POINT, after_sleep=1.0)  # 不用确认：下面等活动首页，没等到就回主页
+                if self._wait_for_hub(timeout=HUB_RETRY_SECONDS):
+                    return "ok"
+            self.info_set("当前阶段", "回主页去点活动横幅")
+            if not self._unguarded(lambda: recover_to_home(self)):
+                return self._failed("回不到主页，没能去点活动横幅")
+            if not self._unguarded(lambda: self._wait_for_home_confirmation("活动入口前主页确认")):
+                return self._failed("没认出主页，没去点活动横幅")
         keywords = BANNER_KEYWORDS
         for attempt in range(1, BANNER_CLICK_ATTEMPTS + 1):
             self.info_set("当前阶段", "主页找活动横幅")
@@ -691,6 +735,7 @@ class EventBattleTask(_ClaimTaskBase):
             self._click_box(banner, after_sleep=1.0)  # 不用确认：循环里还在主页就再点横幅
             self.info_set("当前阶段", "点了活动横幅，等活动页")
             if self._wait_for_hub(timeout=HUB_RETRY_SECONDS):
+                self._hub_since = monotonic()
                 return "ok"
             self._hold_guard(2.0)
             if self._wait_for_home_confirmation("活动横幅重试前主页确认", timeout=2.0):
@@ -699,6 +744,7 @@ class EventBattleTask(_ClaimTaskBase):
                 continue
             # Left home (loading): give the hub its full time.
             if self._wait_for_hub(timeout=MAX_WAIT_SECONDS):
+                self._hub_since = monotonic()
                 return "ok"
             # Leo 2026-11-09 「我都打開活動頁了，那程式一定得去普通戰鬥或挑戰戰鬥」:
             # home is gone after the banner, so this is most likely the event
@@ -755,6 +801,7 @@ class EventBattleTask(_ClaimTaskBase):
     def _open_mode(self, mode: str) -> str:
         """Open one mode's stage page from home: ok / no_event / failed."""
         self._hub_unsure = False
+        self._hub_since = None
         entered = self._enter_hub()
         if entered != "ok":
             return entered
@@ -779,19 +826,56 @@ class EventBattleTask(_ClaimTaskBase):
             if button is None:
                 return self._failed(missed)
             self._sleep_after_recognition()
+            self._let_new_hub_settle()
             self._click_box(button, after_sleep=1.5)  # 不用确认：循环里还在活动页就再点
             self.info_set("当前阶段", f"点了「{mode}」，等关卡页")
-            if self._wait_for_stage_page(mode, timeout=HUB_RETRY_SECONDS, quiet=True):
+            seen = self._after_mode_press(mode)
+            if seen == "stage":
+                return "ok"
+            if seen == "left" and self._wait_for_stage_page(mode, timeout=HUB_RETRY_SECONDS, quiet=True):
                 return "ok"
             if usual:
                 return self._failed(f"{missed}，照平常位置点了一下也没进关卡页")
-            if self._wait_for_hub(timeout=2.0):
+            if seen == "dropped" or self._wait_for_hub(timeout=2.0):
                 self.log_info(f"活动每日战斗：第{attempt}次点击{mode}未生效，重试。")
                 continue
             if self._wait_for_stage_page(mode):
                 return "ok"
             return self._failed(f"点了「{mode}」后关卡页一直没出来")
         return self._failed(f"「{mode}」点了 {MODE_CLICK_ATTEMPTS} 次都没进关卡页")
+
+    def _let_new_hub_settle(self) -> None:
+        """Before the first press on a hub just opened from the banner, wait
+        until HUB_FIRST_PRESS_SETTLE_SECONDS have passed since it showed."""
+        since, self._hub_since = getattr(self, "_hub_since", None), None
+        if since is None:
+            return
+        rest = HUB_FIRST_PRESS_SETTLE_SECONDS - (monotonic() - since)
+        if rest > 0:
+            self._hold_guard(rest)
+            self.sleep(rest)
+
+    def _after_mode_press(self, mode: str) -> str:
+        """Right after a mode press: "stage" (its page shows), "dropped" (the
+        hub stayed for DROPPED_PRESS_HUB_LOOKS looks: the game did not take
+        the press) or "left" (the hub went away, the page is not there yet:
+        the usual wait through the loading screen follows)."""
+        hub_looks = 0
+
+        def look():
+            nonlocal hub_looks
+            if self._wait_for_stage_page(mode, timeout=0.0, quiet=True):
+                return "stage"
+            if not self._wait_for_hub(timeout=0.0):
+                return "left"
+            hub_looks += 1
+            if hub_looks >= DROPPED_PRESS_HUB_LOOKS:
+                self.log_info(f"活动每日战斗：点了「{mode}」后活动页一直没变，马上再点。")
+                return "dropped"
+            return None
+
+        self._hold_guard(HUB_RETRY_SECONDS)
+        return wait_for(look, HUB_RETRY_SECONDS, sleep=self.sleep, poll=0.8) or "left"
 
     def _mode_button(self, mode: str):
         """The hub's ``mode`` button on a fresh frame, also when OCR cut it in two."""

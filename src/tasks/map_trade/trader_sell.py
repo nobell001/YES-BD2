@@ -71,6 +71,8 @@ from src.tasks.map_trade.trader_constants import (
     SALE_DIALOG_TITLE_STABLE_HITS,
     SALE_EMPTY_NAME_STABLE_HITS,
     SALE_FULL_PAGE_OCR_LOOKS,
+    SALE_GOLD_PATTERN,
+    SALE_GOLD_REGION,
     SALE_ITEM_LIST_REGION,
     SALE_LIST_DRAG_BOTTOM,
     SALE_LIST_DRAG_SECONDS,
@@ -118,7 +120,7 @@ from src.tasks.map_trade.trader_constants import (
 from src.tasks.map_trade.vision import normalize_text
 from src.utils.calibration import FHD_1080
 from src.utils.image_utils import relative_roi_frame, template_match_response, to_gray
-from src.utils.press_confirm import press_and_confirm, wait_for
+from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS, press_and_confirm, wait_for
 
 # 等待单个日历条目全部可售卡片 OCR 确认的总时长与轮询间隔。
 SALE_ITEM_CANDIDATES_WAIT_TIMEOUT = 8.0
@@ -1096,6 +1098,7 @@ class SellFlowMixin:
 
         before_signature = self._sale_name_signature(entry, frame)
         before_toast_id = self._sale_toast_id(frame)
+        before_gold = self._settled_gold(frame)
         known_toast_id = self._last_sale_toast_id
         if known_toast_id is not None:
             before_toast_id = max(before_toast_id or 0, known_toast_id)
@@ -1258,6 +1261,7 @@ class SellFlowMixin:
             owned=owned,
             selected=selected_quantity,
             name_box=getattr(candidate, "name_box", None),
+            before_gold=before_gold,
         ):
             # The sale may still have gone through (a partial sale leaves the
             # card in place); the retry's dialog count settles it.
@@ -2096,10 +2100,19 @@ class SellFlowMixin:
         owned: int | None = None,
         selected: int | None = None,
         name_box=None,
+        before_gold: int | None = None,
     ) -> bool:
         """Wait until the sale dialog closes and the page advances.
 
-        Three cues, any one confirms: the transaction toast; two consecutive
+        First, and fastest: the gold count at the top right higher than
+        before the press, on two reads in a row (it counts up, never down).
+        Only a sale raises it in the shop, and the small area reads in a few
+        hundredths of a second (Leo's own 2K run 2026-12-04: every sale
+        waited ~8 s on whole-page reads, ~3 s each, so the second card of
+        an item and leaving the shop came ~10 s late).  Gold unread: the
+        page cues below, as before.
+
+        Three page cues, any one confirms: the transaction toast; two consecutive
         post-sale OCR signatures that differ from the pre-sale page (the card
         moved or vanished); or, for a partial sale that leaves the card in
         place, the card's own stock number dropping below owned into the
@@ -2127,9 +2140,31 @@ class SellFlowMixin:
         stock_hits = 0
         last_stock: int | None = None
         stock_candidate: int | None = None
+        gold_hits = 0
+        last_gold: int | None = None
         self._sale_dialog_closed_after_press = False
         while True:
             frame = self.vision.capture()
+            if before_gold is not None:
+                gold = self._sale_gold(frame)
+                if self._gold_shows_sale(before_gold, gold, last_gold):
+                    gold_hits += 1
+                    last_gold = gold
+                    if gold_hits >= SALE_COMPLETION_STABLE_HITS:
+                        # The game closes the dialog with the sale.
+                        self._sale_dialog_closed_after_press = True
+                        self._status(
+                            "出售完成确认",
+                            f"{entry.item}:金币{before_gold}→{gold}",
+                        )
+                        return True
+                    if monotonic() >= end_at:
+                        break
+                    # One more small read settles it: no page read meanwhile.
+                    self.task.sleep(SALE_COMPLETION_INTERVAL)
+                    continue
+                gold_hits = 0
+                last_gold = None
             if not dialog_closed:
                 # The dialog never reopens by itself, so once it is gone only
                 # the page needs reading.
@@ -2206,6 +2241,67 @@ class SellFlowMixin:
             f"OCR={last_text or '-'}。"
         )
         return False
+
+    def _sale_gold(self, frame: np.ndarray) -> int | None:
+        """The gold count at the shop's top right, None when unread.
+
+        A 「+N」 popup of the sale beside it is not the count: a box with the
+        plus is left out, and one that lost it is smaller than the count
+        (the larger number is kept).  Digits only, so 简中 and 繁中 alike.
+        """
+
+        try:
+            boxes = self.vision.ocr_boxes(frame, "出售金币", relative_roi=SALE_GOLD_REGION)
+        except (AttributeError, TypeError):
+            return None  # test stand-ins without a reader
+        values = []
+        for box in boxes or ():
+            text = re.sub(r"\s", "", str(getattr(box, "name", "")))
+            if not SALE_GOLD_PATTERN.fullmatch(text):
+                continue
+            values.append(int(re.sub(r"\D", "", text)))
+        gold = max(values) if values else None
+        self._status("出售金币", "-" if gold is None else str(gold))
+        return gold
+
+    def _settled_gold(self, frame: np.ndarray) -> int | None:
+        """The gold count before a sale, once it stands still; None if unread.
+
+        The count climbs for a few seconds after a sale (2K 2026-12-04:
+        219,579,631 -> 219,624,252 -> ... 220,686,807).  Taken while the last
+        sale's climb runs, that climb would pass for this sale's, so the
+        count must read the same twice in a row: on the list frame the card
+        was found on, then on a fresh one.  Not settled: the page cues only.
+        """
+
+        reads = [self._sale_gold(frame)]
+        if reads[0] is None:
+            return None
+
+        def still() -> bool:
+            reads.append(self._sale_gold(self.vision.capture()))
+            return reads[-1] is not None and reads[-1] == reads[-2]
+
+        if wait_for(
+            still,
+            SLOW_PC_GRACE_SECONDS,
+            sleep=self.task.sleep,
+            poll=SALE_OCR_INTERVAL,
+            clock=monotonic,
+        ):
+            return reads[-1]
+        return None
+
+    @staticmethod
+    def _gold_shows_sale(before: int, gold: int | None, last: int | None) -> bool:
+        """Gold above the count before the press, and not below the last read.
+
+        A read with one digit too many (219483995 -> 2194839950) is no sale.
+        """
+
+        if gold is None or gold <= before or _with_one_extra_digit(gold, before):
+            return False
+        return last is None or gold >= last
 
     @staticmethod
     def _stock_shows_sale(owned: int, stock: int | None, lowest_left: int) -> bool:

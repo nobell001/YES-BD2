@@ -266,6 +266,18 @@ SALE_OCR_INTERVAL = 0.25
 SALE_COMPLETION_TIMEOUT = 8.0
 SALE_COMPLETION_INTERVAL = 0.25
 SALE_COMPLETION_STABLE_HITS = 2
+# The shop's gold count, top right (FHD sell_short_list_player_1080_v0316:
+# 「8,710,926」 at x 1600..1712, y 45..73; the 「普通」 line under it is left
+# out).  It rises the moment a sale goes through, and reading this small
+# area takes a few hundredths of a second where the whole page takes ~3 s
+# at 2K (Leo's own run 2026-12-04: each sale waited ~8 s on page reads).
+SALE_GOLD_REGION = (
+    1540 / FHD_1080.width,
+    30 / FHD_1080.height,
+    1745 / FHD_1080.width,
+    85 / FHD_1080.height,
+)
+SALE_GOLD_PATTERN = re.compile(r"[0-9]{1,3}(?:[,，.][0-9]{3})*")
 # Card stock number, in name-box heights from the name's top left (the
 # 1440x810 sell_page fixture: name 香草牛排 at x=435 y=149 h=20, stock 2650
 # at x=378..423 y=198..219; in an FHD frame card names start near x=596).

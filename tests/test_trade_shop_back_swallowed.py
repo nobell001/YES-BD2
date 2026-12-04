@@ -121,6 +121,7 @@ def _navigator(test, screen, esc=True):
     navigator._click_shop_close_control = screen.back
     navigator._wait_for_ocr_keywords = screen.wait_dialog
     navigator._discount_close_dialog_shown = lambda: screen.dialog
+    navigator._shop_state_at_once = lambda: None  # the screen comes from classify here
     navigator.classify_trade = screen.state
     navigator.classify = screen.state
     return navigator, logs

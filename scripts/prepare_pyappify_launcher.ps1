@@ -3,7 +3,7 @@
     # The version our patched launcher reports. Installed launchers replace
     # themselves only with a higher one (ok's update_pyappify), so bump this
     # whenever the launcher patches below change.
-    [string]$LauncherVersion = "1.2.13",
+    [string]$LauncherVersion = "1.2.14",
     [string]$BuildDir = "pyappify_build",
     [ValidateSet("zlib", "lzma")]
     [string]$NsisCompression = "lzma",
@@ -323,6 +323,77 @@ FunctionEnd
     Write-Host "Patched installer.nsi template for stale uninstaller tolerance (BUG-20260905-06)."
 }
 
+# A git download that stops getting data waited forever on Windows (player
+# reports 2026-10-13 「99.9%」, 2026-12-04 「33.7%」): libgit2 1.9 talks to
+# GitHub through WinHTTP there and sets its receive timeout to infinite,
+# ignoring the read timeout the launcher sets (set_server_timeout, which only
+# the non-Windows transport reads). The build now uses a copy of libgit2-sys
+# whose WinHTTP requests take that timeout, so a stalled download fails after
+# a minute and the install can try the relay. Every edit must hit, or the
+# build fails loudly.
+function Use-PatchedLibgit2 {
+    param(
+        [string]$BuildDirPath
+    )
+
+    $tauriDir = Join-Path $BuildDirPath "src-tauri"
+    $lockText = Get-Content -LiteralPath (Join-Path $tauriDir "Cargo.lock") -Raw -Encoding UTF8
+    $versionMatch = [regex]::Match($lockText, 'name = "libgit2-sys"\r?\nversion = "([^"]+)"')
+    if (-not $versionMatch.Success) {
+        throw "Could not find libgit2-sys in Cargo.lock; update Use-PatchedLibgit2."
+    }
+    $crateVersion = $versionMatch.Groups[1].Value
+
+    cargo fetch --manifest-path (Join-Path $tauriDir "Cargo.toml")
+    if ($LASTEXITCODE -ne 0) {
+        throw "cargo fetch failed."
+    }
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+    $registrySrc = Join-Path $cargoHome "registry\src"
+    $crateSource = Get-ChildItem -LiteralPath $registrySrc -Directory |
+        ForEach-Object { Join-Path $_.FullName "libgit2-sys-$crateVersion" } |
+        Where-Object { Test-Path -LiteralPath $_ } |
+        Select-Object -First 1
+    if (-not $crateSource) {
+        throw "libgit2-sys-$crateVersion was not found under $registrySrc after cargo fetch."
+    }
+
+    $patchedCrate = Join-Path $BuildDirPath "patched-crates\libgit2-sys"
+    if (Test-Path -LiteralPath $patchedCrate) {
+        Remove-Item -LiteralPath $patchedCrate -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $patchedCrate) -Force | Out-Null
+    Copy-Item -LiteralPath $crateSource -Destination $patchedCrate -Recurse
+
+    $winhttpPath = Join-Path $patchedCrate "libgit2\src\libgit2\transports\winhttp.c"
+    $winhttp = (Get-Content -LiteralPath $winhttpPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
+    $winhttp = Replace-Once $winhttp `
+        "#define DEFAULT_CONNECT_TIMEOUT 60000`n" `
+        ("#define DEFAULT_CONNECT_TIMEOUT 60000`n`n" +
+         "/* YES-BD2: the read timeout set with GIT_OPT_SET_SERVER_TIMEOUT. */`n" +
+         "extern int git_socket_stream__timeout;`n") `
+        "WinHTTP sees the git read timeout"
+    $infinite = "`tint default_timeout = TIMEOUT_INFINITE;`n"
+    $count = ([regex]::Matches($winhttp, [regex]::Escape($infinite))).Count
+    if ($count -ne 2) {
+        throw "Launcher patch 'WinHTTP read timeout' expected exactly 2 matches but found $count; update Use-PatchedLibgit2."
+    }
+    $winhttp = $winhttp.Replace(
+        $infinite,
+        "`tint default_timeout = git_socket_stream__timeout > 0 ? git_socket_stream__timeout : TIMEOUT_INFINITE;`n")
+    [System.IO.File]::WriteAllText($winhttpPath, $winhttp, (New-Object System.Text.UTF8Encoding($false)))
+
+    $cargoTomlPath = Join-Path $tauriDir "Cargo.toml"
+    $cargoToml = (Get-Content -LiteralPath $cargoTomlPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
+    if ($cargoToml -match '(?m)^\[patch\.crates-io\]') {
+        throw "Cargo.toml already has [patch.crates-io]; update Use-PatchedLibgit2."
+    }
+    $cargoToml = $cargoToml.TrimEnd("`n") +
+        "`n`n[patch.crates-io]`nlibgit2-sys = { path = `"../patched-crates/libgit2-sys`" }`n"
+    [System.IO.File]::WriteAllText($cargoTomlPath, $cargoToml, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "Using libgit2-sys $crateVersion with the WinHTTP read timeout patch."
+}
+
 function Assert-UnderWorkspace {
     param(
         [string]$PathToCheck,
@@ -457,6 +528,19 @@ function Replace-Once([string]$Text, [string]$Search, [string]$Replacement, [str
     }
     return $Text.Replace($Search, $Replacement)
 }
+function Replace-Between([string]$Text, [string]$Start, [string]$End, [string]$Replacement, [string]$What) {
+    $startCount = ([regex]::Matches($Text, [regex]::Escape($Start))).Count
+    $endCount = ([regex]::Matches($Text, [regex]::Escape($End))).Count
+    if ($startCount -ne 1 -or $endCount -ne 1) {
+        throw "Launcher patch '$What' expected exactly 1 start and 1 end match but found $startCount and $endCount; update prepare_pyappify_launcher.ps1."
+    }
+    $startIndex = $Text.IndexOf($Start)
+    $endIndex = $Text.IndexOf($End)
+    if ($endIndex -lt $startIndex) {
+        throw "Launcher patch '$What' found its end before its start; update prepare_pyappify_launcher.ps1."
+    }
+    return $Text.Substring(0, $startIndex) + $Replacement + $Text.Substring($endIndex)
+}
 
 # git on Windows may check the sources out with CRLF; the searches below are LF.
 $appService = (Get-Content -LiteralPath $appServicePath -Raw -Encoding UTF8) -replace "`r`n", "`n"
@@ -530,7 +614,8 @@ $gitRs = Replace-Once $gitRs `
     let _guard = lock_arc.lock().await;
 
     // A download that stops getting data gives up after a minute instead of
-    // waiting forever (libgit2 has no read timeout by default).
+    // waiting forever (libgit2 has no read timeout by default; on Windows
+    // WinHTTP takes it through Use-PatchedLibgit2).
     // SAFETY: only sets libgit2's global timeout values.
     if let Err(e) = unsafe { git2::opts::set_server_timeout_in_milliseconds(60_000) } {
         warn!("Could not set the git read timeout: {}", e);
@@ -538,52 +623,27 @@ $gitRs = Replace-Once $gitRs `
     let profile = app.get_current_profile_settings();
 '@ -replace "`r`n", "`n") `
     "give up on a stalled download"
-$gitRs = Replace-Once $gitRs `
+# The clone shows its progress through the shared download line below (MB,
+# speed, 100% and unpacking), and a GitHub install download that has slowed
+# to a trickle stops so the install can try the relay.
+$gitRs = Replace-Between $gitRs `
     (@'
         let app_name_for_progress_clone = app_name_for_messages.clone();
         callbacks.transfer_progress({
-            let mut last_percent = -1.0;
-            move |progress: Progress| {
-'@ -replace "`r`n", "`n") `
+'@ -replace "`r`n", "`n").TrimEnd("`n") `
     (@'
-        let app_name_for_progress_clone = app_name_for_messages.clone();
-        callbacks.transfer_progress({
-            let mut last_percent = -1.0;
-            let mut last_deltas_percent = usize::MAX;
-            move |progress: Progress| {
-'@ -replace "`r`n", "`n") `
-    "track unpacking progress"
-$gitRs = Replace-Once $gitRs `
+        let mut fetch_options = create_fetch_options(callbacks, None);
+        fetch_options.download_tags(git2::AutotagOption::All);
+'@ -replace "`r`n", "`n").TrimEnd("`n") `
     (@'
-                if total_objects > 0 {
-                    let current_percent = (received_objects as f64 * 100.0) / total_objects as f64;
-                    let rounded_percent = (current_percent * 10.0).round() / 10.0;
-                    if (rounded_percent - last_percent).abs() >= 0.1 {
-                        emit_update_info!(
+        callbacks.transfer_progress(create_download_progress_callback(
+            app_name_for_messages.clone(),
+            "Receiving objects".to_string(),
+            give_up_when_slow,
+        ));
+
 '@ -replace "`r`n", "`n") `
-    (@'
-                if total_objects > 0 {
-                    let current_percent = (received_objects as f64 * 100.0) / total_objects as f64;
-                    let rounded_percent = (current_percent * 10.0).round() / 10.0;
-                    let all_received = received_objects == total_objects;
-                    if all_received && progress.total_deltas() > 0 {
-                        let deltas_percent =
-                            progress.indexed_deltas() * 100 / progress.total_deltas();
-                        if deltas_percent != last_deltas_percent {
-                            emit_update_info!(
-                                app_name_for_progress_clone,
-                                "\rDownloaded {}. Unpacking files: {}%... ",
-                                format_bytes(received_bytes),
-                                deltas_percent
-                            );
-                            last_deltas_percent = deltas_percent;
-                        }
-                    } else if (rounded_percent - last_percent).abs() >= 0.1
-                        || (all_received && last_percent < 100.0)
-                    {
-                        emit_update_info!(
-'@ -replace "`r`n", "`n") `
-    "show 100% and the unpacking step"
+    "show the clone progress with MB and speed"
 $gitRs = Replace-Once $gitRs `
     (@'
         let mut builder = git2::build::RepoBuilder::new();
@@ -645,12 +705,39 @@ pub async fn setup_app(app_name: &str, profile_name: &str) -> Result<(), Error> 
 '@ -replace "`r`n", "`n") `
     (@'
 async fn ensure_repository_for_setup(app: &App) -> Result<(), Error> {
-    ensure_repository(app).await.map_err(|e| {
-        err!(
-            "下载失败，多半是连不上 GitHub：请先开加速器或换个网络，再按一次安装。Download failed, most likely GitHub cannot be reached: turn on an accelerator or try another network, then press install again. ({:#})",
-            e
-        )
-    })
+    let first_error = match git::ensure_repository_with(app, true).await {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
+    // GitHub answered the quick check, but the download itself stopped or
+    // crawled (player report 2026-12-04: twice at 「Fetching objects: 33.7%」,
+    // the 18 MB OCR model). Download it again through the relay.
+    let git_url = app.get_current_profile_settings().git_url.clone();
+    let last_error = match git::switch_to_relay(&git_url).await {
+        Some(relay) => {
+            warn!(
+                "Downloading '{}' from GitHub failed, trying again through the relay {}: {:#}",
+                app.name, relay, first_error
+            );
+            emit_info!(
+                app.name,
+                "GitHub 下载中断，改用备用线路重新下载。GitHub 下載中斷，改用備用線路重新下載。The GitHub download stopped; downloading again through the backup server."
+            );
+            let repo_path = app.get_repo_path();
+            if repo_path.exists() && !repo_checkout_complete(&repo_path) {
+                delete_dir_if_exist(&repo_path).await?;
+            }
+            match git::ensure_repository_with(app, false).await {
+                Ok(()) => return Ok(()),
+                Err(e) => e,
+            }
+        }
+        None => first_error,
+    };
+    Err(err!(
+        "下载失败（GitHub 和备用线路都试过了）：请先开加速器或换个网络，再按一次安装。下載失敗（GitHub 和備用線路都試過了）：請先開加速器或換個網路，再按一次安裝。Download failed (GitHub and the backup server were both tried): turn on an accelerator or try another network, then press install again. ({:#})",
+        last_error
+    ))
 }
 
 fn repo_checkout_complete(repo_path: &Path) -> bool {
@@ -680,6 +767,23 @@ $appService = Replace-Once $appService `
     let working_dir_path = get_app_working_dir_path(app_name);
 '@ -replace "`r`n", "`n") `
     (@'
+    // A download cut off earlier (the player closed a stuck install) leaves
+    // a repository with nothing checked out. Fetching into it brought the
+    // whole download in, and the check below then deleted it and downloaded
+    // everything a second time (player report 2026-12-04, 「Repository
+    // already exists」). Start such a copy over right away.
+    if repo_path.exists() && !repo_checkout_complete(&repo_path) {
+        warn!(
+            "Repository for '{}' at {} has nothing checked out (an earlier download stopped halfway). Downloading it again.",
+            app_name,
+            repo_path.display()
+        );
+        emit_info!(
+            app_name,
+            "上次下载没完成，重新下载。上次下載沒完成，重新下載。The last download did not finish; downloading again."
+        );
+        delete_dir_if_exist(&repo_path).await?;
+    }
     ensure_repository_for_setup(&app).await?;
     if !repo_checkout_complete(&repo_path) {
         warn!(
@@ -1052,6 +1156,279 @@ fn proxy_url_from_setting(setting: &str) -> Option<String> {
 '@ -replace "`r`n", "`n") `
     "git goes through the Windows proxy"
 
+# The install stopped twice at 「Fetching objects: 33.7% (1707 / 5070)」
+# (player report 2026-12-04). The update repository is 5070 objects, 59 MB,
+# and GitHub sends the 18 MB OCR model (assets/ocr/ppocrv6_small_rec/rec.onnx)
+# as object 1714, about 4 MB in: the player's link to GitHub stalled or
+# crawled right there, both times.
+# - The download line only counted objects, so a download still crawling
+#   through that one big file looked frozen. It now shows MB and speed and
+#   refreshes every second (libgit2 reports every 100 KB).
+# - The relay was only used when GitHub didn't answer the quick check at the
+#   start. A GitHub install download that has slowed to under 16 KB/s for
+#   90 s now stops, and a stopped or failed install download is tried again
+#   through the relay (setup, in app_service.rs below).
+# - A download that stops getting data at all never ended: see the WinHTTP
+#   read timeout patch (Use-PatchedLibgit2) further down.
+$gitRs = Replace-Once $gitRs `
+    "use std::sync::{Arc, OnceLock};`n" `
+    "use std::sync::{Arc, OnceLock};`nuse std::time::{Duration, Instant};`n" `
+    "time imports for the download meter"
+$gitRs = Replace-Once $gitRs `
+    (@'
+fn create_transfer_progress_callback(
+    app_name: String,
+    prefix: String,
+) -> impl FnMut(Progress<'_>) -> bool + 'static {
+    let mut last_percent = -1.0;
+    move |progress: Progress| {
+        let received_objects = progress.received_objects();
+        let total_objects = progress.total_objects();
+        if total_objects > 0 {
+            let current_percent = (received_objects as f64 * 100.0) / total_objects as f64;
+            let rounded_percent = (current_percent * 10.0).round() / 10.0;
+            if (rounded_percent - last_percent).abs() >= 0.1 || received_objects == total_objects {
+                emit_update_info!(
+                    app_name,
+                    "\r{}: {:.1}% ({} / {}) ",
+                    prefix,
+                    rounded_percent,
+                    received_objects,
+                    total_objects
+                );
+                last_percent = rounded_percent;
+            }
+        } else {
+            emit_update_info!(app_name, "\r{}: {} received... ", prefix, received_objects);
+        }
+        io::stdout().flush().unwrap_or_default();
+        true
+    }
+}
+'@ -replace "`r`n", "`n") `
+    (@'
+/// A GitHub install download slower than this for SLOW_DOWNLOAD_LIMIT stops,
+/// so the install can try the relay instead.
+const SLOW_DOWNLOAD_BYTES_PER_SECOND: f64 = 16.0 * 1024.0;
+const SLOW_DOWNLOAD_LIMIT: Duration = Duration::from_secs(90);
+const SLOW_GITHUB_MESSAGE: &str = "GitHub 下载太慢，停下改用备用线路。GitHub 下載太慢，停下改用備用線路。The GitHub download is too slow; switching to the backup server.";
+
+/// Speed of one git download, when to show the line again, and whether the
+/// download has slowed to a trickle. libgit2 reports every object and every
+/// 100 KB, so the line keeps moving inside one big file.
+struct DownloadMeter {
+    last_shown: Option<Instant>,
+    last_percent: f64,
+    speed_from: (Instant, usize),
+    speed: f64,
+    slow_since: Option<Instant>,
+}
+
+impl DownloadMeter {
+    fn new() -> Self {
+        Self {
+            last_shown: None,
+            last_percent: -1.0,
+            speed_from: (Instant::now(), 0),
+            speed: 0.0,
+            slow_since: None,
+        }
+    }
+
+    /// Takes the bytes received so far and the rounded percent; true when the
+    /// line should be shown again (the percent moved, or a second went by).
+    fn update(&mut self, received_bytes: usize, percent: f64) -> bool {
+        let now = Instant::now();
+        let (from, from_bytes) = self.speed_from;
+        let elapsed = now.duration_since(from);
+        if elapsed >= Duration::from_secs(2) {
+            self.speed =
+                received_bytes.saturating_sub(from_bytes) as f64 / elapsed.as_secs_f64();
+            self.speed_from = (now, received_bytes);
+            if self.speed < SLOW_DOWNLOAD_BYTES_PER_SECOND {
+                self.slow_since.get_or_insert(from);
+            } else {
+                self.slow_since = None;
+            }
+        }
+        // Exact compare: the percent is already rounded to 0.1, and a
+        // `>= 0.1` step test never showed 100% after 99.9.
+        let due = self
+            .last_shown
+            .map_or(true, |at| now.duration_since(at) >= Duration::from_secs(1));
+        if due || percent != self.last_percent {
+            self.last_shown = Some(now);
+            self.last_percent = percent;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn too_slow(&self) -> bool {
+        self.slow_since
+            .map_or(false, |since| since.elapsed() >= SLOW_DOWNLOAD_LIMIT)
+    }
+
+    fn speed_text(&self) -> String {
+        format!("{}/s", format_bytes(self.speed as usize))
+    }
+}
+
+/// The download line: objects, MB and speed while receiving, then the
+/// unpacking percent. With `give_up_when_slow`, a download that has slowed to
+/// a trickle stops (returns false) so the caller can try the relay.
+fn create_download_progress_callback(
+    app_name: String,
+    prefix: String,
+    give_up_when_slow: bool,
+) -> impl FnMut(Progress<'_>) -> bool + 'static {
+    let mut meter = DownloadMeter::new();
+    let mut last_deltas_percent = usize::MAX;
+    move |progress: Progress| {
+        let received_objects = progress.received_objects();
+        let total_objects = progress.total_objects();
+        let received_bytes = progress.received_bytes();
+        let all_received = total_objects > 0 && received_objects == total_objects;
+        if all_received && progress.total_deltas() > 0 {
+            let deltas_percent = progress.indexed_deltas() * 100 / progress.total_deltas();
+            if deltas_percent != last_deltas_percent {
+                emit_update_info!(
+                    app_name,
+                    "\rDownloaded {}. Unpacking files: {}%... ",
+                    format_bytes(received_bytes),
+                    deltas_percent
+                );
+                last_deltas_percent = deltas_percent;
+            }
+            return true;
+        }
+        let percent = if total_objects > 0 {
+            ((received_objects as f64 * 1000.0) / total_objects as f64).round() / 10.0
+        } else {
+            0.0
+        };
+        if meter.update(received_bytes, percent) {
+            if total_objects > 0 {
+                emit_update_info!(
+                    app_name,
+                    "\r{}: {:.1}% ({} / {}), {}, {} ",
+                    prefix,
+                    percent,
+                    received_objects,
+                    total_objects,
+                    format_bytes(received_bytes),
+                    meter.speed_text()
+                );
+            } else {
+                emit_update_info!(
+                    app_name,
+                    "\r{}: {} received, {}, {} ",
+                    prefix,
+                    received_objects,
+                    format_bytes(received_bytes),
+                    meter.speed_text()
+                );
+            }
+        }
+        if give_up_when_slow && !all_received && meter.too_slow() {
+            warn!(
+                "{} slower than {} for {} s at {} received; stopping so the relay can be tried",
+                prefix,
+                format_bytes(SLOW_DOWNLOAD_BYTES_PER_SECOND as usize),
+                SLOW_DOWNLOAD_LIMIT.as_secs(),
+                format_bytes(received_bytes)
+            );
+            emit_info!(app_name, SLOW_GITHUB_MESSAGE);
+            return false;
+        }
+        io::stdout().flush().unwrap_or_default();
+        true
+    }
+}
+
+fn create_transfer_progress_callback(
+    app_name: String,
+    prefix: String,
+) -> impl FnMut(Progress<'_>) -> bool + 'static {
+    create_download_progress_callback(app_name, prefix, false)
+}
+'@ -replace "`r`n", "`n") `
+    "show MB and speed on every download line"
+$gitRs = Replace-Once $gitRs `
+    (@'
+pub async fn ensure_repository(app: &App) -> Result<()> {
+    let repo_path = app.get_repo_path();
+'@ -replace "`r`n", "`n") `
+    (@'
+pub async fn ensure_repository(app: &App) -> Result<()> {
+    ensure_repository_with(app, false).await
+}
+
+/// With `give_up_when_slow` (the install), a GitHub download that has slowed
+/// to a trickle stops so the install can try the relay; a relay download, or
+/// one with no relay to fall back on, never does.
+pub async fn ensure_repository_with(app: &App, give_up_when_slow: bool) -> Result<()> {
+    let repo_path = app.get_repo_path();
+'@ -replace "`r`n", "`n") `
+    "ensure_repository that may give up on a crawling GitHub download"
+$gitRs = Replace-Once $gitRs `
+    (@'
+        .unwrap_or_else(|| profile.git_url.clone());
+    let app_name = app.name.clone();
+'@ -replace "`r`n", "`n") `
+    (@'
+        .unwrap_or_else(|| profile.git_url.clone());
+    let give_up_when_slow = give_up_when_slow
+        && match relay_git_url(&profile.git_url) {
+            Some(relay) => relay != url && update_server_reachable(&relay).await,
+            None => false,
+        };
+    let app_name = app.name.clone();
+'@ -replace "`r`n", "`n") `
+    "only give up on GitHub when the relay answers"
+$gitRs = Replace-Once $gitRs `
+    (@'
+                    callbacks.transfer_progress(create_transfer_progress_callback(
+                        app_name_for_progress,
+                        "Fetching objects".to_string(),
+                    ));
+'@ -replace "`r`n", "`n") `
+    (@'
+                    callbacks.transfer_progress(create_download_progress_callback(
+                        app_name_for_progress,
+                        "Fetching objects".to_string(),
+                        give_up_when_slow,
+                    ));
+'@ -replace "`r`n", "`n") `
+    "the fetch line shows MB and speed"
+$gitRs = Replace-Once $gitRs `
+    (@'
+/// Where to update from: GitHub when it answers, else the relay when that
+'@ -replace "`r`n", "`n") `
+    (@'
+/// Switches this launcher run to the relay after a GitHub download failed or
+/// crawled although GitHub answered the quick check. Gives the relay address
+/// when it answers; None when the relay is already in use or doesn't answer.
+pub async fn switch_to_relay(git_url: &str) -> Option<String> {
+    let relay = relay_git_url(git_url)?;
+    let mut chosen = CHOSEN_GIT_URL.lock().await;
+    if matches!(chosen.as_ref(), Some((asked, answer)) if asked == git_url && *answer == relay) {
+        return None;
+    }
+    if !update_server_reachable(&relay).await {
+        warn!("The relay {} did not answer either", relay);
+        return None;
+    }
+    info!("Switching '{}' to the relay {}", git_url, relay);
+    *chosen = Some((git_url.to_string(), relay.clone()));
+    Some(relay)
+}
+
+/// Where to update from: GitHub when it answers, else the relay when that
+'@ -replace "`r`n", "`n") `
+    "switch to the relay after a failed GitHub download"
+
 # GitHub refuses the launcher log as an attachment because it had no extension
 # (app.2026-10-10, player report 2026-10-10). New logs are app.<date>.txt; the
 # launcher never reads or deletes old logs, so app.<date> files just stay.
@@ -1398,19 +1775,6 @@ $pythonEnvRs = Replace-Once $pythonEnvRs `
 # file's checksum before unpacking, checks python.exe is there afterwards,
 # and on any failure tries again from the other source (3 tries); the last
 # message gives the real reason.
-function Replace-Between([string]$Text, [string]$Start, [string]$End, [string]$Replacement, [string]$What) {
-    $startCount = ([regex]::Matches($Text, [regex]::Escape($Start))).Count
-    $endCount = ([regex]::Matches($Text, [regex]::Escape($End))).Count
-    if ($startCount -ne 1 -or $endCount -ne 1) {
-        throw "Launcher patch '$What' expected exactly 1 start and 1 end match but found $startCount and $endCount; update prepare_pyappify_launcher.ps1."
-    }
-    $startIndex = $Text.IndexOf($Start)
-    $endIndex = $Text.IndexOf($End)
-    if ($endIndex -lt $startIndex) {
-        throw "Launcher patch '$What' found its end before its start; update prepare_pyappify_launcher.ps1."
-    }
-    return $Text.Substring(0, $startIndex) + $Replacement + $Text.Substring($endIndex)
-}
 
 $pythonEnvRs = Replace-Between $pythonEnvRs `
     (@'
@@ -1620,6 +1984,7 @@ Set-Content -LiteralPath $appTsxPath -Value $appTsx -Encoding UTF8
 Set-Content -LiteralPath $i18nPath -Value $i18n -Encoding UTF8
 
 Update-InstallerNsiTemplate -BuildDirPath $buildPath
+Use-PatchedLibgit2 -BuildDirPath $buildPath
 
 pnpm install --dir $buildPath
 if ($SkipBuild) {

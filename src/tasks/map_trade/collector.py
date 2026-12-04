@@ -131,6 +131,11 @@ class Collector(SkillExecutionMixin):
         self._done_at_last_skip: int | None = None
         # The skill bar is read once a run (a player may have moved skills).
         self._skill_layout_checked = False
+        # Skills looked for in the other skill groups this run, and those
+        # found in none (collector_skills._seek_in_other_groups).
+        self._skills_sought_in_groups: set[str] = set()
+        self._skills_in_no_group: set[str] = set()
+        self._present_in_group: set[str] = set()
         try:
             return self._with_skipped_cards(self._run_collection())
         except SkillLayoutWrong as exc:

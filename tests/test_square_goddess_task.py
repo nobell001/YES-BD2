@@ -886,9 +886,9 @@ class SquareGoddessEntryTest(unittest.TestCase):
                 self.assertEqual(
                     expected, SquareGoddessTask._click_square_notice_if_present(task)
                 )
-        # 5 s for the "!", 5 s for the crowd, then the F key; 1.5 s after a
-        # press clears it (Leo 2026-10-20).
-        look = {"appear_seconds": 5.0, "gather_seconds": 5.0, "use_key": True}
+        # Only a quick look since 派遣 comes from 每日结算 (Leo 2026-12-04
+        # 「現在都不需要派遣了」); 1.5 s after a press clears it (2026-10-20).
+        look = {"appear_seconds": 0.5, "use_key": True, "even_if_done_today": True}
         self.assertEqual([look, ("sleep", 1.5), look, look, look], calls)
 
     def test_square_notice_after_todays_press_only_glances(self):

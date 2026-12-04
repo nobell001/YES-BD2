@@ -86,6 +86,26 @@ class CookingExitTest(unittest.TestCase):
         self.assertFalse(trader._leave_cooking_to_q_sp6())
         self.assertEqual(2, state["backs"])
 
+    def test_back_is_pressed_before_any_field_check_while_the_list_shows(self):
+        # Leo's 2K run 2026-12-04: the field check on the cooking list took
+        # ~5 s before 返回, and ~5 s again right after it.
+        trader, task, state = _trader(presses_needed=1)
+        order = []
+        probe = trader.navigator.wait_for_q_sp6_sandbox
+        trader.navigator.wait_for_q_sp6_sandbox = lambda timeout: order.append(
+            ("probe", state["backs"])
+        ) or probe(timeout)
+        self.assertTrue(trader._leave_cooking_to_q_sp6())
+        self.assertEqual(("probe", 1), order[0])  # first look at the field: after 返回
+        self.assertEqual(1, state["backs"])
+
+    def test_no_field_check_while_the_list_still_reads(self):
+        trader, task, state = _trader(presses_needed=0)
+        probes = []
+        trader.navigator.wait_for_q_sp6_sandbox = lambda timeout: probes.append(timeout) or False
+        self.assertFalse(trader._back_on_field(3.0))
+        self.assertEqual([], probes)
+
 
 class GroupRestoreOffFieldTest(unittest.TestCase):
     def test_no_group_button_is_pressed_off_the_field(self):

@@ -61,6 +61,13 @@ TRADE_STATES = {
 CHECKS = {
     "主页": (lambda nav, frame: nav._home_confirmation_signals(frame)[0], {"home"}),
     "商人菜单": (lambda nav, frame: nav._merchant_menu_in_frame(frame), {"merchant_menu"}),
+    # Going home from the shop presses its back after only this look (and
+    # the merchant menu above): Leo's 2K run 2026-12-04 spent 12 s on the
+    # full classify, twice, before that press.
+    "商店页": (
+        lambda nav, frame: nav._shop_page_in_frame(frame),
+        {"shop", "price_list"},
+    ),
     # His 「洛兹 欢迎光临!」 on the open menu reads as the prompt too, so
     # 「beside him on the field」 is the prompt with the menu closed.
     "商人互动按钮": (
@@ -141,6 +148,12 @@ CHECKS = {
         lambda nav, frame: _story_row(frame),
         {"story_scene"},
     ),
+    # 推剧情 keeps pressing Enter on black narration with no F1/F2/F3 row, by
+    # its middle lines (player 2026-12-04 「黑色背景纯文字的画面…卡住不动」).
+    "剧情黑底旁白": (
+        lambda nav, frame: _story_narration(nav, frame),
+        {"story_narration"},
+    ),
     # 快速狩猎 presses ☰ once more only while no 「XX 设置」 title reads, over
     # both window heights (player 1080p v0.5.0 2026-12-03: the short
     # 哥布林遗迹 window was taken for 「没看到」).
@@ -191,6 +204,18 @@ def _story_row(frame):
     from src.tasks.main_story import screen
 
     return screen.skip_row(screen.to_1080(frame))[0]
+
+
+def _story_narration(nav, frame):
+    from src.tasks.main_story import screen
+
+    # Its two cues as 推剧情 reads them on black: the ◇ or the middle lines.
+    small = screen.to_1080(frame)
+    if not screen.dark(small):
+        return False
+    if screen.picture_seen(small, screen.Kind.DIALOG)[0]:
+        return True
+    return screen.read(small, nav.task.ocr(frame=small)).why.startswith(screen.NARRATION_WHY)
 
 
 def _channel_button(nav, frame):

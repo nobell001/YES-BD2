@@ -16,6 +16,17 @@ ok-script 的「正在启动，N 秒后超时」却一直不结束，倒数完�
    不再开一次。超时的讯息说等了多久、在等什么。
 
 另外，等待窗更新时出了错，「完成」也一定会把等待窗关掉。
+
+等待窗不再把工具锁死（玩家 2026-12-04：「启动失败后，会一直卡这里，什么都操
+作不了，只能退出软件」）。ok 的等待窗是盖住整个视窗的遮罩，没有任何按钮；
+一次开始最长会等「等游戏视窗出现」+「等游戏可以截图」各一轮，再自动多等一
+轮（预设 180 秒 × 2 × 2，约 12 分钟），倒数每一段都重新开始，玩家只能关掉工
+具。现在：
+
+4. 等待窗上有「取消」：这次启动马上停下（ok 两段等待里的 sleep 会结束这次启
+   动），等登录的一键日常/周常也一起取消，等待窗关掉，并说已经取消。
+5. 等待窗开着、却已经没有任何启动在进行（不管是哪种原因漏掉了「完成」），
+   几秒后自动关掉，日志写一行。
 """
 
 from __future__ import annotations
@@ -83,6 +94,12 @@ GAME_GONE_MESSAGE = (
 )
 STATE_NOT_CONNECTED = "游戏也还没连上"
 STATE_EXECUTOR = "任务没能开始执行"
+CANCEL_BUTTON = "取消"
+CANCELLED_TITLE = "打开游戏"
+CANCELLED_MESSAGE = "已取消这次打开游戏，没有开始跑。要跑的话再按一次开始。"
+# 等待窗开着却已经没有启动在进行：每隔这么久看一次，连续几次就关掉。
+STALE_CHECK_MS = 2000
+STALE_CHECKS = 2
 WAITING_FOR = {
     STEP_WINDOW: "游戏视窗一直没出现",
     STEP_READY: "游戏还是截不到画面",
@@ -102,6 +119,7 @@ class StartRun:
         self.steps: list[list] = []  # [name, since, limit]
         self.finished = False
         self.abandoned = False
+        self.cancelled = False  # the player pressed 取消
         self.hold_timeouts = False
         self.held_timeout: str | None = None
         self.last_reason: str | None = None
@@ -259,7 +277,9 @@ def _wrap_do_start(original):
             with _runs_lock:
                 if _runs.get(run.thread_ident) is run:
                     del _runs[run.thread_ident]
-            if run.abandoned:
+            if run.cancelled:
+                logger.info("启动：取消的那次启动已经停下")
+            elif run.abandoned:
                 logger.info("启动：卡住的那一步后来返回了")
 
     return do_start_watched
@@ -282,6 +302,13 @@ def _wrap_start_device(original):
                     result = original(self, initial_refresh_done)
                 else:
                     result = _wait_again(self, original)
+            except StartAbandoned:
+                if not run.cancelled:
+                    raise
+                # 取消: ok would log it as an ERROR with a traceback, which
+                # reads like a failure in the player's log (2K live 12-04).
+                logger.info("启动：已取消，不再等游戏")
+                return False
             finally:
                 run.hold_timeouts = False
             if result or run.held_timeout is None or run.abandoned or self.exit_event.is_set():
@@ -380,7 +407,7 @@ def _wrap_wait_ready(original):
 
 def _watch(run: StartRun) -> None:
     while not run.finished:
-        if run.controller.exit_event.is_set():
+        if run.controller.exit_event.is_set() or run.abandoned:
             return
         stuck = run.stuck_step(monotonic())
         if stuck is not None:
@@ -463,6 +490,152 @@ def _start_without_waiting(run: StartRun) -> None:
     og.executor.start()
 
 
+# ------------------------------------------------------------------ 取消
+
+
+class _CancellableTime:
+    """``time`` as ok's start_controller sees it.
+
+    ok's two waits (等游戏视窗出现、等游戏可以截图) loop on ``time.sleep``
+    until their timeout and only look at the app's exit; a start that was
+    given up (取消, or the watchdog) ends at its next sleep instead of
+    waiting out the rest of the 180 s.
+    """
+
+    def __init__(self, real):
+        self._real = real
+
+    def sleep(self, seconds):
+        _raise_if_given_up()
+        self._real.sleep(seconds)
+        _raise_if_given_up()
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+def _raise_if_given_up() -> None:
+    run = _run_here()
+    if run is not None and run.abandoned:
+        raise StartAbandoned("这次启动已经取消" if run.cancelled else "这次启动已经不等了")
+
+
+def _ui(text: str) -> str:
+    """The player's language (繁中 players get Traditional)."""
+    try:
+        from src.ui.traditional import ui_text
+
+        return ui_text(text)
+    except Exception:
+        return text
+
+
+def _start_controller():
+    try:
+        return import_module("ok").og.app.start_controller
+    except Exception:
+        return None
+
+
+def cancel_start(controller=None) -> bool:
+    """取消 on the start dialog: stop this start; True when one was running.
+
+    The dialog closes either way, so a dialog left over from anything is
+    never in the player's way.
+    """
+    controller = controller if controller is not None else _start_controller()
+    run = getattr(controller, "_ok_bd2_start_run", None)
+    running = run is not None and not run.finished and not run.abandoned
+    step = None
+    if running:
+        with run.lock:
+            step = run.steps[-1][0] if run.steps else None
+        run.cancelled = True
+        run.abandoned = True
+    logger.warning(f"启动：玩家按了取消（{'在「' + step + '」' if step else '没有在等哪一步'}）")
+    _cancel_waiting_runs()
+    signals = _real_communicate()
+    signals.starting_emulator.emit(True, None, 0)
+    signals.notification.emit(
+        _ui(CANCELLED_MESSAGE), _ui(CANCELLED_TITLE), False, False, None, None, None
+    )
+    return running
+
+
+def _cancel_waiting_runs() -> None:
+    """一键日常/周常 waiting for this game to open and log in is cancelled
+    too: it would otherwise start the moment the game is opened by hand."""
+    try:
+        from src.ui.shell import actions
+
+        if actions.cancel_login_wait():
+            logger.info("启动：等登录的那次执行也取消了")
+    except Exception as exc:
+        logger.error("启动：取消等登录的执行失败", exc)
+
+
+def start_in_progress(controller=None) -> bool:
+    """Some start is opening the game; True when it cannot tell."""
+    controller = controller if controller is not None else _start_controller()
+    if controller is None:
+        return True
+    with _runs_lock:
+        if any(not run.finished and not run.abandoned for run in _runs.values()):
+            return True
+    if not getattr(controller, "starting", False):
+        return False
+    # ok's flag stays up while a given-up start is still inside its stuck
+    # step; that start shows nothing any more.
+    last = getattr(controller, "_ok_bd2_start_run", None)
+    return not (last is not None and last.abandoned and not last.finished)
+
+
+def _add_cancel_button(window) -> None:
+    """Give ok's start dialog a 取消 and a check that it is still needed."""
+    dialog = getattr(window, "emulator_starting_dialog", None)
+    if dialog is None or getattr(dialog, "_ok_bd2_cancel", None) is not None:
+        return
+    from PySide6.QtCore import QTimer
+    from qfluentwidgets import PushButton
+
+    button = PushButton(_ui(CANCEL_BUTTON), dialog.widget)
+    button.clicked.connect(lambda: cancel_start())
+    layout = dialog.widget.layout()
+    if layout is not None:
+        # spinner, label, then 取消 (before the closing stretch)
+        layout.insertSpacing(max(0, layout.count() - 1), 16)
+        layout.insertWidget(max(0, layout.count() - 1), button)
+    dialog._ok_bd2_cancel = button
+    dialog._ok_bd2_idle_checks = 0
+    timer = QTimer(dialog)
+    timer.setInterval(STALE_CHECK_MS)
+    timer.timeout.connect(lambda: _close_if_stale(dialog))
+    timer.start()
+    dialog._ok_bd2_stale_timer = timer
+
+
+def _close_if_stale(dialog) -> None:
+    try:
+        if not dialog.isVisible() or start_in_progress():
+            dialog._ok_bd2_idle_checks = 0
+            dialog._ok_bd2_stale_closed = False
+            return
+        dialog._ok_bd2_idle_checks += 1
+        if dialog._ok_bd2_idle_checks < STALE_CHECKS:
+            return
+        dialog._ok_bd2_idle_checks = 0
+        if getattr(dialog, "_ok_bd2_stale_closed", False):
+            # The fade-out of the last close never ended: hide it outright.
+            logger.warning("启动：等待窗关了还在，直接藏起来")
+            dialog.hide()
+            return
+        dialog._ok_bd2_stale_closed = True
+        logger.warning("启动：等待窗还开着，但已经没有在打开游戏，关掉等待窗")
+        dialog.close()
+    except Exception as exc:
+        logger.error("启动：检查等待窗失败", exc)
+
+
 # ------------------------------------------------------------------ install
 
 
@@ -488,7 +661,13 @@ def _guard_dialog(original):
     @wraps(original)
     def starting_emulator_guarded(self, done, error, seconds_left):
         try:
-            return original(self, done, error, seconds_left)
+            result = original(self, done, error, seconds_left)
+            if not done:
+                try:
+                    _add_cancel_button(self)
+                except Exception as exc:
+                    logger.error("启动等待窗加不上取消", exc)
+            return result
         except Exception as exc:
             logger.error("启动等待窗更新失败", exc)
             if done:
@@ -517,6 +696,7 @@ def install_start_watchdog() -> None:
     setattr(controller, _MARKER, True)
 
     start_controller.communicate = _StartSignals(start_controller.communicate)
+    start_controller.time = _CancellableTime(start_controller.time)
     start_controller.execute = _step(STEP_LAUNCH, start_controller.execute)
 
     controller.start = _wrap_start(controller.start)

@@ -653,6 +653,13 @@ def open_viewer(launch_tool: bool = True) -> bool:
             pass
     update_viewer()
     write_viewer_language()
+    try:
+        from src.utils import tray_mode
+
+        # 设置「最小化到托盘」 (CloneDesktop.cs trayPath).
+        tray_mode.sync_viewer()
+    except Exception:
+        pass
     write_startup_list()
     try:
         open_paused[:] = pause_startup_programs()
@@ -1295,6 +1302,104 @@ def restore_paused_startup_when_done() -> list[str]:
     if not STARTUP_PAUSE_FILE.exists() or not startup_pause_done():
         return []
     return restore_paused_startup()
+
+
+# Remote-control programs (player via Leo 2026-12-04: 「A电脑开着桌面分身，用B
+# 电脑远控A电脑，远控画面是A电脑的桌面分身」).  The clone is a second signed-in
+# session of the same user (2K probe 2026-12-04: console = session 1,
+# clone = session 12, both Active, the clone an RDP-protocol session), and a
+# remote-control program can only show a desktop it has a process on.  When
+# its service also starts its desktop helper in the clone (a new sign-in of
+# the same user), the remote view can follow the clone.  Its copy in the
+# clone is closed for as long as the clone is open, so the one on the real
+# desktop is the only one left; the real desktop's copy is never touched.
+# Matched on the program's file name or on a folder in its path.
+REMOTE_TOOL_NAMES = {
+    "todesk.exe",
+    "todesk_session.exe",
+    "sunloginclient.exe",
+    "sunloginremote.exe",
+    "awesun.exe",
+    "uuremote.exe",
+    "gameviewer.exe",
+    "rustdesk.exe",
+    "anydesk.exe",
+    "teamviewer.exe",
+    "teamviewer_desktop.exe",
+    "tv_w32.exe",
+    "tv_x64.exe",
+    "parsecd.exe",
+    "sunshine.exe",
+    "raylink.exe",
+    "remoting_desktop.exe",
+    "remoting_host.exe",
+    "srserver.exe",
+}
+# UU远程 (NetEase; the player's, Leo 2026-12-04) is GameViewer inside:
+# Netease\GameViewer\bin\GameViewer.exe, GameViewerServer.exe,
+# GameViewerHealthd.exe, GameViewerLauncher.exe (service UUHostService).
+# The player can install it anywhere, so the name alone counts too.
+REMOTE_TOOL_PREFIXES = ("gameviewer", "todesk", "sunlogin", "awesun", "teamviewer")
+REMOTE_TOOL_FOLDERS = (
+    "todesk",
+    "sunlogin",
+    "awesun",
+    "向日葵",
+    "uuremote",
+    "uu远程",
+    "gameviewer",
+    "rustdesk",
+    "anydesk",
+    "teamviewer",
+    "parsec",
+    "raylink",
+    "chrome remote desktop",
+    "splashtop",
+)
+
+
+def remote_tool(exe: str) -> bool:
+    """The program is a remote-control program's (its name or its folder)."""
+    path = os.path.normcase(exe or "").lower().replace("/", "\\")
+    parts = [part for part in path.split("\\") if part]
+    if not parts:
+        return False
+    if parts[-1] in REMOTE_TOOL_NAMES or parts[-1].startswith(REMOTE_TOOL_PREFIXES):
+        return True
+    return any(word in part for part in parts[:-1] for word in REMOTE_TOOL_FOLDERS)
+
+
+def close_remote_tools() -> list[str]:
+    """In the clone, close the remote-control programs running in this clone
+    session; names of the ones closed.  Programs in any other session (the
+    real desktop) and the tool, the game and Windows' own are never closed."""
+    if not in_clone():
+        return []
+    try:
+        import psutil
+    except ImportError:
+        return []
+    windows_dir = os.path.normcase(os.environ.get("SystemRoot", r"C:\Windows"))
+    own = _session_of(os.getpid())
+    if own is None:
+        return []
+    closed = []
+    for process in psutil.process_iter(["pid", "name", "exe"]):
+        try:
+            exe = process.info.get("exe")
+            name = (process.info.get("name") or "").lower()
+            if not exe or name in KEEP_NAMES:
+                continue
+            normal = os.path.normcase(exe)
+            if normal.startswith(windows_dir) or not remote_tool(normal):
+                continue
+            if _session_of(process.info["pid"]) != own:
+                continue
+            process.terminate()
+            closed.append(name or os.path.basename(normal))
+        except Exception:
+            continue
+    return closed
 
 
 PLAY_GAMES_SERVICE = os.path.normcase(r"Google\Play Games\current\service\Service.exe")

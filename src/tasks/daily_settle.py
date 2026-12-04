@@ -38,6 +38,7 @@ import numpy as np
 
 from src.tasks.claim_page import (
     CLAIM_GREY,
+    claim_button_dimmed,
     CLAIM_NO_BUTTON,
     ClaimButton,
     ClaimPageMixin,
@@ -75,6 +76,11 @@ ROW_CLAIMED = "claimed"
 ROW_DONE = "done"  # button grey: nothing to collect now
 ROW_MISSING = "missing"  # no such row (locked, or this account does not have it)
 ROW_FAILED = "failed"
+# _settle_rows_at_a_glance only: a lit button, pressed row by row afterwards.
+ROW_LIT = "lit"
+# Looks at each screen of the list after 一键进行, this far apart.
+GLANCE_LOOKS = 2
+GLANCE_LOOK_SECONDS = 0.6
 # Key of _settle_rows' result for the way back to 主页.
 HOME_KEY = "返回主页"
 RESULT_WORDS = {
@@ -96,7 +102,7 @@ ONE_CLICK_LIT_MIN = 150  # lit ≈ 205, grey ≈ 82
 ONE_CLICK_WORDS = ("一键进行",)
 PROGRESS_WORDS = ("正在进行每日结算", "进行中")
 REWARD_WORDS = ("reward", "点击画面即可返回", "点击画面将回到")
-REWARD_COUNT = re.compile(r"获得\d+种")
+REWARD_COUNT = re.compile(r"获得(\d+)种")
 REWARD_ROI = (560, 140, 800, 860)
 REWARD_WAIT_SECONDS = 60.0
 # Anything that asks for money closes with 取消 (Leo 12-03 「可以」 to
@@ -117,8 +123,18 @@ REWARD_DRAG_FROM = (1700, 550)
 REWARD_DRAG_TO = (260, 550)
 REWARD_DRAG_SECONDS = 0.6
 REWARD_DRAG_SETTLE_SECONDS = 1.0
-REWARD_ROW_END_DIFF = 4.0  # mean grey change below this: the row did not move
+# The row's background has blue chevrons that slide by themselves (Leo 12-04
+# 2K: 「获得3种」 saved 5 times, chevrons moved, items did not), so only the
+# item pixels are compared: anything clearly blue is background.
+REWARD_ROW_BLUE_MARGIN = 25  # blue minus max(red, green) at or above this: background
+REWARD_ROW_ITEM_MIN_SHARE = 0.01  # fewer item pixels than this: nothing to compare
+REWARD_ROW_END_DIFF = 8.0  # mean grey change on the item pixels below this: the row did not move
 REWARD_MAX_PAGES = 5
+# 「获得N种」 (N kinds): 16 fit one 4K/2K screen and a drag brings ~12 new
+# ones (12-03 4K 「獲得24種」 = 2 pages); both counted low so a page is never
+# missed.  No N read: only the item check above stops the drags.
+REWARD_KINDS_ONE_SCREEN = 14
+REWARD_KINDS_PER_DRAG = 10
 ONE_CLICK_KEY = "一键进行"
 
 
@@ -127,15 +143,44 @@ def reference_to_client(point: tuple[int, int], size: tuple[int, int]) -> tuple[
 
 
 def reward_row(frame) -> np.ndarray:
-    """The REWARD item row, grey, at REFERENCE_SIZE (to see if a drag moved it)."""
+    """The REWARD item row, colour, at REFERENCE_SIZE (to see if a drag moved it)."""
     height, width = frame.shape[:2]
     if (width, height) != REFERENCE_SIZE:
         frame = cv2.resize(frame, REFERENCE_SIZE, interpolation=cv2.INTER_AREA)
     x, y, w, h = REWARD_ROW_BAND
     band = frame[y : y + h, x : x + w]
-    if band.ndim == 3:
-        band = cv2.cvtColor(band, cv2.COLOR_BGR2GRAY)
-    return band.astype(np.float32)
+    if band.ndim == 2:
+        band = cv2.cvtColor(band, cv2.COLOR_GRAY2BGR)
+    return band.astype(np.int16)
+
+
+def reward_item_mask(row: np.ndarray) -> np.ndarray:
+    """Pixels of ``reward_row`` that are not the blue background (items, their tiles)."""
+    blue, green, red = row[..., 0], row[..., 1], row[..., 2]
+    return (blue - np.maximum(green, red)) < REWARD_ROW_BLUE_MARGIN
+
+
+def reward_row_moved(before: np.ndarray, after: np.ndarray) -> bool:
+    """Did a drag move the items?  The sliding chevrons behind them do not count."""
+    items = reward_item_mask(before) | reward_item_mask(after)
+    if float(np.mean(items)) < REWARD_ROW_ITEM_MIN_SHARE:
+        return False
+    grey = np.abs(np.mean(before, axis=2) - np.mean(after, axis=2))
+    return float(np.mean(grey[items])) >= REWARD_ROW_END_DIFF
+
+
+def reward_kinds(text: str) -> int | None:
+    """N of 「获得N种」 on the REWARD screen, None when it was not read."""
+    match = REWARD_COUNT.search(normalize_ocr_text(text or ""))
+    return int(match.group(1)) if match else None
+
+
+def reward_pages(kinds: int | None) -> int:
+    """At most this many REWARD pictures for N kinds (a short row: one, no drag)."""
+    if kinds is None:
+        return REWARD_MAX_PAGES
+    extra = max(0, kinds - REWARD_KINDS_ONE_SCREEN)
+    return min(REWARD_MAX_PAGES, 1 + -(-extra // REWARD_KINDS_PER_DRAG))
 
 
 def one_click_lit(frame) -> bool:
@@ -282,11 +327,24 @@ class DailySettleMixin(ClaimPageMixin):
         if not self._open_daily_settle():
             return {}
         results: dict[str, str] = {}
+        order = rows
         if one_click_first:
             ran = self._settle_one_click([], who=one_click_first)
             results[ONE_CLICK_KEY] = ROW_CLAIMED if ran else ROW_FAILED
             if not ran:
-                rows = ()
+                rows = order = ()
+            else:
+                # 一键进行 leaves almost every row grey: one look down the
+                # list settles those, only a row still lit goes through the
+                # row-by-row press below.  Row by row, a row with no button
+                # word waited CLAIM_BUTTON_WAIT and every row scrolled back
+                # to the top: 42 s for five 「没有可领的」 (Leo's 2K run
+                # 2026-12-04 08:40:20-08:41:02).
+                glance = self._settle_rows_at_a_glance(rows)
+                results.update({label: why for label, why in glance.items() if why != ROW_LIT})
+                rows = tuple(row for row in rows if glance.get(row.label) == ROW_LIT)
+                if rows:
+                    self._settle_list_to_top()
         for row in rows:
             results[row.label] = self._settle_row(row)
             if results[row.label] == ROW_FAILED:
@@ -295,9 +353,77 @@ class DailySettleMixin(ClaimPageMixin):
                 # A claim may have scrolled or redrawn the list: start the
                 # next row from the top again.
                 self._settle_list_to_top()
+        # Rows in the page's order (the status line reads top to bottom).
+        ordered = {key: results[key] for key in (ONE_CLICK_KEY,) if key in results}
+        ordered.update({row.label: results[row.label] for row in order if row.label in results})
+        ordered.update({key: value for key, value in results.items() if key not in ordered})
+        results = ordered
         if not self._leave_to_home(LABEL, TITLE_KEYWORDS):
             results[HOME_KEY] = ROW_FAILED
         return results
+
+    def _settle_rows_at_a_glance(self, rows: tuple[SettleRow, ...]) -> dict[str, str]:
+        """Each row's button judged in one pass down the list (no presses).
+
+        ROW_LIT: lit on either of GLANCE_LOOKS looks (pressed row by row
+        afterwards, with its own waits).  ROW_DONE: grey, or no button word,
+        on every look (a button fading in reads grey, so it is looked at
+        twice).  ROW_MISSING: the title never showed down to the list's end.
+        """
+        verdicts: dict[str, str] = {}
+        last_text = None
+        for scroll in range(MAX_SCROLLS + 1):
+            boxes = self._settle_list_boxes()
+            in_view = []
+            for row in rows:
+                if row.label in verdicts:
+                    continue
+                title_y = row_title_y(boxes, row)
+                if title_y is not None and title_y + BUTTON_BAND_HEIGHT <= LIST_BOTTOM:
+                    in_view.append((row, title_y))
+            lit: set[str] = set()
+            words: set[str] = set()
+            for look in range(GLANCE_LOOKS if in_view else 0):
+                if look:
+                    self.sleep(GLANCE_LOOK_SECONDS)
+                frame = self.capture_frame()
+                for row, title_y in in_view:
+                    found = self._settle_button(frame, row, title_y)
+                    if found is not None:
+                        words.add(row.label)
+                        if not claim_button_dimmed(frame, found):
+                            lit.add(row.label)
+            for row, _title_y in in_view:
+                verdicts[row.label] = ROW_LIT if row.label in lit else ROW_DONE
+                label = f"{LABEL}·{row.label}"
+                if row.label in lit:
+                    self.info_set(f"{row.label}结果", "按钮亮着，去领")
+                elif row.label in words:
+                    self.info_set(f"{row.label}结果", "按钮未亮起，无可领取")
+                    self.log_info(f"{label}：按钮未亮起，无可领取，跳过。")
+                else:
+                    self.info_set(f"{row.label}结果", "没读到按钮")
+                    self.log_info(f"{label}：这一行没读到按钮，当作没有可领的。")
+            if len(verdicts) == len(rows):
+                break
+            text = self._boxes_text(boxes)
+            if text == last_text:
+                break
+            last_text = text
+            if scroll < MAX_SCROLLS:
+                self.log_info(f"{LABEL}：这一屏没看完要看的行，往下滚。")
+                self.scroll_client(SCROLL_POINT, -SCROLL_NOTCHES, after_sleep=SCROLL_SETTLE_SECONDS)
+        for row in rows:
+            if row.label not in verdicts:
+                verdicts[row.label] = ROW_MISSING
+                self.info_set(f"{row.label}结果", "页面上没有这一行")
+                self.log_info(f"{LABEL}·{row.label}：页面上没找到这一行（可能还没解锁），跳过。")
+        return verdicts
+
+    def _settle_button(self, frame, row: SettleRow, title_y: float):
+        """The button word box under ``row``'s title on ``frame``, or None."""
+        boxes = self._roi_boxes(frame, button_roi(title_y), f"{LABEL}·{row.label}按钮")
+        return self._box_with(boxes, BUTTON_WORDS)
 
     def _settle_one_click(self, rows: list[str], who: str = "快速狩猎") -> bool:
         """Press 一键进行 and close its REWARD.  ``rows``: the hunts it should
@@ -339,7 +465,7 @@ class DailySettleMixin(ClaimPageMixin):
                 return False
             self.sleep(1.0)
         self._sleep_after_recognition()
-        self._save_settle_pictures(label)
+        self._save_settle_pictures(label, text)
         # A drag the game took as a tap already closed it: nothing to press.
         closed = not self._settle_reward_seen()[0] or self.press_and_confirm(
             f"{label}：关掉奖励",
@@ -356,19 +482,23 @@ class DailySettleMixin(ClaimPageMixin):
             self._status_set("快速狩猎米饭", "已一键进行")
         return True
 
-    def _save_settle_pictures(self, label: str) -> None:
+    def _save_settle_pictures(self, label: str, text: str = "") -> None:
         """What 一键进行 gave (抽抽乐 too) goes to the 跑完的结算 page, like
         the old free gacha's result (Leo 2026-12-03 「一鍵運行獲得的物品也要
         截圖起來 和舊版抽抽樂同理」).
 
         The row shows ~16 items; more (3.5 周年 gacha + 圣石 …, 「獲得24種」
         Leo 12-03 「要往右滑 才可以截圖到所有獲得的物品」) are dragged into
-        view and saved page by page, until the row stops moving."""
+        view and saved page by page, until the items stop moving.  ``text``:
+        the REWARD screen's words; 「获得N种」 caps the pages (a short row
+        fits one screen and is not dragged at all)."""
         from src.tasks import run_report
 
+        kinds = reward_kinds(text)
+        pages = reward_pages(kinds)
         before = None
         size = REFERENCE_SIZE
-        for page in range(REWARD_MAX_PAGES):
+        for page in range(pages):
             if page:
                 if not self.drag_client(
                     reference_to_client(REWARD_DRAG_FROM, size),
@@ -388,12 +518,15 @@ class DailySettleMixin(ClaimPageMixin):
                 return
             size = (frame.shape[1], frame.shape[0])
             row = reward_row(frame)
-            if before is not None and float(np.mean(np.abs(row - before))) < REWARD_ROW_END_DIFF:
-                self.log_info(f"{label}：奖励列到底了，存了{page}张。")
+            if before is not None and not reward_row_moved(before, row):
+                self.log_info(f"{label}：奖励列到底了（物品没动），存了{page}张。")
                 return
             run_report.save_picture(frame, SETTLE_PICTURE_KIND)
             before = row
-        self.log_info(f"{label}：奖励列存满{REWARD_MAX_PAGES}张，不再往右拉。")
+        if kinds is not None and pages < REWARD_MAX_PAGES:
+            self.log_info(f"{label}：奖励共{kinds}种，{pages}张就拍全了，不再往右拉。")
+        else:
+            self.log_info(f"{label}：奖励列存满{pages}张，不再往右拉。")
 
     def _settle_press_cancel(self) -> None:
         boxes = self._reference_boxes(self.capture_frame(), REWARD_ROI, "取消按钮")

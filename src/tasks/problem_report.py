@@ -1090,9 +1090,6 @@ def _end(task, current: dict, ended: str | None, error: str, ok: bool) -> dict:
     if ended is None:
         ended = DONE if ok else FAILED
     record["ended"] = ended
-    dispatch = _dispatch_today()
-    if dispatch:
-        record["dispatch"] = dispatch
     if ended in PROBLEM_ENDS and record["problem"] is None:
         how = {STOPPED: "stop", ERROR: "error"}.get(ended, "fail")
         record["problem"] = _capture(task, how, error, current)
@@ -1103,19 +1100,6 @@ def _end(task, current: dict, ended: str | None, error: str, ok: bool) -> dict:
         record["logs"] = _logs(current, now)
     _save(record, whole)
     return record
-
-
-def _dispatch_today() -> dict | None:
-    """Today's 派遣 for the summary (Leo 2026-11-09 「當天有沒有派遣 要記錄下來」)."""
-    try:
-        from src.utils import field_followers
-
-        record = field_followers.today_record()
-        if not record:
-            return None
-        return {"state": record.get("state"), "text": field_followers.record_text(record)}
-    except Exception:
-        return None
 
 
 def full_log_text(lines) -> str:

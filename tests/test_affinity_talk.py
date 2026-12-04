@@ -786,6 +786,57 @@ class NotOwnedTest(unittest.TestCase):
         task._back_to_list = lambda: False
         self.assertIsNone(task._open_card(card))
 
+    def _seen_task(self, card, opens):
+        from src.tasks.AffinityTalkTask import AffinityTalkTask
+
+        task = AffinityTalkTask.__new__(AffinityTalkTask)
+        task._scrolled = 0
+        task.reads = 0
+        moved = screen.Card(card.costume, card.character, card.level, (300, 300))
+
+        def grid():
+            task.reads += 1
+            return [moved]
+
+        task._grid_cards = grid
+        task.info_set = lambda *a, **k: None
+        task.log_info = lambda *a: None
+        task.presses = []
+        task._click_reference = lambda x, y, after_sleep=0: task.presses.append((x, y))
+        detail = SimpleNamespace(key=card.key)
+        task._settled_detail = lambda *a: detail if opens(task.presses[-1]) else None
+        task.capture_frame = lambda: None
+        task._list_visible = lambda frame: True
+        task._unowned_toast = lambda: False
+        task._back_to_list = lambda: True
+        task._read_new_story = lambda _card, found: found
+        return task, detail
+
+    def test_open_card_uses_the_list_just_seen_without_reading_it_again(self):
+        # Leo's 2K run 2026-12-04: the grid was read again (~2-3.5 s) before
+        # every costume, right after the list had been read to come back.
+        card = screen.Card("白雷", "尤里", 1, (100, 100))
+        task, detail = self._seen_task(card, opens=lambda press: True)
+        task._seen_cards = [card]
+        self.assertIs(detail, task._open_card(card))
+        self.assertEqual(0, task.reads)
+        self.assertEqual([card.press], task.presses)
+        self.assertIsNone(task._seen_cards)  # used once only
+
+    def test_a_card_not_opened_from_the_seen_list_is_found_again_on_a_full_read(self):
+        card = screen.Card("白雷", "尤里", 1, (100, 100))
+        task, detail = self._seen_task(card, opens=lambda press: press == (300, 300))
+        task._seen_cards = [card]  # stale: the card has moved
+        self.assertIs(detail, task._open_card(card))
+        self.assertEqual(1, task.reads)
+        self.assertEqual([card.press, (300, 300)], task.presses)
+
+    def test_without_a_seen_list_the_grid_is_read(self):
+        card = screen.Card("白雷", "尤里", 1, (100, 100))
+        task, detail = self._seen_task(card, opens=lambda press: True)
+        self.assertIs(detail, task._open_card(card))
+        self.assertEqual(1, task.reads)
+
 
 class UnownedLabelTest(unittest.TestCase):
     """Leo 2026-10-28 「看到未擁有就不要點 純浪費時間」: a player's v0.2.15

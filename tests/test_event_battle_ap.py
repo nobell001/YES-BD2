@@ -101,6 +101,7 @@ class StableReadTest(unittest.TestCase):
         task = make_task()
         task._open_mode = lambda mode: "ok"
         task._where_in_event = lambda grace=0: ""  # not already on the page
+        task._wait_for_home_confirmation = lambda *_a, **_k: False
         task._stable_stage_state = lambda mode: state(free_ap=None, auto=False, quick=False)
         tried = []
         task._auto_battle = lambda *a: tried.append(a) or None
@@ -113,6 +114,7 @@ class StableReadTest(unittest.TestCase):
         task = make_task()
         task._open_mode = lambda mode: "ok"
         task._where_in_event = lambda grace=0: ""  # not already on the page
+        task._wait_for_home_confirmation = lambda *_a, **_k: False
         task._stable_stage_state = lambda mode: state(free_ap=None, auto=False, quick=False)
         task._auto_battle = lambda mode, wanted, read: 0
         self.assertEqual("no_ap", task._run_mode("普通战斗"))
@@ -121,6 +123,7 @@ class StableReadTest(unittest.TestCase):
         task = make_task()
         task._open_mode = lambda mode: "ok"
         task._where_in_event = lambda grace=0: ""  # not already on the page
+        task._wait_for_home_confirmation = lambda *_a, **_k: False
         task._stable_stage_state = lambda mode: state(free_ap=0, auto=False, quick=False)
         task._auto_battle = lambda *a: self.fail("pressed with 0 AP read")
         self.assertEqual("no_ap", task._run_mode("普通战斗"))
@@ -139,6 +142,7 @@ class DoubleCheckTest(unittest.TestCase):
         task = make_task()
         task._open_mode = lambda mode: "ok"
         task._where_in_event = lambda grace=0: ""  # not already on the page
+        task._wait_for_home_confirmation = lambda *_a, **_k: False
         task._stable_stage_state = lambda mode: state(free_ap=free_ap)
         asked = []
         task._auto_battle = lambda mode, wanted, read: asked.append(wanted) or 0
@@ -211,6 +215,7 @@ class DoubleCheckTest(unittest.TestCase):
         task = make_task()
         task._open_mode = lambda mode: "ok"
         task._where_in_event = lambda grace=0: ""  # not already on the page
+        task._wait_for_home_confirmation = lambda *_a, **_k: False
         task._stable_stage_state = lambda mode: state(15, free_ap=None, auto=False, quick=True)
         asked = []
         task._open_quick_dialog = lambda: True
@@ -290,6 +295,7 @@ class CountFromTheDialogTest(unittest.TestCase):
         task = make_task()
         task._open_mode = lambda mode: "ok"
         task._where_in_event = lambda grace=0: ""  # not already on the page
+        task._wait_for_home_confirmation = lambda *_a, **_k: False
         reads = iter(reads)
         task._stable_stage_state = lambda mode: next(reads)
         task._auto_battle = lambda mode, wanted, read: fought
@@ -330,6 +336,7 @@ class NoFreeApLeftTest(unittest.TestCase):
         task._settled_cost = lambda read: next(reads)
         task._open_mode = lambda mode: "ok"
         task._where_in_event = lambda grace=0: ""  # not already on the page
+        task._wait_for_home_confirmation = lambda *_a, **_k: False
         task._stable_stage_state = lambda mode: state(free_ap=free_ap)
         task._dismiss_ap_shortage = lambda: False
         task._wait_for_dialog = lambda: True
@@ -411,6 +418,7 @@ class ClearedStageSelectedTest(unittest.TestCase):
         task = make_task()
         task._open_mode = lambda mode: "ok"
         task._where_in_event = lambda grace=0: ""  # not already on the page
+        task._wait_for_home_confirmation = lambda *_a, **_k: False
         task.panel = 10
         task.clicks = []
 

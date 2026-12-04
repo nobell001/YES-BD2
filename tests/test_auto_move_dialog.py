@@ -34,6 +34,7 @@ class AutoMoveQuestionTest(unittest.TestCase):
         calls = []
         navigator = Navigator(SimpleNamespace(), SimpleNamespace())
         navigator._discount_close_dialog_shown = lambda: False
+        navigator._shop_state_at_once = lambda: None  # not on the shop
         navigator._cancel_auto_move_dialog = lambda *_a: calls.append("cancel") or True
         navigator.classify = lambda *_a: calls.append("classify") or ScreenState.HOME
 

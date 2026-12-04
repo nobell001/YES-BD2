@@ -30,7 +30,7 @@ from src.ui.shell.widgets import (
     tf,
     vbox,
 )
-from src.utils import game_sound, game_status_bar, run_notify, wait_settings
+from src.utils import game_sound, game_status_bar, run_notify, tray_mode, wait_settings
 
 # Each language in its own words.  The project's texts are written in
 # Simplified Chinese (Traditional is converted); English, Japanese and Korean
@@ -250,6 +250,18 @@ class SettingsPage(Page):
             "languages", "语言", "换了之后重新打开工具才会生效", control=self.language_switch
         )
         look.addWidget(self.language_row)
+        look.addWidget(Separator(indent=ROW_INDENT))
+        # Player 2026-12-04 (relayed by Leo): off unless the player turns it on.
+        self.tray_toggle = Toggle(tray_mode.enabled())
+        self.tray_toggle.toggled.connect(self._set_tray)
+        look.addWidget(
+            HubRow(
+                "minus",
+                "最小化到托盘",
+                "最小化时收进右下角托盘、不占任务栏，点一下图标就打开；桌面分身窗口也一样，分身照样继续跑",
+                control=self.tray_toggle,
+            )
+        )
 
         notify = self._section("通知")
         self.notify_toggle = Toggle(system_notification_on())
@@ -572,6 +584,13 @@ class SettingsPage(Page):
             login=wait_settings.get(wait_settings.LOGIN_HOME_WAIT),
         )
 
+    @staticmethod
+    def _set_tray(on: bool) -> None:
+        from src.ui.shell import tray
+
+        tray_mode.set_enabled(on)
+        tray.apply_now()
+
     def _set_login(self, on: bool) -> None:
         login = data.task_by_class_name("AutoLoginTask")
         if login is None:
@@ -594,6 +613,7 @@ class SettingsPage(Page):
         self._show_language()
         self.notify_toggle.set_checked_quietly(system_notification_on())
         self.mute_toggle.set_checked_quietly(game_sound.enabled())
+        self.tray_toggle.set_checked_quietly(tray_mode.enabled())
         self.status_bar_toggle.set_checked_quietly(game_status_bar.enabled())
         self.move_switch.set_value(move_mode(), quiet=True)
         self.version_button.setText(t(version_button_text()))

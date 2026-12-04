@@ -30,10 +30,14 @@ def can_start() -> bool:
     return not data.busy() and data.executor() is not None
 
 
-def start(task, window=None, run_mode: str | None = None, by_player: bool | None = None) -> bool:
+def start(
+    task, window=None, run_mode: str | None = None, by_player: bool | None = None, here: bool = False
+) -> bool:
     """Start ``task``; a batch can be asked to run only what is left.
 
     ``by_player``: pressed by the player (default: a window was given).
+    ``here``: the player chose this desktop over the 桌面分身 (a page with its
+    own 「在桌面分身跑」 button): never handed to the tool open in the clone.
     """
     if task is None:
         logger.info("start pressed but the task was not found")
@@ -71,10 +75,10 @@ def start(task, window=None, run_mode: str | None = None, by_player: bool | None
         logger.info("start refused: a run is going in the 桌面分身")
         clone_flow.message(window, "工具正在桌面分身里跑，要在这里跑请先按停止", error=True)
         return False
-    if clone_flow.restart_outdated_clone(window, task, run_mode):
+    if not here and clone_flow.restart_outdated_clone(window, task, run_mode):
         _notify_started()
         return True
-    if clone_flow.hand_to_clone(window, task, run_mode):
+    if not here and clone_flow.hand_to_clone(window, task, run_mode):
         _notify_started()
         return True
     if not clone_flow.end_idle_clone(window):

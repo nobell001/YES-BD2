@@ -1187,6 +1187,27 @@ class TradeNavigationMixin:
         )
         return shown
 
+    def _shop_state_at_once(self) -> ScreenState | None:
+        """SHOP or MERCHANT_DIALOG from small reads of one frame, else None.
+
+        Going home after the last sale ran the auto-move check and the whole
+        classify twice (home, loading, field templates, then the shop: ~4 s
+        each at 2K) before the shop's back was pressed: 12 s from the last
+        sale to the press (Leo's own 2K run 2026-12-04, 08:39:44 -> 08:39:57).
+        Only the shop's tab words and the merchant menu are read here; any
+        other screen still goes through the full classify.
+        """
+        shop_in_frame = getattr(self, "_shop_page_in_frame", None)
+        merchant_in_frame = getattr(self, "_merchant_menu_in_frame", None)
+        if not callable(shop_in_frame) or not callable(merchant_in_frame):
+            return None
+        frame = self.vision.capture()
+        if frame is None or not shop_in_frame(frame):
+            return None
+        if merchant_in_frame(frame):
+            return ScreenState.MERCHANT_DIALOG
+        return ScreenState.SHOP
+
     def _merchant_menu_shown(self) -> bool:
         # The shared classify reads the merchant's 对话/商店 menu as SHOP.
         return self.classify_trade() == ScreenState.MERCHANT_DIALOG
@@ -1203,15 +1224,17 @@ class TradeNavigationMixin:
             # Answer an already-open 折扣商店结束 dialog first: a click
             # outside it could cancel it instead.
             self.task.operate_click(*DISCOUNT_SHOP_CLOSE_POINT, after_sleep=0.8)
-        cancel_auto_move = getattr(self, "_cancel_auto_move_dialog", None)
-        if callable(cancel_auto_move):
-            # A 自动移动 dialog over the map hides it from classify (YES-BD2 #24).
-            cancel_auto_move()
-        state = self.classify()
-        # The merchant menu can classify as SHOP (its 商店 bubble) or as
-        # UNKNOWN (live 2026-09-27, a failed sell left it open).
-        if state in {ScreenState.SHOP, ScreenState.UNKNOWN} and self._merchant_menu_shown():
-            state = ScreenState.MERCHANT_DIALOG
+        state = self._shop_state_at_once()
+        if state is None:
+            cancel_auto_move = getattr(self, "_cancel_auto_move_dialog", None)
+            if callable(cancel_auto_move):
+                # A 自动移动 dialog over the map hides it from classify (YES-BD2 #24).
+                cancel_auto_move()
+            state = self.classify()
+            # The merchant menu can classify as SHOP (its 商店 bubble) or as
+            # UNKNOWN (live 2026-09-27, a failed sell left it open).
+            if state in {ScreenState.SHOP, ScreenState.UNKNOWN} and self._merchant_menu_shown():
+                state = ScreenState.MERCHANT_DIALOG
         if state == ScreenState.HOME:
             return NavigationResult(True, state)
         if state in {ScreenState.MERCHANT_DIALOG, ScreenState.COOKING}:

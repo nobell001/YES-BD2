@@ -83,6 +83,7 @@ class Shell(QObject):
 
     def __init__(self, window):
         super().__init__(window)
+        from src.ui.shell.gacha_page import GachaPage
         from src.ui.shell.home import HomePage
         from src.ui.shell.map_page import MapPage
         from src.ui.shell.report_page import ReportPage
@@ -110,6 +111,7 @@ class Shell(QObject):
         self.pages.later("map", MapPage)
         self.pages.later("story", StoryPage)
         self.pages.later("talos", TalosPage)
+        self.pages.later("gacha", GachaPage)
         self.pages.later("settings", lambda: SettingsPage(window))
         self.sidebar = Sidebar()
         self.sidebar.navigate.connect(self._sidebar_clicked)
@@ -169,6 +171,10 @@ class Shell(QObject):
 
         # 设置「跑的时候游戏静音」 (Leo 2026-10-09).
         self._sound_timer = sound_watch.start(self)
+        from src.ui.shell import tray
+
+        # 设置「最小化到托盘」 (player 2026-12-04).
+        tray.start(window)
         from src.ui.shell import game_status
 
         # 设置「游戏里显示执行状态」 (YES-BD2 #60, Leo 2026-10-28).

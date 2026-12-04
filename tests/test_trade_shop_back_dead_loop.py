@@ -81,6 +81,7 @@ def _dead_shop_navigator(test, frame):
     navigator._click_shop_close_control = lambda after_sleep=0.0: presses.append("返回")
     navigator._wait_for_ocr_keywords = lambda *_a, **_k: False
     navigator._discount_close_dialog_shown = lambda: False
+    navigator._shop_state_at_once = lambda: None  # the screen comes from classify here
     navigator.classify_trade = lambda *_a: ScreenState.SHOP
     navigator.classify = lambda *_a: ScreenState.SHOP
     return navigator, presses, logs

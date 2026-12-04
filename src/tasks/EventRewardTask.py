@@ -77,6 +77,11 @@ SPIN_LOOK_SECONDS = 0.5
 # Leo 2026-10-08: every event page is the same thing: press whatever is lit,
 # 「即刻刷新」 first, then claim / unlock / exchange / spin / roll.
 EXCHANGE_WORD = "兑换"
+# The 繁中 client words the exchange page differently: 「交換1次／交換100次」
+# and 「即時更新」 (Leo's 2K PC 12-04, 3.5th 活動交換所), so the page had no
+# known button and was left with its red badge.  Both read as the 简中 words.
+EXCHANGE_PREFIXES = ("兑换", "交换")
+REFRESH_WORDS = ("即刻刷新", "即时更新")
 # The wheel's spin buttons, read by their own text so a new colour scheme
 # changes nothing: 「旋转10次／旋转1次」 (简中) and 「轉10次／轉1次」 (繁中, the
 # 11-05 wheel).  The biggest count is pressed first (a player saw the tool
@@ -86,12 +91,12 @@ SPIN_PATTERN = re.compile(r"^(?:旋)?转(\d+)次")
 # The dice button: 「掷骰子」 (简中 10-03) and 「丟骰子」 (繁中 11-19, Leo's 4K:
 # never 擲骰子, so the 繁中 dice page had no known button and was skipped).
 DICE_WORDS = ("掷骰子", "丢骰子")
-LIT_BUTTON_ORDER = ("即刻刷新", "全部领取", "全部解锁", EXCHANGE_WORD, SPIN_WORD) + DICE_WORDS
+LIT_BUTTON_ORDER = REFRESH_WORDS + ("全部领取", "全部解锁", EXCHANGE_WORD, SPIN_WORD) + DICE_WORDS
 # These ask 「确认」 before acting (the 付费 check runs on that box too).
-CONFIRM_BUTTONS = ("即刻刷新", "全部解锁")
+CONFIRM_BUTTONS = REFRESH_WORDS + ("全部解锁",)
 # A button's own text may carry a little more (e.g. 「旋转1次1次免费」).
 BUTTON_TEXT_SLACK = 4
-EXCHANGE_PATTERN = re.compile(r"兑换(\d+)次")
+EXCHANGE_PATTERN = re.compile("(?:" + "|".join(EXCHANGE_PREFIXES) + r")(\d+)次")
 
 # A lit button's brightest channel against the page's own white (its text
 # and card faces): white pills 255 / grey 128, blue 「全部领取」 231 / 137
@@ -823,7 +828,7 @@ class EventRewardTask(_ClaimTaskBase):
     def _exchange_buttons(self, boxes: list) -> list[tuple[int, object]]:
         found = []
         for box in boxes:
-            match = EXCHANGE_PATTERN.search(normalize_ocr_text(getattr(box, "name", "")))
+            match = EXCHANGE_PATTERN.search(_box_text(box))
             if match:
                 found.append((int(match.group(1)), box))
         return sorted(found, key=lambda item: item[0], reverse=True)

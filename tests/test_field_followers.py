@@ -359,41 +359,88 @@ class DayRecordTest(unittest.TestCase):
             self.assertFalse(dismissed_today())
 
 
-class DispatchReportTest(unittest.TestCase):
-    """Today's 派遣 reaches the run report, the 问题摘要 and the results page.
-    Those callers swallow errors, so each is run for real here."""
+class NoDispatchLineTest(unittest.TestCase):
+    """Leo 2026-12-04 「最下面的派遣提示不需要了」: 派遣 comes from 每日结算
+    since the 12-03 game update, so the 问题摘要, its picture, the results page
+    and the run report no longer carry a 派遣 line, even on an old saved
+    record that still has the field."""
 
     def setUp(self):
         reset_dismissed()
         self.addCleanup(reset_dismissed)
 
-    def test_batch_marks_todays_dispatch_on_its_report(self):
+    def test_old_record_with_dispatch_shows_no_line(self):
+        from src.ui.shell import problem_image
+
+        record = {
+            "label": "一键完成日常",
+            "started": 0.0,
+            "finished": 600.0,
+            "ended": "done",
+            "problem": None,
+            "env": {"game_size": [1920, 1080]},
+            "logs": [],
+            "dispatch": {"state": "key_pressed_blind", "text": "没看到「!」，照样按了一次 F"},
+        }
+        self.assertNotIn("派遣", problem_image.summary_text(record))
+
+    def test_nothing_writes_or_shows_a_dispatch_line(self):
+        from src.tasks import problem_report
+        from src.tasks.DailyBatchTask import DailyBatchTask
+        from src.ui.shell import home
+
+        self.assertFalse(hasattr(problem_report, "_dispatch_today"))
+        self.assertFalse(hasattr(DailyBatchTask, "_mark_dispatch"))
+        self.assertFalse(hasattr(home, "dispatch_line"))
+
+    def test_a_look_no_longer_puts_a_dispatch_row_on_the_status(self):
+        from src.tasks.BaseBD2Task import BaseBD2Task
+
+        task = object.__new__(BaseBD2Task)
+        task.name = "广场女神像"
+        info = {}
+        task.info_set = lambda key, value: info.__setitem__(key, value)
+        BaseBD2Task.note_dispatch(task, "absent", 0.5)
+        self.assertNotIn("派遣", info)
+
+
+class NoCrowdWaitTest(unittest.TestCase):
+    """Leo 2026-12-04 「現在都不需要派遣了 已經包含在一鍵裡面」: no field waits
+    for a 派遣 crowd to walk over, with or without a claim today."""
+
+    def setUp(self):
+        reset_dismissed()
+        self.addCleanup(reset_dismissed)
+
+    def _task(self):
+        from src.tasks.BaseBD2Task import BaseBD2Task
+
+        task = object.__new__(BaseBD2Task)
+        task.name = "末日之书"
+        task.config = {}
+        task.info_set = lambda *_a, **_k: None
+        task.log_info = lambda *_a, **_k: None
+        task.sleep = lambda *_a, **_k: None
+        task.capture_frame = lambda: None
+        return task
+
+    def test_clear_field_followers_is_a_quick_look_without_a_claim(self):
         from unittest import mock
 
-        from src.tasks import run_report
-        from src.tasks.DailyBatchTask import DailyBatchTask
-        from src.utils.field_followers import note_look
+        from src.tasks.BaseBD2Task import BaseBD2Task
+        from src.utils import field_followers
 
-        note_look("dismissed", "自动PVP", waited=6.0)
-        with mock.patch.object(run_report, "mark") as mark:
-            DailyBatchTask._mark_dispatch()
-        key, value = mark.call_args.args
-        self.assertEqual("dispatch", key)
-        self.assertEqual("dismissed", value["state"])
-        self.assertTrue(value["text"].startswith("已领（自动PVP"))
-
-    def test_problem_summary_and_results_page_say_it(self):
-        from src.tasks import problem_report
-        from src.ui.shell.home import dispatch_line
-        from src.utils.field_followers import note_look
-
-        self.assertIsNone(problem_report._dispatch_today())
-        note_look("absent", "广场女神像", waited=5.0)
-        dispatch = problem_report._dispatch_today()
-        self.assertEqual("absent", dispatch["state"])
-        self.assertIn("广场女神像 5 秒", dispatch["text"])
-        self.assertTrue(dispatch_line(dispatch))
-        self.assertEqual("", dispatch_line(None))
+        seen = []
+        with mock.patch.object(
+            field_followers,
+            "dismiss_field_followers",
+            lambda *_a, **kwargs: seen.append(kwargs) or "absent",
+        ):
+            self.assertEqual("absent", BaseBD2Task.clear_field_followers(self._task()))
+        self.assertEqual(1, len(seen))
+        self.assertEqual(0.5, seen[0]["appear_seconds"])
+        self.assertEqual(0.0, seen[0]["gather_seconds"])
+        self.assertEqual(0.0, seen[0]["crowd_wait_seconds"])
 
 
 class OncePerDayTest(unittest.TestCase):

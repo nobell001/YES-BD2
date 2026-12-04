@@ -508,16 +508,21 @@ class MainStoryTask(_ClaimTaskBase):
                 new_line = False
                 if reading.kind == Kind.DIALOG:
                     line = screen.dialog_line(small, reading.point)
-                    if screen.moved(last_line, line, 1.0):
+                    if screen.new_line(last_line, line):
                         last_change = now  # a new line, though the picture stands still
                         step = 0
                         new_line = True
                     last_line = line
                 else:
                     last_line = None
-                # A black picture is loading only when nothing on it is known:
-                # black narration under the F2 row is a screen to answer.
-                if reading.kind == Kind.LOADING or (reading.kind == Kind.OTHER and is_loading_dark(frame)):
+                # A black picture is loading only when nothing on it is known
+                # and nothing is written on it: black narration (with or
+                # without the F2 row) is a screen to answer.  Counted as
+                # loading, it got one Enter and no second way (player
+                # 2026-12-04 「黑色背景纯文字的画面…卡住不动」).
+                if reading.kind == Kind.LOADING or (
+                    reading.kind == Kind.OTHER and is_loading_dark(frame) and not screen.has_words(boxes)
+                ):
                     loading_at = now
                 if reading.kind != last_kind:
                     step = 0

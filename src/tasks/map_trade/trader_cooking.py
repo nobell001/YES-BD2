@@ -1084,10 +1084,14 @@ class CookingFlowMixin:
         return bool(tap_escape(after_sleep=0.5))
 
     def _back_on_field(self, seconds: float) -> bool:
-        """The field next to the merchant within ``seconds`` (single probes, no warning)."""
+        """The field next to the merchant within ``seconds`` (single probes, no warning).
+
+        While the cooking list still reads (its header), the field is not
+        probed: the page check there took ~5 s a look at 2K (Leo's run
+        2026-12-04, 08:38:05-08:38:10), so the field was seen late."""
         end_at = monotonic() + seconds
         while True:
-            if self.navigator.wait_for_q_sp6_sandbox(0.0):
+            if self._cooking_list_snapshot(quick=True) is None and self.navigator.wait_for_q_sp6_sandbox(0.0):
                 return True
             if monotonic() >= end_at:
                 return False
@@ -1133,15 +1137,20 @@ class CookingFlowMixin:
         self.task.operate_click(*COOKING_BACK_POINT, after_sleep=0.0)
 
     def _leave_cooking_to_q_sp6(self) -> bool:
-        if self.navigator.wait_for_q_sp6_sandbox(0.0):
-            self._cooking_opened = False
-            return True
-        if not self._recover_cooking_list():
-            self.task.log_warning("料理：未确认详情页或列表页，未执行盲目返回点击。")
-            return False
-        list_snapshot = self._wait_for_cooking_list(1.0)
+        # The cooking list first (a header read): there 返回 goes at once.
+        # The field check first cost ~5 s on the list itself (Leo's 2K run
+        # 2026-12-04: 08:37:58 → 08:38:04 before 返回 was pressed).
+        list_snapshot = self._cooking_list_snapshot(quick=True)
         if list_snapshot is None:
-            return False
+            if self.navigator.wait_for_q_sp6_sandbox(0.0):
+                self._cooking_opened = False
+                return True
+            if not self._recover_cooking_list():
+                self.task.log_warning("料理：未确认详情页或列表页，未执行盲目返回点击。")
+                return False
+            list_snapshot = self._wait_for_cooking_list(1.0)
+            if list_snapshot is None:
+                return False
         self._click_cooking_back(list_snapshot.frame, context="料理列表")  # 不用确认：列表还在再按返回，再 Esc
         # A swallowed 返回 leaves the list up for the whole wait, as on the
         # detail page (YES-BD2 #13); press it once more while the list shows

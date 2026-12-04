@@ -370,6 +370,70 @@ class SettleRowTest(unittest.TestCase):
         self.assertEqual([], page.presses)
         task._leave_to_home.assert_called_once()
 
+    def _after_one_click(self, page, rows):
+        task, patcher = settle_task(page)
+        self.addCleanup(patcher.stop)
+        task._settle_one_click = mock.Mock(return_value=True)
+        started = task.sleep.__self__.now
+        results = task._settle_rows(rows, one_click_first="任务奖励")
+        return task, results, task.sleep.__self__.now - started
+
+    def test_after_one_click_grey_rows_are_judged_in_one_look_down_the_list(self):
+        # Leo's 2K run 12-04: five rows all 「没有可领的」 took 42 s row by row
+        # (a row with no button word waited, each row scrolled back up).
+        rows = [row for row in PAGE_ROWS if not (row[0] == "领取" and row[2] == 1233)]
+        page = FakePage(rows)
+        task, results, waited = self._after_one_click(
+            page, (MISSION_REWARDS,) + SETTLE_AGAIN_ROWS
+        )
+        self.assertEqual([], page.presses)
+        self.assertEqual(ROW_DONE, results["任务奖励"])  # no button word under it
+        for row in SETTLE_AGAIN_ROWS:
+            self.assertEqual(ROW_DONE, results[row.label])
+        # Two looks per screen and two scrolls, never a back-to-top scroll.
+        self.assertTrue(all(notches < 0 for notches in page.scrolls))
+        self.assertLess(waited, 6.0)
+        self.assertEqual(
+            [daily_settle.ONE_CLICK_KEY, "任务奖励"] + [row.label for row in SETTLE_AGAIN_ROWS],
+            list(results)[:2 + len(SETTLE_AGAIN_ROWS)],
+        )
+        task._leave_to_home.assert_called_once()
+
+    def test_after_one_click_a_lit_row_is_still_pressed(self):
+        page = FakePage(PAGE_ROWS, lit={1233})
+        _task, results, _waited = self._after_one_click(page, (MISSION_REWARDS, FISH_TRAP))
+        self.assertEqual(ROW_CLAIMED, results["任务奖励"])
+        self.assertEqual(ROW_DONE, results["渔笼"])
+        self.assertEqual([1233], page.presses)
+
+    def test_after_one_click_a_button_lit_on_the_second_look_counts_as_lit(self):
+        # A button fading in reads grey first: lit on either look is pressed.
+        page = FakePage(PAGE_ROWS)
+        frames = {"n": 0}
+        plain = page.frame
+
+        def fading():
+            frames["n"] += 1
+            if frames["n"] == 2:
+                page.lit.add(878)
+            return plain()
+
+        task, patcher = settle_task(page)
+        self.addCleanup(patcher.stop)
+        task.capture_frame = fading
+        task._settle_one_click = mock.Mock(return_value=True)
+        results = task._settle_rows((FISH_TRAP,), one_click_first="任务奖励")
+        self.assertEqual(ROW_CLAIMED, results["渔笼"])
+        self.assertEqual([878], page.presses)
+
+    def test_after_one_click_a_row_the_page_does_not_have_is_missing(self):
+        rows = [row for row in PAGE_ROWS if "游戏内容" not in row[0] and row[0] != "完成"]
+        page = FakePage(rows)
+        _task, results, _waited = self._after_one_click(page, (FISH_TRAP, CONTENT_REWARDS))
+        self.assertEqual(ROW_DONE, results["渔笼"])
+        self.assertEqual(ROW_MISSING, results["游戏内容奖励"])
+        self.assertLessEqual(len(page.scrolls), daily_settle.MAX_SCROLLS)
+
     def test_grey_one_click_with_no_hunt_is_nothing_left(self):
         task = object.__new__(RestaurantStoneTask)
         task.info = {}
@@ -473,14 +537,82 @@ class SettleRowTest(unittest.TestCase):
         )
 
     def test_a_long_reward_row_is_dragged_and_saved_page_by_page(self):
-        # Leo 12-03 「要往右滑 才可以截圖到所有獲得的物品」 (3.5 周年: 24 kinds).
+        # Leo 12-03 「要往右滑 才可以截圖到所有獲得的物品」 (3.5 周年: 24 kinds);
+        # 40 kinds here so the row's own end (not the count) stops the drags.
         pages = [self._row(40), self._row(90), self._row(90)]
-        task, order = self._reward_task([pages[0]] + pages + [pages[2]] * 3)
+        task, order = self._reward_task(
+            [pages[0]] + pages + [pages[2]] * 3, reward=lambda: (True, False, "REWARD 获得40种")
+        )
         self.assertTrue(self._run_reward(task, order))
         saved = [item for item in order if isinstance(item, tuple) and item[0] == "settle"]
         self.assertEqual([("settle", 40), ("settle", 90)], saved)
         self.assertEqual(2, sum(1 for item in order if item[0] == "drag"))
         self.assertEqual("任务奖励·一键进行：关掉奖励", order[-1])
+
+    @staticmethod
+    def _chevron_row(offset, items_x=(1180, 1260, 1340)):
+        """Leo's 12-04 2K REWARD with 「获得3种」: three items in the middle of
+        the blue strip, light-blue chevrons sliding behind them on their own."""
+        frame = np.zeros((1440, 2560, 3), np.uint8)
+        frame[640:840, :] = (110, 55, 20)  # navy strip (BGR)
+        xs = np.arange(2560)
+        frame[660:820, ((xs + offset) % 160) < 60] = (230, 170, 90)  # chevrons
+        for x, colour in zip(items_x, ((40, 170, 220), (200, 70, 160), (200, 200, 205))):
+            frame[690:790, x : x + 70] = (45, 45, 50)  # dark tile
+            frame[705:775, x + 10 : x + 60] = colour  # gold / purple / silver icon
+            frame[778:786, x + 40 : x + 66] = (250, 250, 250)  # count
+        return frame
+
+    def test_sliding_chevrons_behind_still_items_are_not_a_move(self):
+        # Leo 12-04 2K: the last five 「一键进行领到的」 pictures were the same
+        # 3 items; only the chevrons behind them had slid.
+        still = [daily_settle.reward_row(self._chevron_row(offset)) for offset in (0, 37, 81, 120)]
+        for a, b in zip(still, still[1:]):
+            # The old test (mean grey change of the whole strip) called it a move.
+            old = float(np.mean(np.abs(np.mean(a, axis=2) - np.mean(b, axis=2))))
+            self.assertGreaterEqual(old, 4.0)
+            self.assertFalse(daily_settle.reward_row_moved(a, b))
+        moved = daily_settle.reward_row(self._chevron_row(37, items_x=(500, 580, 660)))
+        self.assertTrue(daily_settle.reward_row_moved(still[0], moved))
+        # A long row: items cover the strip, a drag swaps them.
+        self.assertTrue(daily_settle.reward_row_moved(
+            daily_settle.reward_row(self._row(40)), daily_settle.reward_row(self._row(90))
+        ))
+        self.assertFalse(daily_settle.reward_row_moved(
+            daily_settle.reward_row(self._row(40)), daily_settle.reward_row(self._row(40))
+        ))
+        # Nothing but background: nothing to compare, no move.
+        blank = daily_settle.reward_row(np.full((1440, 2560, 3), (110, 55, 20), np.uint8))
+        self.assertFalse(daily_settle.reward_row_moved(blank, blank))
+
+    def test_reward_kinds_cap_the_pictures_on_both_clients(self):
+        for traditional in (True, False):
+            for word, kinds in (("獲得3種", 3), ("獲得24種", 24), ("獲得 15 種", 15)):
+                text = "".join(box.name for box in read([("REWARD", 900, 320, 180, 60), (word, 950, 380, 100, 30)], traditional))
+                self.assertEqual(kinds, daily_settle.reward_kinds(text), (word, traditional))
+        self.assertIsNone(daily_settle.reward_kinds("REWARD"))
+        self.assertIsNone(daily_settle.reward_kinds(""))
+        cases = {None: 5, 1: 1, 3: 1, 14: 1, 15: 2, 24: 2, 25: 3, 40: 4, 200: 5}
+        for kinds, pages in cases.items():
+            self.assertEqual(pages, daily_settle.reward_pages(kinds), kinds)
+
+    def test_a_short_reward_is_saved_once_and_not_dragged(self):
+        # 「获得3种」 fits one screen: one picture, no drag (it used to drag
+        # 4 times and save the same screen 5 times).
+        frames = [self._chevron_row(offset) for offset in (0, 0, 37, 81, 120, 3, 50, 90)]
+        task, order = self._reward_task(frames, reward=lambda: (True, False, "REWARD 获得3种"))
+        self.assertTrue(self._run_reward(task, order))
+        self.assertEqual(1, sum(1 for item in order if isinstance(item, tuple) and item[0] == "settle"))
+        self.assertEqual(0, sum(1 for item in order if item[0] == "drag"))
+        self.assertEqual("任务奖励·一键进行：关掉奖励", order[-1])
+
+    def test_unread_count_short_row_with_sliding_chevrons_is_saved_once(self):
+        # 「获得N种」 not read: one drag shows the items did not move, stop.
+        frames = [self._chevron_row(offset) for offset in (0, 0, 37, 81, 120, 3, 50, 90)]
+        task, order = self._reward_task(frames, reward=lambda: (True, False, "REWARD"))
+        self.assertTrue(self._run_reward(task, order))
+        self.assertEqual(1, sum(1 for item in order if isinstance(item, tuple) and item[0] == "settle"))
+        self.assertEqual(1, sum(1 for item in order if item[0] == "drag"))
 
     def test_a_drag_that_closed_the_reward_stops_and_presses_nothing_more(self):
         seen = iter([(True, False, "REWARD")] * 2 + [(False, False, "")] * 5)

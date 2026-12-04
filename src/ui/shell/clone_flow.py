@@ -810,6 +810,23 @@ def _close_play_games_error() -> None:
         logger.info("clone: Google Play Games is still starting the game, left open for now")
 
 
+_remote_tool_check = {"at": 0.0}
+
+
+def _close_remote_tools() -> None:
+    """In the clone, close remote-control programs started there, so a remote
+    view of this PC stays on the real desktop (player via Leo 2026-12-04)."""
+    if time.time() - _remote_tool_check["at"] < 5:
+        return
+    _remote_tool_check["at"] = time.time()
+    closed = clone_desktop.close_remote_tools()
+    if closed:
+        logger.info(
+            f"clone: closed remote-control programs started in the clone {closed},"
+            " so remote control stays on the real desktop"
+        )
+
+
 def _publish() -> None:
     """In the clone: write the run state and a small game picture for the tool outside."""
     try:
@@ -820,6 +837,10 @@ def _publish() -> None:
         _close_play_games_error()
     except Exception as exc:
         logger.debug(f"clone Play Games check failed: {exc}")
+    try:
+        _close_remote_tools()
+    except Exception as exc:
+        logger.debug(f"clone remote-control check failed: {exc}")
     try:
         _apply_control()
         status = run_status()

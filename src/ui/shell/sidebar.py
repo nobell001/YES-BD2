@@ -322,6 +322,8 @@ class Sidebar(QWidget):
         ("story", "推剧情", "scroll-text"),
         # Leo 2026-10-28 「放側邊欄」; 2026-11-08 魔兽追踪者 removed, 塔洛斯 kept.
         ("talos", "塔洛斯教材", "swords"),
+        # Leo 2026-12-04: 3.5 周年「特別無限抽抽樂」 redrawn until the wanted result.
+        ("gacha", "无限抽抽乐", "roulette"),
     )
     BOTTOM = (
         # Leo (2026-10-05): the guide sits where new players see it; 2026-10-22

@@ -95,22 +95,6 @@ SUMMARY_TITLE = {
 }
 
 
-DISPATCH_STATE_TEXT = {
-    "dismissed": "派遣：已领",
-    "still_visible": "派遣：按了「!」没消失，可能没领到",
-    "key_pressed_blind": "派遣：没看到「!」，照样按了一次 F",
-    "absent": "派遣：没看到「!」",
-}
-
-
-def dispatch_line(dispatch) -> str:
-    """The results page's 派遣 line from the report's ``dispatch`` field."""
-    if not isinstance(dispatch, dict):
-        return ""
-    text = DISPATCH_STATE_TEXT.get(str(dispatch.get("state") or ""))
-    return t(text) if text else ""
-
-
 def stopped_name(row: dict) -> str:
     """Short name of the item a stopped run will continue from."""
     key = str(row.get("key") or "")
@@ -1411,10 +1395,6 @@ class HomePage(Page):
         fps_row.addWidget(self.sum_fps_text, 1)
         self.sum_fps.hide()
         layout.addWidget(self.sum_fps)
-        # Leo 2026-11-09 「當天有沒有派遣 要記錄下來」.
-        self.sum_dispatch = Text("", "muted", wrap=True)
-        self.sum_dispatch.hide()
-        layout.addWidget(self.sum_dispatch)
         # A run the 开跑前检查 stopped shows only its reminder (Leo 10-09
         # 「5提醒就好了」): nothing ran, so no numbers and no list.
         self.sum_body = QWidget()
@@ -1498,9 +1478,6 @@ class HomePage(Page):
 
             self.sum_fps_text.set_text(fps_line(report["fps_tools"]))
         self.sum_fps.setVisible(fps)
-        dispatch = dispatch_line(report.get("dispatch"))
-        self.sum_dispatch.set_text(dispatch)
-        self.sum_dispatch.setVisible(not setup and bool(dispatch))
         self.sum_boxes.setVisible(not setup)
         self.sum_body.setVisible(not setup)
         rows = report.get("rows") or []

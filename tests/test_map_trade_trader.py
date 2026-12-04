@@ -4115,6 +4115,11 @@ class BuyPhaseAndClassifyTest(unittest.TestCase):
                 patcher = patch.object(Navigator, name, lambda _self: False)
                 patcher.start()
                 self.addCleanup(patcher.stop)
+            # These tests drive the full classify; the shop's quick look
+            # (ShopLeaveAtOnceTest) is left out.
+            patcher = patch.object(Navigator, "_shop_state_at_once", lambda _self: None)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def test_classify_rois_keep_reference_rect_boundaries_at_supported_resolutions(self):
         roi_pairs = (
@@ -5972,6 +5977,7 @@ class ReturnHomeScreensTest(unittest.TestCase):
         navigator.classify = lambda: next(states)
         navigator._discount_close_dialog_shown = lambda: dialog
         navigator._merchant_menu_shown = lambda: merchant
+        navigator._shop_state_at_once = lambda: None
         navigator._click_shop_close_control = lambda **kwargs: actions.append("close")
         navigator._click_chapter_home_button = lambda **kwargs: actions.append("home")
         navigator._wait_for_cartridge_home = lambda **kwargs: True
@@ -6063,6 +6069,7 @@ class PlainShopForSellingTest(unittest.TestCase):
         clicks = []
         navigator = self._navigator(clicks=clicks)
         navigator._discount_close_dialog_shown = lambda: False
+        navigator._shop_state_at_once = lambda: None
         navigator.classify = lambda: ScreenState.UNKNOWN
         navigator._merchant_menu_shown = lambda: True
         navigator._click_shop_close_control = lambda **_k: clicks.append(("close",))

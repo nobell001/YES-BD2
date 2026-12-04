@@ -225,8 +225,8 @@ def dismiss_once_per_run(navigator) -> None:
     if getattr(navigator, "_field_followers_checked", False):
         return
     navigator._field_followers_checked = True
-    # Same as the square (Leo 2026-11-09 「如果在鏡中之戰沒有派遣紀錄 那麼在廣場
-    # (女神像，跑商)，也要等」): no 派遣 yet today → wait for the crowd to come.
+    # Same quick look as the square: no waiting for the crowd since 派遣 comes
+    # from 每日结算 (Leo 2026-12-04 「現在都不需要派遣了 已經包含在一鍵裡面」).
     task = navigator.task
     dismiss = getattr(task, "clear_field_followers", None)
     if not callable(dismiss):

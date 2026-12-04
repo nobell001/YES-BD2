@@ -85,6 +85,12 @@ LIGHT = {
     "bad": "#D4788C",
     "bad_soft": "#FAEBEF",
     "skip": "#C9C5D8",
+    # BD2 elements (the costume picker's dots and filters, 2026-12-04)
+    "el_fire": "#E0653A",
+    "el_water": "#3D8FE0",
+    "el_wind": "#3BAF6A",
+    "el_light": "#D9A520",
+    "el_dark": "#9A5BD6",
     "done_line": "#FFFFFF",
     "shot": "#1B1A26",
     # soft violet-grey card shadow (Leo, 2026-10-05: the light look needs depth)
@@ -188,6 +194,12 @@ DARK = {
     "bad": "#D4788C",
     "bad_soft": _mix("#D4788C", _NIGHT_CARD, 0.16),
     "skip": "#4C4A5B",
+    # BD2 elements (the costume picker's dots and filters, 2026-12-04)
+    "el_fire": "#E0653A",
+    "el_water": "#3D8FE0",
+    "el_wind": "#3BAF6A",
+    "el_light": "#D9A520",
+    "el_dark": "#9A5BD6",
     "done_line": _NIGHT_CARD,
     "shot": "#0E0D13",
     "shadow": "#000000",

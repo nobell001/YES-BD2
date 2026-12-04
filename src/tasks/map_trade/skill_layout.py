@@ -164,24 +164,34 @@ def slot_number(skill: str) -> int:
     return next(n for n, _slot, name, _icon in FIXED_SLOTS if name == skill)
 
 
-def missing_message(skill: str) -> str:
+# Said when the other skill groups were looked through too (a player
+# 2026-12-04 kept the four skills in group 2 while group 1 was on screen).
+GROUPS_SEARCHED_TEXT = "其他技能组（第1～3组）也找过了，没有一组是由下往上{layout}"
+SAME_GROUP_TEXT = "四个技能要放在同一组，"
+
+
+def missing_message(skill: str, *, groups_searched: bool = False) -> str:
     """The skill is not on the bar: its slot shows neither its icon nor a
     count (Leo 2026-11-09 「沒數字 代表根本不是 吸收召集壓制這三個」「玩家設定錯
     …停下來 然後說…應該設定成怎麼樣 然後重試」)."""
     number = slot_number(skill)
+    searched = f"{GROUPS_SEARCHED_TEXT.format(layout=LAYOUT_TEXT)}。" if groups_searched else ""
     return (
-        f"技能栏第{number}格不是{skill}（认不出图标，下面也没有次数）。"
-        f"跑图要把右下角技能按第 1→4 格放成：{LAYOUT_TEXT}"
+        f"技能栏第{number}格不是{skill}（认不出图标，下面也没有次数）。{searched}"
+        f"跑图要把右下角技能{SAME_GROUP_TEXT if groups_searched else ''}按第 1→4 格放成：{LAYOUT_TEXT}"
         "（第5格随你放）。请在游戏里换好技能位置后重新开始跑图，这次先不跑。"
     )
 
 
-def other_skill_message(skill: str, other: str, number: int | None = None) -> str:
+def other_skill_message(
+    skill: str, other: str, number: int | None = None, *, groups_searched: bool = False
+) -> str:
     """A skill that is not a collection one sits where ``skill`` belongs and
     ``skill`` is found in no other slot."""
     number = number or slot_number(skill)
+    searched = f"{GROUPS_SEARCHED_TEXT.format(layout=LAYOUT_TEXT)}。" if groups_searched else ""
     return (
-        f"技能栏第{number}格是{other}，不是{skill}，其他格也没找到{skill}。"
-        f"跑图要把右下角技能按第 1→4 格放成：{LAYOUT_TEXT}"
+        f"技能栏第{number}格是{other}，不是{skill}，其他格也没找到{skill}。{searched}"
+        f"跑图要把右下角技能{SAME_GROUP_TEXT if groups_searched else ''}按第 1→4 格放成：{LAYOUT_TEXT}"
         "（第5格随你放）。请在游戏里换好技能位置后重新开始跑图，这次先不跑。"
     )

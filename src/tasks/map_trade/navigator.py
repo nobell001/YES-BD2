@@ -505,22 +505,7 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
             # reads (~2 s a frame at 2K, 10-12) are left for a failure.
             self._field_wait_cut = True
             return ScreenState.UNKNOWN
-        shop_text = normalize_text(
-            self.vision.simplify(
-                self.vision.ocr_text(
-                    frame,
-                    "界面分类商店页",
-                    relative_roi=CLASSIFY_SHOP_TABS_RELATIVE_ROI,
-                )
-                + " "
-                + self.vision.ocr_text(
-                    frame,
-                    "界面分类商店标题",
-                    relative_roi=CLASSIFY_SHOP_TITLE_RELATIVE_ROI,
-                )
-            )
-        )
-        if self._shop_page_text(shop_text):
+        if self._shop_page_in_frame(frame):
             return ScreenState.SHOP
         map_page = self._detect_map_page_mode(frame)
         if map_page.mode.is_teleport_map:
@@ -617,6 +602,30 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
             return True
         beside = "店长游戏卡" in text or "最近" in text
         return beside and ("剧情游戏卡" in text or "每周奖励" in text)
+
+    def _shop_page_in_frame(self, frame) -> bool:
+        """The discount shop's 购买/出售 page: its tab column and title.
+
+        Two small reads.  The merchant's 对话/商店 menu has been taken for
+        the shop before (its 商店 bubble), so a caller that may face it
+        checks that menu as well.
+        """
+        shop_text = normalize_text(
+            self.vision.simplify(
+                self.vision.ocr_text(
+                    frame,
+                    "界面分类商店页",
+                    relative_roi=CLASSIFY_SHOP_TABS_RELATIVE_ROI,
+                )
+                + " "
+                + self.vision.ocr_text(
+                    frame,
+                    "界面分类商店标题",
+                    relative_roi=CLASSIFY_SHOP_TITLE_RELATIVE_ROI,
+                )
+            )
+        )
+        return self._shop_page_text(shop_text)
 
     @staticmethod
     def _shop_page_text(text: str) -> bool:

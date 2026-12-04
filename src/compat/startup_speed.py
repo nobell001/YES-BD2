@@ -143,8 +143,62 @@ def install_lazy_config_cards() -> None:
     setattr(ConfigCard, PATCH_MARKER, True)
 
 
+def install_qss_cache() -> None:
+    """qfluentwidgets reads and fills in the same .qss again for every widget
+    (Leo 2026-12-04 「腳本啟動速度可以再優化嗎」).
+
+    Opening the window asked for a style sheet about 480 times, each time
+    reading the file from Qt's resources and filling in the theme colours.
+    The files never change while the tool runs, so each file is read once;
+    the filled-in text is kept per theme colour, light/dark and font, the only
+    things qfluentwidgets fills in, so a theme change still gets new colours.
+    """
+    import qfluentwidgets.common.style_sheet as style_sheet
+
+    if getattr(style_sheet, PATCH_MARKER, False):
+        return
+    read_file = style_sheet.getStyleSheetFromFile
+    render = style_sheet.renderQss
+    files: dict[str, str] = {}
+    rendered: dict[tuple, str] = {}
+
+    def getStyleSheetFromFile(file):
+        if not isinstance(file, str):
+            return read_file(file)
+        text = files.get(file)
+        if text is None:
+            text = read_file(file)
+            if text:
+                files[file] = text
+        return text
+
+    def renderQss(qss: str) -> str:
+        try:
+            qconfig = style_sheet.qconfig
+            color = qconfig.get(qconfig._cfg.themeColor)
+            key = (
+                qss,
+                color.rgba(),
+                bool(style_sheet.isDarkTheme()),
+                tuple(qconfig.get(qconfig.fontFamilies) or ()),
+            )
+        except Exception:
+            return render(qss)
+        text = rendered.get(key)
+        if text is None:
+            text = render(qss)
+            if len(rendered) > 2000:
+                rendered.clear()
+            rendered[key] = text
+        return text
+
+    style_sheet.getStyleSheetFromFile = getStyleSheetFromFile
+    style_sheet.renderQss = renderQss
+    setattr(style_sheet, PATCH_MARKER, True)
+
+
 def install() -> None:
-    for step in (install_touch_guard_skip, install_lazy_config_cards):
+    for step in (install_touch_guard_skip, install_lazy_config_cards, install_qss_cache):
         try:
             step()
         except Exception as exc:

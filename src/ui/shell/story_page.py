@@ -19,14 +19,14 @@ Leo 2026-12-03 「提示音要在推劇情設定頁讓用戶試聽 調音量」�
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QLinearGradient, QPainter
 from PySide6.QtWidgets import QGridLayout, QSizePolicy, QWidget
 
 from src.ui.shell import actions, clone_flow, data, hotkeys, icons, theme
 from src.ui.shell.floating import Floating, Panel
 from src.ui.shell.page import Page, pill, set_pill
 from src.ui.shell.run_confirm import HeroIcon
-from src.ui.shell.widgets import Button, Card, Slider, Text, Toggle, hbox, t, tf, vbox
+from src.ui.shell.widgets import Button, Card, IconLabel, Slider, Text, Toggle, card_body, hbox, t, tf, vbox
 from src.utils import game_status_bar, player_call
 
 TASK = "MainStoryTask"
@@ -101,26 +101,72 @@ class OutlinedCard(Card):
         return theme.color("line2")
 
 
+class HeroCard(Card):
+    """A page's one big card with a soft violet wash from the top left (Leo
+    2026-12-04 「介面可以有點設計感嗎 也不需要那麼多小字」, 「可以看一些組件」:
+    the hero block of the admin/SaaS kits he pointed at; one accent colour)."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        body = card_body(QRectF(self.rect())).adjusted(1, 1, -1, -1)
+        corner = float(theme.radius())
+        # A diagonal violet wash, strongest top left, gone by two thirds.
+        wash = QLinearGradient(body.topLeft(), body.bottomRight())
+        wash.setColorAt(0.0, theme.color("primary", 0.16))
+        wash.setColorAt(0.65, theme.color("primary", 0.0))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(wash)
+        painter.drawRoundedRect(body, corner, corner)
+
+
+class Chip(QWidget):
+    """A small icon + a few words (the page's 要知道, no sentences)."""
+
+    def __init__(self, icon_name: str, text: str):
+        super().__init__()
+        row = hbox(self, (0, 0, 0, 0), 6)
+        row.addWidget(IconLabel(icon_name, 15, "ink3"), 0, Qt.AlignVCenter)
+        self.label = Text(text, "muted")
+        row.addWidget(self.label, 0, Qt.AlignVCenter)
+
+    def set_text(self, text: str) -> None:
+        self.label.set_text(text)
+
+    def text(self) -> str:
+        return self.label.text()
+
+
+class SmallCard(OutlinedCard):
+    """One setting on one line: icon, a short name, its control."""
+
+    def __init__(self, icon_name: str, title: str, control: QWidget, unit: str = ""):
+        super().__init__()
+        row = hbox(self, (16, 12, 16, 12), 10)
+        row.addWidget(Tile(icon_name, 30), 0, Qt.AlignVCenter)
+        row.addWidget(Text(title, "h3"), 1, Qt.AlignVCenter)
+        row.addWidget(control, 0, Qt.AlignVCenter)
+        if unit:
+            row.addWidget(Text(unit, "muted"), 0, Qt.AlignVCenter)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+
 class FeatureCard(Card):
-    """One thing it does: tile, key chip top right, title, one line."""
+    """One thing it does on one line: tile, title, key chip; the line is its
+    hover hint (Leo 2026-12-04 「不需要那麼多小字」)."""
 
     def __init__(self, icon_name: str, key: str, title: str, line: str):
         super().__init__()
         self._on = False
-        column = vbox(self, (18, 16, 18, 16), 10)
-        top = hbox(None, (0, 0, 0, 0), 8)
-        self.tile = Tile(icon_name, 34)
-        top.addWidget(self.tile, 0, Qt.AlignTop)
-        top.addStretch(1)
+        row = hbox(self, (16, 12, 16, 12), 10)
+        self.tile = Tile(icon_name, 32)
+        row.addWidget(self.tile, 0, Qt.AlignVCenter)
+        row.addWidget(Text(title, "h3"), 1, Qt.AlignVCenter)
         if key:
-            top.addWidget(pill(key), 0, Qt.AlignTop)
-        column.addLayout(top)
-        texts = vbox(None, (0, 0, 0, 0), 2)
-        texts.addWidget(Text(title, "h2"))
-        texts.addWidget(Text(line, "card_desc", wrap=True))
-        column.addLayout(texts)
-        column.addStretch(1)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+            row.addWidget(pill(key), 0, Qt.AlignVCenter)
+        self.setToolTip(t(line))
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def is_on(self) -> bool:
         return self._on
@@ -152,29 +198,37 @@ class BarCard(OutlinedCard):
     """「過劇情功能的懸浮視窗可以隱藏嗎」 (Leo 2026-11-17): the capsule on the game
     shows or not.  The capsule's own eye turns this off; here it comes back."""
 
-    def __init__(self):
+    def __init__(self, key: str = game_status_bar.STORY_KEY):
         super().__init__()
+        self.key = key  # 无限抽抽乐 has its own (game_status_bar.GACHA_KEY)
         row = hbox(self, (16, 14, 16, 14), 12)
         self.tile = Tile("eye", 30)
         row.addWidget(self.tile, 0, Qt.AlignVCenter)
         texts = vbox(None, (0, 0, 0, 0), 2)
-        texts.addWidget(Text("游戏上显示小条", "h3"))
+        texts.addStretch(1)
+        texts.addWidget(Text("游戏上的小条", "h3"))
         self.line = Text("", "card_desc", wrap=True)
         texts.addWidget(self.line)
+        texts.addStretch(1)
         row.addLayout(texts, 1)
-        self.toggle = Toggle(game_status_bar.story_shown())
+        self.setToolTip(t("小条右边的眼睛可以把它藏起来"))
+        self.toggle = Toggle(game_status_bar.shown(self.key))
         self.toggle.toggled.connect(self._toggled)
         row.addWidget(self.toggle, 0, Qt.AlignVCenter)
         self.refresh()
 
     def _toggled(self, on: bool) -> None:
-        game_status_bar.set_story_shown(on)
+        if self.key == game_status_bar.STORY_KEY:
+            game_status_bar.set_story_shown(on)
+        else:
+            game_status_bar.set_shown(self.key, on)
         self.refresh()
 
     def refresh(self) -> None:
-        on = game_status_bar.story_shown()
+        on = game_status_bar.shown(self.key)
         self.toggle.set_checked_quietly(on)
         self.tile.set_icon("eye" if on else "eye-off")
+        self.line.setVisible(not on)  # only the hidden state needs words
         if on:
             self.line.set_text(t("小条右边的眼睛可以把它藏起来"))
             return
@@ -192,17 +246,15 @@ class StallCard(OutlinedCard):
         super().__init__()
         row = hbox(self, (16, 14, 16, 14), 12)
         row.addWidget(Tile("clock", 30), 0, Qt.AlignVCenter)
-        texts = vbox(None, (0, 0, 0, 0), 2)
-        texts.addWidget(Text("多久没进展就叫你", "h3"))
-        texts.addWidget(Text("战斗固定 3 分钟", "card_desc", wrap=True))
-        row.addLayout(texts, 1)
+        row.addWidget(Text("多久没进展就叫你", "h3"), 1, Qt.AlignVCenter)
+        self.setToolTip(t("战斗固定 3 分钟"))
         self.slider = Slider(self)
         self.slider.setRange(player_call.STALL_MIN, player_call.STALL_MAX)
         self.slider.setSingleStep(10)
         self.slider.setSuffix("秒")
         self.slider.setValue(player_call.stall_seconds())
         self.slider.valueChanged.connect(lambda value: player_call.set_stall_seconds(int(value)))
-        self.slider.setMinimumWidth(280)
+        self.slider.setMinimumWidth(150)
         row.addWidget(self.slider, 0, Qt.AlignVCenter)
 
     def refresh(self) -> None:
@@ -220,21 +272,18 @@ class CallSoundCard(OutlinedCard):
         row = hbox(self, (16, 14, 16, 14), 12)
         self.tile = Tile("volume-2", 30)
         row.addWidget(self.tile, 0, Qt.AlignVCenter)
-        texts = vbox(None, (0, 0, 0, 0), 6)
-        texts.addWidget(Text("提示音", "h3"))
-        texts.addWidget(Text("要你出手时响一声", "card_desc", wrap=True))
-        level = hbox(None, (0, 0, 0, 0), 8)
+        row.addWidget(Text("提示音", "h3"), 0, Qt.AlignVCenter)
+        self.setToolTip(t("要你出手时响一声"))
         self.slider = Slider(self)
         self.slider.setRange(0, 100)
         self.slider.setSingleStep(5)
         self.slider.setSuffix("%")
         self.slider.setValue(player_call.volume())
         self.slider.valueChanged.connect(self._set)
-        level.addWidget(self.slider, 1)
-        self.listen = Button("试听", "secondary", "play", on_click=self.preview)
-        level.addWidget(self.listen)
-        texts.addLayout(level)
-        row.addLayout(texts, 1)
+        self.slider.setMinimumWidth(150)
+        row.addWidget(self.slider, 1, Qt.AlignVCenter)
+        self.listen = Button("试听", "secondary", "play", "sm", on_click=self.preview)
+        row.addWidget(self.listen, 0, Qt.AlignVCenter)
         self.toggle = Toggle(player_call.sound_on())
         self.toggle.toggled.connect(self._toggled)
         row.addWidget(self.toggle, 0, Qt.AlignVCenter)
@@ -279,6 +328,7 @@ class CallCardCard(OutlinedCard):
         texts = vbox(None, (0, 0, 0, 0), 2)
         texts.addStretch(1)  # beside the taller sound card: kept together in the middle
         texts.addWidget(Text("跳出提醒卡片", "h3"))
+        self.setToolTip(t("右下角跳出，做完会自己收起"))
         self.line = Text("", "card_desc", wrap=True)
         texts.addWidget(self.line)
         texts.addStretch(1)
@@ -296,6 +346,7 @@ class CallCardCard(OutlinedCard):
         on = player_call.card_on()
         self.toggle.set_checked_quietly(on)
         self.tile.set_icon("bell" if on else "eye-off")
+        self.line.setVisible(not on)
         self.line.set_text(
             t("右下角跳出，做完会自己收起")
             if on
@@ -367,28 +418,27 @@ class StoryPage(Page):
 
     def __init__(self, parent=None):
         super().__init__("shellStory", "推剧情", "", parent)
-        self.set_sub("选好卡带开启，普通、困难、超困难一路推完")
+        self.set_sub("选好卡带开启，一路推完")
 
-        hero = OutlinedCard()
-        row = hbox(hero, (24, 22, 24, 22), 16)
+        # Leo 2026-12-04 「過劇情也一樣 要改 不好看」「也不需要那麼多小字」:
+        # one hero, one-line cards, the explanations in hover hints.
+        hero = HeroCard()
+        row = hbox(hero, (26, 22, 26, 22), 16)
         row.addWidget(Tile("scroll-text", 56, hero=True), 0, Qt.AlignVCenter)
-        texts = vbox(None, (0, 0, 0, 0), 6)
-        title_row = hbox(None, (0, 0, 0, 0), 10)
-        title_row.addWidget(Text("推剧情", "card_title"))
+        texts = vbox(None, (0, 0, 0, 0), 8)
+        texts.addWidget(Text("推剧情", "h1"))
+        title_row = hbox(None, (0, 0, 0, 0), 6)
         self.state = pill()
         title_row.addWidget(self.state, 0, Qt.AlignVCenter)
         self.where = pill(t("桌面分身"))
         self.where.hide()
         title_row.addWidget(self.where, 0, Qt.AlignVCenter)
+        for name in DIFFICULTIES:
+            title_row.addWidget(pill(t(name)), 0, Qt.AlignVCenter)
         title_row.addStretch(1)
         texts.addLayout(title_row)
         self.now = Text("", "card_desc", wrap=True)
         texts.addWidget(self.now)
-        chips = hbox(None, (0, 2, 0, 0), 6)
-        for name in DIFFICULTIES:
-            chips.addWidget(pill(t(name)))
-        chips.addStretch(1)
-        texts.addLayout(chips)
         row.addLayout(texts, 1)
         # Paused (主页, a shop): 继续 here too, for a capsule the player hid.
         self.resume = Button("继续", "secondary", "play", "lg", on_click=self.toggle_pause)
@@ -403,19 +453,21 @@ class StoryPage(Page):
         self.features = [FeatureCard(icon, key, title, line) for icon, key, title, line, _steps in DOES]
         self.body.addWidget(_grid(self.features, 4))
 
-        self.body.addWidget(_section("要知道"))
-        self.body.addWidget(_grid([NoteCard(*note) for note in NOTES], 2))
+        # 要知道: four short chips, the sentence on hover.
+        chips = hbox(None, (4, 4, 4, 2), 22)
+        for icon_name, title, line in NOTES:
+            chip = Chip(icon_name, t(title))
+            chip.setToolTip(t(line))
+            chips.addWidget(chip)
+        chips.addStretch(1)
+        self.body.addLayout(chips)
 
-        self.body.addWidget(_section("小条"))
+        self.body.addWidget(_section("设定"))
         self.bar_card = BarCard()
-        self.body.addWidget(self.bar_card)
-
-        self.body.addWidget(_section("需要你时"))
-        self.stall_card = StallCard()
-        self.body.addWidget(self.stall_card)
-        self.sound_card = CallSoundCard()
         self.call_card = CallCardCard()
-        self.body.addWidget(_grid([self.sound_card, self.call_card], 2))
+        self.stall_card = StallCard()
+        self.sound_card = CallSoundCard()
+        self.body.addWidget(_grid([self.bar_card, self.call_card, self.stall_card, self.sound_card], 2))
         self.body.addStretch(1)
 
     def _starts(self):

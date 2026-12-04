@@ -3,8 +3,11 @@
 // Opens this Windows user's child session: a second, independent desktop with
 // its own mouse and keyboard, shown here in a window (1920x1080, scaled to
 // fit). The game and the tool run inside it, so they never touch the real
-// cursor. Minimising keeps it on the taskbar like any window (Leo, 2026-10-03);
-// the session and its display keep running (setup.ps1 sets RemoteDesktop_SuppressWhenMinimized). Closing
+// cursor. Minimising keeps it on the taskbar like any window (Leo, 2026-10-03),
+// or, with the tool's 设置「最小化到托盘」 on (tray-minimize.txt, player
+// 2026-12-04), only in the icon at the bottom right: one click opens it. The
+// window stays minimised either way, so the session and its display keep
+// running (setup.ps1 sets RemoteDesktop_SuppressWhenMinimized). Closing
 // the window ends the clone: it signs out, which closes the game and the tool
 // inside (Leo, 2026-10-03; BetterGI does the same). It asks 直接關掉 or
 // 搬回桌面, which then opens the game on the user's own desktop.
@@ -42,6 +45,21 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
+
+// Windows' taskbar buttons (shobjidl.h): 最小化到托盘 takes the window's
+// button off while it is minimised, without hiding the window.
+[ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ITaskbarList
+{
+    void HrInit();
+    void AddTab(IntPtr hwnd);
+    void DeleteTab(IntPtr hwnd);
+    void ActivateTab(IntPtr hwnd);
+    void SetActiveAlt(IntPtr hwnd);
+}
+
+[ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")]
+class TaskbarListClass { }
 
 [ComImport, Guid("302D8188-0052-4807-806A-362B628F9AC5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMsRdpExtendedSettings
@@ -211,6 +229,30 @@ static class Program
     // when the tool is in 简中: a 简中 player could not read the sign-in
     // errors (player 2026-12-03). Without the file, Windows' own language.
     static readonly string languagePath = Path.Combine(dataDir, "language.txt");
+
+    // 设置「最小化到托盘」, written by the tool (src/utils/tray_mode.py): there
+    // while it is on. Read every poll, so a change reaches an open window.
+    static readonly string trayPath = Path.Combine(dataDir, "tray-minimize.txt");
+    // The first time only, the icon says where the window went.
+    static readonly string trayTipPath = Path.Combine(dataDir, "tray-tip-shown.txt");
+    static ITaskbarList taskbar;
+
+    // false when Windows refused (the button then simply stays).
+    static bool TaskbarButton(IntPtr hwnd, bool show)
+    {
+        try
+        {
+            if (taskbar == null)
+            {
+                var list = (ITaskbarList)new TaskbarListClass();
+                list.HrInit();
+                taskbar = list;
+            }
+            if (show) taskbar.AddTab(hwnd); else taskbar.DeleteTab(hwnd);
+            return true;
+        }
+        catch (Exception ex) { Log("taskbar button failed: " + ex.Message); return false; }
+    }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern int LCMapStringEx(string locale, uint flags, string source, int sourceLength,
@@ -1209,6 +1251,7 @@ static class Program
         bool everConnected = false;
         bool launchPending = launchExe != null;
         DateTime connectedSince = DateTime.MaxValue;
+        bool sweepStarted = false;
         int failedReconnects = 0;
         int last = -1;
         DateTime lastAttempt = DateTime.Now;
@@ -1247,6 +1290,35 @@ static class Program
         };
 
         Action show = delegate { form.Show(); form.WindowState = FormWindowState.Normal; form.Activate(); };
+        // 最小化到托盘: no taskbar button while minimised with the setting on.
+        bool tabHidden = false;
+        Action followTray = delegate
+        {
+            if (form.WindowState == FormWindowState.Minimized && File.Exists(trayPath))
+            {
+                if (!TaskbarButton(form.Handle, false)) return;
+                if (!tabHidden)
+                {
+                    tabHidden = true;
+                    Log("window minimised to the tray");
+                    if (!File.Exists(trayTipPath))
+                    {
+                        try { File.WriteAllText(trayTipPath, "1"); } catch { }
+                        tray.ShowBalloonTip(5000, Title, Say("桌面分身縮到右下角了，分身會繼續跑。點一下這個圖示就能打開。"), ToolTipIcon.Info);
+                    }
+                }
+            }
+            else if (tabHidden)
+            {
+                tabHidden = false;
+                TaskbarButton(form.Handle, true);
+                Log("window back on the taskbar");
+            }
+        };
+        form.Resize += delegate
+        {
+            try { followTray(); } catch (Exception ex) { Log("tray failed: " + ex.Message); }
+        };
         var menu = new ContextMenuStrip();
         menu.Items.Add(Say("顯示"), null, delegate { show(); });
         menu.Items.Add(Say("重新連線"), null, delegate
@@ -1260,6 +1332,9 @@ static class Program
         menu.Items.Add(Say("結束分身（遊戲和工具一起關）"), null, delegate { form.Close(); });
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += delegate { show(); };
+        // One click opens it too (it may have no taskbar button, 最小化到托盘).
+        tray.MouseClick += (sender, e) => { if (e.Button == MouseButtons.Left) show(); };
+        tray.BalloonTipClicked += delegate { show(); };
 
         form.FormClosing += (sender, e) =>
         {
@@ -1308,6 +1383,9 @@ static class Program
                 // may ask again for the password in its own box. Elevated,
                 // that box has no owner (live 2026-11-13), so it is found by
                 // its class, process and session, and only if it is new.
+                // Again every poll: the setting may have changed, and Windows
+                // puts every button back when Explorer restarts.
+                followTray();
                 string boxText = CloseRdpDialogs(form.Handle, !everConnected && last == 2);
                 if (boxText != null) rdpBoxText = boxText;
                 int state = (int)ocx.Connected;  // 0 disconnected, 1 connected, 2 connecting
@@ -1339,8 +1417,21 @@ static class Program
                     if (connectedSince == DateTime.MaxValue)
                     {
                         connectedSince = DateTime.Now;
+                        sweepStarted = false;
+                    }
+                    // Windows can name the clone's session a moment after it
+                    // says connected (2K viewer.log 2026-12-04: 3 of 4 sign-ins
+                    // logged no child_session and no sweep), so look again on
+                    // each tick of the first minute instead of only once.
+                    if (!sweepStarted && (DateTime.Now - connectedSince).TotalSeconds < 60)
+                    {
                         uint sweepSession;
-                        if (WTSGetChildSessionId(out sweepSession)) StartStartupSweep(sweepSession);
+                        if (WTSGetChildSessionId(out sweepSession) && sweepSession != 0 && sweepSession != uint.MaxValue)
+                        {
+                            sweepStarted = true;
+                            Log("startup sweep: start, session " + sweepSession);
+                            StartStartupSweep(sweepSession);
+                        }
                     }
                     // Give the clone's desktop a few seconds after sign-in before starting the tool.
                     DateTime login = rdp.Sink.LoginTime;

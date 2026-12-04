@@ -2,7 +2,9 @@
 
 Leo's rule: the tool puts back what it switched, and never picks a group for
 the player.  跑图 switches groups only when the bottom four slots show none
-of 探查/吸收/召集/压制 (collector_skills._open_skill_menu); the group the
+of 探查/吸收/召集/压制 (collector_skills._open_skill_menu), or when one of them
+is clearly not in the group on screen (collector_skills._seek_in_other_groups,
+player 2026-12-04 「已经放在tab2了」); the group the
 player had before that first switch is put back while the skill bar is
 still on screen.  An unreadable start group is not guessed, and a stop
 presses nothing more: both only say so in the log.

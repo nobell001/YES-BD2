@@ -81,6 +81,53 @@ def use_ascii_paths() -> None:
         pass
 
 
+def _uses_pyside(module) -> bool:
+    """PySide6's question "does this module use PySide6?", answered from what
+    the module already holds instead of reading its .py file."""
+    import types
+
+    try:
+        values = list(vars(module).values())
+    except TypeError:
+        return False
+    for value in values:
+        if isinstance(value, types.ModuleType):
+            name = value.__name__
+        elif isinstance(value, type):
+            name = value.__dict__.get("__module__", "")
+        else:
+            name = type(value).__module__
+        if isinstance(name, str) and name.startswith(("PySide6", "shiboken6")):
+            return True
+    return False
+
+
+def quiet_pyside_source_scan() -> bool:
+    """打开工具时不让 PySide6 把每个模块的 .py 原始码整份读一遍（Leo 2026-12-04
+    「腳本啟動速度可以再優化嗎」）。
+
+    PySide6 6.9 装了一个 import 钩子：每 import 一个模块，就用
+    inspect.getsource() 把那个模块的 .py 整份读出来，只为了找有没有 "PySide6"
+    这个字（shibokensupport/feature.py 的 _mod_uses_pyside）。明明有 .pyc，打开
+    工具还是多读约 190 个 .py；2K 实测这一步平常 0.2–0.75 秒，更新后第一次开
+    每个 .py 还要被 Windows Defender 扫一次（约 1–1.5 秒）。
+
+    答案只用在 ``from __feature__ import snake_case`` 这类写法，工具和 ok、
+    qfluentwidgets 都没用，所以改成看模块里已经有的东西判断，不再读文件。
+    失败就什么都不改。
+    """
+    try:
+        import PySide6  # noqa: F401  (sets up shibokensupport)
+        import shibokensupport.feature as feature
+    except Exception:
+        return False
+    if getattr(feature._mod_uses_pyside, "_ok_bd2_quiet", False):
+        return True
+    _uses_pyside._ok_bd2_quiet = True
+    feature._mod_uses_pyside = _uses_pyside
+    return True
+
+
 STARTUP_ERROR_LOG = "startup-error.log"
 
 
@@ -151,6 +198,7 @@ if __name__ == "__main__":
     _opening = True
     try:
         use_ascii_paths()
+        quiet_pyside_source_scan()
 
         # 以管理员身份启动：Windows 确认一次，取代 ok-script 的「需要管理员权限」
         # 对话框（Leo, 2026-10-03）。桌面分身里不问。

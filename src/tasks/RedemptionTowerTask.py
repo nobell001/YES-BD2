@@ -361,7 +361,7 @@ class RedemptionTowerTask(CartridgeFieldTask):
             return self._claim_fail("打开游戏卡珍藏集")
         if (forced or not self._enter_cartridge()) and not self._enter_by_row():
             return self._claim_fail("进入恶魔城")
-        self.clear_field_followers()  # 没有派遣记录就等跟随角色靠过来
+        self.clear_field_followers()  # 快速看一眼 F 键「!」，看到才领（不再等派遣）
         self._keys_refused = False
         if forced or not self._reach_marker():
             if self._keys_refused:

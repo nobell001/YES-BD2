@@ -337,6 +337,75 @@ class StoryHideTest(unittest.TestCase):
         self.assertTrue(watch.bar.isVisible())
 
 
+class GachaCapsuleTest(unittest.TestCase):
+    """无限抽抽乐's capsule (Leo 2026-12-04): only 「抽取中」 and, when it got
+    what the player asked for, 「抽取完成」; its own eye and page switch."""
+
+    def setUp(self):
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.instance() or QApplication([])
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patch = mock.patch.object(game_status_bar, "SETTINGS_FILE", Path(folder.name) / "bar.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @staticmethod
+    def _task(got_it=False):
+        return SimpleNamespace(
+            name="无限抽抽乐", start_time=1000.0, enabled=True, paused=False,
+            status_bar_always=True, status_bar_plain=True, status_bar_key=game_status_bar.GACHA_KEY,
+            status_bar_linger=1800.0, info={"状态": "无限抽抽乐：第 3 次结果 SSR 1 张"},
+            status_bar_step=lambda: "抽取中", status_bar_end=lambda: "抽取完成" if got_it else None,
+        )
+
+    def _statuses(self, task, now=1060.0):
+        """The bar during the run, then just after it ended."""
+        watch = game_status.Watch(None)
+        watch._timer.stop()
+        with mock.patch.object(game_status.run_report, "active", return_value=None), \
+                mock.patch.object(game_status.data, "busy", return_value=True), \
+                mock.patch.object(game_status.data, "current_task", return_value=task):
+            running = watch._status(now)
+        with mock.patch.object(game_status.run_report, "active", return_value=None), \
+                mock.patch.object(game_status.data, "busy", return_value=False), \
+                mock.patch.object(game_status.data, "current_task", return_value=None):
+            ended = watch._status(now + 1)
+            later = watch._status(now + 600)
+        return running, ended, later
+
+    def test_running_says_only_drawing(self):
+        running, _ended, _later = self._statuses(self._task())
+        self.assertTrue(running.compact)
+        self.assertEqual("抽取中", running.detail)
+
+    def test_done_only_when_it_got_what_was_asked(self):
+        _running, ended, later = self._statuses(self._task(got_it=True))
+        self.assertEqual("抽取完成", ended.detail)
+        self.assertEqual("抽取完成", later.detail)  # stays until the player moves on
+        _running, ended, _later = self._statuses(self._task(got_it=False))
+        self.assertIsNone(ended)  # stopped for the limit / stuck: no 「完成」
+
+    def test_its_eye_hides_only_its_own_capsule(self):
+        self.assertTrue(game_status_bar.shown(game_status_bar.GACHA_KEY))
+        game_status_bar.set_shown(game_status_bar.GACHA_KEY, False)
+        self.assertFalse(game_status_bar.shown(game_status_bar.GACHA_KEY))
+        self.assertTrue(game_status_bar.story_shown())  # 推剧情's stays
+
+    def test_the_real_task_words(self):
+        from src.tasks import InfiniteGachaTask as task_file
+
+        task = object.__new__(task_file.InfiniteGachaTask)
+        task.got_it = False
+        self.assertEqual("抽取中", task.status_bar_step())
+        self.assertIsNone(task.status_bar_end())
+        task.got_it = True
+        self.assertEqual("抽取完成", task.status_bar_end())
+        self.assertEqual(game_status_bar.GACHA_KEY, task.status_bar_key)
+        self.assertTrue(task.status_bar_always and task.status_bar_plain)
+
+
 class LooksThroughBarTest(unittest.TestCase):
     """「游戏被遮住」 and the takeover check never stop at the bar."""
 

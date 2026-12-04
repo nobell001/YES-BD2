@@ -2105,44 +2105,77 @@ class PVPTaskHelperTest(unittest.TestCase):
         self.assertEqual(3, len(ocr_calls))
         self.assertEqual([0.5, 0.5], sleeps)
 
-    def test_clear_pvp_hub_notice_dismisses_field_followers(self):
-        # The old check searched a box written in 1080p numbers as if they
-        # were 1440p ones, so it never saw the F button "!"; this test only
-        # mirrored that box and could not catch it (fixed 2026-10-03).
-        from src.utils.field_followers import reset_dismissed, today_record
+    def test_clear_pvp_hub_notice_no_longer_waits_for_followers(self):
+        # Leo 2026-12-04 「現在鏡中之戰已經不用等小精靈了」: since the 12-03
+        # game update 派遣 comes from 每日结算, so the hub entry has no 5 s
+        # stand and no blind F + 1 s any more, only the quick look of
+        # clear_followers_in_way (it still sends a crowd that is there away).
+        task = object.__new__(PVPTask)
+        calls = []
+        task.clear_followers_in_way = lambda: calls.append("quick look") or False
+        task.dismiss_field_followers = lambda **kwargs: self.fail(f"old 5 s stand {kwargs}")
+        task.sleep = lambda seconds: self.fail(f"waited {seconds} s")
+        task.tap_key = lambda *_a, **_k: self.fail("blind F pressed")
 
-        look = {"appear_seconds": 5.0, "even_if_done_today": True}
-        for outcome, after in (
-            # Leo 2026-10-20: cleared → wait 1.5 s; not cleared (or never
-            # seen) → F once, then 1 s, before the walk to the stage.
-            ("dismissed", [("sleep", 1.5)]),
-            ("absent", [("key", "F", 1.0)]),
-            ("still_visible", [("key", "F", 1.0)]),
-            ("done_today", [("key", "F", 1.0)]),
-        ):
-            with self.subTest(outcome=outcome):
-                task = object.__new__(PVPTask)
-                calls = []
-                task.dismiss_field_followers = (
-                    lambda _o=outcome, **kwargs: calls.append(kwargs) or _o
-                )
-                task.sleep = lambda seconds: calls.append(("sleep", seconds))
-                task.tap_key = lambda key, after_sleep=0.0: calls.append(("key", key, after_sleep))
-                task.log_info = lambda *_a, **_k: None
-                task.name = "自动PVP"
-                info = {}
-                task.info_set = lambda key, value: info.__setitem__(key, value)
-                reset_dismissed()
-                self.addCleanup(reset_dismissed)
+        PVPTask._clear_pvp_hub_notice_if_present(task)
 
-                PVPTask._clear_pvp_hub_notice_if_present(task)
+        self.assertEqual(["quick look"], calls)
 
-                self.assertEqual([look, *after], calls)
-                if outcome != "dismissed":
-                    # The blind F press goes into today's 派遣 record
-                    # (Leo 2026-11-09 「當天有沒有派遣 要記錄下來」).
-                    self.assertEqual("key_pressed_blind", today_record()["state"])
-                    self.assertIn("照样按了一次 F", info["派遣"])
+    def _hub_entry_task(self, frames, clicks, keys, waits):
+        task = object.__new__(PVPTask)
+        task.name = "自动PVP"
+        task.config = {}
+        task.info_set = lambda *_args, **_kwargs: None
+        task.log_info = lambda *_args, **_kwargs: None
+        task.sleep = lambda seconds=0.0, *_a, **_k: waits.append(seconds)
+        task.capture_frame = lambda: next(frames)
+        task.operate_click = lambda x, y, **kwargs: clicks.append((x, y))
+        task.tap_key = lambda key, after_sleep=0.0: keys.append(key) or waits.append(after_sleep)
+        return task
+
+    def test_hub_entry_without_followers_is_quick_on_real_frame(self):
+        # The real path on a hub frame with an empty F slot: no press, no key,
+        # and nowhere near the old 5 s + 1 s.
+        from src.utils.field_followers import reset_dismissed
+        from tests.test_field_followers import _frame
+
+        reset_dismissed()
+        self.addCleanup(reset_dismissed)
+        without_icon = _frame("slot2_button_4k.png", (2560, 1440))
+        clicks, keys, waits = [], [], []
+        task = self._hub_entry_task(itertools.repeat(without_icon), clicks, keys, waits)
+        looks = []
+        task.dismiss_field_followers = lambda **kwargs: (
+            looks.append(kwargs) or PVPTask.dismiss_field_followers(task, **kwargs)
+        )
+
+        PVPTask._clear_pvp_hub_notice_if_present(task)
+
+        self.assertEqual([], clicks)
+        self.assertEqual([], keys)
+        self.assertEqual(1, len(looks))
+        self.assertLessEqual(looks[0]["appear_seconds"], 0.5)
+        self.assertEqual(0.0, looks[0].get("gather_seconds", 0.0))
+        self.assertNotIn(1.0, waits)  # the old blind F settle
+
+    def test_hub_entry_still_sends_a_seen_crowd_away_on_real_frame(self):
+        # Kept safe: an old 派遣 crowd whose "!" is in the F slot is still
+        # pressed once, so it cannot stand on the stage.
+        from src.utils.field_followers import reset_dismissed
+        from tests.test_field_followers import _frame
+
+        reset_dismissed()
+        self.addCleanup(reset_dismissed)
+        with_icon = _frame("f_slot_followers_4k.png", (2560, 1440))
+        without_icon = _frame("slot2_button_4k.png", (2560, 1440))
+        frames = itertools.chain([with_icon, with_icon], itertools.repeat(without_icon))
+        clicks, keys, waits = [], [], []
+        task = self._hub_entry_task(frames, clicks, keys, waits)
+
+        PVPTask._clear_pvp_hub_notice_if_present(task)
+
+        self.assertEqual(1, len(clicks))
+        self.assertAlmostEqual(1411 / 1920, clicks[0][0], delta=0.006)
 
     def test_dismiss_field_followers_with_no_crowd_on_real_frame(self):
         # PR #526 live 4K 2026-11-09: no "!" in the F slot crashed every field
@@ -2166,7 +2199,7 @@ class PVPTaskHelperTest(unittest.TestCase):
         self.assertEqual("absent", PVPTask.dismiss_field_followers(task, appear_seconds=0.3))
         self.assertFalse(dismissed_today())
         self.assertEqual("absent", today_record()["state"])
-        self.assertIn("没看到「!」", info["派遣"])
+        self.assertNotIn("派遣", info)  # no status row since 12-04
 
     def test_dismiss_field_followers_presses_f_icon_once_on_real_frame(self):
         from src.utils.field_followers import dismissed_today, reset_dismissed

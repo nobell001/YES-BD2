@@ -333,7 +333,10 @@ class AffinityTalkTask(_ClaimTaskBase):
             return False
         # The detail page keeps the 亲密度 title: the grid is told by its cards.
         boxes = self._reference_boxes(frame, screen.LIST_GRID_ROI, "亲密度列表")
-        return bool(screen.parse_cards(boxes))
+        cards = screen.parse_cards(boxes)
+        # Where each card is on the list just seen: the next press uses them.
+        self._seen_cards = cards
+        return bool(cards)
 
     def _open_list(self) -> bool:
         if ENTRY_KEY and self._wait_for_home_confirmation(f"{LABEL}入口前主页确认", timeout=3.0):
@@ -377,7 +380,9 @@ class AffinityTalkTask(_ClaimTaskBase):
             timeout=4.0,
             reference=True,
         )
-        return screen.parse_cards(boxes)
+        cards = screen.parse_cards(boxes)
+        self._seen_cards = cards
+        return cards
 
     def _read_list(self) -> tuple[list, int | None]:
         """Every card (scrolling while new ones show) and the talks left today."""
@@ -453,7 +458,15 @@ class AffinityTalkTask(_ClaimTaskBase):
         """Press a card on the list (found again by name: the list may have
         moved) and read its detail panel; NO_PANEL when none shows and the
         list is back (a costume not owned, YES-BD2 #58)."""
-        target = next((c for c in self._grid_cards() if c.key == card.key), None)
+        # The list was just read (back on it, or the first read): its card
+        # positions are used at once.  Reading the whole grid again before
+        # each costume cost ~2-3.5 s (Leo's 2K run 2026-12-04, 5 costumes).
+        seen = getattr(self, "_seen_cards", None) or []
+        self._seen_cards = None
+        target = next((c for c in seen if c.key == card.key), None)
+        from_seen = target is not None
+        if target is None:
+            target = next((c for c in self._grid_cards() if c.key == card.key), None)
         if target is None and self._scrolled:
             self.scroll_client(GRID_SCROLL_POINT, 1, count=5 * self._scrolled, interval=0.05)
             self._scrolled = 0
@@ -477,7 +490,23 @@ class AffinityTalkTask(_ClaimTaskBase):
                 self.log_info(f"{LABEL}：游戏提示还没拥有「{card.costume}」，跳过。")
                 return NO_PANEL
             detail = self._settled_detail(card.key, f"{card.costume}详情")
-            if detail or not self._list_visible(self.capture_frame()):
+            if detail:
+                break
+            on_list = self._list_visible(self.capture_frame())
+            if from_seen and attempt == 0:
+                # The position came from the list read before: find the card
+                # again on a full read (back on the list first if another
+                # costume opened) and press that.
+                from_seen = False
+                if not on_list and not self._back_to_list():
+                    return None
+                again = next((c for c in self._grid_cards() if c.key == card.key), None)
+                if again is None:
+                    break
+                self.log_info(f"{LABEL}：「{card.costume}」没打开，重新读列表再点一次。")
+                target = again
+                continue
+            if not on_list:
                 break
             # Still on the list: the press was lost; once more.
             self.log_info(f"{LABEL}：点了「{card.costume}」还在列表，再点一次。")

@@ -22,7 +22,9 @@ on, each look at the screen is answered with one press:
   marked 遊戲中 → back in the field, quest 「開始超困難難度」 (Leo 「讓程式推完
   同卡帶的三個難度」; live 4K 2026-11-07).  The book with all three 完成 ends it;
 - 「黑底旁白 這不一定 有時候也會有動畫…總之就是按enter」: anything else
-  → Enter now and then.
+  → Enter now and then.  Black narration without the F1/F2/F3 row is a line
+  of story (its ◇ or its lines in the middle): Enter line after line (player
+  2026-12-04 「黑色背景纯文字的画面的时候，会卡住不动」).
 
 Each screen is told by any one of its cues (Leo 2026-11-06 「這點很重要」:
 an extra cue only ever helps).  Cues come from Leo's 4K recording
@@ -47,6 +49,7 @@ import numpy as np
 from src.utils import field_battle, image_io
 from src.utils.image_utils import template_match_response
 from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.wait_limits import LOADING_DARK_P95
 
 REF_W, REF_H = 1920, 1080
 
@@ -177,6 +180,28 @@ DIALOG_BAND = (990, 1080)
 DIALOG_BAND_DARK = 15
 DIALOG_NAME_MAX = 8
 DIALOG_POINT = (960, 950)
+# Black narration with no F1/F2/F3 row (player 2026-12-04 「剧情刚好在黑色背景纯文字的
+# 画面的时候，会卡住不动」, Leo's frame 5-story-black-text.png): white lines in the
+# middle of a black screen.  Its ◇ is the picture cue (DIALOG_WHITE_MIN); the
+# lines are the other one, any one is enough.  Every line's centre sits near
+# the middle: a dark dialog's buttons (重新挑戰: 取消 / 從上一回合開始 / 從最初開始)
+# stand apart, and their words are left out too.
+NARRATION_BOX = (240, 200, 1680, 900)
+NARRATION_CENTRE_GAP = 220
+NARRATION_MAX_LINES = 8
+NARRATION_NOT_WORDS = (
+    "确认", "確認", "确定", "確定", "取消", "购买", "購買", "消耗", "钻石", "鑽石", "重新挑战", "重新挑戰",
+)
+# Narration is written in words (繁中 or 简中); the BROWN DUST II logo on black,
+# read 「BROWNDUSII」 (2K cartridge loading), is not.
+NARRATION_WORD = re.compile(r"[\u4e00-\u9fff]")
+NARRATION_POINT = (960, 540)
+NARRATION_WHY = "黑底旁白"
+NARRATION_LINES = (250, 900, 300, 1620)  # y1, y2, x1, x2: where its lines change
+# A short new line (「拿下勝利。」) moves the small copy 0.37, under the 1.0 a line
+# needs elsewhere; on black every changed letter pixel counts instead.
+NARRATION_PIXEL_DIFF = 80
+NARRATION_NEW_PIXELS = 300
 
 # The chapter's step list (quick mode): 「前往當前任務」 bottom left,
 # 「可獲得的獎勵」 right; the bottom-right pill says 自動進行 or 戰鬥.
@@ -241,7 +266,8 @@ HOME_GROUPS = (("我的小屋",), ("格鲁talk", "格魯talk"), ("街机游戏",
 HOME_GROUPS_LEAST = 2
 
 # Loading: NOW LOADING bottom right, the BROWN DUST II logo on black.
-LOADING_WORDS = ("nowloading", "browndust")
+# The logo is also read 「BROWNDUSII」 (2K cartridge loading picture).
+LOADING_WORDS = ("nowloading", "browndust", "browndus")
 
 # The field itself (any one): the skill bar's SPACE / TAB caps, the money row.
 FIELD_WORDS = ("space", "spage", "tab")
@@ -286,9 +312,14 @@ def to_1080(frame: np.ndarray) -> np.ndarray:
     return cv2.resize(frame, (REF_W, REF_H), interpolation=cv2.INTER_AREA)
 
 
-def _white(part: np.ndarray) -> np.ndarray:
+def _white(part: np.ndarray, least: int = WHITE_MIN) -> np.ndarray:
     gray = part if part.ndim == 2 else cv2.cvtColor(part, cv2.COLOR_BGR2GRAY)
-    return ((gray > WHITE_MIN).astype(np.uint8)) * 255
+    return ((gray > least).astype(np.uint8)) * 255
+
+
+def _white_least(white) -> int:
+    """A picture's white cut: True is WHITE_MIN, a number is its own."""
+    return WHITE_MIN if white is True else int(white)
 
 
 @lru_cache(maxsize=1)
@@ -358,18 +389,24 @@ def skip_row(frame_1080: np.ndarray) -> tuple[bool, tuple[int, int], str]:
 #   no cap at most 0.48 (167 recording frames);
 # - the ◇ under a line of story without the F1/F2/F3 row, or on black narration
 #   (Leo 2026-11-07 「這就是我說的按enter的時候」): on it 0.73-0.97, others at most
-#   0.58 (896 frames);
+#   0.58 (896 frames).  The ◇ is grey, not white: 203 at its brightest in Leo's
+#   4K frame, so over 200 only 7% of it was left, and 2% darker (1080p, 720p,
+#   another screen) read 0.00 (player 2026-12-04, black narration stuck).  Cut at
+#   DIALOG_WHITE_MIN it keeps 0.73-1.00 down to 80% bright at 1080p and 720p; on
+#   the 2294 live frames of 2026-11-07 the only ones over 0.6 without a story
+#   label show a ◇ too (a letter, a still picture, black narration: all Enter);
 # - the same chevron dark on a cream bubble, anywhere in the scene;
 # - the F prompt: see PROMPT_PICTURE_MIN.
 # - the 「TURN.1」 half of the battle pill: TURN 1 0.98+, TURN 2 and later 0.80,
 #   others at most 0.45 (480 live frames).
 DATA = Path(__file__).resolve().parent / "data"
+DIALOG_WHITE_MIN = 140
 PICTURES = {
     Kind.SKIP_DIALOG: ("skip_dialog_keys.png", (700, 560, 1220, 980), True, 0.6),
     Kind.QUICK: ("quick_pill.png", (1500, 150, 1920, 280), False, 0.75),
     Kind.BATTLE: ("auto_battle_pill.png", (1550, 930, 1920, 1060), False, 0.9),
     Kind.GUIDE: ("quest_e.png", (1530, 120, 1620, 230), False, 0.62),
-    Kind.DIALOG: ("dialog_next.png", (880, 950, 1040, 1060), True, 0.65),
+    Kind.DIALOG: ("dialog_next.png", (880, 950, 1040, 1060), DIALOG_WHITE_MIN, 0.65),
     Kind.BOOK: ("book_go_pill.png", BOOK_GO_BOX, False, 0.8),
     Kind.SHELF: ("collection_title.png", SHELF_TITLE_BOX, False, 0.8),
 }
@@ -389,11 +426,11 @@ CARTRIDGE_FROM_BAR = (-2, -74)
 
 
 @lru_cache(maxsize=None)
-def _picture(name: str, white: bool) -> np.ndarray | None:
+def _picture(name: str, white) -> np.ndarray | None:
     image = image_io.read(DATA / name, cv2.IMREAD_GRAYSCALE)
     if image is None:
         return None
-    return _white(image) if white else image
+    return _white(image, _white_least(white)) if white else image
 
 
 def picture_score(frame_1080: np.ndarray, kind: Kind) -> tuple[float, tuple[int, int] | None]:
@@ -409,7 +446,7 @@ def _score(frame_1080: np.ndarray, picture: tuple) -> tuple[float, tuple[int, in
     if template is None:
         return 0.0, None
     part = frame_1080[y1:y2, x1:x2]
-    part = _white(part) if white else cv2.cvtColor(part, cv2.COLOR_BGR2GRAY)
+    part = _white(part, _white_least(white)) if white else cv2.cvtColor(part, cv2.COLOR_BGR2GRAY)
     if part.std() == 0 or part.shape[0] < template.shape[0] or part.shape[1] < template.shape[1]:
         return 0.0, None
     result = template_match_response(part, template)
@@ -553,12 +590,66 @@ def _read_dialog(frame_1080: np.ndarray, boxes) -> Reading | None:
     return None
 
 
+def dark(frame: np.ndarray) -> bool:
+    """A black screen (loading, or narration on black)."""
+    return frame is not None and frame.size > 0 and float(np.percentile(frame[..., :3], 95)) < LOADING_DARK_P95
+
+
+def _narration_lines(boxes) -> list:
+    """The lines read on a black narration screen, [] when it is not one."""
+    lines = [box for box in boxes if len(_name(box)) >= 2]
+    if not 1 <= len(lines) <= NARRATION_MAX_LINES or not any(NARRATION_WORD.search(_name(line)) for line in lines):
+        return []
+    for line in lines:
+        x, _y = _centre(line)
+        if not _inside(line, NARRATION_BOX) or abs(x - REF_W // 2) > NARRATION_CENTRE_GAP:
+            return []
+        if any(normalize_ocr_text(word) in _name(line) for word in NARRATION_NOT_WORDS):
+            return []
+    return lines
+
+
+def read_narration(frame_1080: np.ndarray, boxes) -> Reading | None:
+    """Black narration by its lines (the ◇ is in ``read_pictures``)."""
+    if not dark(frame_1080):
+        return None
+    lines = _narration_lines(list(boxes or ()))
+    if not lines:
+        return None
+    return Reading(Kind.DIALOG, NARRATION_POINT, f"{NARRATION_WHY}「{_name(lines[0])[:8]}」")
+
+
+def has_words(boxes) -> bool:
+    """Chinese words read: a black screen with them is no loading screen (its
+    own words, NOW LOADING and the logo, are Latin)."""
+    return any(NARRATION_WORD.search(_name(box)) for box in boxes or ())
+
+
 def dialog_line(frame_1080: np.ndarray, point) -> np.ndarray:
-    """Where this line of story is written: the bottom rows, or a bubble."""
+    """Where this line of story is written: the bottom rows, a bubble, or the
+    middle of a black screen (narration: a new line there is hardly a change
+    of the whole picture)."""
+    bottom = frame_1080[850:1010, 300:1620]
+    if point == NARRATION_POINT or dark(frame_1080):
+        # The middle and the bottom rows both: a dark scene's black band too.
+        y1, y2, x1, x2 = NARRATION_LINES
+        return np.vstack((frame_1080[y1:y2, x1:x2], bottom))
     if point is None or point[1] >= DIALOG_POINT[1] - 50:
-        return frame_1080[850:1010, 300:1620]
+        return bottom
     x, y = point
     return frame_1080[max(0, y - 130) : y + 40, max(0, x - 720) : x + 40]
+
+
+def new_line(before: np.ndarray | None, after: np.ndarray) -> bool:
+    """Whether ``dialog_line`` shows another line than ``before``."""
+    if before is None or before.shape != after.shape:
+        return True
+    if moved(before, after, 1.0):
+        return True
+    if not dark(after):
+        return False
+    grey = [cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) for image in (before, after)]
+    return int((cv2.absdiff(grey[0], grey[1]) > NARRATION_PIXEL_DIFF).sum()) >= NARRATION_NEW_PIXELS
 
 
 def turn_one(frame_1080: np.ndarray, boxes) -> bool:
@@ -797,6 +888,10 @@ def read(frame_1080: np.ndarray, boxes) -> Reading:
 
     if any(word in text for word in FIELD_WORDS):
         return Reading(Kind.FIELD, None, "SPACE/TAB")
+
+    narration = read_narration(frame_1080, boxes)
+    if narration is not None:
+        return narration
 
     return Reading(Kind.OTHER, None, "")
 

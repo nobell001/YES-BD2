@@ -223,6 +223,82 @@ class BuildWorkflowTest(unittest.TestCase):
         self.assertIn("if git::reachable_git_url(&git_url).await.is_some() {", script)
         self.assertIn("    let url = reachable_git_url(&profile.git_url)`n", script)
 
+    def test_launcher_git_download_times_out_on_windows(self):
+        # Player report 12-04: the install sat at 「Fetching objects: 33.7%
+        # (1707 / 5070)」 twice, right before the 18 MB OCR model. libgit2 1.9
+        # uses WinHTTP on Windows with an infinite receive timeout and ignores
+        # set_server_timeout, so a stalled download never ended.
+        script = (ROOT / "scripts" / "prepare_pyappify_launcher.ps1").read_text(
+            encoding="utf-8-sig"
+        )
+        self.assertIn("function Use-PatchedLibgit2 {", script)
+        self.assertIn(
+            "int default_timeout = git_socket_stream__timeout > 0 ? "
+            "git_socket_stream__timeout : TIMEOUT_INFINITE;",
+            script,
+        )
+        self.assertIn("extern int git_socket_stream__timeout;", script)
+        self.assertIn('libgit2-sys = { path = `"../patched-crates/libgit2-sys`" }', script)
+        self.assertIn("set_server_timeout_in_milliseconds(60_000)", script)
+        # The copy is patched before the launcher is built.
+        call = script.index("\nUse-PatchedLibgit2 -BuildDirPath $buildPath\n")
+        self.assertLess(call, script.index("pnpm --dir $buildPath tauri build"))
+
+    def test_launcher_install_tries_the_relay_after_a_github_download_fails(self):
+        # Player report 12-04: GitHub answered the quick check, so the relay
+        # was never tried although the download itself stalled.
+        script = (ROOT / "scripts" / "prepare_pyappify_launcher.ps1").read_text(
+            encoding="utf-8-sig"
+        )
+        self.assertIn("git::ensure_repository_with(app, true).await", script)
+        self.assertIn("match git::switch_to_relay(&git_url).await {", script)
+        self.assertIn("git::ensure_repository_with(app, false).await", script)
+        self.assertIn("pub async fn switch_to_relay(git_url: &str) -> Option<String> {", script)
+        # A crawling GitHub download stops only when the relay answers.
+        self.assertIn(
+            "Some(relay) => relay != url && update_server_reachable(&relay).await,", script
+        )
+        self.assertIn("if give_up_when_slow && !all_received && meter.too_slow() {", script)
+        # Both Chinese scripts for the player.
+        self.assertIn("GitHub 下载中断，改用备用线路重新下载。", script)
+        self.assertIn("GitHub 下載中斷，改用備用線路重新下載。", script)
+        self.assertIn("下载失败（GitHub 和备用线路都试过了）", script)
+        self.assertIn("下載失敗（GitHub 和備用線路都試過了）", script)
+
+    def test_launcher_download_line_shows_mb_and_speed(self):
+        # Player report 12-04: the fetch line counted objects only, so a
+        # download still crawling through one big file looked frozen.
+        script = (ROOT / "scripts" / "prepare_pyappify_launcher.ps1").read_text(
+            encoding="utf-8-sig"
+        )
+        self.assertIn('"\\r{}: {:.1}% ({} / {}), {}, {} ",', script)
+        self.assertIn("meter.speed_text()", script)
+        for prefix in ("Receiving objects", "Fetching objects"):
+            with self.subTest(prefix=prefix):
+                self.assertRegex(
+                    script,
+                    r"create_download_progress_callback\(\n\s+\w+(\.clone\(\))?,\n\s+\""
+                    + prefix
+                    + r'"\.to_string\(\),\n\s+give_up_when_slow,',
+                )
+        # 100% shows after 99.9 (a `>= 0.1` float step never did).
+        self.assertIn("if due || percent != self.last_percent {", script)
+
+    def test_launcher_setup_restarts_a_cut_off_download_first(self):
+        # Player report 12-04: 「Repository already exists」 after a stuck
+        # install was closed; the empty copy was fetched in full and then
+        # deleted and downloaded a second time.
+        script = (ROOT / "scripts" / "prepare_pyappify_launcher.ps1").read_text(
+            encoding="utf-8-sig"
+        )
+        clear = script.index(
+            "    if repo_path.exists() && !repo_checkout_complete(&repo_path) {\n"
+            "        warn!(\n"
+            "            \"Repository for '{}' at {} has nothing checked out"
+        )
+        self.assertLess(clear, script.index("    ensure_repository_for_setup(&app).await?;\n"))
+        self.assertIn("上次下载没完成，重新下载。上次下載沒完成，重新下載。", script)
+
     def test_launcher_log_ends_in_txt(self):
         # GitHub refused the extensionless app.2026-10-10 as an attachment.
         script = (ROOT / "scripts" / "prepare_pyappify_launcher.ps1").read_text(
