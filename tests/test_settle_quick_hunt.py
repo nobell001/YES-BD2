@@ -451,7 +451,7 @@ class WindowFlow(sqh.SettleQuickHuntMixin):
     def capture_frame(self):
         return self._window if self.open else self._page
 
-    def _reference_boxes(self, _frame, roi, _name):
+    def _reference_boxes(self, frame, roi, name):  # same names as ClaimPageMixin (test_claim_page)
         return inside(self._window_boxes if self.open else read(PAGE_ONLY_CN), roi)
 
     def _click_reference(self, x, y, after_sleep=0.0):
