@@ -62,9 +62,11 @@ def _center(box) -> tuple[float, float]:
     )
 
 
-def owned_rates(boxes) -> list[tuple[str, bool]]:
+def owned_rates(boxes) -> list[tuple[str, bool | None]]:
     """(item name, at 120% today) for each 当前 row, top to bottom.
 
+    The second value is None when the row's ↑% badge went unread: that row
+    is neither proof of 120% nor of a lower rate.
     ``boxes`` are OCR boxes in 1080-reference coordinates.
     """
 
@@ -89,12 +91,27 @@ def owned_rates(boxes) -> list[tuple[str, bool]]:
         if not names:
             continue
         name = min(names, key=lambda box: abs(_center(box)[1] - y)).name
-        at_max = any(MAX_RATE_TEXT in re.sub(r"\D", "", text) for text in rate)
+        # The price sits in this column too and is often one box with the
+        # badge (「192 120%」, 「30120%」 on Leo's 简中 2K list): only a number
+        # read with its % sign is the badge.
+        percents = [
+            value.replace(",", "") for text in rate for value in re.findall(r"[\d,]+(?=\s*%)", text)
+        ]
+        if any(value.endswith(MAX_RATE_TEXT) for value in percents) or any(
+            MAX_RATE_TEXT in re.sub(r"\D", "", text) for text in rate
+        ):
+            at_max: bool | None = True
+        elif percents:
+            at_max = False
+        else:
+            # No ↑% read on this row (only the price, or nothing): not proof
+            # it is below 120%.
+            at_max = None
         rows.append((str(name), at_max))
     return rows
 
 
-def _shares_row(rows: list[tuple[str, bool]], seen: list[str]) -> bool:
+def _shares_row(rows: list[tuple[str, bool | None]], seen: list[str]) -> bool:
     known = {normalize_text(name) for name in seen}
     return any(normalize_text(name) in known for name, _max in rows)
 
@@ -258,12 +275,12 @@ class PriceListMixin:
                 return False
             self.task.sleep(0.3)
 
-    def _settled_rows(self) -> list[tuple[str, bool]]:
+    def _settled_rows(self) -> list[tuple[str, bool | None]]:
         """Rows once two reads agree: the list re-filters after the tick and
         moves after a drag, and one early read decided the whole sale."""
 
         previous = None
-        rows: list[tuple[str, bool]] = []
+        rows: list[tuple[str, bool | None]] = []
         end_at = monotonic() + PRICE_LIST_READ_SECONDS
         while True:
             rows = owned_rates(
@@ -275,9 +292,15 @@ class PriceListMixin:
             self.task.sleep(0.4)
 
     def owned_items_at_max_rate(self) -> set[str] | None:
-        """Names of bag items at ↑120% today, or None when the list is unreadable."""
+        """Names of bag items at ↑120% today, or None when the list is unreadable.
+
+        A row whose ↑% went unread is returned too: its shop still checks the
+        card's ↑120% mark, while dropping it here left a 120% item unsold with
+        nothing on the report.  ``_price_list_rates`` keeps what each row read.
+        """
 
         self._price_list_left_open = False
+        self._price_list_rates = {}
         if not self._open_price_list():
             self.task.log_warning("卖：价目表没有打开，改为逐个商店查找。")
             return None
@@ -311,11 +334,20 @@ class PriceListMixin:
                         return None
                 new_rows = [row for row in rows if row[0] not in seen]
                 seen.extend(name for name, _max in new_rows)
-                found.update(name for name, at_max in rows if at_max)
-                listed = "、".join(f"{n}{'↑120' if m else ''}" for n, m in rows)
+                found.update(name for name, at_max in rows if at_max is not False)
+                for name, at_max in rows:
+                    self._price_list_rates[name] = at_max
+                unread = [name for name, at_max in rows if at_max is None]
+                if unread:
+                    self.task.log_info(
+                        f"卖：价目表没读到{'、'.join(unread)}今天的涨幅，仍去商店看它是不是↑120%。"
+                    )
+                listed = "、".join(
+                    f"{n}{'↑120' if m else ('↑?' if m is None else '')}" for n, m in rows
+                )
                 self._status("价目表已拥有", listed)
-                # Sorted by today's rate: a row below 120% ends the search.
-                if not rows or not all(at_max for _name, at_max in rows) or not new_rows:
+                # Sorted by today's rate: a row read below 120% ends the search.
+                if not rows or any(at_max is False for _name, at_max in rows) or not new_rows:
                     break
                 if page + 1 >= PRICE_LIST_MAX_PAGES:
                     # Still all at 120% on the last page: rows below unread.

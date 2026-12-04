@@ -590,7 +590,11 @@ class GameSizeCard(Card):
         self.combo = ComboBox(self)
         for size in self._sizes:
             self.combo.addItem(f"{GAME_SIZES[size]} · {format_resolution(size)}", userData=size)
-        self.combo.setCurrentIndex(self._sizes.index(DEFAULT_MANUAL_RESOLUTION))
+        from src.utils import game_size
+
+        self._saved = game_size.saved_size()
+        start = self._saved if self._saved in self._sizes else DEFAULT_MANUAL_RESOLUTION
+        self.combo.setCurrentIndex(self._sizes.index(start))
         self.combo.setMinimumWidth(150)
         row.addWidget(self.combo)
         self.apply_button = Button("调整", "secondary", size="sm")
@@ -600,8 +604,19 @@ class GameSizeCard(Card):
         self.combo.currentIndexChanged.connect(self._picked)
         self._message = ""
         self._message_at = 0.0
-        # Until someone picks a size, the list follows the game window.
-        self._user_picked = False
+        # Until someone picks a size, the list follows the game window; a
+        # saved size is the player's pick (2026-12-04 「自选分辨率…记忆」).
+        self._user_picked = self._saved is not None
+        # Each newly opened game window is set to the saved size once.  Its
+        # own timer: the 首页 only refreshes while it is shown and idle.
+        self._watch = game_size.SavedSizeWatch()
+        self._watch_timer = QTimer(self)
+        self._watch_timer.setInterval(1000)
+        self._watch_timer.timeout.connect(
+            guarded("game size watch", self._watch_tick, self._watch_timer.stop)
+        )
+        self._watch_timer.start()
+        self.apply_button.clicked.connect(self._pressed)
 
     @property
     def selected_resolution(self) -> tuple[int, int]:
@@ -610,6 +625,53 @@ class GameSizeCard(Card):
 
     def _picked(self, _index: int) -> None:
         self._user_picked = True
+
+    def _pressed(self) -> None:
+        # A size set by hand is this window's: the watch leaves it alone.
+        self._watch.done(self._live_hwnd())
+
+    def remember_resolution(self, size: tuple[int, int]) -> None:
+        """「调整」 worked: keep the size for next time (the controller calls this)."""
+        from src.utils import game_size
+
+        size = (int(size[0]), int(size[1]))
+        if size not in self._sizes:
+            return
+        game_size.remember_size(size)
+        self._saved = size
+        self._user_picked = True
+        self._watch.done(self._live_hwnd())
+
+    def _live_hwnd(self) -> int:
+        from ok import og
+
+        window = getattr(getattr(og, "device_manager", None), "hwnd_window", None)
+        if window is None or not getattr(window, "exists", False):
+            return 0
+        return int(getattr(window, "hwnd", 0) or 0)
+
+    def _idle(self) -> bool:
+        from ok import og
+
+        executor = getattr(og, "executor", None)
+        if getattr(executor, "current_task", None) is not None:
+            return False
+        try:
+            from src.utils.clone_desktop import in_clone
+
+            # The tool inside a 桌面分身 leaves the clone's game as it is.
+            return not in_clone()
+        except Exception:
+            return True
+
+    def _watch_tick(self) -> None:
+        if self.controller.busy:
+            return
+        hwnd = self._live_hwnd()
+        due = self._watch.due(hwnd, self._live_size(), self._saved, self._idle(), time.monotonic())
+        if due:
+            self._watch.done(hwnd)
+            self.controller.apply_saved_resolution(self._saved)
 
     def set_status(self, status: str) -> None:
         self._message = status
@@ -639,7 +701,16 @@ class GameSizeCard(Card):
         if size is None:
             self.status.set_text("游戏开着时，选好大小按「调整」")
             return
-        self.status.set_text(tf("现在 {size}，选好大小按「调整」", size=self._format(size)))
+        if self._saved is not None:
+            self.status.set_text(
+                tf(
+                    "现在 {size} · 游戏打开时自动调成 {saved}",
+                    size=self._format(size),
+                    saved=self._format(self._saved),
+                )
+            )
+        else:
+            self.status.set_text(tf("现在 {size}，选好大小按「调整」", size=self._format(size)))
         if not self._user_picked and size in self._sizes:
             index = self._sizes.index(size)
             if self.combo.currentIndex() != index:

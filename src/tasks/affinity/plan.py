@@ -11,6 +11,13 @@
   talk there gives nothing at all (player via Leo 2026-11-30: new LV10
   costumes were left at a few talks while LV15 ones at 15/15 were talked
   again every day).
+- A remembered lock can be lifted by hand at any time (觉醒 at LV10, 潜力释放
+  at LV15; player via Leo 2026-12-04).  The list shows it for free once the
+  costume has gained affinity (a level above the one the lock was seen at,
+  or more than 0%: a locked costume gains none) (``unlocked_on_list``).
+  Nothing is opened only to look (Leo 2026-12-04 「每日三次 把該談的談完
+  後面不檢查也不要緊」): a locked costume's panel is read when its turn
+  comes with talks left, and the panel wins then.
 - A card whose level is not read is not owned (Leo 02:12Z): never opened.
 - A card marked 「未拥有」 (greyed, still 「LV.1 (0%)」) is never opened
   either (Leo 2026-10-28 「看到未擁有就不要點 純浪費時間」).
@@ -38,11 +45,36 @@ def tier(key: str, record: TalkRecord) -> int:
     return LOCKED_FULL if seen is not None and seen >= RECORD_FULL else LOCKED
 
 
-def daily_order(cards: list[Card], record: TalkRecord) -> list[Card]:
-    """Below-LV20 costumes, best talk first; known answers first within a tier."""
+def unlocked_on_list(cards: list[Card], record: TalkRecord) -> list[Card]:
+    """Remembered-locked costumes the list shows have gained affinity since:
+    a level above the one the lock was seen at, or more than 0%."""
+    found = []
+    for card in cards:
+        if card.key not in record.locked or card.level is None or not card.owned:
+            continue
+        seen_at = record.locked_level.get(card.key)
+        if (card.percent or 0) > 0 or (seen_at is not None and card.level > seen_at):
+            found.append(card)
+    return found
+
+
+def daily_order(
+    cards: list[Card], record: TalkRecord, looked: set[str] | None = None
+) -> list[Card]:
+    """Below-LV20 costumes, best talk first; known answers first within a tier.
+
+    ``looked``: the costumes whose panel was seen this run; a remembered lock
+    not among them may have been lifted by hand, so it goes first among the
+    rest to be opened (Leo 2026-12-04)."""
+
+    def worth(card: Card) -> int:
+        if looked is not None and card.key not in looked:
+            return OPEN
+        return tier(card.key, record)
+
     return sorted(
         cards,
-        key=lambda c: (tier(c.key, record), find_costume(c.costume, c.character) is None),
+        key=lambda c: (worth(c), find_costume(c.costume, c.character) is None),
     )
 
 

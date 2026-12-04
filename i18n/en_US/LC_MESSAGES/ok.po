@@ -4737,3 +4737,12 @@ msgstr "YES-BD2 is in the tray at the bottom right. Click the icon to open it"
 
 msgid "显示"
 msgstr "Show"
+
+msgid "现在 {size} · 游戏打开时自动调成 {saved}"
+msgstr "Now {size} · the game is set to {saved} when it opens"
+
+msgid "已按上次的选择调成 {size}"
+msgstr "Set to {size}, your last choice"
+
+msgid "没能按上次的选择调整：{error}"
+msgstr "Couldn't set your last size: {error}"

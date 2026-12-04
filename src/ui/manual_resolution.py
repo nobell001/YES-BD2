@@ -491,6 +491,8 @@ class ManualResolutionController(QObject):
         self._worker_thread: threading.Thread | None = None
         self._timed_out = False
         self._shutting_down = False
+        # The running resize was started by the saved-size watch, not a press.
+        self._quiet = False
         self._watchdog = QTimer(self)
         self._watchdog.setSingleShot(True)
         self._watchdog.setInterval(RESIZE_UI_TIMEOUT_MS)
@@ -503,11 +505,23 @@ class ManualResolutionController(QObject):
 
     @Slot()
     def apply_selected_resolution(self) -> None:
+        self._start(self.widget.selected_resolution, quiet=False)
+
+    def apply_saved_resolution(self, target: tuple[int, int]) -> bool:
+        """Set a newly opened game window to the size the player saved.
+
+        No pop-ups either way: the card's line says what happened.  False
+        when nothing was started.
+        """
+        return self._start(target, quiet=True)
+
+    def _start(self, target: tuple[int, int], *, quiet: bool) -> bool:
         if self._shutting_down or self._busy:
-            return
+            return False
         if self._job is not None:
-            self.widget.set_status("上一次调整仍在等待系统调用结束，请稍后重试。")
-            return
+            if not quiet:
+                self.widget.set_status("上一次调整仍在等待系统调用结束，请稍后重试。")
+            return False
 
         from ok import og
 
@@ -515,16 +529,18 @@ class ManualResolutionController(QObject):
         try:
             ensure_resolution_change_safe(executor)
         except ManualResolutionError as exc:
-            self._show_failure(str(exc))
-            return
+            if not quiet:
+                self._show_failure(str(exc))
+            return False
 
-        target = self.widget.selected_resolution
         device_manager = getattr(og, "device_manager", None)
         if device_manager is None:
-            self._show_failure("设备管理器尚未就绪。")
-            return
+            if not quiet:
+                self._show_failure("设备管理器尚未就绪。")
+            return False
 
         self._busy = True
+        self._quiet = quiet
         self.widget.apply_button.setEnabled(False)
         self.widget.set_status(_text("正在调整到 {size}…", target))
 
@@ -545,6 +561,7 @@ class ManualResolutionController(QObject):
             job.cancel()
             self._finish()
             self._show_failure(str(exc) or type(exc).__name__)
+        return True
 
     @Slot(object)
     def _resize_succeeded(self, result: WindowResizeResult) -> None:
@@ -553,8 +570,16 @@ class ManualResolutionController(QObject):
         if self._timed_out:
             self._finish()
             return
+        quiet = self._quiet
         self._finish()
         size = (result.width, result.height)
+        remember = getattr(self.widget, "remember_resolution", None)
+        if callable(remember):
+            remember(size)
+        if quiet:
+            logger.info(f"game window set to the saved size {size[0]}x{size[1]}")
+            self.widget.set_status(_text("已按上次的选择调成 {size}", size))
+            return
         suffix = ui_text("（尺寸已是目标值）") if not result.changed else ""
         self.widget.set_status(_text("当前游戏窗口：{size}", size) + suffix)
         from ok.ui.qt.util.Alert import alert_info
@@ -568,7 +593,14 @@ class ManualResolutionController(QObject):
         if self._timed_out:
             self._finish()
             return
+        quiet = self._quiet
         self._finish()
+        if quiet:
+            logger.info(f"game window not set to the saved size: {error}")
+            self.widget.set_status(
+                ui_text("没能按上次的选择调整：{error}").format(error=ui_text(error))
+            )
+            return
         self._show_failure(error)
 
     @Slot()
@@ -579,6 +611,13 @@ class ManualResolutionController(QObject):
         self._job.cancel()
         self._busy = False
         self.widget.apply_button.setEnabled(True)
+        if self._quiet:
+            self.widget.set_status(
+                ui_text("没能按上次的选择调整：{error}").format(
+                    error=ui_text("系统窗口调用超时，已停止后续步骤；请稍后重试。")
+                )
+            )
+            return
         self._show_failure("系统窗口调用超时，已停止后续步骤；请稍后重试。")
 
     def _show_failure(self, error: str) -> None:
@@ -597,6 +636,7 @@ class ManualResolutionController(QObject):
         self._job = None
         self._worker_thread = None
         self._timed_out = False
+        self._quiet = False
 
     @Slot()
     def _shutdown(self) -> None:

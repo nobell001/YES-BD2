@@ -126,13 +126,8 @@ def unowned_note(costumes: list[str]) -> str:
     return f"列表上标着「未拥有」的服装不点：{names}。"
 
 
-def locked_note(costumes: list[str]) -> str:
-    """Why LV15 costumes waiting for 潜力释放 were not talked to today."""
-    names = "、".join(dict.fromkeys(costumes))
-    return (
-        f"{names}还没释放潜力（停在 LV15 或 LV10，谈心不会涨亲密度），"
-        "排在会涨的服装后面，今天的谈心次数用完了没轮到。"
-    )
+UNLOCKED_SAY = "已经解锁（觉醒或潜力释放完成），以后按一般服装谈心。"
+
 
 class AffinityTalkTask(_ClaimTaskBase):
     claim_log_name = "affinity"
@@ -165,6 +160,11 @@ class AffinityTalkTask(_ClaimTaskBase):
             self._save_flow_diagnostic("affinity_list_unread")
             self._go_home()
             return self._claim_fail("读取服装列表")
+        for card in plan.unlocked_on_list(cards, self._record):
+            # Gained affinity since it was seen locked: the lock is gone
+            # (player via Leo 2026-12-04), told by the list, no panel opened.
+            self._record.unlock(card.key)
+            self.log_info(f"{LABEL}：「{card.costume}」{UNLOCKED_SAY}")
         work = plan.make_plan(cards, self._record, self._today, talks_left)
         unowned = [c.costume for c in cards if not c.owned]
         if unowned:
@@ -198,19 +198,21 @@ class AffinityTalkTask(_ClaimTaskBase):
             if self._probe and self._talks:
                 break
         left = talks_left
-        locked_skipped: list[str] = []
         # Below LV20, best talk first (plan.daily_order); a costume found
         # locked, or locked at 谈心记录 15/15, only now waits once behind the
         # costumes whose talk is worth more (player via Leo 2026-11-30).
+        # A costume remembered locked whose panel is not seen yet this run may
+        # have been unlocked by hand since (觉醒 / 潜力释放): it counts as
+        # worth a full talk, so the still-locked ones wait until each of
+        # them is opened, and an unlocked one gets the talk and is forgotten
+        # as locked (Leo 2026-12-04 「剩下都是鎖起來的 那就一個一個點開 點開到
+        # 可以消耗的 狀態有改變的 那就去消耗 同時解鎖」).  Which ones stay
+        # locked is only kept in the record, never told (Leo 2026-12-04).
+        self._looked_run: set[str] = set()
         pending = list(work.daily)
         waited: set[str] = set()
         while pending:
             if left is not None and left <= 0:
-                talked = self._record.talked_today(self._today)
-                locked_skipped += [
-                    c.costume for c in pending
-                    if c.key in self._record.locked and c.key not in talked
-                ]
                 break
             card = pending.pop(0)
             outcome = self._daily_talk(card, self._best_waiting(pending))
@@ -228,10 +230,9 @@ class AffinityTalkTask(_ClaimTaskBase):
             elif outcome == "locked":
                 if card.key not in waited:
                     waited.add(card.key)
-                    pending = plan.daily_order(pending + [card], self._record)
+                    pending = plan.daily_order(pending + [card], self._record, self._looked_run)
                     self.log_info(f"{LABEL}：「{card.costume}」{self._locked_why(card)}，先谈别的服装。")
                     continue
-                locked_skipped.append(card.costume)
             elif outcome not in ("used", "maxed"):
                 problems.append(f"{card.costume}：{outcome}")
                 continue
@@ -244,11 +245,6 @@ class AffinityTalkTask(_ClaimTaskBase):
             else:
                 # Not one panel opened: the presses are what fails, not the costumes.
                 problems.append(note)
-        if locked_skipped:
-            # Leo 2026-10-22 「維持原做法 但報表說一下就好」.
-            note = locked_note(locked_skipped)
-            self.log_info(f"{LABEL}：{note}")
-            run_report.add_current_note(note)
         record.save(self._record)
         self._report_keys()
         if not self._go_home():
@@ -318,8 +314,17 @@ class AffinityTalkTask(_ClaimTaskBase):
         self.log_info(f"{LABEL}：快捷键结果：{summary}")
 
     def _best_waiting(self, pending) -> int | None:
-        """The worth (plan.tier) of the best talk still waiting; None: none."""
-        return min((plan.tier(c.key, self._record) for c in pending), default=None)
+        """The worth (plan.tier) of the best talk still waiting; None: none.
+        A remembered lock not seen on its panel this run counts as OPEN: the
+        player may have lifted it by hand (Leo 2026-12-04)."""
+        looked = getattr(self, "_looked_run", set())
+        return min(
+            (
+                plan.OPEN if c.key not in looked else plan.tier(c.key, self._record)
+                for c in pending
+            ),
+            default=None,
+        )
 
     def _locked_why(self, card) -> str:
         if plan.tier(card.key, self._record) == plan.LOCKED_FULL:
@@ -797,13 +802,10 @@ class AffinityTalkTask(_ClaimTaskBase):
             self._keep_probe_frame(f"detail_{card.costume}", self.capture_frame())
         if detail.level >= screen.MAX_LEVEL:
             # Reached LV20 since the list was read: finished another day.
+            self._record.unlock(card.key)
             self._back_to_list()
             return "maxed"
-        if detail.locked:
-            self._record.locked.add(card.key)
-        else:
-            self._record.locked.discard(card.key)
-        self._record.records[card.key] = detail.record[0]
+        self._remember_lock(card, detail)
         if detail.daily == 0:
             self._record.mark_talked(card.key, self._today)
             self._back_to_list()
@@ -829,6 +831,19 @@ class AffinityTalkTask(_ClaimTaskBase):
         self.info_add("谈心次数", 1)
         self._back_to_list()
         return "talked"
+
+    def _remember_lock(self, card, detail) -> None:
+        """Keep what the panel shows: the panel wins over the record (a
+        lock can be lifted by hand at any time: 觉醒 at LV10, 潜力释放 at LV15)."""
+        if detail.locked:
+            self._record.locked.add(card.key)
+            self._record.locked_level[card.key] = detail.level
+        elif card.key in self._record.locked:
+            self._record.unlock(card.key)
+            self.log_info(f"{LABEL}：「{card.costume}」{UNLOCKED_SAY}")
+        self._record.records[card.key] = detail.record[0]
+        if hasattr(self, "_looked_run"):
+            self._looked_run.add(card.key)
 
     # -- one talk ------------------------------------------------------------------------
 

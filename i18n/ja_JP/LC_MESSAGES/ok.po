@@ -4054,3 +4054,12 @@ msgstr "YES-BD2 は右下のトレイにあります。アイコンをクリッ�
 
 msgid "显示"
 msgstr "表示"
+
+msgid "现在 {size} · 游戏打开时自动调成 {saved}"
+msgstr "現在 {size} · ゲームを開くと {saved} に自動調整"
+
+msgid "已按上次的选择调成 {size}"
+msgstr "前回の選択どおり {size} に調整しました"
+
+msgid "没能按上次的选择调整：{error}"
+msgstr "前回のサイズに調整できませんでした：{error}"

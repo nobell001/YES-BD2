@@ -15,13 +15,22 @@ so the resize takes the title bar off and the game covers the whole screen
 (a maximised game window there is 1920x1009 or so, also too small).  The
 size is still needed for the run, so when the run ends the window is put
 back exactly as it was (``fixed_for_run``), and the notice says so.
+
+A player on 2026-12-04: 「自选分辨率能加一个记忆功能吗」.  They keep the game
+at 2K in a window and had to pick 2K and press 「调整」 again and again: the
+tool kept no choice (the list started at 1080p each time) and a game opened
+again comes up at its own size.  So a size set with 「调整」 is saved here
+(``remember_size``) and the 首页 card sets each newly opened game window to
+it once (``SavedSizeWatch``).
 """
 
 from __future__ import annotations
 
 import contextlib
 import itertools
+import json
 import time
+from pathlib import Path
 
 SUPPORTED_SIZES = ((1920, 1080), (2560, 1440), (3840, 2160))
 # The smallest supported size: the one most screens fit, and it takes the
@@ -42,6 +51,85 @@ _last_failed_fix = {"at": 0.0}
 # The last resize a run made: what to put back when that run ends.
 _to_restore: dict = {}
 _restore_ids = itertools.count(1)
+
+# The size the player last set with 首页「游戏视窗大小」「调整」; a PC setting,
+# shared by every game account.
+SAVED_SIZE_FILE = Path(__file__).resolve().parents[2] / "configs" / "game_window_size.json"
+
+
+def saved_size() -> tuple[int, int] | None:
+    """The size last set with 「调整」, None when none was (or the file is broken)."""
+    try:
+        saved = json.loads(SAVED_SIZE_FILE.read_text(encoding="utf-8"))
+        width, height = (int(value) for value in saved["size"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    return (width, height) if supported(width, height) else None
+
+
+def remember_size(size: tuple[int, int]) -> None:
+    """Keep ``size`` for the next game window and the next tool start."""
+    width, height = int(size[0]), int(size[1])
+    if not supported(width, height) or saved_size() == (width, height):
+        return
+    try:
+        SAVED_SIZE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SAVED_SIZE_FILE.write_text(json.dumps({"size": [width, height]}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+class SavedSizeWatch:
+    """When to set a game window to the saved size: once per window, after it
+    has been open ``SETTLE_SECONDS`` (the game sets its own size while it
+    starts) and kept one size ``STEADY_SECONDS``, and only while nothing runs.
+
+    Once a window has had its turn it is left alone, so a size the player
+    sets by hand afterwards stays.
+    """
+
+    SETTLE_SECONDS = 10.0
+    STEADY_SECONDS = 3.0
+
+    def __init__(self):
+        self._hwnd = 0
+        self._seen_at = 0.0
+        self._size: tuple[int, int] | None = None
+        self._size_at = 0.0
+        self._done_hwnd = 0
+
+    def done(self, hwnd: int) -> None:
+        """This window has had its turn (set by hand or by the watch)."""
+        self._done_hwnd = int(hwnd or 0)
+
+    def due(
+        self,
+        hwnd: int,
+        size: tuple[int, int] | None,
+        saved: tuple[int, int] | None,
+        idle: bool,
+        now: float,
+    ) -> bool:
+        hwnd = int(hwnd or 0)
+        if not hwnd or size is None:
+            self._hwnd = 0
+            return False
+        if hwnd != self._hwnd:
+            self._hwnd, self._seen_at = hwnd, now
+            self._size, self._size_at = size, now
+        elif size != self._size:
+            self._size, self._size_at = size, now
+        if hwnd == self._done_hwnd or saved is None:
+            return False
+        if now - self._seen_at < self.SETTLE_SECONDS or now - self._size_at < self.STEADY_SECONDS:
+            return False
+        if (
+            abs(size[0] - saved[0]) <= TOLERANCE and abs(size[1] - saved[1]) <= TOLERANCE
+        ):
+            # Already the saved size: nothing to do for this window.
+            self._done_hwnd = hwnd
+            return False
+        return idle
 
 
 def supported(width: int, height: int) -> bool:

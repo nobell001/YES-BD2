@@ -1006,6 +1006,7 @@ class GameSizeCardTest(unittest.TestCase):
         import ok
 
         from src.ui.shell import home
+        from src.utils import game_size
 
         window = SimpleNamespace(exists=True, width=width, height=height)
         patcher = mock.patch.object(
@@ -1013,6 +1014,10 @@ class GameSizeCardTest(unittest.TestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+        # No size saved with 「调整」 on this PC (tests/test_saved_game_size.py).
+        saved = mock.patch.object(game_size, "saved_size", return_value=None)
+        saved.start()
+        self.addCleanup(saved.stop)
         card = home.GameSizeCard()
         self.addCleanup(card.deleteLater)
         return card, window, home

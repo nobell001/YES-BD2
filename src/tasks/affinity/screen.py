@@ -77,6 +77,10 @@ class Card:
     level: int | None
     press: tuple[int, int]  # reference point that opens it
     owned: bool = True  # False: 「未拥有」 read on its picture
+    # The 「(66%)」 after the level; None when not read.  A locked costume
+    # gains no affinity, so it always shows 0% (list_2k: LV.15 (0%) locked,
+    # 白缕轻缠木乃伊 LV.15 (20%) open).
+    percent: int | None = None
 
     @property
     def key(self) -> str:
@@ -140,6 +144,18 @@ def read_level(text: str) -> int | None:
     return level if 1 <= level <= MAX_LEVEL else None
 
 
+_PERCENT = re.compile(r"\((\d{1,3})%")
+
+
+def read_percent(text: str) -> int | None:
+    """The 「(66%)」 of a level line: 66; None when not read."""
+    match = _PERCENT.search(str(text).replace(" ", ""))
+    if match is None:
+        return None
+    value = int(match.group(1))
+    return value if value <= 100 else None
+
+
 def unowned_label(text: str) -> bool:
     """The short 「未拥有」 on a greyed card (not the game's longer toast)."""
     text = normalize(text)
@@ -192,6 +208,7 @@ def parse_cards(boxes: list) -> list[Card]:
                 costume=normalize(_text(costume)),
                 character=normalize(_text(character)) if character is not None else "",
                 level=read_level(_text(level_box)),
+                percent=read_percent(_text(level_box)),
                 press=(
                     round(lx + CARD_PRESS_RIGHT_OF_LEVEL),
                     round(ly - CARD_PRESS_ABOVE_LEVEL),

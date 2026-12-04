@@ -303,6 +303,7 @@ class SellFlowMixin:
         if missing:
             self._status("价目表未见", "、".join(missing))
             self.task.log_info(f"卖：背包里没有今天120%的{'、'.join(missing)}，不去它们的商店。")
+            self._say_why_price_list_dropped(missing, goods, exact_only)
         # The assets are on today's list too (live 4K 2026-11-10: the three
         # slimes were logged as 「不卖」 and then sold).
         listed = planned | {self._normal(entry.item) for entry in all_assets}
@@ -312,6 +313,44 @@ class SellFlowMixin:
         if extra:
             self.task.log_info(f"卖：价目表另有120%但不在今日清单的：{'、'.join(extra)}（不卖）。")
         return [*keep, *assets]
+
+    def _say_why_price_list_dropped(
+        self,
+        missing: list[str],
+        goods: dict[str, tuple[str, ...]],
+        exact_only: frozenset[str],
+    ) -> None:
+        """Put on the report why a planned item was not sold.
+
+        A player's run ended 「完成」 for half a month with nothing sold
+        (B站 2026-12-04: 「进商店看一眼已拥有的可售物品就退出了」): the
+        价目表 dropped every planned item and only the log said so.
+        """
+
+        rates = getattr(self, "_price_list_rates", None) or {}
+        shown: dict[str, str] = {}
+        for name, at_max in rates.items():
+            owner = owned_name_owner(self._normal(name), goods, exact_only)
+            if owner is not None:
+                shown.setdefault(owner, str(name))
+        day = getattr(self, "_sale_calendar_date", None)
+        table = f"{day.month}月{day.day}号出售日历" if day is not None else "今天的出售日历"
+        lower = [item for item in missing if self._normal(item) in shown]
+        absent = [item for item in missing if self._normal(item) not in shown]
+        if lower:
+            run_report.add_current_note(
+                f"卖：{table}上的{'、'.join(lower)}，价目表显示今天不是↑120%，所以没卖"
+            )
+        if absent:
+            run_report.add_current_note(
+                f"卖：{table}上的{'、'.join(absent)}，价目表（仅显示已拥有）里没看到，所以没卖"
+            )
+        if rates:
+            listed = "、".join(
+                f"{name}{'↑120' if at_max else ('↑?' if at_max is None else '')}"
+                for name, at_max in rates.items()
+            )
+            self.task.log_info(f"卖：价目表读到的已拥有道具：{listed}。")
 
     def _sale_day_key(self) -> str:
         day = getattr(self, "_sale_calendar_date", None)

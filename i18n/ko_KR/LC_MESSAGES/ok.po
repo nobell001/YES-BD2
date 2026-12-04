@@ -4089,3 +4089,12 @@ msgstr "YES-BD2가 오른쪽 아래 트레이에 있습니다. 아이콘을 클�
 
 msgid "显示"
 msgstr "표시"
+
+msgid "现在 {size} · 游戏打开时自动调成 {saved}"
+msgstr "현재 {size} · 게임을 열면 {saved}(으)로 자동 조정"
+
+msgid "已按上次的选择调成 {size}"
+msgstr "지난번 선택대로 {size}(으)로 조정했습니다"
+
+msgid "没能按上次的选择调整：{error}"
+msgstr "지난번 크기로 조정하지 못했습니다: {error}"
