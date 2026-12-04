@@ -15,6 +15,12 @@ Leo 4K 10-09 实际点开确认）。启动器是别人的程序，没法改它�
 11-02「桌面有三个快捷」）。把「yes-bd2」改成开启动器之后，两个捷径开的是
 同一个东西，所以只留「yes-bd2」，把指向同一个启动器的「启动器」捷径删掉。
 桌面没有「yes-bd2」时不删（玩家自己只留启动器那个，启动器也不会再写）。
+
+每次开工具桌面都闪出「yes-bd2 启动器」（Leo 12-04「每次启动桌面上会多一个
+yesbd2启动器图标，退出去就没有了」）：启动器在工具开起来 1、2 秒内就写，
+以前要等 20 秒才第一次去删，开着工具的前 20 多秒图示一直在桌面上；不到 20 秒
+就关掉工具，那次根本不删。现在工具一开就先查一次，前 45 秒每 0.5 秒看一眼
+桌面，那几个捷径一有变动就马上整理，图示最多闪半秒。
 """
 
 from __future__ import annotations
@@ -28,9 +34,13 @@ from ok import Logger
 
 logger = Logger.get_logger(__name__)
 
-# The launcher writes its shortcuts within ~10 s of the tool starting
-# (check_running_on_start polls up to 10 s); look a few times after that.
-CHECK_AFTER_SECONDS = (20, 60, 180)
+# The launcher writes its shortcuts as soon as it sees the tool running:
+# check_running_on_start polls once a second for up to 10 s, so usually 1-2 s
+# after the start.  Watch the shortcuts closely for WATCH_SECONDS (a slow PC
+# included), then look a few more times.
+WATCH_SECONDS = 45
+WATCH_INTERVAL = 0.5
+CHECK_AFTER_SECONDS = (60, 180)
 
 
 def shortcut_paths(app_name: str, start_menu: Path, desktop: Path) -> list[Path]:
@@ -167,14 +177,85 @@ def retarget(link: Path, launcher: Path, shell=None) -> bool:
     return True
 
 
-def fix_shortcuts(launcher: Path, app_name: str) -> list[Path]:
-    import win32com.client
-
-    shell = win32com.client.Dispatch("WScript.Shell")
+def shortcut_folders(shell) -> tuple[Path, Path]:
+    """The Start Menu and Desktop folders the launcher writes to."""
     start_menu = (
         Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
     )
     desktop = Path(str(shell.SpecialFolders("Desktop") or ""))
+    return start_menu, desktop
+
+
+def shortcuts_signature(folders, app_name: str) -> tuple:
+    """Names and change times of 「yes-bd2」 and the launcher-name shortcuts:
+    it changes whenever the launcher writes one of them.  Reads file names
+    only (no shortcut is opened), so it is cheap to look often."""
+    items = []
+    main_name = f"{app_name}.lnk".casefold()
+    for folder in folders:
+        if str(folder) in ("", "."):
+            continue  # no Desktop path: never read the working folder instead
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            name = entry.name
+            if name.casefold() != main_name and not is_launcher_shortcut_name(name, app_name):
+                continue
+            try:
+                items.append((str(folder), name, entry.stat().st_mtime_ns))
+            except OSError:
+                continue
+    return tuple(sorted(items))
+
+
+def watch_shortcuts(
+    fix,
+    signature,
+    wait,
+    watch_seconds: float = WATCH_SECONDS,
+    interval: float = WATCH_INTERVAL,
+    later=CHECK_AFTER_SECONDS,
+) -> int:
+    """Fix once now, then every time the shortcuts change during the first
+    ``watch_seconds``, then once at each of ``later`` (seconds since the start).
+    ``wait(seconds)`` returns True when the tool is closing.  Returns how many
+    times ``fix`` ran."""
+
+    def run_fix() -> None:
+        try:
+            fix()
+        except Exception as exc:
+            logger.warning(f"launcher shortcut: check failed ({exc})")
+
+    runs = 1
+    run_fix()
+    seen = signature()
+    elapsed = 0.0
+    while elapsed < watch_seconds:
+        if wait(interval):
+            return runs
+        elapsed += interval
+        now = signature()
+        if now != seen:
+            runs += 1
+            run_fix()
+            seen = signature()  # the fix itself rewrote or removed some
+    for at in later:
+        if wait(max(0.0, at - elapsed)):
+            return runs
+        elapsed = max(elapsed, at)
+        runs += 1
+        run_fix()
+    return runs
+
+
+def fix_shortcuts(launcher: Path, app_name: str) -> list[Path]:
+    import win32com.client
+
+    shell = win32com.client.Dispatch("WScript.Shell")
+    start_menu, desktop = shortcut_folders(shell)
     changed = []
     for link in shortcut_paths(app_name, start_menu, desktop):
         try:
@@ -219,19 +300,19 @@ def install_launcher_shortcut_fix(script_dir: str | os.PathLike, exit_event=None
             pythoncom.CoInitialize()
         except Exception:
             pass
-        waited = 0
-        for at in CHECK_AFTER_SECONDS:
-            delay = at - waited
-            waited = at
-            if exit_event is not None:
-                if exit_event.wait(delay):
-                    return
-            else:
-                threading.Event().wait(delay)
-            try:
-                fix_shortcuts(launcher, app_dir.name)
-            except Exception as exc:
-                logger.warning(f"launcher shortcut: check failed ({exc})")
+        try:
+            import win32com.client
+
+            folders = shortcut_folders(win32com.client.Dispatch("WScript.Shell"))
+        except Exception as exc:
+            logger.warning(f"launcher shortcut: could not find the shortcut folders ({exc})")
+            folders = ()
+        stop = exit_event if exit_event is not None else threading.Event()
+        watch_shortcuts(
+            fix=lambda: fix_shortcuts(launcher, app_dir.name),
+            signature=lambda: shortcuts_signature(folders, app_dir.name),
+            wait=stop.wait,
+        )
 
     threading.Thread(target=run, name="LauncherShortcut", daemon=True).start()
     return True
