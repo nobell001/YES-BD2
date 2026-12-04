@@ -21,11 +21,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from time import monotonic
 
 import cv2
 import numpy as np
 
+from src.utils.mouse_guard import clock as monotonic  # 等玩家鼠标停下的时间不算卡住
 from src.utils.wait_limits import (
     CHANGED_LOAD_SECONDS,
     LOADING_MAX_SECONDS,

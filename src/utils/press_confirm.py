@@ -19,8 +19,9 @@ spend something (purchases, stamina, battles) pass ``retries=0``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from time import monotonic
 from typing import Callable, TypeVar
+
+from src.utils.mouse_guard import clock as monotonic  # 等玩家鼠标停下的时间不算
 
 RETRY_AFTER_SECONDS = 1.5
 CONFIRM_TIMEOUT_SECONDS = 3.0

@@ -46,7 +46,7 @@ def start(
     logger.info(f"start pressed: {getattr(task, 'name', task)} (mode {run_mode or '-'})")
     if task.enabled and task.paused:
         task.unpause()
-        if not getattr(task, "stays_behind", False):
+        if not getattr(task, "stays_behind", False) and _shows_game(window, by_player):
             bring_game_to_front()
         _notify_started()
         return True
@@ -110,10 +110,28 @@ def start(
         logger.error(f"start {task.name} failed", exc)
         _warn(window, data.tr("开始失败：{error}").format(error=exc))
         return False
-    if not getattr(task, "stays_behind", False):
+    if not getattr(task, "stays_behind", False) and _shows_game(window, by_player):
         bring_game_to_front()
     _notify_started()
     return True
+
+
+def _shows_game(window, by_player: bool | None) -> bool:
+    """Leo 2026-10-06: a start the player pressed shows the game.  A start
+    nobody pressed (定时启动, 打开就自动跑) leaves the window in front alone:
+    the player may be using another program, and the run goes on behind it
+    (Leo 2026-12-04 「盡量能後台 少被干擾」; the 4K test saw the game pop over
+    the player's window and keep the front for the whole run).  On the 桌面分身
+    the game always comes forward: nobody else uses that desktop."""
+    pressed = window is not None if by_player is None else bool(by_player)
+    if pressed:
+        return True
+    try:
+        from src.utils.clone_desktop import in_clone
+
+        return bool(in_clone())
+    except Exception:
+        return False
 
 
 def _warn(window, text: str) -> None:

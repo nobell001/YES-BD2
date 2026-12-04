@@ -161,10 +161,16 @@ CHECKS = {
         lambda nav, frame: _settle_window(nav, frame),
         {"settle_hunt_menu"},
     ),
+    # Its title not read (player v0.5.6 12-04): the window's grey edges with
+    # two 难度 tab words inside.
+    "快速狩猎设置窗口（边框和难度）": (
+        lambda nav, frame: _settle_window(nav, frame, by_tabs=True),
+        {"settle_hunt_menu"},
+    ),
 }
 
 
-def _settle_window(nav, frame):
+def _settle_window(nav, frame, by_tabs=False):
     from src.tasks import settle_quick_hunt as sqh
 
     height, width = frame.shape[:2]
@@ -175,6 +181,8 @@ def _settle_window(nav, frame):
         x, y = float(box.x) * sx, float(box.y) * sy
         if x0 <= x and x + float(box.width) * sx <= x0 + w and y0 <= y and y + float(box.height) * sy <= y0 + h:
             boxes.append(SimpleNamespace(name=box.name, x=x, y=y, width=box.width * sx, height=box.height * sy))
+    if by_tabs:
+        return sqh.settings_window_by_tabs(frame, boxes) is not None
     return sqh.settings_title(boxes) is not None
 
 

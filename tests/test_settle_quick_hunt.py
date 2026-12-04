@@ -236,8 +236,17 @@ class FakeFlow(sqh.SettleQuickHuntMixin):
     def _settle_hunt_titles(self):
         return dict(self._titles)
 
-    def _settle_doubled(self, _frame, titles):
+    def _settle_doubled(self, _frame, titles, _boxes=()):
         return {label: self._doubled.get(label, False) for label in titles}
+
+    def sleep(self, _seconds):
+        pass
+
+    def _reference_boxes(self, _frame, _roi, _name):
+        return []
+
+    def _settle_any_window(self):
+        return False
 
     def _settle_hunt_setup(self, row, _title_y):
         self.calls.append(("setup", row.label, self.config.get(row.difficulty_key, "极难")))
@@ -330,6 +339,149 @@ class PageFlowTest(unittest.TestCase):
         self.assertTrue(flow._settle_quick_hunt_on_page())
         self.assertIn(("setup", "狩猎场", "极难"), flow.calls)
         self.assertEqual(("one_click", ("狩猎场", "圣石洞穴")), flow.calls[-1])
+
+
+# 每日结算 after its hunts ran (settle_1203_cn_after: Leo's 4K 12-03 after
+# 一键进行), list ROI as the app's onnx OCR reads it at 1080p.  Every hunt
+# row is greyed with a 「完成」 button, no 「+100%」 pill, a dim ☰.
+AFTER_CN = [
+    ("狩猎场", 253, 109, 152, 43),
+    ("0次", 1328, 118, 42, 26),
+    ("9.守山人休息处·中游", 255, 160, 197, 28),
+    ("MAX", 1588, 165, 47, 24),
+    ("完成", 1738, 157, 49, 29),
+    ("哥布林遗迹", 286, 233, 164, 36),
+    ("哥布林遗迹·极难", 257, 280, 156, 28),
+    ("MAX", 1588, 285, 47, 25),
+    ("完成", 1738, 276, 50, 30),
+    ("史莱姆王国", 255, 353, 195, 37),
+    ("史莱姆王国·极难", 257, 401, 155, 28),
+    ("完成", 1738, 396, 50, 31),
+    ("圣石洞穴 ", 255, 476, 175, 37),
+    ("火之洞穴·极难", 255, 521, 138, 28),
+    ("完成", 1738, 515, 50, 32),
+    ("LV.30餐馆营业额现状", 258, 599, 312, 28),
+    ("结算", 1743, 640, 42, 23),
+    ("Lv.3渔笼收获情况", 253, 713, 280, 42),
+    ("回收", 1743, 759, 42, 24),
+    ("任务奖励", 293, 837, 137, 32),
+]
+
+
+class ClearedTodayTest(unittest.TestCase):
+    """Player v0.5.6 12-04 (1080p 桌面分身): 每日结算 cleared by hand, then
+    一键日常 stopped with 「没认出哥布林遗迹/史莱姆王国的 +100%」 and 「按了☰，
+    没看到「圣石洞穴 设置」」: a hunted row has no pill and its ☰ opens nothing."""
+
+    def test_done_rows_by_word_and_by_grey(self):
+        after = frame("settle_1203_cn_after")
+        boxes = read(AFTER_CN)
+        titles = sqh.hunt_row_titles(boxes)
+        self.assertEqual(4, len(titles))
+        everything = {row.label for row in sqh.HUNT_ROWS}
+        self.assertEqual(everything, sqh.hunt_rows_done(after, boxes, titles))  # both ways
+        self.assertEqual(everything, sqh.hunt_rows_done(None, boxes, titles))  # 「完成」 alone
+        self.assertEqual(everything, sqh.hunt_rows_done(after, [], titles))  # grey alone
+        # 繁中 words too.
+        self.assertEqual(everything, sqh.hunt_rows_done(None, read(AFTER_CN, True), titles))
+
+    def test_rows_still_to_hunt_are_not_done(self):
+        before = frame("settle_1203_cn_before")
+        boxes = read(BEFORE_CN)
+        self.assertEqual(set(), sqh.hunt_rows_done(before, boxes, sqh.hunt_row_titles(boxes)))
+        for size in ((1920, 1080), (2560, 1440)):
+            scaled = cv2.resize(before, size, interpolation=cv2.INTER_LINEAR)
+            self.assertEqual(set(), sqh.hunt_rows_done(scaled, [], sqh.hunt_row_titles(boxes)))
+
+    def test_cleared_page_is_not_a_failure(self):
+        flow = ClearedFlow(frame("settle_1203_cn_after"), AFTER_CN)
+        self.assertTrue(flow._settle_quick_hunt_on_page(), flow.calls)
+        self.assertEqual([("one_click", ())], [c for c in flow.calls if c[0] != "log"])
+
+    def test_doubled_rows_hunted_by_hand_crystal_left(self):
+        # 哥布林遗迹 / 史莱姆王国 done by hand, 圣石洞穴 still open: only the
+        # torches are set up, the rice is not looked for again.
+        rows = [r for r in AFTER_CN if r[0] != "完成" or r[2] < 500]
+        flow = ClearedFlow(None, rows)
+        flow._settle_hunt_done = lambda titles: {"狩猎场", "哥布林遗迹", "史莱姆王国"} & set(titles)
+        flow._counts = {"圣石洞穴": 6}
+        self.assertTrue(flow._settle_quick_hunt_on_page(), flow.calls)
+        self.assertEqual(
+            [("setup", "圣石洞穴"), ("max", "圣石洞穴"), ("one_click", ("圣石洞穴",))],
+            [c for c in flow.calls if c[0] != "log"],
+        )
+
+
+class ClearedFlow(sqh.SettleQuickHuntMixin):
+    """The real page reads (done rows, pills) on one frame; presses scripted."""
+
+    def __init__(self, page, rows):
+        self.config = {}
+        self._page = page
+        self._hunt_boxes = read(rows)
+        self._counts = {}
+        self.calls = []
+
+    def capture_frame(self):
+        return self._page
+
+    def _settle_hunt_titles(self):
+        return sqh.hunt_row_titles(self._hunt_boxes)
+
+    def _reference_boxes(self, _frame, _roi, _name):
+        return list(self._hunt_boxes)
+
+    def sleep(self, _seconds):
+        pass
+
+    def _status_set(self, *_args):
+        pass
+
+    def log_info(self, text, *_args, **_kwargs):
+        self.calls.append(("log", text))
+
+    def _note_why(self, why):
+        self.calls.append(("why", why))
+
+    def _save_flow_diagnostic(self, name):
+        self.calls.append(("diag", name))
+
+    def _settle_hunt_setup(self, row, _title_y):
+        self.calls.append(("setup", row.label))
+        return True
+
+    def _settle_hunt_max(self, row, _title_y):
+        self.calls.append(("max", row.label))
+        return self._counts.get(row.label, 0)
+
+    def _settle_one_click(self, rows):
+        self.calls.append(("one_click", tuple(rows)))
+        return True
+
+
+class PillWordsTest(unittest.TestCase):
+    def test_pill_read_by_its_words(self):
+        boxes = read(BEFORE_CN)
+        titles = sqh.hunt_row_titles(boxes)
+        read_only = sqh.rows_doubled(None, titles, boxes)
+        self.assertEqual(
+            {"狩猎场": False, "哥布林遗迹": True, "史莱姆王国": True, "圣石洞穴": True}, read_only
+        )
+        # The words alone, or the colour alone: either one is enough.
+        before = frame("settle_1203_cn_before")
+        self.assertEqual(read_only, sqh.rows_doubled(before, titles, []))
+        self.assertEqual(read_only, sqh.rows_doubled(before, titles, boxes))
+        self.assertFalse(any(sqh.rows_doubled(frame("settle_1203_cn_after"), titles, read(AFTER_CN)).values()))
+
+    def test_pill_looked_at_again_while_none_is_seen(self):
+        flow = ClearedFlow(None, BEFORE_CN)
+        flow._hunt_boxes = []  # first look: nothing read yet
+        looks = []
+        flow._reference_boxes = lambda *_a: looks.append(1) or read(BEFORE_CN)
+        titles = sqh.hunt_row_titles(read(BEFORE_CN))
+        doubled = flow._settle_doubled_now({k: titles[k] for k in ("哥布林遗迹", "史莱姆王国")})
+        self.assertEqual({"哥布林遗迹": True, "史莱姆王国": True}, doubled)
+        self.assertEqual(1, len(looks))
 
 
 class OldRouteNotWalkedTest(unittest.TestCase):
@@ -433,6 +585,35 @@ class WindowHeightTest(unittest.TestCase):
         # Any hunt's window by default; a bare 「设置」 (battle pause menu) is not one.
         self.assertIsNotNone(sqh.settings_title(read(GOBLIN_WINDOW_CN)))
         self.assertIsNone(sqh.settings_title(read([("设置", 930, 300, 60, 30)])))
+
+
+class WindowWithoutTitleTest(unittest.TestCase):
+    """The window's title not read: its edges plus two 难度 tab words."""
+
+    def test_both_heights_by_edges_and_tabs(self):
+        for name, rows, edges in (
+            ("settle_1203_cn_menu_goblin_player", GOBLIN_WINDOW_CN, (409, 670)),
+            ("settle_1203_cn_menu_hunt", HUNT_WINDOW_CN, (204, 875)),
+        ):
+            for traditional in (False, True):
+                no_title = [r for r in rows if "设置" not in r[0]]
+                window = sqh.settings_window_by_tabs(frame(name), read(no_title, traditional))
+                self.assertIsNotNone(window, name)
+                self.assertAlmostEqual(edges[0], window.top, delta=3)
+                self.assertAlmostEqual(edges[1], window.bottom, delta=3)
+
+    def test_not_on_the_page_or_without_tabs(self):
+        self.assertIsNone(sqh.settings_window_by_tabs(frame("settle_1203_cn_before"), read(PAGE_ONLY_CN)))
+        self.assertIsNone(sqh.settings_window_by_tabs(frame("settle_1203_cn_after"), read(AFTER_CN)))
+        # Edges alone (no tab words read) are not enough.
+        self.assertIsNone(sqh.settings_window_by_tabs(frame("settle_1203_cn_menu_hunt"), read(PAGE_ONLY_CN)))
+        self.assertIsNone(sqh.settings_window_by_tabs(None, read(HUNT_WINDOW_CN)))
+
+    def test_setup_goes_on_when_the_title_is_not_read(self):
+        no_title = [r for r in GOBLIN_WINDOW_CN if "设置" not in r[0]]
+        flow = WindowFlow(frame("settle_1203_cn_menu_goblin_player"), no_title, (596, 638))
+        self.assertTrue(flow._settle_hunt_setup(sqh.GOBLIN, 238), flow.notes)
+        self.assertFalse(flow.open)
 
 
 class WindowFlow(sqh.SettleQuickHuntMixin):

@@ -108,6 +108,10 @@ LOCKED_WAIT_SECONDS = 30 * 60
 LOCKED_LOOK_SECONDS = 2.0
 # A key whose press lost the front half way is pressed once more.
 KEY_FRONT_ROUNDS = 2
+# How often a press looks whether the player's mouse stood still (Leo 2026-12-04).
+MOUSE_LOOK_SECONDS = 0.1
+# A wait this long goes to the log (shorter ones only show on the task card).
+MOUSE_WAIT_LOG_SECONDS = 3.0
 # A front change shows within this long when Windows allowed it.
 FOREGROUND_SHOW_SECONDS = 0.15
 # A shortcut tap: long enough for the PC client to read it (WASD holds work live).
@@ -657,6 +661,49 @@ def _front_is(target: int, wait: float = FOREGROUND_SHOW_SECONDS) -> bool:
         if time.monotonic() >= end_at:
             return False
         time.sleep(0.02)
+
+
+def _front_given_back(task, action: Callable, pin: bool) -> Callable:
+    """``action`` that needs the game in front, and the window the player
+    had in front gets it back afterwards (Leo 2026-12-04 「只改遊戲外」:
+    before, a key press left the game in front, and the player's next click
+    or key landed on the game and stopped the run).  ``pin`` keeps the
+    player's window on top meanwhile, so the game never shows (keys only: a
+    real mouse press would land on the pinned window).  The player's keys
+    meanwhile are kept off the game (takeover.py)."""
+
+    def run():
+        import win32gui
+
+        from src.tasks.main_story import borrow
+        from src.utils import mouse_guard
+
+        try:
+            before = win32gui.GetForegroundWindow()
+            handles = task._game_window_handles()
+        except Exception:
+            before, handles = 0, set()
+        if not before or not handles or before in handles:
+            return action()
+        unpin = borrow.pin_on_top(before) if pin else (lambda: None)
+        mouse_guard.borrow_start()
+        try:
+            return action()
+        finally:
+            try:
+                # Only while the tool's press holds the front: a window the
+                # player switched to meanwhile stays.
+                if win32gui.GetForegroundWindow() in handles and not borrow.hand_back(
+                    before, win32gui.GetForegroundWindow, _set_foreground_attached, time.sleep
+                ):
+                    logger.info("按完没能把原来的窗口换回前面")
+            except Exception as exc:
+                logger.warning(f"按完把原来的窗口换回前面出错：{exc!r}")
+            finally:
+                mouse_guard.borrow_stop()
+                unpin()
+
+    return run
 
 
 def _set_foreground_attached(target: int) -> str:
@@ -1253,7 +1300,71 @@ class BaseBD2Task(BaseTask):
         if watch is not None:
             watch.progress()
 
+    def _mouse_button_held(self) -> bool:
+        try:
+            import win32api
+
+            return any(int(win32api.GetAsyncKeyState(button)) & 0x8000 for button in (0x01, 0x02, 0x04))
+        except Exception:
+            return False
+
+    def _wait_player_mouse(self) -> float:
+        """Leo 2026-12-04 「只改遊戲外」: a press never moves the cursor or takes
+        the front while the player uses the mouse; it waits until the mouse
+        stood still mouse_guard.QUIET_SECONDS with no button held (推剧情's
+        rule, main_story/borrow.py).  The wait is not step time
+        (mouse_guard.clock).  Returns how long it waited."""
+        from src.utils import mouse_guard
+
+        if getattr(self, "player_plays_along", False):
+            return 0.0  # the player plays along (推剧情 waits in its own way)
+        if mouse_guard.mouse_quiet(self._mouse_button_held()):
+            return 0.0
+        started = time.monotonic()
+        self.info_set("鼠标", "等鼠标停下再按")
+        try:
+            while not mouse_guard.mouse_quiet(self._mouse_button_held()):
+                self.sleep(MOUSE_LOOK_SECONDS)
+        finally:
+            waited = time.monotonic() - started
+            mouse_guard.add_waited(waited)
+            self.info_set("鼠标", f"等了 {waited:.1f} 秒")
+        if waited >= MOUSE_WAIT_LOG_SECONDS:
+            self.log_info(f"你在用鼠标，等鼠标停下 {waited:.1f} 秒才按（这段时间不算卡住）。")
+        return waited
+
+    def wait_until(
+        self,
+        condition,
+        time_out=0,
+        pre_action=None,
+        post_action=None,
+        settle_time=-1,
+        raise_if_not_found=False,
+    ):
+        """ok's wait, with the time its presses spent waiting for the
+        player's mouse given back (Leo 2026-12-04: not stuck time)."""
+        from ok.task.exceptions import WaitFailedException
+
+        from src.utils import mouse_guard
+
+        before = mouse_guard.waited_total()
+        result = super().wait_until(
+            condition, time_out, pre_action, post_action, settle_time=settle_time, raise_if_not_found=False
+        )
+        extra = mouse_guard.waited_total() - before
+        while not result and extra >= MOUSE_LOOK_SECONDS:
+            before = mouse_guard.waited_total()
+            result = super().wait_until(
+                condition, extra, pre_action, post_action, settle_time=settle_time, raise_if_not_found=False
+            )
+            extra = mouse_guard.waited_total() - before
+        if not result and raise_if_not_found:
+            raise WaitFailedException()
+        return result
+
     def operate(self, func: Callable, block: bool = True, restore_cursor: bool = True):
+        self._wait_player_mouse()
         # What the screen was before this press: a load wait tells a press
         # that changed it (loading) from one that did nothing (wait_limits).
         self._scene_at_press = getattr(self, "_last_scene", None)
@@ -1279,10 +1390,16 @@ class BaseBD2Task(BaseTask):
                         )
                 finally:
                     self._closing_popup = False
+        from src.utils import mouse_guard
+
         interaction = getattr(self.executor, "interaction", None)
-        if interaction is not None and hasattr(interaction, "operate"):
-            return interaction.operate(func, block=block, restore_cursor=restore_cursor)
-        return func()
+        mouse_guard.tool_pressing(True)
+        try:
+            if interaction is not None and hasattr(interaction, "operate"):
+                return interaction.operate(func, block=block, restore_cursor=restore_cursor)
+            return func()
+        finally:
+            mouse_guard.tool_pressing(False)
 
     def operate_click(
         self,
@@ -1794,7 +1911,7 @@ class BaseBD2Task(BaseTask):
 
         # A real press: the in-game status bar's buttons let it through.
         with game_status_bar.hold_clicks():
-            self.operate(action, block=True, restore_cursor=True)
+            self.operate(_front_given_back(self, action, pin=False), block=True, restore_cursor=True)
         if not dragged:
             why = refused[0] if refused else "游戏窗口不在最前面或被其他窗口盖住"
             if self._post_drag(start, end, duration):
@@ -1911,7 +2028,7 @@ class BaseBD2Task(BaseTask):
                     time.sleep(max(0.0, float(interval)))
             time.sleep(SCROLL_POINTER_SETTLE_SECONDS)
 
-        self.operate(action, block=True, restore_cursor=True)
+        self.operate(_front_given_back(self, action, pin=False), block=True, restore_cursor=True)
         if turned:
             self.sleep(after_sleep)
         return bool(turned)
@@ -2028,7 +2145,7 @@ class BaseBD2Task(BaseTask):
 
         # A real press: the in-game status bar's buttons let it through.
         with game_status_bar.hold_clicks():
-            self.operate(action, block=True, restore_cursor=True)
+            self.operate(_front_given_back(self, action, pin=False), block=True, restore_cursor=True)
         if released:
             self.log_info(
                 f"{label}：Windows 认为 {_held_words(released)} 还按着"
@@ -2165,7 +2282,7 @@ class BaseBD2Task(BaseTask):
                 self.log_info("按键途中游戏窗口被换到后面，这一下可能没收到，重新按一次。")
             sent.append(True)
 
-        self.operate(action, block=True, restore_cursor=True)
+        self.operate(_front_given_back(self, action, pin=True), block=True, restore_cursor=True)
         return bool(sent)
 
     def tap_key(self, key: str, after_sleep: float = 0.0) -> bool:
@@ -2294,7 +2411,7 @@ class BaseBD2Task(BaseTask):
                 self.log_info("按键途中游戏窗口被换到后面，这一下可能没收到，重新按一次。")
             sent.append(True)  # pressed twice with the game in front at key-down
 
-        self.operate(action, block=True, restore_cursor=True)
+        self.operate(_front_given_back(self, action, pin=True), block=True, restore_cursor=True)
         if not sent:
             why = getattr(self, "_foreground_why", "")
             if why and why != getattr(self, "_foreground_why_logged", ""):
@@ -2312,7 +2429,14 @@ class BaseBD2Task(BaseTask):
         interval: float = 0.1,
         after_sleep: float = 0.0,
     ) -> None:
-        """Send foreground mouse-wheel events at a relative client point."""
+        """Send mouse-wheel events at a relative client point.
+
+        The wheel is posted to the game window.  With the game covered by the
+        player's window it is posted as it is, the game left behind: measured
+        on the 4K 2026-12-04, character list, 5 of 5 moved 600 px each, the same
+        as with the game in front (Leo 「盡量能後台 少被干擾」).  A posted drag
+        did NOT move the list while covered (0 of 5), so drags still borrow the
+        front (drag_client)."""
 
         frame = self.capture_frame()
         height, width = frame.shape[:2]
@@ -2324,10 +2448,14 @@ class BaseBD2Task(BaseTask):
         if interaction is None or not hasattr(interaction, "scroll"):
             raise RuntimeError("当前交互对象不支持鼠标滚轮")
 
+        covered = not self._game_in_foreground()
+
         def action():
             import win32api
 
-            if hasattr(interaction, "force_activate"):
+            if covered:
+                pass  # posted to the window behind: no front taken from the player
+            elif hasattr(interaction, "force_activate"):
                 interaction.force_activate()
             elif hasattr(interaction, "try_activate"):
                 interaction.try_activate()
@@ -2343,7 +2471,11 @@ class BaseBD2Task(BaseTask):
             if pointed:
                 time.sleep(SCROLL_POINTER_SETTLE_SECONDS)
 
-        self.operate(action, block=True, restore_cursor=True)
+        self.operate(
+            action if covered else _front_given_back(self, action, pin=False),
+            block=True,
+            restore_cursor=True,
+        )
         self.sleep(after_sleep)
 
     def _sleep_after_recognition(self) -> None:

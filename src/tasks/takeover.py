@@ -14,12 +14,21 @@ Ignored:
   window when pressed);
 - mouse movement alone, F1-F24 (ok's Start/Stop hotkey is F9) and PrintScreen;
   Alt+F4 does count: it closes the game, the run is not to reopen it;
+- keys with Alt or Win held (Alt+Tab, Win+D...): switching windows;
 - anything on the 桌面分身 (input reaches the clone only by accident);
 - a press on the in-game status bar's buttons (src/utils/game_status_bar);
 - the player's mouse while the tool moves the real cursor: held here, kept
   off the game, a press on a bar button pressed for it (src/utils/mouse_guard);
 - any input while the running task says the player plays along
-  (``player_plays_along``, e.g. recording a 魔兽追踪者 fight).
+  (``player_plays_along``, e.g. recording a 魔兽追踪者 fight);
+- a press on the game window's title bar or border: moving or sizing the
+  window is not playing (Leo 2026-12-04 「拖動視窗應該沒關係吧」);
+- the player's keys while a press borrows the front from their window for a
+  moment (Leo 2026-12-04 「只改遊戲外」): kept off the game, they were typing
+  into their own window (src/utils/mouse_guard ``borrowing``).
+
+Every real mouse event also tells mouse_guard when the player last used the
+mouse: the tool's presses wait until it stood still (mouse_guard.mouse_quiet).
 
 A paused run is not stopped (decision 8 of the 10-10 plan, its default: 暂停 is there so the player
 can step in); it is marked ``player_stepped_in`` and, after 继续, looks at
@@ -51,6 +60,21 @@ MOUSE_PRESS_MESSAGES = frozenset(
 BUTTON_UP = {0x0201: 0x0202, 0x0204: 0x0205, 0x0207: 0x0208, 0x020B: 0x020C}
 LLMHF_INJECTED = 0x01
 LLKHF_INJECTED = 0x10
+# tools/sim_player.py marks its SendInput events with this dwExtraInfo: they
+# count as the player's own, so a live test can stand in for a person using
+# another window (Leo 2026-12-04 「模擬一下假設有別的視窗一直點滑鼠 點鍵盤」).
+SIMULATED_PLAYER = 0x42443250  # "BD2P"
+
+
+def _flags(data, injected: int) -> int:
+    """The event's flags, with a simulated player's input counted as real."""
+    flags = int(getattr(data, "flags", 0) or 0)
+    try:
+        if int(getattr(data, "dwExtraInfo", 0) or 0) == SIMULATED_PLAYER:
+            return flags & ~injected
+    except (TypeError, ValueError):
+        pass
+    return flags
 LLKHF_ALTDOWN = 0x20
 FUNCTION_KEYS = range(0x70, 0x88)  # VK_F1 .. VK_F24
 VK_F4 = 0x73
@@ -82,16 +106,30 @@ def mouse_takeover(msg: int, flags: int, window_is_game: bool, game_in_front: bo
     )
 
 
-def key_takeover(msg: int, flags: int, vk: int, game_in_front: bool) -> bool:
+def key_takeover(msg: int, flags: int, vk: int, game_in_front: bool, win_down: bool = False) -> bool:
     """A real key press while the game has the keyboard (F-keys and state keys excepted)."""
     # The player closing the game is no 闪退 to reopen (decision 9 of the 10-10 plan, its default).
     closes_game = vk == VK_F4 and bool(flags & LLKHF_ALTDOWN)
+    # Alt+Tab, Alt+Esc, Win+D, Win+Tab...: switching windows, not playing
+    # (Leo 2026-12-04 「或是按了alt tab這類的」).  The game takes no Alt or Win
+    # shortcut; Alt+F4 still counts above.
+    switches_window = (bool(flags & LLKHF_ALTDOWN) or win_down) and not closes_game
     return (
         msg in (WM_KEYDOWN, WM_SYSKEYDOWN)
         and not flags & LLKHF_INJECTED
+        and not switches_window
         and (closes_game or (vk not in FUNCTION_KEYS and vk not in IGNORED_KEYS))
         and game_in_front
     )
+
+
+def _win_key_down() -> bool:
+    try:
+        import win32api
+
+        return any(int(win32api.GetAsyncKeyState(vk)) & 0x8000 for vk in (0x5B, 0x5C))
+    except Exception:
+        return False
 
 
 def game_window_handles(executor) -> set[int]:
@@ -142,7 +180,28 @@ class TakeoverMonitor:
             return False
         return hwnd in handles or root in handles
 
+    def _on_client(self, hwnd, point) -> bool:
+        """``point`` is inside the game's picture, not on its title bar or
+        border (True when that cannot be told: the old rule)."""
+        import win32gui
+
+        try:
+            root = win32gui.GetAncestor(hwnd, 2) or hwnd  # GA_ROOT
+            left, top, right, bottom = win32gui.GetClientRect(root)
+            x0, y0 = win32gui.ClientToScreen(root, (left, top))
+            x1, y1 = win32gui.ClientToScreen(root, (right, bottom))
+        except Exception:
+            return True
+        return x0 <= point[0] < x1 and y0 <= point[1] < y1
+
     def on_mouse(self, msg, data) -> bool:
+        try:
+            if not self.in_clone and not _flags(data, LLMHF_INJECTED) & LLMHF_INJECTED:
+                from src.utils import mouse_guard
+
+                mouse_guard.note_player_mouse()
+        except Exception as exc:
+            self._note_hook_error("鼠标", exc)
         try:
             keep_off = self._keep_off_game(msg, data)
         except Exception as exc:
@@ -159,7 +218,7 @@ class TakeoverMonitor:
             # click).  The run there is stopped with the tool's stop button.
             return False
         try:
-            if msg in MOUSE_PRESS_MESSAGES and not data.flags & LLMHF_INJECTED:
+            if msg in MOUSE_PRESS_MESSAGES and not _flags(data, LLMHF_INJECTED) & LLMHF_INJECTED:
                 task = self._running_task()
                 if task is not None:
                     import win32gui
@@ -181,7 +240,11 @@ class TakeoverMonitor:
                     # While paused, the click that brings the game forward
                     # may have changed its screen too.
                     front = front or bool(getattr(task, "paused", False))
-                    if mouse_takeover(msg, data.flags, self._root_is_game(hwnd), front):
+                    on_game = self._root_is_game(hwnd)
+                    if on_game and not self._on_client(hwnd, point):
+                        logger.info("takeover: a press on the game window's title bar or border, not the game")
+                        on_game = False
+                    if mouse_takeover(msg, _flags(data, LLMHF_INJECTED), on_game, front):
                         self._take_over(task, "鼠标")
         except Exception as exc:
             self._note_hook_error("鼠标", exc)
@@ -193,7 +256,7 @@ class TakeoverMonitor:
         status bar button that is not taking clicks yet.  A press on a bar
         button is that button's press (Leo's 4K 2026-10-28 16:29
         「按好幾次才有反應」)."""
-        if self.in_clone or data.flags & LLMHF_INJECTED:
+        if self.in_clone or _flags(data, LLMHF_INJECTED) & LLMHF_INJECTED:
             return False
         from src.utils import game_status_bar, mouse_guard
 
@@ -227,22 +290,39 @@ class TakeoverMonitor:
         if callable(suppress):
             suppress()
 
+    def _suppress_key(self) -> None:
+        listener = self._listeners[1] if len(self._listeners) > 1 else None
+        suppress = getattr(listener, "suppress_event", None)
+        if callable(suppress):
+            suppress()
+
     def on_key(self, msg, data) -> bool:
         if self.in_clone:
             return False
+        keep_off = False
         try:
-            if msg in (WM_KEYDOWN, WM_SYSKEYDOWN) and not data.flags & LLKHF_INJECTED:
+            if msg in (WM_KEYDOWN, WM_SYSKEYDOWN) and not _flags(data, LLKHF_INJECTED) & LLKHF_INJECTED:
                 task = self._running_task()
                 if task is not None:
                     import win32gui
 
+                    from src.utils import mouse_guard
+
                     front = self._root_is_game(win32gui.GetForegroundWindow())
-                    if key_takeover(msg, data.flags, data.vkCode, front):
-                        if not getattr(task, "paused", False):
-                            logger.info(f"takeover: real key vk=0x{data.vkCode:02X} on the game")
-                        self._take_over(task, "键盘")
+                    if key_takeover(msg, _flags(data, LLKHF_INJECTED), data.vkCode, front, _win_key_down()):
+                        if mouse_guard.borrowing() and not getattr(task, "paused", False):
+                            # The game is in front only for the tool's press:
+                            # the player was typing into their own window.
+                            logger.info(f"takeover: key vk=0x{data.vkCode:02X} while a press borrows the front, kept off")
+                            keep_off = True
+                        else:
+                            if not getattr(task, "paused", False):
+                                logger.info(f"takeover: real key vk=0x{data.vkCode:02X} on the game")
+                            self._take_over(task, "键盘")
         except Exception as exc:
             self._note_hook_error("键盘", exc)
+        if keep_off:
+            self._suppress_key()  # raises: the key goes nowhere
         return False
 
     def _note_hook_error(self, source: str, exc: Exception) -> None:

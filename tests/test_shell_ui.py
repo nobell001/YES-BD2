@@ -134,8 +134,30 @@ class GameToFrontTest(unittest.TestCase):
         task = SimpleNamespace(enabled=True, paused=True)
         task.unpause = lambda: None
         with mock.patch.object(actions, "bring_game_to_front") as front:
-            self.assertTrue(actions.start(task))
+            self.assertTrue(actions.start(task, window=object()))
         front.assert_called_once_with()
+
+    def test_a_start_nobody_pressed_leaves_the_players_window_in_front(self):
+        """Leo 2026-12-04 「盡量能後台 少被干擾」: 定时启动 / 打开就自动跑 run
+        behind the program the player is using (4K test: the game popped up
+        over it and kept the front)."""
+        from src.utils import clone_desktop
+
+        task = SimpleNamespace(enabled=True, paused=True)
+        task.unpause = lambda: None
+        with (
+            mock.patch.object(actions, "bring_game_to_front") as front,
+            mock.patch.object(clone_desktop, "in_clone", return_value=False),
+        ):
+            self.assertTrue(actions.start(task))
+            self.assertTrue(actions.start(task, None, by_player=False))
+        front.assert_not_called()
+        with (
+            mock.patch.object(actions, "bring_game_to_front") as front,
+            mock.patch.object(clone_desktop, "in_clone", return_value=True),
+        ):
+            self.assertTrue(actions.start(task))
+        front.assert_called_once_with()  # the 桌面分身: nobody else uses it
 
     def test_minimised_game_is_restored_first(self):
         import win32con

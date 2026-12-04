@@ -70,6 +70,11 @@ def _hand_back(before: int, foreground, set_foreground, sleep) -> bool:
     return False
 
 
+def hand_back(before: int, foreground, set_foreground, sleep) -> bool:
+    """Give the front back to ``before`` (BaseBD2Task._front_given_back)."""
+    return _hand_back(before, foreground, set_foreground, sleep)
+
+
 def borrow_foreground(
     game: int,
     action: Callable[[], object],

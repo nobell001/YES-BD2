@@ -59,6 +59,9 @@ class WindowResizeResult:
     original_style: int | None = field(default=None, compare=False)
     original_rect: tuple[int, int, int, int] | None = field(default=None, compare=False)
     original_placement: tuple | None = field(default=None, compare=False)
+    # Where the change put the window: a window the player moved since keeps
+    # its new place when it is put back (Leo 2026-12-04 「如果視窗化 拖動遊戲呢」).
+    set_rect: tuple[int, int, int, int] | None = field(default=None, compare=False)
     # No title bar now: the screen has no room for a framed window this size,
     # so the game covers the whole screen like the game's own 全屏.
     borderless: bool = field(default=False, compare=False)
@@ -217,7 +220,12 @@ def _target_outer_rect(
     target: tuple[int, int],
     frame_size: tuple[int, int],
     monitor_area: tuple[int, int, int, int],
+    anchor: tuple[int, int] | None = None,
 ) -> tuple[int, int, int, int]:
+    """Where the resized window goes.  ``anchor``, the window's top-left
+    corner before: it stays there, pushed only as far as needed to fit on the
+    monitor (a player 2026-12-04 「我主要是想移动一下窗口到左边，自动改了分辨率
+    窗口弹到中间了」).  Without one (a maximised window), the monitor's middle."""
     target_outer_width = target[0] + frame_size[0]
     target_outer_height = target[1] + frame_size[1]
     monitor_left, monitor_top, monitor_right, monitor_bottom = monitor_area
@@ -226,8 +234,12 @@ def _target_outer_rect(
     if target_outer_width > monitor_width or target_outer_height > monitor_height:
         raise ManualResolutionError(_text("当前显示器无法容纳 {size} 游戏客户区。", target))
 
-    left = monitor_left + (monitor_width - target_outer_width) // 2
-    top = monitor_top + (monitor_height - target_outer_height) // 2
+    if anchor is None:
+        left = monitor_left + (monitor_width - target_outer_width) // 2
+        top = monitor_top + (monitor_height - target_outer_height) // 2
+    else:
+        left = min(max(int(anchor[0]), monitor_left), monitor_right - target_outer_width)
+        top = min(max(int(anchor[1]), monitor_top), monitor_bottom - target_outer_height)
     return left, top, left + target_outer_width, top + target_outer_height
 
 
@@ -236,6 +248,7 @@ def _plan_resize(
     hwnd: int,
     target: tuple[int, int],
     original_style: int,
+    anchor: tuple[int, int] | None = None,
 ) -> tuple[int, tuple[int, int, int, int]]:
     state_bits = win32con.WS_MAXIMIZE | win32con.WS_MINIMIZE
     windowed_style = (
@@ -265,7 +278,7 @@ def _plan_resize(
         attempted.add(key)
         frame_size = backend.get_frame_size(hwnd, style, target)
         try:
-            return style, _target_outer_rect(target, frame_size, area)
+            return style, _target_outer_rect(target, frame_size, area, anchor)
         except ManualResolutionError as exc:
             last_error = exc
     if last_error is not None:
@@ -343,6 +356,9 @@ def resize_game_window(
         hwnd,
         target,
         original_style,
+        # A window the player placed stays where they put it; a maximised
+        # one has no place of its own and goes to the middle.
+        None if original_maximized else (original_rect[0], original_rect[1]),
     )
     _check_cancelled(cancel_event)
     # Narrow the UI-to-worker race immediately before the first mutating call.
@@ -376,6 +392,7 @@ def resize_game_window(
                     original_style=original_style,
                     original_rect=original_rect,
                     original_placement=original_placement,
+                    set_rect=tuple(backend.get_window_rect(hwnd)),
                     borderless=not target_style & win32con.WS_CAPTION,
                 )
             if monotonic() >= deadline:
@@ -422,11 +439,26 @@ def restore_game_window(
         return "游戏窗口最小化了"
     if backend.get_client_size(hwnd) != (result.width, result.height):
         return "窗口大小之后又被改过"
+    restore_rect = result.original_rect or backend.get_window_rect(hwnd)
+    now_rect = tuple(backend.get_window_rect(hwnd))
+    if (
+        result.original_placement is None
+        and result.set_rect is not None
+        and now_rect[:2] != tuple(result.set_rect[:2])
+    ):
+        # The player dragged the window during the run: the old size goes
+        # back where it is now, pushed in only as far as the screen needs.
+        width = restore_rect[2] - restore_rect[0]
+        height = restore_rect[3] - restore_rect[1]
+        area = backend.get_monitor_bounds(hwnd)
+        left = min(max(now_rect[0], area[0]), max(area[0], area[2] - width))
+        top = min(max(now_rect[1], area[1]), max(area[1], area[3] - height))
+        restore_rect = (left, top, left + width, top + height)
     if not _restore_window(
         backend,
         hwnd,
         result.original_style,
-        result.original_rect or backend.get_window_rect(hwnd),
+        restore_rect,
         result.original_placement,
     ):
         return "放回原来的窗口时出错"

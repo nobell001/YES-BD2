@@ -80,6 +80,27 @@ COUNT_ABOVE_TITLE, COUNT_HEIGHT = 14, 54
 BADGE_LEFT, BADGE_RIGHT = 1724, 1804
 BADGE_ABOVE_TITLE, BADGE_BELOW_TOP = 12, 16
 BADGE_MIN_RATIO = 0.3  # live doubled 0.75, plain 0.0
+# The pill's words too (OCR reads 「+100%」 / 「++100%」 over x 1718-1806, its
+# centre 4-5 px over the title box top): a second way to see it, either one
+# counts (player v0.5.6 12-04, 1080p 桌面分身: neither pill seen by colour).
+BADGE_WORDS = re.compile(r"100\s*[%％]")
+BADGE_WORDS_LEFT = 1650
+BADGE_WORDS_ABOVE_TITLE, BADGE_WORDS_BELOW_TITLE = 35, 15
+# No pill seen: looked at again on fresh frames (a page still fading in).
+DOUBLE_LOOKS = 3
+DOUBLE_LOOK_SECONDS = 0.5
+# A row already hunted today (by hand, or an earlier run's 一键进行): its
+# button reads 「完成」, the row is greyed (MAX words p95 ≈ 82, lit ≈ 206),
+# its ☰ is dim and its 「+100%」 pill is gone (12-03 4K frame after 一键进行;
+# player v0.5.6 12-04 cleared it by hand, then 一键日常 stopped at 「没认出
+# +100%」 and 「按了☰，没看到「圣石洞穴 设置」」).  Either way of seeing it
+# counts: the word, or the dim MAX with no lit ☰.
+DONE_WORDS = ("完成",)
+DONE_BUTTON_LEFT = 1690
+DONE_ABOVE_TITLE, DONE_BELOW_TITLE = 20, 90
+MAX_WORD_LEFT, MAX_WORD_RIGHT = 1588, 1636
+MAX_WORD_BELOW_TITLE, MAX_WORD_HEIGHT = 48, 24
+MAX_DIM_P95 = 140  # lit ≈ 206, done ≈ 82
 # 「完成冒险航线游戏卡带所有主线任务后可解锁」 ~45 px under a locked row's title
 # (new account, 繁中 原版, Leo's frames 12-03).
 UNLOCK_WORDS = ("可解锁", "可解鎖", "后可解", "後可解")
@@ -92,7 +113,9 @@ UNLOCK_BELOW_TITLE = 90
 # looked for only at y 238-302, so the open window read as 「没看到」).  So the
 # title is looked for over both heights, and the tabs and buttons hang on
 # the window's measured edges.
-SETTINGS_TITLE_ROI = (640, 180, 640, 360)
+# Down to y 600: the short window's 难度 tabs (y 512-555) are read with the
+# title, for settings_window_by_tabs.
+SETTINGS_TITLE_ROI = (640, 180, 640, 420)
 SETTINGS_WORDS = ("设置", "设定")
 WINDOW_CENTRE_Y = 540
 WINDOW_EDGE_LEFT, WINDOW_EDGE_RIGHT = 600, 620  # inside the window's left edge
@@ -101,6 +124,11 @@ WINDOW_INSIDE_MIN = 28  # window ≈ 41, the dimmed page around it ≈ 10
 WINDOW_OUTSIDE_MAX = 20
 WINDOW_MIN_HEIGHT = 200
 WINDOW_TOP_OVER_TITLE = 64  # window top above the title box centre
+# The window without its title read: its grey edges, centred on y 540, and
+# two of the 难度 tabs' words inside it (the page behind has none in
+# SETTINGS_TITLE_ROI).  Player v0.5.6 12-04: 「按了☰，没看到「圣石洞穴 设置」」.
+TAB_WORDS = {"中游": 0, "困难": 1, "困難": 1, "极难": 2, "極難": 2}
+TAB_WORDS_MIN = 2
 TAB_BELOW_TOP = 124
 BUTTON_ABOVE_BOTTOM = 54
 TAB_XS = (875, 1055, 1235)
@@ -190,6 +218,31 @@ def badge_doubled(frame, title_y: float) -> bool:
     hue, sat, val = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     orange = ((hue <= 15) | (hue >= 170)) & (sat > 140) & (val > 140)
     return float(orange.mean()) >= BADGE_MIN_RATIO
+
+
+def badge_read(boxes: list, title_y: float) -> bool:
+    """The row's 「+100%」 read by OCR above its title, right of x 1650."""
+    for box in boxes or ():
+        text = normalize_ocr_text(getattr(box, "name", ""))
+        if not BADGE_WORDS.search(text):
+            continue
+        if float(getattr(box, "x", 0)) < BADGE_WORDS_LEFT:
+            continue
+        centre = box_centre_y(box)
+        if title_y - BADGE_WORDS_ABOVE_TITLE <= centre <= title_y + BADGE_WORDS_BELOW_TITLE:
+            return True
+    return False
+
+
+def rows_doubled(frame, titles: dict[str, float], boxes: list = ()) -> dict[str, bool]:
+    """Each row's 「+100%」: the orange pill or its words, either one."""
+    doubled = {}
+    for label, title_y in titles.items():
+        seen = badge_read(boxes, title_y)
+        if not seen and frame is not None:
+            seen = badge_doubled(frame, title_y)
+        doubled[label] = seen
+    return doubled
 
 
 @dataclass(frozen=True)
@@ -294,6 +347,27 @@ def box_centre_y(box) -> float:
     return float(box.y) + float(getattr(box, "height", 0) or 0) / 2
 
 
+def settings_window_by_tabs(frame, boxes: list) -> SettingsWindow | None:
+    """The open window when its title was not read: grey edges centred on
+    y 540 with two or more 难度 tab words between them."""
+    if frame is None:
+        return None
+    try:
+        edges = window_edges(frame)
+    except Exception:  # a pixel problem: not seen this way
+        return None
+    if edges is None or abs(sum(edges) / 2 - WINDOW_CENTRE_Y) > 30:
+        return None
+    top, bottom = edges
+    tabs = set()
+    for box in boxes or ():
+        text = normalize_ocr_text(getattr(box, "name", ""))
+        raw = str(getattr(box, "name", ""))
+        if top <= box_centre_y(box) <= bottom:
+            tabs.update(index for word, index in TAB_WORDS.items() if word in text or word in raw)
+    return SettingsWindow(top, bottom) if len(tabs) >= TAB_WORDS_MIN else None
+
+
 def lit_tab(frame, window: SettingsWindow = TALL) -> int | None:
     """Which 难度 tab is lit in the open settings window (None: none reads lit)."""
     ref = reference_frame(frame)
@@ -333,6 +407,47 @@ def hunt_row_titles(boxes: list) -> dict[str, float]:
         if y is not None:
             found[row.label] = y
     return found
+
+
+def row_done_read(boxes: list, title_y: float) -> bool:
+    """「完成」 in the row's button band (right of x 1690, under its title)."""
+    for box in boxes or ():
+        text = normalize_ocr_text(getattr(box, "name", ""))
+        if not any(word in text for word in DONE_WORDS):
+            continue
+        if float(getattr(box, "x", 0)) < DONE_BUTTON_LEFT:
+            continue
+        if title_y - DONE_ABOVE_TITLE <= float(getattr(box, "y", -1e9)) <= title_y + DONE_BELOW_TITLE:
+            return True
+    return False
+
+
+def row_greyed(frame, title_y: float) -> bool:
+    """The row is drawn grey: its MAX words dim and no lit ☰ on it."""
+    if frame is None:
+        return False
+    ref = reference_frame(frame)
+    gray = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY) if ref.ndim == 3 else ref
+    top = max(0, round(title_y + MAX_WORD_BELOW_TITLE))
+    patch = gray[top : top + MAX_WORD_HEIGHT, MAX_WORD_LEFT:MAX_WORD_RIGHT]
+    if patch.size == 0:
+        return False
+    return float(np.percentile(patch, 95)) < MAX_DIM_P95 and menu_icon_y(frame, title_y) is None
+
+
+def hunt_rows_done(frame, boxes: list, titles: dict[str, float]) -> set[str]:
+    """Rows already hunted today: 「完成」 read on the button, or the row greyed."""
+    done = set()
+    for label, title_y in titles.items():
+        if row_done_read(boxes, title_y):
+            done.add(label)
+            continue
+        try:
+            if row_greyed(frame, title_y):
+                done.add(label)
+        except Exception:  # a pixel problem: the word alone decides
+            pass
+    return done
 
 
 def hunt_rows_locked(boxes: list, titles: dict[str, float]) -> set[str]:
@@ -455,10 +570,26 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             self._save_flow_diagnostic("settle_quick_hunt_rows_missing")
             return False, []
 
+        done = self._settle_hunt_done({label: titles[label] for label in usable})
+        if done:
+            names = "、".join(row.label for row in HUNT_ROWS if row.label in done)
+            self._status_set("快速狩猎今天已打", names)
+            self.log_info(f"快速狩猎：{names}今天已经打过了（按钮是「完成」），不再设置。")
+            usable = [label for label in usable if label not in done]
+        if not usable:
+            self._status_set("快速狩猎米饭", "今天都打过了")
+            self.log_info("快速狩猎：四个狩猎今天都打过了，一键进行只领其他几行。")
+            return True, []
+
         rice_rows = {row.label for row in HUNT_ROWS if row is not CRYSTAL}
-        if GOBLIN.label in usable or SLIME.label in usable:
-            doubled = self._settle_doubled(
-                self.capture_frame(),
+        if GOBLIN.label in done or SLIME.label in done:
+            # The doubled one was hunted today: the rice went there already.
+            target = None
+            self.log_info("快速狩猎：哥布林遗迹/史莱姆王国今天已经打过，米饭不再打。")
+            self._status_set("快速狩猎米饭目标", "今天已经打过双倍关卡")
+            rice_rows = set()
+        elif GOBLIN.label in usable or SLIME.label in usable:
+            doubled = self._settle_doubled_now(
                 {label: titles[label] for label in (GOBLIN.label, SLIME.label) if label in usable},
             )
             self._status_set(
@@ -486,8 +617,14 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             row for row in HUNT_ROWS
             if row.label in usable and (row is CRYSTAL or (target and row.target == target))
         ]
-        for row in rows:
-            if not self._settle_hunt_setup(row, titles[row.label]):
+        for row in list(rows):
+            if self._settle_hunt_setup(row, titles[row.label]):
+                continue
+            # This row is skipped with its reason noted; the others go on,
+            # unless its window is still in front of the page.
+            ok = False
+            rows.remove(row)
+            if self._settle_any_window():
                 return False, []
         maxed = []
         for row in rows:
@@ -501,9 +638,34 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             self.log_info("快速狩猎：没有要打的次数，一键进行只领其他几行。")
         return ok, maxed
 
+    def _settle_hunt_done(self, titles: dict[str, float]) -> set[str]:
+        try:
+            frame = self.capture_frame()
+        except Exception:  # no frame: the words alone decide
+            frame = None
+        return hunt_rows_done(frame, getattr(self, "_hunt_boxes", None) or [], titles)
+
     @staticmethod
-    def _settle_doubled(frame, titles: dict[str, float]) -> dict[str, bool]:
-        return {label: badge_doubled(frame, y) for label, y in titles.items()}
+    def _settle_doubled(frame, titles: dict[str, float], boxes: list = ()) -> dict[str, bool]:
+        return rows_doubled(frame, titles, boxes)
+
+    def _settle_doubled_now(self, titles: dict[str, float]) -> dict[str, bool]:
+        """The 「+100%」 of ``titles``, looked at again on fresh frames (and
+        fresh words) while none is seen: a page still fading in."""
+        boxes = getattr(self, "_hunt_boxes", None) or []
+        doubled = {}
+        for look in range(DOUBLE_LOOKS):
+            if look:
+                self.sleep(DOUBLE_LOOK_SECONDS)
+            frame = self.capture_frame()
+            if look:
+                boxes = self._reference_boxes(frame, daily_settle.LIST_ROI, "每日结算双倍")
+            doubled = self._settle_doubled(frame, titles, boxes)
+            if any(doubled.values()):
+                break
+            if look + 1 < DOUBLE_LOOKS:
+                self.log_info("快速狩猎：这次没看到 +100%，再看一次。")
+        return doubled
 
     def _settle_rice_target(self, doubled: dict[str, bool]) -> str | None:
         case = double_case(doubled)
@@ -526,10 +688,12 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
     def _settle_window_read(self, titles: tuple[str, ...], name: str) -> SettingsWindow | None:
         """The open 「XX 设置」 window (``titles``: one of them in its title), or None."""
         frame = self.capture_frame()
-        box = settings_title(self._reference_boxes(frame, SETTINGS_TITLE_ROI, name), titles)
-        if box is None:
-            return None
-        return settings_window(frame, box_centre_y(box))
+        boxes = self._reference_boxes(frame, SETTINGS_TITLE_ROI, name)
+        box = settings_title(boxes, titles)
+        if box is not None:
+            return settings_window(frame, box_centre_y(box))
+        # Title not read: the window's edges with its 难度 tabs inside.
+        return settings_window_by_tabs(frame, boxes)
 
     def _settle_hunt_window(self, row: HuntRow) -> bool:
         window = self._settle_window_read(row.titles, f"{row.label}设置标题")

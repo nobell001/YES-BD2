@@ -208,9 +208,10 @@ class ManualResolutionTest(unittest.TestCase):
         self.assertEqual((0, 0, 1920, 1080), backend.rect)
         self.assertFalse(any(call[0] == "style" for call in backend.calls))
 
-    def test_resize_centers_on_the_monitor_containing_the_game(self):
+    def test_resize_stays_on_the_monitor_containing_the_game(self):
         manager = _FakeDeviceManager()
         backend = _FakeBackend(
+            rect=(2000, 10, 3000, 600),
             monitor_area=(1920, 0, 3286, 728),
             monitor_bounds=(1920, 0, 3286, 768),
         )
@@ -224,8 +225,62 @@ class ManualResolutionTest(unittest.TestCase):
         )
 
         self.assertEqual(WindowResizeResult(1280, 720, True), result)
-        self.assertEqual((1963, 4, 3243, 724), backend.rect)
+        # Its left edge stays; pushed up only as far as the taller window needs.
+        self.assertEqual((2000, 8, 3280, 728), backend.rect)
         self.assertEqual(win32con.WS_POPUP, backend.style)
+
+    def test_resize_keeps_a_window_moved_to_the_left_where_it_is(self):
+        """A player 2026-12-04: 「我主要是想移动一下窗口到左边，自动改了分辨率
+        窗口弹到中间了」.  The window keeps its top-left corner."""
+        manager = _FakeDeviceManager()
+        backend = _FakeBackend(
+            style=win32con.WS_OVERLAPPEDWINDOW,
+            rect=(0, 120, 1616, 1059),  # a 1600x900 client at the left edge
+            monitor_area=(0, 0, 2560, 1400),
+            monitor_bounds=(0, 0, 2560, 1440),
+        )
+
+        result = resize_game_window(
+            manager, (1920, 1080), backend=backend,
+            monotonic=lambda: 0.0, sleep=lambda _seconds: None,
+        )
+
+        self.assertEqual(WindowResizeResult(1920, 1080, True), result)
+        self.assertEqual((0, 120, 1936, 1239), backend.rect)
+        self.assertTrue(backend.style & win32con.WS_CAPTION)
+
+    def test_resize_pulls_a_window_half_off_the_screen_back_in(self):
+        manager = _FakeDeviceManager()
+        backend = _FakeBackend(
+            style=win32con.WS_OVERLAPPEDWINDOW,
+            rect=(-500, 900, 1116, 1839),
+            monitor_area=(0, 0, 2560, 1400),
+            monitor_bounds=(0, 0, 2560, 1440),
+        )
+
+        resize_game_window(
+            manager, (1920, 1080), backend=backend,
+            monotonic=lambda: 0.0, sleep=lambda _seconds: None,
+        )
+
+        self.assertEqual((0, 281, 1936, 1400), backend.rect)
+
+    def test_maximised_window_still_goes_to_the_middle(self):
+        manager = _FakeDeviceManager()
+        backend = _FakeBackend(
+            style=win32con.WS_OVERLAPPEDWINDOW,
+            rect=(0, 0, 1616, 939),
+            monitor_area=(0, 0, 2560, 1400),
+            monitor_bounds=(0, 0, 2560, 1440),
+            maximized=True,
+        )
+
+        resize_game_window(
+            manager, (1920, 1080), backend=backend,
+            monotonic=lambda: 0.0, sleep=lambda _seconds: None,
+        )
+
+        self.assertEqual((312, 140, 2248, 1259), backend.rect)
 
     def test_resize_noop_keeps_existing_window_style(self):
         manager = _FakeDeviceManager()
@@ -376,6 +431,28 @@ class ManualResolutionTest(unittest.TestCase):
 
         self.assertEqual(win32con.WS_OVERLAPPEDWINDOW, backend.style)
         self.assertEqual((300, 200, 1916, 1139), backend.rect)
+        self.assertEqual((1600, 900), backend.client_size)
+
+    def test_restore_keeps_a_window_the_player_dragged_during_the_run(self):
+        """Leo 2026-12-04 「如果視窗化 拖動遊戲呢」: the old size comes back
+        where the player put the window, not where it was before the run."""
+        manager = _FakeDeviceManager()
+        backend = _FakeBackend(
+            style=win32con.WS_OVERLAPPEDWINDOW,
+            rect=(300, 200, 1916, 1139),  # a 1600x900 client
+            monitor_area=(0, 0, 2560, 1400),
+            monitor_bounds=(0, 0, 2560, 1440),
+        )
+        result = resize_game_window(
+            manager, (1920, 1080), backend=backend,
+            monotonic=lambda: 0.0, sleep=lambda _seconds: None,
+        )
+        self.assertEqual((300, 200, 2236, 1319), result.set_rect)
+        backend.rect = (0, 50, 1936, 1169)  # dragged to the left, same size
+
+        self.assertEqual("", restore_game_window(manager, result, backend=backend))
+
+        self.assertEqual((0, 50, 1616, 989), backend.rect)
         self.assertEqual((1600, 900), backend.client_size)
 
     def test_restore_leaves_a_window_changed_or_gone_since(self):
