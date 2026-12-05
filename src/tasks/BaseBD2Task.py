@@ -2621,8 +2621,25 @@ class BaseBD2Task(BaseTask):
         # click, YES-BD2 #23): the keys get their turn too.
         if quick_switch_opened and confirm_quick_switch_page():
             return True
+        # A page the cartridge put up after the first look (镜中之战 恭喜晋级
+        # once its field had loaded, live 4K 2026-12-05) hides the button and
+        # takes every P: closed with its own harmless press (known_popups:
+        # info-only 确认, tap-to-return lines, never 关闭/取消), then the
+        # button once more and the keys after it.
+        close_known = getattr(self, "close_known_popup", None)
+
+        def close_popup() -> bool:
+            return bool(close_known is not None and close_known("进入卡带后", info_only=True))
+
+        if close_popup():
+            self.info_set("当前阶段", "关掉卡带里的弹窗后重试快速切换按钮")
+            if click_quick_switch() and confirm_quick_switch_page():
+                return True
         return self._quick_switch_by_key(
-            ensure_home, confirm_quick_switch_page, home_shown=home_shown
+            ensure_home,
+            confirm_quick_switch_page,
+            home_shown=home_shown,
+            close_popup=close_popup,
         )
 
     def _quick_switch_by_key(
@@ -2630,11 +2647,14 @@ class BaseBD2Task(BaseTask):
         ensure_home: Callable[[], bool],
         confirm_quick_switch_page: Callable[[], bool],
         home_shown: Callable[[], bool] | None = None,
+        close_popup: Callable[[], bool] | None = None,
     ) -> bool:
         """Last resort when the quick-switch button never read: the game's own
         keys (Leo 2026-10-11 「主頁進卡帶右下角那個P 也是快捷鍵」).  Still on 主页:
         F into the recent cartridge first.  Then P in the field, twice at most;
-        P is never sent while 主页 shows (there it opens the collection)."""
+        P is never sent while 主页 shows (there it opens the collection).
+        ``close_popup`` closes a page over the cartridge before each P (a
+        popup takes the key and the page never opens)."""
         home_now = home_shown or ensure_home
         if home_now():
             self.log_info(f"还在主页，改按快捷键 {RECENT_CARTRIDGE_KEY} 进最近的卡带。")
@@ -2644,6 +2664,8 @@ class BaseBD2Task(BaseTask):
         for press in (1, 2):
             if press > 1 and home_now():
                 break
+            if close_popup is not None and close_popup():
+                self.log_info("进卡带后有弹窗挡住，已先关掉再按快捷键。")
             self.log_info(f"没认出快速切换按钮，第{press}次改按快捷键 {QUICK_SWITCH_KEY}。")
             if not self.tap_key(QUICK_SWITCH_KEY, after_sleep=1.5):
                 break
@@ -2890,11 +2912,18 @@ class BaseBD2Task(BaseTask):
         self.info_set("当前阶段", "重试点击最近卡带")
         if not ensure_home():
             return False
+        # The first verdict may have been read through a panel over 主页 (live
+        # 4K 2026-12-05: 镜中之战 「反复战斗结果」 over it, p95 57, 「非 PVP」
+        # m=0.800; 0.989 PVP once it was gone): judged again on this 主页.
+        try:
+            recent_cartridge_is_pvp = self._recent_cartridge_is_pvp()
+        except RuntimeError:
+            recent_cartridge_is_pvp = False
         self._sleep_after_recognition()
         self.info_set("当前阶段", "点击最近卡带")
         self.operate_click(*CARTRIDGE_RECENT_ENTRY_POINT, after_sleep=0.0)
         if self._handle_recent_cartridge_special_pages(
-            allow_pvp_pages=False,
+            allow_pvp_pages=recent_cartridge_is_pvp,
         ) is CartridgeSpecialPageResult.BLOCKED:
             return False
         return click_quick_switch()
@@ -3062,10 +3091,16 @@ class BaseBD2Task(BaseTask):
                     if reward_clear_frames >= 2:
                         self.info_set(reward_pending, "已确认关闭")
                         reward_pending = None
-            if allow_pvp_pages and not reward_pending:
+            if not reward_pending:
+                # 恭喜晋级 / 段位下滑 + 确认 on one frame prove themselves (an
+                # info-only page, known_popups.CONFIRM_ONLY_TITLES): the
+                # recent-cartridge picture check (0.95) is no gate for them.
+                # Live 4K 2026-12-05: 「恭喜晋级。 确认」 was read here on the
+                # retry press (allow_pvp_pages=False) and left alone; 每周跑图
+                # waited a minute behind it and reported 「第1章进不去」.
                 text, action_name, target_box = self._pvp_special_page_action(
                     boxes,
-                    allow_season_reward=allow_season_reward,
+                    allow_season_reward=allow_season_reward and allow_pvp_pages,
                 )
             self.info_set("最近卡带特殊页面 OCR", text or "-")
 

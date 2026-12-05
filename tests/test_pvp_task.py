@@ -219,8 +219,14 @@ class FiendRewardEntryTest(unittest.TestCase):
                 )
                 self.assertEqual([], self.clicks)
 
-    def test_non_pvp_cartridge_does_not_act_on_pvp_pages(self):
-        task = self.make_task([[SimpleNamespace(name="恭喜晋级"), SimpleNamespace(name="确认")]])
+    def test_non_pvp_cartridge_does_not_act_on_pvp_season_reward(self):
+        # Rank pages (恭喜晋级/段位下滑 + 确认) are closed on every entry since
+        # 2026-12-05 (tests/test_rank_popup_any_cartridge_1205.py); the season
+        # reward stays with the PVP picture check.
+        task = self.make_task([[
+            SimpleNamespace(name="赛季奖励", x=800, y=300, width=200, height=50),
+            SimpleNamespace(name="点击画面即可返回", x=800, y=900, width=300, height=40),
+        ]])
         self.assertIs(
             CartridgeSpecialPageResult.ABSENT,
             task._handle_recent_cartridge_special_pages(allow_pvp_pages=False),
@@ -639,6 +645,9 @@ class PVPTaskHelperTest(unittest.TestCase):
                         "entry",
                         "quick",
                         "home",
+                        # The retry judges the recent cartridge again on the
+                        # fresh 主页 (2026-12-05: the first look was dimmed).
+                        "pvp_template",
                         "settle",
                         "entry",
                         "quick",
@@ -899,6 +908,7 @@ class PVPTaskHelperTest(unittest.TestCase):
                 "settle",
                 "entry",
                 "home",
+                "template",
                 "settle",
                 "entry",
                 "confirm",

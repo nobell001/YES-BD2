@@ -35,6 +35,10 @@ from src.tasks.map_trade.models import (
     CollectionResult,
 )
 from src.tasks.map_trade.navigator import Navigator
+from src.tasks.map_trade.navigator_constants import (
+    CARD_MENU_HOME_FAILED_PREFIX,
+    QUICK_SWITCH_OPEN_FAILED_MESSAGE,
+)
 from src.tasks.map_trade.navigator_sandbox import CIRCLES_NOT_OPEN
 from src.tasks.map_trade.progress import ProgressStore
 from src.tasks.map_trade.skill_group_keeper import SkillGroupKeeper, stopping
@@ -247,8 +251,7 @@ class Collector(SkillExecutionMixin):
             if selected is None or not selected.success:
                 stopped = self._skip_card(
                     card,
-                    f"进不去（{selected.message if selected else '-'}），"
-                    "可能还没有这张卡带或章节还没开",
+                    self._card_entry_failure_reason(selected),
                     completed_this_run,
                 )
                 if stopped is not None:
@@ -820,6 +823,22 @@ class Collector(SkillExecutionMixin):
             self.task.log_warning(f"地图采集：{card.label}没有完成，再跑一次。")
             self._forget_card_problems(card)
             yield card
+
+    @staticmethod
+    def _card_entry_failure_reason(selected) -> str:
+        """Why a card was not entered, in the player's words.
+
+        「进不去」 means the card itself (not owned, chapter not open): it is
+        not counted as a failure and not run again.  When the card menu never
+        opened, the tool's way in failed (a popup over the recent cartridge,
+        live 4K 2026-12-05): said as it is, counted, and the card is run again
+        at the end like any other failure."""
+        message = selected.message if selected is not None else "-"
+        if message == QUICK_SWITCH_OPEN_FAILED_MESSAGE:
+            return "打不开卡带选择页（从主页点最近卡带后没看到快速切换），这次没进这张卡带"
+        if message.startswith(CARD_MENU_HOME_FAILED_PREFIX):
+            return f"{message}，这次没进这张卡带"
+        return f"进不去（{message}），可能还没有这张卡带或章节还没开"
 
     def _card_left_unfinished(self, card) -> bool:
         if card.card_id in getattr(self, "_badges_unfinished", set()):

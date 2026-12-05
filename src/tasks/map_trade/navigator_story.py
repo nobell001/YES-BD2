@@ -26,6 +26,8 @@ from src.tasks.map_trade.models import (
     ScreenState,
 )
 from src.tasks.map_trade.navigator_constants import (
+    CARD_MENU_HOME_FAILED_PREFIX,
+    QUICK_SWITCH_OPEN_FAILED_MESSAGE,
     BATTLE_REWARDS_SWITCH_AFTER_SLEEP,
     BATTLE_REWARDS_SWITCH_OFF_YELLOW,
     BATTLE_REWARDS_SWITCH_ON_YELLOW,
@@ -368,7 +370,7 @@ class StoryCardNavigationMixin:
             return NavigationResult(
                 False,
                 self.classify(),
-                "无法从主页打开快速切换卡带页面",
+                QUICK_SWITCH_OPEN_FAILED_MESSAGE,
             )
 
         if not self._select_story_category(category):
@@ -2366,7 +2368,7 @@ class StoryCardNavigationMixin:
         )
         if opened:
             return NavigationResult(True, ScreenState.CARD_MENU)
-        return NavigationResult(False, self.classify(), "无法从主页打开快速切换卡带页面")
+        return NavigationResult(False, self.classify(), QUICK_SWITCH_OPEN_FAILED_MESSAGE)
 
     @staticmethod
     def _bar_place(card) -> tuple[str, int]:
@@ -2412,7 +2414,10 @@ class StoryCardNavigationMixin:
         else:
             returned = self.return_home()
             if not returned.success:
-                return returned
+                return replace(
+                    returned,
+                    message=f"{CARD_MENU_HOME_FAILED_PREFIX}（{returned.message}）",
+                )
             menu = self._open_story_quick_switcher(category)
             if not menu.success:
                 return menu

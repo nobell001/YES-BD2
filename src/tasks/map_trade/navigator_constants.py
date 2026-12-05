@@ -1280,3 +1280,11 @@ FIRST_CARD_CONFIRM_REGION = (626, 368, 186, 293)
 FIRST_CARD_DIALOG_REGION = (240, 120, 800, 541)
 FIRST_CARD_PAID_WORDS = ("购买", "钻石", "鸡尾酒", "消耗", "使用", "付费")
 FIRST_CARD_PAID_DIALOG_MESSAGE = "进入卡带时出现可能花费资源的确认框，没有按确认"
+# The card menu itself never opened (主页 → 最近卡带 → 快速切换).  That is the
+# tool's way in failing, not the account missing the card: a 镜中之战 恭喜晋级
+# page over the recent cartridge read as 「第1章进不去，可能还没有这张卡带」 and
+# the card was never run again (live 4K 2026-12-05, 每周跑图).
+QUICK_SWITCH_OPEN_FAILED_MESSAGE = "无法从主页打开快速切换卡带页面"
+# The same when 主页 itself could not be reached before it (the 12-05 run's
+# second try: 「当前页面没有已确认的安全返回路径」 under that 恭喜晋级 page).
+CARD_MENU_HOME_FAILED_PREFIX = "回不到主页，没打开卡带选择页"

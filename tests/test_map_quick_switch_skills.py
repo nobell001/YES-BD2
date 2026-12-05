@@ -182,7 +182,10 @@ class HomeQuickSwitchKeyTest(unittest.TestCase):
             home_shown=home_look,
         )
 
-        self.assertEqual([{"home_shown": home_look}], handed)
+        self.assertEqual(1, len(handed))
+        self.assertIs(home_look, handed[0]["home_shown"])
+        # The keys also get the popup closer (a 恭喜晋级 page takes every P).
+        self.assertTrue(callable(handed[0]["close_popup"]))
 
     def test_key_fallback_uses_the_short_home_look(self):
         from src.tasks.BaseBD2Task import BaseBD2Task
