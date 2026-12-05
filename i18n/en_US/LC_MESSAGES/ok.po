@@ -1335,8 +1335,6 @@ msgstr "繁體中文"
 
 msgid "每日结算 → 「格鲁菲餐厅」那一行按「结算」，领取常客带来的圣石。"
 msgstr "Daily Settlement → press Settle on the Glupy Diner row to claim the Magic Crystals your regulars brought."
-"Management → Go to Glupy Diner → tap \"Regulars\" once to claim the Magic "
-"Crystals your regulars brought."
 
 msgid "结算页的图和诊断截图都在这里"
 msgstr "Result images and diagnostic screenshots are all here"
@@ -2986,8 +2984,6 @@ msgstr "Loop count"
 
 msgid "找商人 → 砍价 → 关闭商店 算一次；会跑完设定的次数。"
 msgstr "Find merchant → Haggle → Close shop counts as one round; runs the full count you set."
-"Find merchant → Bargain → close shop counts as one; stops early when the "
-"Bargain skill needs a star-up."
 
 msgid "砍价执行中"
 msgstr "Bargaining"
@@ -2997,9 +2993,6 @@ msgstr "Bargaining {done}"
 
 msgid "会跑完设定的次数：砍价经验游戏会存起来，不用升星，到传说也不会停"
 msgstr "Runs the full count you set: the game keeps the haggling experience, so no star-up is needed and it does not stop at Legendary"
-"Stops by itself once the Bargain skill is Legendary or the game asks for a "
-"star-up. This has not been tested in the game yet, so keep an eye on it to "
-"avoid wasting resources."
 
 msgid "最好先站在第一章商人（无聊收集狂大叔）面前再开始，会直接砍价"
 msgstr ""

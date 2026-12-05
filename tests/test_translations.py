@@ -55,5 +55,20 @@ class TranslationCatalogTests(unittest.TestCase):
             )
 
 
+class StaleContinuationTests(unittest.TestCase):
+    # 12-05 v0.5.14: hand-edited entries kept the old translation's wrapped
+    # lines under a new one-line msgstr, so gettext joined both and English,
+    # Japanese and Korean players read the new text plus the old, opposite one.
+    def test_filled_one_line_msgstr_has_no_continuation(self):
+        for language in LANGUAGES:
+            lines = _catalog(language).read_text(encoding="utf-8").splitlines()
+            for number, line in enumerate(lines[:-1], 1):
+                if re.fullmatch(r'msgstr ".+"', line.strip()):
+                    self.assertFalse(
+                        lines[number].strip().startswith('"'),
+                        f"{language} ok.po line {number + 1}: old text left under a new msgstr",
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
