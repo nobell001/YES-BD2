@@ -59,10 +59,10 @@
   "ja": "ギルドの出席チェック、マイハウスの出席チェック、酒場の一括受取を行う。",
   "ko": "길드 출석, 마이홈 출석, 주점 일괄 수령을 진행."
  },
- "按周进度跑剧情卡带；每天最多7张，每张安全区吸收1次，战斗区域1、2各执行吸收、召集、压制。": {
-  "en": "Farms Story Packs by weekly progress; up to 7 a day. Each Pack: Absorb once in the Safe area, and Absorb, Assemble and Overpower in Battle areas 1 and 2.",
-  "ja": "週の進行に合わせてストーリーカセットを周回。1日最大7個。各カセットで安全エリアで吸収1回、戦闘エリア1・2でそれぞれ吸収・招集・制圧。",
-  "ko": "주간 진행도에 따라 스토리팩을 파밍. 하루 최대 7개. 팩마다 안전 지역에서 흡수 1회, 전투 지역 1·2에서 각각 흡수·소집·제압."
+ "按周进度跑剧情卡带；每天最多7张，每张安全区吸收1次，战斗区域1、2各先压制，再吸收、召集。": {
+  "en": "Farms Story Packs by weekly progress; up to 7 a day. Each Pack: Absorb once in the Safe area; in Battle areas 1 and 2, Overpower first, then Absorb and Assemble.",
+  "ja": "週の進行に合わせてストーリーカセットを周回。1日最大7個。各カセットで安全エリアで吸収1回、戦闘エリア1・2でそれぞれ先に制圧、その後に吸収・招集。",
+  "ko": "주간 진행도에 따라 스토리팩을 파밍. 하루 최대 7개. 팩마다 안전 지역에서 흡수 1회, 전투 지역 1·2에서 각각 먼저 제압한 뒤 흡수·소집."
  },
  "每日按配置依次执行购买、制作料理和出售。": {
   "en": "Each day, buys, cooks and sells in order, as configured.",
@@ -399,15 +399,20 @@
   "ja": "周回の前にゲーム内でこの3つを設定",
   "ko": "파밍 전에 게임에서 이 세 가지를 설정"
  },
- "技能按顺序放": {
-  "en": "Put the skills in order",
-  "ja": "スキルを順番に配置",
-  "ko": "스킬을 순서대로 배치"
+ "四个技能放同一组": {
+  "en": "Put the four skills in one set",
+  "ja": "4つのスキルを同じセットに",
+  "ko": "네 스킬을 같은 세트에"
  },
- "右下角技能，按 1 → 4 放：探查、吸收、召集、压制": {
-  "en": "Bottom-right skills, slots 1 → 4: Search, Absorb, Assemble, Overpower",
-  "ja": "右下のスキルを 1 → 4 の順に：探索、吸収、招集、制圧",
-  "ko": "오른쪽 아래 스킬을 1 → 4 순서로: 탐색, 흡수, 소집, 제압"
+ "右下角技能：探查、吸收、召集、压制四个放在同一组（哪一格都可以）": {
+  "en": "Bottom-right skills: Search, Absorb, Assemble and Overpower in the same set (any slot)",
+  "ja": "右下のスキル：探索・吸収・招集・制圧の4つを同じセットに（どの枠でも可）",
+  "ko": "오른쪽 아래 스킬: 탐색, 흡수, 소집, 제압 네 개를 같은 세트에 (어느 칸이든 괜찮음)"
+ },
+ "战斗区域先按压制清怪，再按探查、吸收、召集": {
+  "en": "In battle areas, Overpower goes first to clear the monsters, then Search, Absorb, Assemble",
+  "ja": "戦闘エリアでは先に制圧で敵を片付け、その後に探索・吸収・招集",
+  "ko": "전투 지역에서는 먼저 제압으로 몬스터를 정리한 뒤 탐색, 흡수, 소집"
  },
  "用哪一组技能（TAB 切换的 1/2/3）都可以": {
   "en": "Any skill set (1/2/3, switched with TAB) is fine",

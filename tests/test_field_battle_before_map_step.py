@@ -297,21 +297,29 @@ class ClearMapAfterFleeTest(unittest.TestCase):
                 return SkillExecutionResult(True, absorbed[0] >= 21)
 
             collector._use_actions = use_actions
+            # 压制 goes first on every battle area, on its own (Leo 2026-12-05).
+            collector._suppress_first = lambda card_id, map_role: (
+                events.append(("actions", map_role.value, "压制")) or SkillExecutionResult(True)
+            )
             result = collector.run()
 
         self.assertTrue(result.success, result.message)
-        first = BATTLE_ACTIONS[0].name
+        self.assertEqual("压制", BATTLE_ACTIONS[0].name)
+        self.assertEqual("压制", AFTER_ESCAPE_ACTIONS[0].name)
         self.assertEqual(
             [
                 ("select", "Q_sp1"),
-                ("actions", "main_area", first),
+                ("actions", "main_area", "吸收"),
                 ("advance", "battle_area_1"),
-                ("actions", "battle_area_1", first),
+                ("actions", "battle_area_1", "压制"),
+                ("actions", "battle_area_1", "吸收"),
                 ("fled",),
                 # 压制 first on the map it was met on, then on as planned.
-                ("actions", "battle_area_1", AFTER_ESCAPE_ACTIONS[0].name),
+                ("actions", "battle_area_1", "压制"),
+                ("actions", "battle_area_1", "吸收"),
                 ("advance", "battle_area_2"),
-                ("actions", "battle_area_2", first),
+                ("actions", "battle_area_2", "压制"),
+                ("actions", "battle_area_2", "吸收"),
             ],
             events,
         )

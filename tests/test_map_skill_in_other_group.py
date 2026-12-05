@@ -10,9 +10,10 @@ was on screen and also held 吸收/召集, so it passed as the collection group
 (two icons seen, _siblings_prove_menu); the group buttons were pressed only
 when the bar showed none of the four, so group 2 was never looked at and
 the run stopped.  Now a skill proven absent from the group on screen sends
-the tool to the other groups (once a run); the group showing Leo's order,
-bottom to top 探查、吸收、召集、压制 (「我就是要 由下往上 探查 吸收 召集 壓制」),
-is kept, and the player's group is put back at the end.  These tests fail on bd2-auto-dev a2bc8a7 (the guards still pass).
+the tool to the other groups (once a run); a group showing the skill among
+the collection skills, in any slot (Leo 2026-12-05 「只要技能欄這四個技能有在同
+一個tab裡面就好 不用照順序排」; 12-04 asked for 由下往上 探查 吸收 召集 壓制), is
+kept, and the player's group is put back at the end.  These tests fail on bd2-auto-dev a2bc8a7 (the guards still pass).
 
 The groups are told apart by icons and the yellow group button only: no
 game text is read, so 繁中 and 简中 clients take the same path.
@@ -157,7 +158,7 @@ class SkillInAnotherGroupTest(unittest.TestCase):
 
         collector, result = self._run(bar, steps)
         self.assertTrue(result.completed, result.message)
-        self.assertEqual(["探查", "吸收", "召集", "压制"], bar.presses)
+        self.assertEqual(["压制", "探查", "吸收", "召集"], bar.presses)
         self.assertEqual([2], bar.group_clicks)
         self.assertEqual(2, bar.group)
         # The player's group is put back at the end of the run.
@@ -177,7 +178,7 @@ class SkillInAnotherGroupTest(unittest.TestCase):
 
         _collector_, result = self._run(bar, steps)
         self.assertTrue(result.completed, result.message)
-        self.assertEqual(["探查", "吸收", "召集", "压制"], bar.presses)
+        self.assertEqual(["压制", "探查", "吸收", "召集"], bar.presses)
         self.assertEqual([2], bar.group_clicks)
 
     def test_suppress_in_group_three_is_found_there(self):
@@ -190,7 +191,7 @@ class SkillInAnotherGroupTest(unittest.TestCase):
 
         _collector_, result = self._run(bar, steps)
         self.assertTrue(result.completed, result.message)
-        self.assertEqual(["探查", "吸收", "召集", "压制"], bar.presses)
+        self.assertEqual(["压制", "探查", "吸收", "召集"], bar.presses)
         self.assertEqual([2, 3], bar.group_clicks)
 
     def test_suppress_in_no_group_stops_on_the_players_group_and_says_so(self):
@@ -208,7 +209,7 @@ class SkillInAnotherGroupTest(unittest.TestCase):
         self.assertEqual(1, bar.group)
         self.assertIn("第4格是制作装备，不是压制", message)
         self.assertIn("其他技能组", message)
-        self.assertIn("四个技能要放在同一组", message)
+        self.assertIn("四个技能放在右下角同一组技能栏里（哪一格都可以）", message)
 
     def test_a_group_with_only_suppress_is_not_taken(self):
         # Group 2 shows 压制 alone (not the collection group): the run would
@@ -234,21 +235,21 @@ class SkillInAnotherGroupTest(unittest.TestCase):
         self.assertEqual(["探查"], bar.presses)
         self.assertEqual([2], bar.group_clicks)
 
-    def test_a_group_in_another_order_is_not_taken(self):
-        # Leo 2026-12-04 「我就是要 由下往上 探查 吸收 召集 壓制」: group 2 holds
-        # all four but not in that order, so the run stays and stops.
+    def test_a_group_in_another_order_is_taken(self):
+        # Leo 2026-12-05 「只要技能欄這四個技能有在同一個tab裡面就好 不用照順序排」
+        # (12-04 wanted 由下往上 探查 吸收 召集 壓制): group 2 holds all four in
+        # another order, so the run goes there and presses each where it is.
         mixed = {"search": "压制", "absorb": "吸收", "summon": "召集", "subdue": "探查"}
         bar = _GroupedBar({1: dict(PLAYER_GROUP_ONE), 2: mixed, 3: {}})
 
         def steps(collector):
-            with self.assertRaises(SkillLayoutWrong) as caught:
-                collector._use_actions(BATTLE_ACTIONS, card_id=CARD, map_role=BATTLE)
-            return str(caught.exception)
+            return collector._use_actions(BATTLE_ACTIONS, card_id=CARD, map_role=BATTLE)
 
-        _collector_, message = self._run(bar, steps)
-        self.assertEqual([2, 3, 1], bar.group_clicks)
-        self.assertNotIn("压制", bar.presses)
-        self.assertIn("由下往上探查、吸收、召集、压制", message)
+        collector, result = self._run(bar, steps)
+        self.assertTrue(result.completed, result.message)
+        self.assertEqual([2], bar.group_clicks)
+        self.assertEqual(["压制", "探查", "吸收", "召集"], bar.presses)
+        self.assertEqual({"压制": "search", "探查": "subdue"}, collector._placement)
 
     def test_a_full_group_on_screen_never_flips_the_groups(self):
         bar = _GroupedBar({1: dict(STANDARD), 2: {}, 3: {}})
@@ -258,7 +259,7 @@ class SkillInAnotherGroupTest(unittest.TestCase):
 
         _collector_, result = self._run(bar, steps)
         self.assertTrue(result.completed, result.message)
-        self.assertEqual(["探查", "吸收", "召集", "压制"], bar.presses)
+        self.assertEqual(["压制", "探查", "吸收", "召集"], bar.presses)
         self.assertEqual([], bar.group_clicks)
 
     def test_a_skill_seen_by_its_number_is_checked_once_a_run(self):

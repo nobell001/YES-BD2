@@ -95,7 +95,7 @@ class MapCollectionTask(MapAutomationTaskBase):
         self.name = "每周跑图"
         self.description = (
             "按周进度跑剧情卡带；每天最多7张，每张安全区吸收1次，"
-            "战斗区域1、2各执行吸收、召集、压制。"
+            "战斗区域1、2各先压制，再吸收、召集。"
         )
         self.icon = FluentIcon.GLOBE
         # Shown and part of 一键完成日常 (user, 2026-09-28): it runs every day

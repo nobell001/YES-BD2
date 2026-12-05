@@ -274,6 +274,10 @@ class SearchBattleTest(unittest.TestCase):
                 return SkillExecutionResult(True, absorbed[0] >= 21)
 
             collector._use_actions = use_actions
+            # 压制 goes first on every battle area, on its own (Leo 2026-12-05).
+            collector._suppress_first = lambda card_id, map_role: (
+                events.append(("suppress",)) or SkillExecutionResult(True)
+            )
             result = collector.run()
 
         self.assertTrue(result.success, result.message)
@@ -284,14 +288,17 @@ class SearchBattleTest(unittest.TestCase):
                 ("search",),
                 ("actions", 1),
                 ("advance", "battle_area_1"),
+                ("suppress",),
                 ("search",),
                 ("leave",),
+                # 压制 first after running away, then 探查, 吸收, 召集.
+                ("suppress",),
                 ("search",),
-                # 压制 first after running away.
-                ("actions", len(BATTLE_ACTIONS)),
+                ("actions", len(BATTLE_ACTIONS) - 1),
                 ("advance", "battle_area_2"),
+                ("suppress",),
                 ("search",),
-                ("actions", len(BATTLE_ACTIONS)),
+                ("actions", len(BATTLE_ACTIONS) - 1),
             ],
             events,
         )

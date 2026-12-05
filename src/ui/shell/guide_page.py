@@ -504,15 +504,18 @@ class GuidePage(Page):
         )
 
     def _build_map(self) -> None:
-        column = self._step(1, "技能按顺序放")
+        column = self._step(1, "四个技能放同一组")
         row = hbox(None, (0, 0, 0, 0), 18)
         row.addWidget(SlidePicture("skills", 300), 0, Qt.AlignTop | Qt.AlignLeft)
         texts = vbox(None, (0, 4, 0, 0), 8)
         self._bullets(
             texts,
             (
-                "右下角技能，按 1 → 4 放：探查、吸收、召集、压制",
+                # Leo 2026-12-05 「只要技能欄這四個技能有在同一個tab裡面就好 不用照
+                # 順序排」「壓制要是最先的」.
+                "右下角技能：探查、吸收、召集、压制四个放在同一组（哪一格都可以）",
                 "用哪一组技能（TAB 切换的 1/2/3）都可以",
+                "战斗区域先按压制清怪，再按探查、吸收、召集",
                 "跑商要做料理：料理技能也要放在右下角（哪一组、哪一格都可以）",
                 "建议跑之前先放好",
             ),

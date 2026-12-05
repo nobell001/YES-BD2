@@ -103,7 +103,7 @@ class UnsteadyBrightIconTest(unittest.TestCase):
             {"吸收": True, "召集": True, "压制": True},
         )
         collector, result = _run(game, BATTLE_ACTIONS, BATTLE)
-        self.assertEqual(["吸收", "召集", "压制"], game.presses)
+        self.assertEqual(["压制", "吸收", "召集"], game.presses)
         self.assertTrue(result.completed)
         for action in BATTLE_ACTIONS:
             self.assertTrue(_done_or_pending(collector, BATTLE, action), action.name)

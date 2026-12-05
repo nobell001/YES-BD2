@@ -175,5 +175,15 @@ SUPPRESS_ACTION = SkillAction(
     SUBDUE_ICON,
     fixed_count_relative_roi=SKILL_FIXED_COUNT_RELATIVE_ROIS["压制"],
 )
-BATTLE_ACTIONS = (ABSORB_ACTION, SUMMON_ACTION, SUPPRESS_ACTION)
+# A battle area's skills in press order.  Leo 2026-12-05 「壓制要是最先的
+# 可以減少遇到怪的機率」「探查開著 就 壓制 吸收 召集」: 压制 first, then 探查
+# (when it is not counting down already), then 吸收 and 召集.  The collector
+# presses 压制 on its own before 探查 (Collector._suppress_first) and the
+# rest after it.
+BATTLE_ACTIONS = (SUPPRESS_ACTION, ABSORB_ACTION, SUMMON_ACTION)
+AFTER_SUPPRESS_ACTIONS = (ABSORB_ACTION, SUMMON_ACTION)
+# 吸收's count read full before the map (Collector, _absorb_used_up): 吸收 is
+# judged first so a day already used up spends no 压制 (Leo 2026-10-05: at
+# 吸收's limit 召集/压制 stay unpressed); 压制 then goes last, as before.
+ABSORB_FULL_ACTIONS = (ABSORB_ACTION, SUMMON_ACTION, SUPPRESS_ACTION)
 

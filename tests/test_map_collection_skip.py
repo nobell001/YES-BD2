@@ -109,6 +109,8 @@ class SkipBrokenCardTest(unittest.TestCase):
                 if use_actions
                 else default_use_actions
             )
+            # 压制 goes first on its own (Leo 2026-12-05); not what this test is about.
+            collector._suppress_first = lambda *_a, **_k: SkillExecutionResult(True)
             cards = tuple(CARD_BY_ID[card_id] for card_id in card_ids)
             recover = lambda _task: events.append(("recover",)) or bool(recovered)  # noqa: E731
             with (

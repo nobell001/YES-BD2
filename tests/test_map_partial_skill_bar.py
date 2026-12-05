@@ -28,7 +28,11 @@ from src.tasks.map_trade.action_icons import (
     SUMMON_ICON,
     ActionIconState,
 )
-from src.tasks.map_trade.collector_constants import BATTLE_ACTIONS, SkillExecutionResult
+from src.tasks.map_trade.collector_constants import (
+    ABSORB_FULL_ACTIONS,
+    BATTLE_ACTIONS,
+    SkillExecutionResult,
+)
 from src.tasks.map_trade.models import CollectionMapRole
 from src.tasks.map_trade.skill_layout import SkillLayoutWrong
 from src.utils.ocr_count import CountRead
@@ -66,7 +70,7 @@ class PartialBarTest(unittest.TestCase):
         clicks = []
         collector.vision.click_client = lambda point, _shape, **_k: clicks.append(point)
         result = collector._use_actions(BATTLE_ACTIONS, card_id=CARD, map_role=BATTLE)
-        self.assertEqual(["吸收", "召集", "压制"], game.presses)
+        self.assertEqual(["压制", "吸收", "召集"], game.presses)
         self.assertTrue(result.completed, result.message)
         self.assertNotIn("技能组", game.presses)  # no group switch
 
@@ -80,7 +84,7 @@ class PartialBarTest(unittest.TestCase):
 
         collector._read_count = read
         collector._use_actions(BATTLE_ACTIONS, card_id=CARD, map_role=BATTLE)
-        self.assertEqual(["吸收", "召集", "压制"], game.presses)
+        self.assertEqual(["压制", "吸收", "召集"], game.presses)
 
     def test_suppress_unseen_with_no_number_under_it_stops_and_says_how_to_set_it(self):
         # Leo 2026-11-09 「沒數字 代表根本不是 吸收召集壓制這三個」「玩家根本設定錯
@@ -116,7 +120,7 @@ class PartialBarTest(unittest.TestCase):
 
 
 class OneSkillDoesNotStopTheOthersTest(unittest.TestCase):
-    def _run(self, early):
+    def _run(self, early, actions=BATTLE_ACTIONS):
         game = _Game(
             {"吸收": AVAILABLE, "召集": AVAILABLE, "制服": AVAILABLE},
             {"吸收": [(1, 21)], "召集": [(1, 21), (2, 21)], "压制": [(1, 80), (2, 80)]},
@@ -132,17 +136,21 @@ class OneSkillDoesNotStopTheOthersTest(unittest.TestCase):
 
         collector._prepare_action = prepare
         collector._open_skill_menu = lambda *_a, **_k: True
-        result = collector._use_actions(BATTLE_ACTIONS, card_id=CARD, map_role=BATTLE)
+        result = collector._use_actions(actions, card_id=CARD, map_role=BATTLE)
         return game, result
 
     def test_absorb_not_pressable_still_presses_summon_and_suppress(self):
         game, result = self._run(SkillExecutionResult(False, message="未识别到吸收图标"))
-        self.assertEqual(["召集", "压制"], game.presses)
+        self.assertEqual(["压制", "召集"], game.presses)
         self.assertFalse(result.completed)  # 吸收 is still reported
         self.assertIn("吸收", result.message)
 
     def test_a_day_used_up_still_holds_the_others_back(self):
-        game, result = self._run(SkillExecutionResult(False, True, "吸收今日已用完"))
+        # 吸收's count read full before the map: 吸收 is judged first
+        # (ABSORB_FULL_ACTIONS), so a used-up day presses nothing.
+        game, result = self._run(
+            SkillExecutionResult(False, True, "吸收今日已用完"), ABSORB_FULL_ACTIONS
+        )
         self.assertEqual([], game.presses)
         self.assertTrue(result.depleted)
 
@@ -179,7 +187,7 @@ class ProvenPointTest(unittest.TestCase):
 
     def test_pressed_at_the_points_that_worked(self):
         game, first_clicks, clicks = self._two_maps(number_on_second_map=True)
-        self.assertEqual(["吸收", "召集", "压制"], game.presses)
+        self.assertEqual(["压制", "吸收", "召集"], game.presses)
         self.assertEqual(first_clicks, clicks)
 
     def test_no_number_under_the_skills_is_not_pressed_blind(self):
@@ -289,7 +297,7 @@ class SkillInAnotherSlotTest(unittest.TestCase):
         collector._read_count = lambda action, *_a, **_k: None
         collector._read_action_feedback = press
         result = collector._use_actions(BATTLE_ACTIONS, card_id=CARD, map_role=BATTLE)
-        self.assertEqual(["吸收", "召集", "压制"], game.presses)
+        self.assertEqual(["压制", "吸收", "召集"], game.presses)
         self.assertEqual({"压制": "teleport"}, collector._placement)
         self.assertTrue(result.completed, result.message)
 

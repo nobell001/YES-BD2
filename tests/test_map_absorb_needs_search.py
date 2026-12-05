@@ -72,12 +72,14 @@ class AbsorbNeedsSearchTest(unittest.TestCase):
         # Fails before the fix: 吸收 was pressed with 1 second left.
         collector, order = self._collector([ABSORB_MIN_SEARCH_SECONDS - 2, 1, None])
         self.assertTrue(self._run(collector).completed)
-        self.assertEqual(["探查", "click", "click", "click"], order)
+        # 压制 first (Leo 2026-12-05), then 探查 again, 吸收, 召集.
+        self.assertEqual(["click", "探查", "click", "click"], order)
 
     def test_a_search_that_already_ended_is_started_again_first(self):
         collector, order = self._collector([None])
         self.assertTrue(self._run(collector).completed)
-        self.assertEqual(["探查", "click", "click", "click"], order)
+        # 压制 first (Leo 2026-12-05), then 探查 again, 吸收, 召集.
+        self.assertEqual(["click", "探查", "click", "click"], order)
 
     def test_no_absorb_when_search_cannot_start_but_the_others_still_go(self):
         collector, order = self._collector([None], search_starts=False)
@@ -85,8 +87,8 @@ class AbsorbNeedsSearchTest(unittest.TestCase):
         self.assertFalse(result.completed)
         self.assertFalse(result.depleted)
         self.assertIn("探查已经结束", result.message)
-        # 召集 and 压制 only: 吸收 is never pressed without 探查.
-        self.assertEqual(["探查", "click", "click"], order)
+        # 压制 and 召集 only: 吸收 is never pressed without 探查.
+        self.assertEqual(["click", "探查", "click"], order)
         record = self.progress.get_action_record(
             "Q_sp1", CollectionMapRole.BATTLE_AREA_1, "吸收"
         )

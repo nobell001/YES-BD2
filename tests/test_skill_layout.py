@@ -1,4 +1,6 @@
-"""跑图 skill bar in the wrong slots: stop once, say which slot (player 2026-10-26)."""
+"""跑图 skill bar: a skill seen in another slot is pressed there; a skill in
+no slot of the group stops once and says so (player 2026-10-26; any slot of
+one group is fine since Leo 2026-12-05)."""
 
 import unittest
 from pathlib import Path
@@ -53,10 +55,17 @@ class ReadLayoutTest(unittest.TestCase):
         self.assertTrue(skill_layout.conclusive(layout))
         wrong = skill_layout.wrong_slots(layout)
         self.assertEqual([(3, "压制", "召集"), (4, "探查", "压制")], wrong)
-        text = skill_layout.message(wrong)
-        self.assertIn("第3格是压制（要放召集）", text)
-        self.assertIn("第4格是探查（要放压制）", text)
-        self.assertIn("探查、吸收、召集、压制", text)
+        # Any slot is fine (Leo 2026-12-05 「不用照順序排」): 压制 and 探查 are
+        # pressed where they are; only 召集 (under a character in slot 1, not
+        # read) is missing from the group, and that is what the stop says.
+        moved, still_wrong = skill_layout.placement([layout, layout])
+        self.assertEqual({"压制": "summon", "探查": "subdue"}, moved)
+        self.assertEqual([(3, "压制", "召集")], still_wrong)
+        text = skill_layout.message(still_wrong)
+        self.assertIn("这组技能栏没找到召集", text)
+        self.assertIn("第3格是压制", text)
+        self.assertNotIn("要放", text)
+        self.assertIn("探查、吸收、召集、压制四个技能放在右下角同一组技能栏里（哪一格都可以）", text)
 
     def test_a_right_bar_has_no_wrong_slot(self):
         for path in RIGHT:

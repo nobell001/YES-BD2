@@ -97,8 +97,9 @@ PRESS_AGAIN_PAUSE_SECONDS = 1.5
 # The game added a pause after each skill (YES-BD2 #23: presses too close
 # together dropped 召集, so 压制 went first and 召集 came after).  Before the
 # next skill is pressed, the last one has to read grey (the game took it) and
-# the next one bright again; 召集 that is still bright is pressed once more
-# right there, so 压制 never goes before it.  Each look is capped.
+# the next one bright again; a still-bright skill is pressed once more right
+# there, so the order holds (since 2026-12-05 压制 goes first, alone, before
+# 探查; 吸收 then 召集 after it).  Each look is capped.
 PRESS_TAKEN_WAIT_SECONDS = 3.0
 PRESS_TAKEN_POLL_SECONDS = 0.2
 # Slot count readers by icon name (the 压制 icon is named 制服).
@@ -373,6 +374,12 @@ class SkillExecutionMixin:
         if self._siblings_prove_menu(expected_icons, detections):
             self._menu_confirmed(expected_icons)
             return True
+        if self._skills_found_elsewhere(expected_icons):
+            # The skills sit in other slots of this group: look again there.
+            detections, opened = inspect_window()
+            if opened or self._siblings_prove_menu(expected_icons, detections):
+                self._menu_confirmed(expected_icons)
+                return True
 
         states = ", ".join(
             f"{icon.name}={value.state.value}"
@@ -463,10 +470,46 @@ class SkillExecutionMixin:
                 self.task.sleep(ACTION_ICON_DETECTION_INTERVAL)
         moved, wrong = skill_layout.placement(reads)
         if wrong:
+            # A skill in none of slots 1-5 while its usual slot holds another
+            # collection skill: not in this group.  Any slot of any one group
+            # is fine (Leo 2026-12-05), so the other groups are looked at
+            # first; only a skill in no group stops the run.
+            missing = [
+                ACTIONS_BY_ICON[icon.name]
+                for icon in (SEARCH_ICON, ABSORB_ICON, SUMMON_ACTION.icon, SUPPRESS_ACTION.icon)
+                if ICON_SKILL[icon.name] in {should for _n, _seen, should in wrong}
+            ]
+            if self._seek_in_other_groups(
+                missing, (SEARCH_ICON,) + tuple(action.icon for action in BATTLE_ACTIONS)
+            ):
+                self._check_skill_layout()  # the new group's own slots
+                return
             raise skill_layout.SkillLayoutWrong(skill_layout.message(wrong))
         for skill, slot in moved.items():
             self._place(skill, slot)
         self._skill_layout_checked = True
+
+    def _skills_found_elsewhere(self, expected_icons) -> bool:
+        """The expected icons were not seen where they were looked for: two
+        layout reads of slots 1-5 place each collection skill seen in one
+        slot on both (any order, Leo 2026-12-05 「不用照順序排」).  True when
+        one of ``expected_icons`` got a new place."""
+        wanted = {ICON_SKILL.get(icon.name) for icon in expected_icons}
+        reads = []
+        for look in range(2):
+            if look:
+                self.task.sleep(ACTION_ICON_DETECTION_INTERVAL)
+            layout = skill_layout.read_layout(self.action_icons, self.vision.capture())
+            if not any(skill in wanted for skill in layout.values() if skill):
+                return False
+            reads.append(layout)
+        moved, _wrong = skill_layout.placement(reads)
+        placed = False
+        for skill, slot in moved.items():
+            if self._slot_of(skill) != slot:
+                self._place(skill, slot)
+                placed = placed or skill in wanted
+        return placed
 
     # Player v0.5.5 (1920x1080, 简中, 2026-12-04): 每周跑图 stopped with
     # 「技能栏第4格是制作装备，不是压制，其他格也没找到压制」 while the player had
@@ -477,9 +520,10 @@ class SkillExecutionMixin:
     # proven absent from the group on screen (a blacklisted skill in its
     # slot, or neither its icon nor a number under it, and its icon in no
     # other slot 1-5) sends the tool to the other groups once a run; a group
-    # is kept only when it shows Leo's order bottom to top, 探查、吸收、召集、
-    # 压制 in slots 1-4 (two looks; 「我就是要 由下往上 探查 吸收 召集 壓制」),
-    # and the player's group is put back at the end (SkillGroupKeeper).
+    # is kept when two looks show the skill among the collection skills, in
+    # any slot (Leo 2026-12-05 「只要技能欄這四個技能有在同一個tab裡面就好
+    # 不用照順序排」, replacing 12-04's fixed order), and the player's group
+    # is put back at the end (SkillGroupKeeper).
 
     def _menu_confirmed(self, expected_icons) -> None:
         self._seek_skills_in_other_groups(expected_icons)
@@ -556,7 +600,7 @@ class SkillExecutionMixin:
             return True
         self._status("技能组切换", f"第1～3组都没找到{names}，切回第{current}组")
         self.task.log_warning(
-            f"地图采集：第{current}组没有{names}，其他技能组也不是由下往上{skill_layout.LAYOUT_TEXT}。"
+            f"地图采集：第{current}组没有{names}，其他技能组也都没有。"
         )
         self.task.operate_click(  # 不用确认：只是切回原本那组，之后照常认图标
             *SKILL_GROUP_RELATIVE_POINTS[current], after_sleep=SKILL_GROUP_SWITCH_SETTLE_SECONDS
@@ -585,11 +629,11 @@ class SkillExecutionMixin:
         return not self._slot_has_number(action)
 
     def _group_shows(self, actions):
-        """Two layout reads of the group on screen, when both show Leo's
-        order (2026-12-04 「我就是要 由下往上 探查 吸收 召集 壓制」): every
-        collection skill seen sits in its own slot 1-4, at least two are
-        seen, and each of ``actions`` is seen in its own slot."""
-        own = {number: skill for number, _slot, skill, _icon in skill_layout.FIXED_SLOTS}
+        """Two layout reads of the group on screen when both show each of
+        ``actions`` in some slot 1-5 among the collection skills (at least
+        two seen).  Any order (Leo 2026-12-05 「只要技能欄這四個技能有在同一
+        個tab裡面就好 不用照順序排」); the slots are placed afterwards
+        (_check_skill_layout on the new group)."""
         reads = []
         for look in range(2):
             if look:
@@ -597,14 +641,8 @@ class SkillExecutionMixin:
             layout = skill_layout.read_layout(self.action_icons, self.vision.capture())
             if not skill_layout.conclusive(layout):
                 return None
-            if any(
-                seen is not None and own.get(number) != seen for number, seen in layout.items()
-            ):
-                return None
-            if any(
-                layout.get(skill_layout.slot_number(action.name)) != action.name
-                for action in actions
-            ):
+            seen = set(layout.values())
+            if any(action.name not in seen for action in actions):
                 return None
             reads.append(layout)
         return reads
@@ -646,6 +684,17 @@ class SkillExecutionMixin:
         self.task.log_info(
             f"地图采集：{skill}放在技能栏第{skill_layout.slot_number_of(slot)}格，"
             f"不是第{skill_layout.slot_number(skill)}格，就在那格按。"
+        )
+
+    def _slot_held_by_other(self, action: SkillAction) -> bool:
+        """Another collection skill was placed in the slot ``action`` would
+        be pressed at (any order, 2026-12-05): its number there is not
+        ``action``'s."""
+        here = self._slot_of(action.name) or skill_layout.HOME_SLOT[action.name]
+        return any(
+            slot == here
+            for skill, slot in (getattr(self, "_placement", None) or {}).items()
+            if skill != action.name
         )
 
     def _slot_of(self, skill: str) -> str | None:
@@ -1320,8 +1369,8 @@ class SkillExecutionMixin:
         if left:
             return SkillExecutionResult(
                 False,
-                message="技能栏第1格按下去打开了别的页面（那格不是探查），已按 Esc 退回，"
-                f"跑图要把右下角技能按第 1→4 格放成：{skill_layout.LAYOUT_TEXT}",
+                message=f"技能栏第{self._slot_no(search_action.name)}格按下去打开了别的页面"
+                f"（那格不是探查），已按 Esc 退回。{skill_layout.SETUP_TEXT}",
             )
         if feedback.outcome == "success":
             self._wait_after_feedback_match(search_action, feedback)
@@ -1385,7 +1434,7 @@ class SkillExecutionMixin:
         if other is not None:
             return (
                 f"按了{action.name}的位置，游戏却显示{other[0]}的提示「{other[1]}」："
-                f"技能栏可能放错位置了，跑图要把右下角第 1→4 格放成：{skill_layout.LAYOUT_TEXT}"
+                f"技能栏可能放错位置了。{skill_layout.SETUP_TEXT}"
             )
         if toast:
             return (
@@ -1631,6 +1680,14 @@ class SkillExecutionMixin:
         )
         return False
 
+    def _suppress_first(self, card_id: str, map_role: CollectionMapRole) -> SkillExecutionResult:
+        """压制 on its own, before 探查/吸收/召集 on a battle area (Leo
+        2026-12-05 「壓制要是最先的 可以減少遇到怪的機率」「探查開著 就 壓制 吸收
+        召集」).  The same checks as any press (icon, count, toast, grey);
+        a grey 压制 (already done on this map) counts as done."""
+        self._status("采集进度", f"{map_role.label}：先按压制清怪，再探查、吸收、召集")
+        return self._use_actions((SUPPRESS_ACTION,), card_id=card_id, map_role=map_role)
+
     def _use_actions(
         self,
         actions: tuple[SkillAction, ...],
@@ -1638,8 +1695,16 @@ class SkillExecutionMixin:
         card_id: str,
         map_role: CollectionMapRole,
     ) -> SkillExecutionResult:
+        # A battle area's presses are split around 探查 (压制 first, then
+        # 吸收/召集): the bar is still confirmed by all three icons, as when
+        # they went in one batch.
+        menu_actions = (
+            BATTLE_ACTIONS
+            if any(action.name in (SUPPRESS_ACTION.name, SUMMON_ACTION.name) for action in actions)
+            else actions
+        )
         menu_confirmed = self._open_skill_menu(
-            tuple(action.icon for action in actions),
+            tuple(action.icon for action in menu_actions),
             allow_group_one_recovery=True,
         )
         if not menu_confirmed:
@@ -2034,6 +2099,7 @@ class SkillExecutionMixin:
                 action.icon.name in getattr(self, "_menu_missing_icons", ())
                 and action.name not in getattr(self, "_bad_slots", ())
                 and other is None
+                and not self._slot_held_by_other(action)
                 and self._slot_has_number(action)
             )
             elsewhere = None
@@ -2433,9 +2499,13 @@ class SkillExecutionMixin:
         card_id: str,
         map_role: CollectionMapRole,
     ) -> tuple[tuple[int, int] | None, SkillExecutionResult | None]:
-        cached = getattr(self, "_map_absorb_count", None)
-        self._map_absorb_count = None
-        if action.name == ABSORB_ACTION.name and cached is not None:
+        # Only 吸收 takes the count read before the map (压制 now goes first
+        # and must not use it up, 2026-12-05).
+        cached = None
+        if action.name == ABSORB_ACTION.name:
+            cached = getattr(self, "_map_absorb_count", None)
+            self._map_absorb_count = None
+        if cached is not None:
             before = cached
             self._last_count_window_stable = True
             self._status(f"{action.name}次数窗口", f"沿用本图刚读到的稳定次数={before[0]}/{before[1]}")

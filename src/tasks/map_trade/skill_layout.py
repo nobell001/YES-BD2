@@ -1,4 +1,10 @@
-"""跑图的技能栏：右下角第 1→4 格要放探查、吸收、召集、压制。
+"""跑图的技能栏：探查、吸收、召集、压制四个放在右下角同一组，哪一格都可以。
+
+Leo 2026-12-05 「只要技能欄這四個技能有在同一個tab裡面就好 不用照順序排」：
+每个技能在第 1～5 格哪一格认出来就在那格按（placement），只有这一组里真的
+没有某个技能才停下来，并说要把四个技能放在同一组。下面第 1→4 格的固定位置
+只是「玩家照使用说明放」时的起点（先看那一格）。
+
 
 玩家的问题摘要（v0.2.14，2026-10-26，1920×1080 视窗）：每张卡都「探查没有
 开始（探查点击后未确认执行反馈：ratio=0.167, text=无可召集的战场怪物）」，一张
@@ -34,6 +40,9 @@ FIXED_SLOTS = (
     (4, "subdue", "压制", SUBDUE_ICON),
 )
 LAYOUT_TEXT = "探查、吸收、召集、压制"
+# How the bar has to be set, in player words (Leo 2026-12-05: same group,
+# any slot).
+SETUP_TEXT = f"跑图要把{LAYOUT_TEXT}四个技能放在右下角同一组技能栏里（哪一格都可以）"
 # Every slot a skill may sit in: the four above and the fifth (the player's
 # own; Leo 2026-11-09 picked 「1～5 格都找，找到就在那格按」).
 ALL_SLOTS = ((1, "search"), (2, "absorb"), (3, "summon"), (4, "subdue"), (5, "teleport"))
@@ -152,11 +161,15 @@ def count_roi_at(home_box, skill: str, slot: str):
 
 
 def message(wrong: list[tuple[int, str, str]]) -> str:
-    """「技能栏放的位置不对：第3格是压制（要放召集）……」 in player words."""
-    slots = "、".join(f"第{number}格是{seen}（要放{should}）" for number, seen, should in wrong)
+    """「这组技能栏没找到压制（第4格是吸收）……」 in player words: a skill seen
+    in no slot of the group on screen while its usual slot holds another
+    collection skill (any order is fine, Leo 2026-12-05)."""
+    missing = "、".join(dict.fromkeys(should for _number, _seen, should in wrong))
+    slots = "、".join(f"第{number}格是{seen}" for number, seen, _should in wrong)
     return (
-        f"技能栏放的位置不对：{slots}。跑图要把右下角技能按第 1→4 格放成：{LAYOUT_TEXT}"
-        "（第5格随你放）。请在游戏里换好技能位置再开始，这次先不跑。"
+        f"这组技能栏没找到{missing}（{slots}，其他格也没认出{missing}；"
+        f"被角色或特效挡住也会认不出）。{SETUP_TEXT}。"
+        "请在游戏里放好技能再开始，这次先不跑。"
     )
 
 
@@ -166,8 +179,11 @@ def slot_number(skill: str) -> int:
 
 # Said when the other skill groups were looked through too (a player
 # 2026-12-04 kept the four skills in group 2 while group 1 was on screen).
-GROUPS_SEARCHED_TEXT = "其他技能组（第1～3组）也找过了，没有一组是由下往上{layout}"
-SAME_GROUP_TEXT = "四个技能要放在同一组，"
+GROUPS_SEARCHED_TEXT = "其他技能组（第1～3组）也找过了，都没有{skill}"
+
+
+def _searched(skill: str, groups_searched: bool) -> str:
+    return f"{GROUPS_SEARCHED_TEXT.format(skill=skill)}。" if groups_searched else ""
 
 
 def missing_message(skill: str, *, groups_searched: bool = False) -> str:
@@ -175,11 +191,10 @@ def missing_message(skill: str, *, groups_searched: bool = False) -> str:
     count (Leo 2026-11-09 「沒數字 代表根本不是 吸收召集壓制這三個」「玩家設定錯
     …停下來 然後說…應該設定成怎麼樣 然後重試」)."""
     number = slot_number(skill)
-    searched = f"{GROUPS_SEARCHED_TEXT.format(layout=LAYOUT_TEXT)}。" if groups_searched else ""
     return (
-        f"技能栏第{number}格不是{skill}（认不出图标，下面也没有次数）。{searched}"
-        f"跑图要把右下角技能{SAME_GROUP_TEXT if groups_searched else ''}按第 1→4 格放成：{LAYOUT_TEXT}"
-        "（第5格随你放）。请在游戏里换好技能位置后重新开始跑图，这次先不跑。"
+        f"技能栏第{number}格不是{skill}（认不出图标，下面也没有次数），其他格也没找到{skill}。"
+        f"{_searched(skill, groups_searched)}{SETUP_TEXT}。"
+        "请在游戏里放好技能后重新开始跑图，这次先不跑。"
     )
 
 
@@ -189,9 +204,8 @@ def other_skill_message(
     """A skill that is not a collection one sits where ``skill`` belongs and
     ``skill`` is found in no other slot."""
     number = number or slot_number(skill)
-    searched = f"{GROUPS_SEARCHED_TEXT.format(layout=LAYOUT_TEXT)}。" if groups_searched else ""
     return (
-        f"技能栏第{number}格是{other}，不是{skill}，其他格也没找到{skill}。{searched}"
-        f"跑图要把右下角技能{SAME_GROUP_TEXT if groups_searched else ''}按第 1→4 格放成：{LAYOUT_TEXT}"
-        "（第5格随你放）。请在游戏里换好技能位置后重新开始跑图，这次先不跑。"
+        f"技能栏第{number}格是{other}，不是{skill}，其他格也没找到{skill}。"
+        f"{_searched(skill, groups_searched)}{SETUP_TEXT}。"
+        "请在游戏里放好技能后重新开始跑图，这次先不跑。"
     )

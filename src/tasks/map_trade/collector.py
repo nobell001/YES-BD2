@@ -15,6 +15,8 @@ from src.tasks.map_trade.card_status import (
 )
 from src.tasks.map_trade.collector_constants import (
     ABSORB_ACTION,
+    ABSORB_FULL_ACTIONS,
+    AFTER_SUPPRESS_ACTIONS,
     BATTLE_ACTIONS,
     SKILL_FAILURE_EVIDENCE_LIMIT,
     SKILL_FAILURE_TEXT_LIMIT,
@@ -54,9 +56,9 @@ CARDS_FAILED_IN_A_ROW_NO_RETRY = 3
 # A map whose press was cut by a field battle is done again after running
 # away, this many times at most, 压制 first to clear the monsters.
 BATTLE_REDOS_MAX = 2
-AFTER_ESCAPE_ACTIONS = (SUPPRESS_ACTION,) + tuple(
-    action for action in BATTLE_ACTIONS if action is not SUPPRESS_ACTION
-)
+# Leo 2026-10-22 「逃跑完 就優先按壓制 再按其他的」; since 2026-12-05 every
+# battle area goes 压制 first (BATTLE_ACTIONS), after a run-away too.
+AFTER_ESCAPE_ACTIONS = BATTLE_ACTIONS
 
 
 def chapter_filter(text) -> set[int | str] | None:
@@ -405,6 +407,37 @@ class Collector(SkillExecutionMixin):
                 used_up = self._absorb_used_up(card_id=card.card_id, map_role=role)
                 if used_up is not None:
                     return self._skill_failure(card.card_id, role.label, used_up, completed_this_run)
+                suppressed = None
+                absorb_full = self._absorb_count_full()
+                if role is not CollectionMapRole.MAIN_AREA and not absorb_full:
+                    # Leo 2026-12-05 「壓制要是最先的 可以減少遇到怪的機率」:
+                    # 压制 before 探查/吸收/召集 on every battle area.
+                    suppressed = self._suppress_first(card.card_id, role)
+                    if not suppressed.completed:
+                        left = self._leave_battle(card, role)
+                        if left == "left" and battled_here.get(target.key, 0) < BATTLE_REDOS_MAX:
+                            battled_here[target.key] = battled_here.get(target.key, 0) + 1
+                            continue
+                        if left not in ("left", "none"):
+                            stopped = self._skip_card(
+                                card, f"{role.label}压制时撞到怪进了战斗，{left}", completed_this_run
+                            )
+                            if stopped is not None:
+                                return stopped
+                            break
+                        if suppressed.depleted:
+                            return self._skill_failure(
+                                card.card_id, role.label, suppressed, completed_this_run
+                            )
+                        if left == "left":
+                            # Ran away twice already: the map is reported and
+                            # the route goes on, as after the other presses.
+                            self._note_map_problem(card, role.label, suppressed)
+                            index += 1
+                            continue
+                        # 压制 not proven: 探查/吸收/召集 still go by their own
+                        # icons (Leo 2026-10-15 「就算沒資源能吸收 也要按壓制」,
+                        # the same the other way round); the map is reported.
                 searched = self._ensure_search(map_role=role)
                 if isinstance(searched, SearchCountdownSession):
                     search_confirmed = True
@@ -435,13 +468,27 @@ class Collector(SkillExecutionMixin):
                         return stopped
                     break
                 self._status("采集进度", f"{card.card_id} {role.label}：{target.title}")
-                actions = (
-                    (ABSORB_ACTION,) if role is CollectionMapRole.MAIN_AREA else BATTLE_ACTIONS
-                )
-                if target.key in battled_here and role is not CollectionMapRole.MAIN_AREA:
-                    # Leo 2026-10-22 「逃跑完 就優先按壓制 再按其他的」「先把怪清掉」.
-                    actions = AFTER_ESCAPE_ACTIONS
+                # 压制 went first (above); a run-away's redo starts with it too
+                # (Leo 2026-10-22 「逃跑完 就優先按壓制 再按其他的」).
+                if role is CollectionMapRole.MAIN_AREA:
+                    actions = (ABSORB_ACTION,)
+                elif absorb_full:
+                    actions = ABSORB_FULL_ACTIONS
+                else:
+                    actions = AFTER_SUPPRESS_ACTIONS
                 result = self._use_actions(actions, card_id=card.card_id, map_role=role)
+                if result.completed and suppressed is not None:
+                    if not suppressed.completed:
+                        # 吸收/召集 done, 压制 not proven: not recorded done.
+                        self._note_map_problem(card, role.label, suppressed)
+                        index += 1
+                        continue
+                    # One map's presses, as when they went in one batch.
+                    result = replace(
+                        result,
+                        depleted=result.depleted or suppressed.depleted,
+                        pending_actions=suppressed.pending_actions + result.pending_actions,
+                    )
                 if not result.completed:
                     # A monster touched the character (live 2K 2026-10-22,
                     # 第14章 战斗区域2): run away and do this map again (Leo
@@ -921,6 +968,11 @@ class Collector(SkillExecutionMixin):
         if left == "left":
             self._status("采集进度", f"{card.card_id} {role.label}：离开战斗，重做这张图")
         return left
+
+    def _absorb_count_full(self) -> bool:
+        """吸收's count on this map read full (steadily) by _absorb_used_up."""
+        count = getattr(self, "_map_absorb_count", None)
+        return count is not None and count[0] >= count[1]
 
     def _note_map_problem(self, card, stage: str, result: SkillExecutionResult) -> None:
         """A map whose press could not be confirmed: kept for the report,

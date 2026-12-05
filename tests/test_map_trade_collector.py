@@ -26,6 +26,7 @@ from src.tasks.map_trade.collector import (
 )
 from src.tasks.map_trade.collector_constants import (
     ABSORB_ACTION,
+    ABSORB_FULL_ACTIONS,
     ACTION_FEEDBACK_CHARACTER_RATIO,
     ACTION_FEEDBACK_RELATIVE_ROI,
     ACTION_FEEDBACK_SUCCESS_DELAY_SECONDS,
@@ -192,6 +193,9 @@ class CollectionRunTest(unittest.TestCase):
                 return SkillExecutionResult(True, absorbed[0] >= 21)
 
             collector._use_actions = fake_use_actions
+            collector._suppress_first = lambda card_id, map_role: (
+                events.append(("actions", ("压制",))) or SkillExecutionResult(True)
+            )
 
             result = collector.run()
 
@@ -206,11 +210,15 @@ class CollectionRunTest(unittest.TestCase):
                 ("actions", ("吸收",)),
                 ("advance", "Q_sp1", "main_area", "battle_area_1"),
                 # 探查 is checked on every map (pressed only when not running).
+                # 压制 first, then 探查, 吸收, 召集 (Leo 2026-12-05).
+                ("actions", ("压制",)),
                 ("search",),
-                ("actions", tuple(action.name for action in BATTLE_ACTIONS)),
+                ("actions", ("吸收", "召集")),
                 ("advance", "Q_sp1", "battle_area_1", "battle_area_2"),
+                # 压制 first, then 探查, 吸收, 召集 (Leo 2026-12-05).
+                ("actions", ("压制",)),
                 ("search",),
-                ("actions", tuple(action.name for action in BATTLE_ACTIONS)),
+                ("actions", ("吸收", "召集")),
                 ("quick",),
                 ("inspect", "Q_sp1"),
             ],
@@ -294,6 +302,9 @@ class CollectionRunTest(unittest.TestCase):
                 return SkillExecutionResult(True, absorbed[0] >= 21)
 
             collector._use_actions = fake_use_actions
+            collector._suppress_first = lambda card_id, map_role: (
+                events.append(("actions", ("压制",))) or SkillExecutionResult(True)
+            )
 
             result = collector.run()
 
@@ -309,8 +320,10 @@ class CollectionRunTest(unittest.TestCase):
                 ("actions", ("吸收",)),
                 ("advance", "Q_sp1", "main_area", "battle_area_1"),
                 ("absorb-check", "battle_area_1"),
+                # 压制 first, then 探查, 吸收, 召集 (Leo 2026-12-05).
+                ("actions", ("压制",)),
                 ("search",),
-                ("actions", tuple(action.name for action in BATTLE_ACTIONS)),
+                ("actions", ("吸收", "召集")),
                 ("advance", "Q_sp1", "battle_area_1", "battle_area_2"),
                 ("absorb-check", "battle_area_2"),
             ],
@@ -413,6 +426,8 @@ class CollectionRunTest(unittest.TestCase):
                 return SkillExecutionResult(True)
 
             collector._use_actions = fake_use_actions
+            # 压制 goes first on its own (Leo 2026-12-05); not what this test is about.
+            collector._suppress_first = lambda *_a, **_k: SkillExecutionResult(True)
             with patch(
                 "src.tasks.map_trade.collector.COLLECTABLE_CARDS",
                 (CARD_BY_ID["Q_sp14"], CARD_BY_ID["Q_sp15"]),
@@ -477,6 +492,8 @@ class CollectionRunTest(unittest.TestCase):
                 return next(action_results)
 
             collector._use_actions = fake_use_actions
+            # 压制 goes first on its own (Leo 2026-12-05); not what this test is about.
+            collector._suppress_first = lambda *_a, **_k: SkillExecutionResult(True)
             with patch(
                 "src.tasks.map_trade.collector.COLLECTABLE_CARDS",
                 (CARD_BY_ID["Q_sp1"],),
@@ -1342,8 +1359,9 @@ class CollectorSkillTest(unittest.TestCase):
             order.append(action.name) or feedback(action)
         )
 
+        # The batch with 压制 after 召集 (吸收's count read full, Collector).
         result = collector._use_actions(
-            BATTLE_ACTIONS,
+            ABSORB_FULL_ACTIONS,
             card_id="Q_sp1",
             map_role=CollectionMapRole.BATTLE_AREA_1,
         )
@@ -1675,6 +1693,9 @@ class CollectorSkillTest(unittest.TestCase):
         )
         collector = Collector(task, vision, SimpleNamespace(), SimpleNamespace())
         collector.action_icons = SimpleNamespace(detect=lambda *_args: next(detections))
+        # The slots 1-5 look (any order, 2026-12-05) finds nothing on this bar;
+        # the scripted detections are for the group search.
+        collector._skills_found_elsewhere = lambda *_args: False
 
         result = collector._start_search(map_role=CollectionMapRole.MAIN_AREA)
 
@@ -3071,13 +3092,13 @@ class GreyAbsorbSkipsMapTest(unittest.TestCase):
     def test_grey_absorb_and_grey_summon_still_judge_suppress(self):
         # Leo 2026-10-16: 戏水女王 / 角色卡7 battle areas skipped 压制.
         prepared, results, _states = self._grey_absorb_run(summon_grey=True)
-        self.assertEqual(["吸收", "召集", "压制"], prepared)
-        self.assertEqual("压制可按", results[-1].message)
+        self.assertEqual(["压制", "吸收", "召集"], prepared)
+        self.assertEqual("压制可按", results[0].message)  # 压制 first (2026-12-05)
 
     def test_splash_queen_battle_area_presses_suppress(self):
         prepared, results, _states = self._grey_absorb_run(summon_grey=True, card_id="Q_ep7")
-        self.assertEqual(["吸收", "召集", "压制"], prepared)
-        self.assertEqual("压制可按", results[-1].message)
+        self.assertEqual(["压制", "吸收", "召集"], prepared)
+        self.assertEqual("压制可按", results[0].message)  # 压制 first (2026-12-05)
 
     def test_grey_absorb_with_bright_summon_goes_on(self):
         # Splash Queen's battle map (live 4K 2026-10-09): 吸收 done by hand,
@@ -3085,14 +3106,14 @@ class GreyAbsorbSkipsMapTest(unittest.TestCase):
         prepared, results, _states = self._grey_absorb_run(summon_grey=False)
         # 2026-11-09: a skill that cannot be prepared no longer stops the
         # map's others, so 压制 is judged too.
-        self.assertEqual(["吸收", "召集", "压制"], prepared)
+        self.assertEqual(["压制", "吸收", "召集"], prepared)
         self.assertIn("召集可按", [result.message for result in results if not result.completed])
 
     def test_memory_edge_battle_area_still_presses_suppress(self):
         # Leo 2026-10-15 「活動卡帶記憶邊緣 戰鬥區 就算沒資源能吸收 也要按壓制」.
         prepared, results, _states = self._grey_absorb_run(summon_grey=True, card_id="Q_ep5")
-        self.assertEqual(["吸收", "召集", "压制"], prepared)
-        self.assertEqual("压制可按", results[-1].message)
+        self.assertEqual(["压制", "吸收", "召集"], prepared)
+        self.assertEqual("压制可按", results[0].message)  # 压制 first (2026-12-05)
 
 
 class DimWaitTest(unittest.TestCase):
@@ -3288,6 +3309,8 @@ class CollectionRouteTest(unittest.TestCase):
                 return SkillExecutionResult(True)
 
             collector._use_actions = use_actions
+            # 压制 goes first on its own (Leo 2026-12-05); not what this test is about.
+            collector._suppress_first = lambda *_a, **_k: SkillExecutionResult(True)
             with patch("src.tasks.map_trade.collector.COLLECTABLE_CARDS", (card,)):
                 collector.run()
         return events

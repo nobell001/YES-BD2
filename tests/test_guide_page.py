@@ -121,7 +121,7 @@ class GuidePageTest(unittest.TestCase):
 
         line = "跑商要做料理：料理技能也要放在右下角（哪一组、哪一格都可以）"
         self.assertIn(f'"{line}"', SOURCE)
-        self.assertLess(SOURCE.index("技能按顺序放"), SOURCE.index(line))
+        self.assertLess(SOURCE.index("四个技能放同一组"), SOURCE.index(line))
         self.assertLess(SOURCE.index(line), SOURCE.index("左上角保持小地图"))
         self.assertEqual(
             "跑商要做料理：料理技能也要放在右下角（哪一組、哪一格都可以）",

@@ -249,12 +249,6 @@ msgstr ""
 "21, so at most seven cartridges are completed. Chapter 14 is safely skipped "
 "until its dedicated flow is ready."
 
-msgid "按周进度跑剧情卡带；每天最多7张，每张安全区吸收1次，战斗区域1、2各执行吸收、召集、压制。"
-msgstr ""
-"Farms Story Packs by weekly progress; up to 7 a day. Each Pack: Absorb once "
-"in the Safe area, and Absorb, Assemble and Overpower in Battle areas 1 and "
-"2."
-
 msgid "按每日08:00库存批次进入 Q_sp6 完成砍价，并按本地卡带与灰星坐标表重建收藏。"
 msgstr ""
 "Use the daily 08:00 inventory batch to enter Q_sp6, complete Bargain, and "
@@ -1958,9 +1952,6 @@ msgstr "Check the settings once"
 msgid "只卖出售日历里当天勾选的商品"
 msgstr "Sells only the items ticked for that day in the sale calendar"
 
-msgid "右下角技能，按 1 → 4 放：探查、吸收、召集、压制"
-msgstr "Bottom-right skills, slots 1 → 4: Search, Absorb, Assemble, Overpower"
-
 msgid "地图放大了，按小地图旁边的「−」缩回来"
 msgstr "If the map is enlarged, press the \"−\" beside it to shrink it back"
 
@@ -1978,9 +1969,6 @@ msgstr "Read me"
 
 msgid "战场角色设定"
 msgstr "Battlefield character setting"
-
-msgid "技能按顺序放"
-msgstr "Put the skills in order"
 
 msgid "日常有两种跑法"
 msgstr "Two ways to run the dailies"
@@ -4746,3 +4734,15 @@ msgstr "Set to {size}, your last choice"
 
 msgid "没能按上次的选择调整：{error}"
 msgstr "Couldn't set your last size: {error}"
+
+msgid "四个技能放同一组"
+msgstr "Put the four skills in one set"
+
+msgid "右下角技能：探查、吸收、召集、压制四个放在同一组（哪一格都可以）"
+msgstr "Bottom-right skills: Search, Absorb, Assemble and Overpower in the same set (any slot)"
+
+msgid "战斗区域先按压制清怪，再按探查、吸收、召集"
+msgstr "In battle areas, Overpower goes first to clear the monsters, then Search, Absorb, Assemble"
+
+msgid "按周进度跑剧情卡带；每天最多7张，每张安全区吸收1次，战斗区域1、2各先压制，再吸收、召集。"
+msgstr "Farms Story Packs by weekly progress; up to 7 a day. Each Pack: Absorb once in the Safe area; in Battle areas 1 and 2, Overpower first, then Absorb and Assemble."

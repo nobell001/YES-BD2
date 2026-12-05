@@ -26,6 +26,7 @@ from src.tasks.map_trade.action_icons import ActionIconDetection, ActionIconStat
 from src.tasks.map_trade.collector import Collector
 from src.tasks.map_trade.collector_constants import (
     ABSORB_ACTION,
+    ABSORB_FULL_ACTIONS,
     BATTLE_ACTIONS,
     SUMMON_ACTION,
     SUPPRESS_ACTION,
@@ -178,7 +179,7 @@ class UnreadCountTest(unittest.TestCase):
         result = _collector(game)._use_actions(
             BATTLE_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
         )
-        self.assertEqual(["吸收", "召集", "压制"], game.presses)
+        self.assertEqual(["压制", "吸收", "召集"], game.presses)  # 压制 first (2026-12-05)
         self.assertTrue(result.completed)
         self.assertFalse(result.depleted)
 
@@ -194,13 +195,14 @@ class UnreadCountTest(unittest.TestCase):
 
 class FullReadBrightIconTest(unittest.TestCase):
     def test_full_read_the_game_takes_is_a_misread_and_the_map_goes_on(self):
+        # 吸收's count reads full: the collector judges it first (ABSORB_FULL_ACTIONS).
         game = _Game(
             _battle_icons(),
             {"吸收": [(21, 21)], "召集": [(3, 21), (4, 21)], "压制": [(6, 75), (7, 75)]},
             {"吸收": True, "召集": True, "压制": True},
         )
         result = _collector(game)._use_actions(
-            BATTLE_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
+            ABSORB_FULL_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
         )
         self.assertEqual(["吸收", "召集", "压制"], game.presses)
         self.assertTrue(result.completed)
@@ -209,10 +211,11 @@ class FullReadBrightIconTest(unittest.TestCase):
         self.assertFalse(result.depleted)
 
     def test_full_read_the_game_refuses_twice_is_the_day_used_up(self):
+        # 吸收's count reads full: the collector judges it first (ABSORB_FULL_ACTIONS).
         game = _Game(_battle_icons(), {"吸收": [(21, 21)]}, {})
         collector = _collector(game)
         result = collector._use_actions(
-            BATTLE_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
+            ABSORB_FULL_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
         )
         # Pressed alone, once more when nothing showed; 召集/压制 untouched
         # (Leo 2026-10-05 「不開新章」).
@@ -237,6 +240,7 @@ class FullReadBrightIconTest(unittest.TestCase):
         self.assertFalse(result.depleted)
 
     def test_full_read_answered_with_nothing_to_absorb_goes_on_to_the_next_map(self):
+        # 吸收's count reads full: the collector judges it first (ABSORB_FULL_ACTIONS).
         # The toast speaks of this map (nothing around to take), not of the
         # day's uses: neither done nor used up, and 召集/压制 are judged on
         # their own icons (Leo 2026-10-15 「就算沒資源能吸收 也要按壓制」).
@@ -248,7 +252,7 @@ class FullReadBrightIconTest(unittest.TestCase):
         )
         collector = _collector(game)
         result = collector._use_actions(
-            BATTLE_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
+            ABSORB_FULL_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
         )
         self.assertEqual(["吸收", "召集", "压制"], game.presses)
         self.assertFalse(result.completed)
@@ -260,8 +264,13 @@ class FullReadBrightIconTest(unittest.TestCase):
         self.assertNotIn(record["state"], {"local_done", "pending", "settled", "preexisting_used"})
 
     def test_suppress_staying_bright_with_its_success_toast_is_taken(self):
+        # The whole bar shows: 压制 alone is confirmed by all three icons
+        # (it now goes first, on its own, 2026-12-05).
         game = _Game(
-            {"制服": AVAILABLE}, {"压制": [(75, 75)]}, {"压制": True}, stays_bright={"压制"}
+            _battle_icons(),
+            {"压制": [(75, 75)], "吸收": [(4, 21)], "召集": [(3, 21)]},
+            {"压制": True},
+            stays_bright={"压制"},
         )
         result = _collector(game)._use_actions(
             (SUPPRESS_ACTION,), card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
@@ -279,7 +288,7 @@ class FullReadBrightIconTest(unittest.TestCase):
         result = _collector(game)._use_actions(
             BATTLE_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
         )
-        self.assertEqual(["吸收", "召集", "压制"], game.presses)
+        self.assertEqual(["压制", "吸收", "召集"], game.presses)  # 压制 first (2026-12-05)
         self.assertTrue(result.completed)
 
 
@@ -334,6 +343,7 @@ class AbsorbUsedUpNeedsTheGameTest(unittest.TestCase):
         self.assertIsNone(result)
 
     def test_grey_absorb_after_search_on_that_full_count_stops_before_any_press(self):
+        # 吸收's count reads full: the collector judges it first (ABSORB_FULL_ACTIONS).
         game = _Game(_battle_icons(), {"吸收": [(21, 21)]}, {}, search=False)
         game.icons["吸收"] = USED
         collector = _collector(game)
@@ -343,7 +353,7 @@ class AbsorbUsedUpNeedsTheGameTest(unittest.TestCase):
         game.search = True  # 探查 was pressed (_ensure_search)
         game.icons["探查"] = ActionIconState.ABSENT
         result = collector._use_actions(
-            BATTLE_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
+            ABSORB_FULL_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
         )
         self.assertEqual([], game.presses)
         self.assertFalse(result.completed)
@@ -500,6 +510,7 @@ class FullReadPressNotProvenTest(unittest.TestCase):
     not recorded done, and the route goes on (it ended the day before)."""
 
     def test_an_icon_unreadable_after_the_press_goes_on_with_the_map(self):
+        # 吸收's count reads full: the collector judges it first (ABSORB_FULL_ACTIONS).
         game = _Game(
             _battle_icons(),
             {"吸收": [(21, 21)], "召集": [(3, 21), (4, 21)], "压制": [(6, 75), (7, 75)]},
@@ -508,7 +519,7 @@ class FullReadPressNotProvenTest(unittest.TestCase):
         )
         collector = _collector(game)
         result = collector._use_actions(
-            BATTLE_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
+            ABSORB_FULL_ACTIONS, card_id=CARD, map_role=CollectionMapRole.BATTLE_AREA_1
         )
         # 召集 and 压制 judged on their own icons (Leo 2026-10-15).
         self.assertEqual(["吸收", "召集", "压制"], game.presses)
