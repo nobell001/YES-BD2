@@ -137,6 +137,9 @@ class Collector(SkillExecutionMixin):
         self._done_at_last_skip: int | None = None
         # The skill bar is read once a run (a player may have moved skills).
         self._skill_layout_checked = False
+        # Skills whose slot was judged (only those a menu asks for: no 压制
+        # in a village, where it is dark; player 2026-12-05).
+        self._skill_layout_judged: set[str] = set()
         # Skills looked for in the other skill groups this run, and those
         # found in none (collector_skills._seek_in_other_groups).
         self._skills_sought_in_groups: set[str] = set()

@@ -449,7 +449,7 @@ class SkillExecutionMixin:
         self.task.log_warning(f"地图采集：三个技能组都没有找到采集技能：{states}。")
         return False
 
-    def _check_skill_layout(self) -> None:
+    def _check_skill_layout(self, expected_icons=None) -> None:
         """Once a run: the collection skills sit in their fixed slots.
 
         A player's bar (2026-10-26) held 召集/吸收/压制/探查 in slots 1-4:
@@ -457,8 +457,25 @@ class SkillExecutionMixin:
         and failed one by one.  Two frames must show the same wrong slots;
         an unclear read leaves the check for the next menu.  Only a formal
         run (Collector.run) asks for it; helpers called alone skip it.
+
+        Only the skills this menu is about (``expected_icons``) can be found
+        missing.  Player v0.5.15 (1920x1080, 简中, 2026-12-05): in a village
+        压制 is dark (it cannot be used there), so it read in no slot while
+        slot 4 held 召集 (any slot is fine since #708) and the 探查/吸收 menu
+        stopped the run with 「这组技能栏没找到压制」.  Leo: 「村莊不應該要認
+        壓制」 -- 压制 is judged only on a battle area, where its menu asks
+        for it.  The places of the skills seen are taken from any menu.
         """
         if getattr(self, "_skill_layout_checked", True):
+            return
+        judged = getattr(self, "_skill_layout_judged", None)
+        if judged is None:
+            judged = self._skill_layout_judged = set()
+        if expected_icons is None:  # every skill (a caller with no menu)
+            wanted = {skill for _n, _s, skill, _i in skill_layout.FIXED_SLOTS}
+        else:
+            wanted = {ICON_SKILL[icon.name] for icon in expected_icons if icon.name in ICON_SKILL}
+        if wanted <= judged:
             return
         reads = []
         for attempt in range(2):
@@ -469,6 +486,7 @@ class SkillExecutionMixin:
             if attempt == 0:
                 self.task.sleep(ACTION_ICON_DETECTION_INTERVAL)
         moved, wrong = skill_layout.placement(reads)
+        wrong = [entry for entry in wrong if entry[2] in wanted]
         if wrong:
             # A skill in none of slots 1-5 while its usual slot holds another
             # collection skill: not in this group.  Any slot of any one group
@@ -482,12 +500,14 @@ class SkillExecutionMixin:
             if self._seek_in_other_groups(
                 missing, (SEARCH_ICON,) + tuple(action.icon for action in BATTLE_ACTIONS)
             ):
-                self._check_skill_layout()  # the new group's own slots
+                self._check_skill_layout(expected_icons)  # the new group's own slots
                 return
             raise skill_layout.SkillLayoutWrong(skill_layout.message(wrong))
         for skill, slot in moved.items():
             self._place(skill, slot)
-        self._skill_layout_checked = True
+        judged.update(wanted)
+        if judged >= {skill for _n, _s, skill, _i in skill_layout.FIXED_SLOTS}:
+            self._skill_layout_checked = True
 
     def _skills_found_elsewhere(self, expected_icons) -> bool:
         """The expected icons were not seen where they were looked for: two
@@ -527,7 +547,7 @@ class SkillExecutionMixin:
 
     def _menu_confirmed(self, expected_icons) -> None:
         self._seek_skills_in_other_groups(expected_icons)
-        self._check_skill_layout()
+        self._check_skill_layout(expected_icons)
 
     def _seek_skills_in_other_groups(self, expected_icons) -> None:
         missing = getattr(self, "_menu_missing_icons", frozenset())
@@ -661,6 +681,7 @@ class SkillExecutionMixin:
             icon.name for icon in expected_icons if ICON_SKILL.get(icon.name) not in seen
         )
         self._skill_layout_checked = False  # read again on this group
+        self._skill_layout_judged = set()
 
     def _in_no_group(self, action: SkillAction) -> bool:
         return action.name in (getattr(self, "_skills_in_no_group", None) or ())
