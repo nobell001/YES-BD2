@@ -209,6 +209,25 @@ def add_note(key: str, note: str) -> None:
             row["note"] = f"{row['note']}，{note}" if row.get("note") else note
 
 
+def replace_note(key: str, prefix: str, note: str) -> bool:
+    """Put ``note`` on row ``key`` in place of its earlier part starting with
+    ``prefix`` (a progress like 「后台战斗 5/20」 → 「后台战斗 17/20」).
+    False when there is no such row (no batch running)."""
+    with _lock:
+        row = _row(key)
+        if row is None:
+            return False
+        parts = [
+            part
+            for part in str(row.get("note") or "").split("，")
+            if part and not part.startswith(prefix)
+        ]
+        if note:
+            parts.append(note)
+        row["note"] = "，".join(parts)
+        return True
+
+
 def add_current_note(note: str) -> None:
     """A note on the running row, from the task itself.  Outside a batch the
     single run's run-log entry picks it up when it ends, as with add_trade

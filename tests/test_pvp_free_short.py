@@ -78,6 +78,7 @@ class FreeShortFallbackTest(unittest.TestCase):
         task.log_info = lambda *a, **k: None
         task.log_completion = lambda *a, **k: None
         task._ensure_pvp_hub = lambda: True
+        task._repeat_before_start = lambda: False
         seen = []
         results = iter(states)
 

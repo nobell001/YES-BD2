@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - CI without OCR
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.vision import Vision
-from src.utils import known_popups, title_screen
+from src.utils import field_battle, known_popups, title_screen
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MANIFEST = FIXTURES / "pages.json"
@@ -99,6 +99,14 @@ CHECKS = {
     "战斗暂停菜单": (
         lambda nav, frame: known_popups.is_battle_menu(nav.task.ocr(frame=frame)),
         {"battle_pause_menu"},
+    ),
+    # A won stage battle's 「返回」 (beside 「重新挑战」) is pressed wherever a
+    # popup is closed, the way home too (player summary v0.5.7 2026-12-05,
+    # 繁中: back, H and Esc did nothing there for two minutes).  Never on a
+    # DEFEAT screen.
+    "战斗胜利结算的返回": (
+        lambda nav, frame: _win_back(nav.task.ocr(frame=frame)),
+        {"battle_result_win"},
     ),
     # Only its lone 确认 is pressed (「当前并非赛季。，error:100019」 over a
     # 镜中之战 battle, player report v0.2.26 2026-11-01 23:00).
@@ -251,6 +259,11 @@ def _trader(nav):
     trader = object.__new__(Trader)
     trader.task, trader.vision = nav.task, nav.vision
     return trader
+
+
+def _win_back(boxes) -> bool:
+    button = field_battle.leave_button(boxes)
+    return button is not None and "返回" in str(getattr(button, "name", ""))
 
 
 def navigator_with_real_ocr():

@@ -173,6 +173,8 @@ class RunHistoryStoreTest(unittest.TestCase):
                         _record_wish=lambda: None,
                         # No server notice on screen.
                         _close_server_error=lambda: None,
+                        # No 背景模式 battle left on 主页.
+                        _repeat_before_start=lambda: False,
                     )
                     for method in methods:
                         value = False if method == failed_method else True

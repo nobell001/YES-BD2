@@ -336,7 +336,9 @@ def pick(boxes, *, allow_cancel: bool = False) -> PopupPress | None:
         return PopupPress(PASS_SIGNIN_LABEL, spot)
     box = field_battle.leave_button(boxes)
     if box is not None:
-        return PopupPress(field_battle.LEAVE_TEXTS[0], box)
+        name = str(getattr(box, "name", ""))
+        label = "返回" if "返回" in name else field_battle.LEAVE_TEXTS[0]
+        return PopupPress(label, box)
     if is_notice_list(boxes):
         return PopupPress(NOTICE_BLANK_LABEL, None, key=NOTICE_BLANK_KEY)
     return None

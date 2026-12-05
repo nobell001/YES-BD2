@@ -24,6 +24,17 @@ RESULT_TITLES = ("victory", "defeat")
 RESULT_REWARD = "reward"
 LEAVE_TEXTS = ("离开", "離開")
 LEAVE_TEXT_MAX = 4
+# A stage battle won (活动每日战斗 普通/挑战, player summary v0.5.7 2026-12-05,
+# 繁中 1920x1080: VICTORY, MISSION COMPLETE, the three missions, REWARD and,
+# bottom right, 「返回」 beside 「重新挑戰」).  Back, H and Esc do nothing
+# there: the way home pressed them for two minutes and the run stopped.  Its
+# 「返回」 leaves it, only with 「重新挑战」 read beside it (a button that
+# starts another battle, never pressed) and a win title, never on a DEFEAT
+# screen (a lost 推主线 battle waits for the player, MainStoryTask).
+WIN_TITLES = ("victory", "mission", "complete", "reward")
+WIN_NOT_TITLES = ("defeat",)
+WIN_RETRY_TEXTS = ("重新挑战", "重新挑戰")
+WIN_BACK_TEXTS = ("返回",)
 # The battle menu Esc opens (暂停: 逃跑 / 重新挑战 / 点击继续 along the
 # bottom) and the dialog its 逃跑 opens (live 4K 2026-10-22, 角色卡7 卡勒塔市):
 # title 逃跑, 「从战斗中逃跑后重新挑战时，敌人的生命力初始化为100%。是否放弃
@@ -75,14 +86,30 @@ def _names(boxes) -> list[str]:
 
 
 def leave_button(boxes):
-    """The result screen's 「离开」 box, or None when this is no battle result."""
+    """The result screen's 「离开」 box (a field battle), or its 「返回」 box
+    beside 「重新挑战」 (a stage battle won: ``WIN_BACK_TEXTS``), or None when
+    this is no battle result."""
     names = _names(boxes)
     text = "".join(names)
-    if not any(title in text for title in RESULT_TITLES) and RESULT_REWARD not in text:
+    if any(title in text for title in RESULT_TITLES) or RESULT_REWARD in text:
+        for name, box in zip(names, boxes or ()):
+            # The pill's power icon is sometimes read as a letter before it.
+            if any(leave in name for leave in LEAVE_TEXTS) and len(name) <= LEAVE_TEXT_MAX:
+                return box
+    return _win_back_button(names, boxes, text)
+
+
+def _win_back_button(names, boxes, text):
+    """「返回」 of a won stage battle's result (see WIN_BACK_TEXTS), or None."""
+    if any(word in text for word in WIN_NOT_TITLES):
+        return None
+    if not any(word in text for word in WIN_TITLES):
+        return None
+    retry = tuple(normalize_ocr_text(word) for word in WIN_RETRY_TEXTS)
+    if not any(any(word in name for word in retry) for name in names):
         return None
     for name, box in zip(names, boxes or ()):
-        # The pill's power icon is sometimes read as a letter before it.
-        if any(leave in name for leave in LEAVE_TEXTS) and len(name) <= LEAVE_TEXT_MAX:
+        if name in WIN_BACK_TEXTS:
             return box
     return None
 

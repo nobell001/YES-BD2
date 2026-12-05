@@ -235,6 +235,11 @@ DAILY_BATCH_CHILDREN = (
 # 每周跑图 runs last by default; the player can move it to the front on 首页
 # (Leo 2026-10-21), so the long map run goes first instead.
 MAP_CHILD_KEY = "每周跑图"
+# 镜中之战 in 背景模式 (Leo 2026-12-05) goes on at 主页 while the next items
+# run.  Before these items (they count today's 镜中之战 once it is finished)
+# and at the end, one look: its result is opened only when the icon says 完成
+# (Leo 「要看到完成才點開 不然都不用管」); nothing is waited for.
+PVP_FINISH_BEFORE_KEYS = ("领取任务奖励", "领取人气投票")
 # The 每日结算 card's items (src.ui.shell.data.SETTLE_PARTS): one switch.
 SETTLE_CHILD_KEYS = (GACHA_CHILD_KEY, "领取任务奖励")
 VOTE_CHILD_KEY = "领取人气投票"
@@ -784,6 +789,8 @@ class ChildBatchTask(BaseTask):
                 run_report.row_ended(child.config_key, run_report.SKIP, self._stopped_note())
                 continue
 
+            if child.config_key in PVP_FINISH_BEFORE_KEYS:
+                self._finish_background_pvp(f"{child.config_key}之前")
             self.info_set("当前子任务", child.config_key)
             self.log_info(f"{self.batch_label}：开始 {child.config_key}。")
             self._child_started[child.config_key] = time.time()
@@ -878,6 +885,9 @@ class ChildBatchTask(BaseTask):
                 self.executor.reset_scene(check_enabled=False)
 
         self.info_set("当前子任务", "-")
+        if not self._game_crashed and not self._game_closed():
+            # Opens a finished 重复战斗's result; one still running is left.
+            self._finish_background_pvp(f"{self.batch_label}结束前")
         publish_outcome()
         if self._game_crashed:
             # The status says whether the game is being opened again.
@@ -956,6 +966,21 @@ class ChildBatchTask(BaseTask):
             if type(task) is task_class:
                 return task
         return executor.get_task_by_class(task_class)
+
+    def _finish_background_pvp(self, why: str) -> None:
+        """镜中之战 started in 背景模式 this run: open and close its result if
+        主页 shows it 完成, else leave it.  Never fails the run."""
+        task = self._child_task(PVPTask)
+        if task is None or not getattr(task, "background_pending", False):
+            return
+        self.info_set("当前子任务", "镜中之战（后台结果）")
+        try:
+            task.finish_background_battle(why)
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:
+            self._raise_if_stopped()
+            self.log_error(f"{self.batch_label}：收镜中之战后台结果出错。", exc)
 
     def _raise_if_stopped(self) -> None:
         """Honour Stop even when a child swallowed it.

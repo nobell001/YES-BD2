@@ -87,6 +87,8 @@ QUICK_RESULT_TIMEOUT = 10.0
 # battle) is never pressed.
 DEFEAT_ROI = (160, 60, 1600, 1000)
 DEFEAT_KEYWORDS = ("DEFEAT", "重新挑战", "失败", "战败", "败北")
+DEFEAT_RETRY_TEXT = "重新挑战"
+DEFEAT_WORDS = tuple(word for word in DEFEAT_KEYWORDS if word != DEFEAT_RETRY_TEXT)
 DEFEAT_LEAVE_TEXTS = ("返回", "确认", "确定", "关闭")
 # Leo 2026-10-14 「不會導致戰鬥到一半被終止吧」: nothing that could end a battle
 # (a pause menu's 放弃/退出/撤退) or start one is ever pressed here.
@@ -248,6 +250,26 @@ BONUS_PATTERN = re.compile(r"\+\s*(\d+)")
 AP_BONUS_MAX = 99
 COST_PATTERN = re.compile(r"(\d+)\s*$")
 PROGRESS_PATTERN = re.compile(r"第(\d+)次[/／]共(\d+)次")
+# The 繁中 client words the chain's line 「目前於5次之中進行3次」 (total first,
+# as 镜中之战's 「目前於1次之中進行1次」, 2K clone 2026-11-03); the word table
+# makes it 「5次之中正在进行3次」.  PROGRESS_PATTERN never matched it, so on
+# 繁中 no battle of the chain counted as seen, and the gap after a battle
+# (pan, MVP, VICTORY, fade) fell back to 8 s + one tap + 8 s: player summary
+# v0.5.7 2026-12-05 (繁中, 1920x1080) stopped 「打完后停在认不出的画面」 on the
+# chain's VICTORY.
+PROGRESS_PATTERN_TW = re.compile(r"(\d+)次之中(?:正在)?进行(?:第)?(\d+)次")
+
+
+def parse_progress(text: str) -> tuple[int, int] | None:
+    """(battle, of battles) from the chain's line, 简中 or 繁中, or None."""
+    normalized = normalize_ocr_text(text)
+    match = PROGRESS_PATTERN.search(normalized)
+    if match:
+        return int(match.group(1)), int(match.group(2))
+    match = PROGRESS_PATTERN_TW.search(normalized)
+    if match:
+        return int(match.group(2)), int(match.group(1))
+    return None
 
 
 def parse_ap(text: str) -> tuple[int | None, int]:
@@ -1537,6 +1559,9 @@ class EventBattleTask(_ClaimTaskBase):
         battle_at = busy_at  # last frame in battle
         still = StillTimer()
         tapped = False
+        # A battle of the chain was on screen (its line, its stop button or
+        # the game's auto line), whatever the client's wording of the count.
+        fought = False
         looked = False  # 至少看一次：时间已到也先看一眼再说没看到
         while not looked or monotonic() <= end_at:
             looked = True
@@ -1545,16 +1570,18 @@ class EventBattleTask(_ClaimTaskBase):
                 self._boxes_text(self._roi_boxes(frame, PROGRESS_ROI, "自动战斗进度"))
             )
             buttons = self._roi_boxes(frame, RESULT_BUTTONS_ROI, "战斗结果")
-            progress = PROGRESS_PATTERN.search(progress_text)
+            progress = parse_progress(progress_text)
             if progress:
-                seen = max(seen, int(progress.group(1)))
-                self.info_set("自动战斗进度", f"{progress.group(1)}/{progress.group(2)}")
+                seen = max(seen, progress[0])
+                self.info_set("自动战斗进度", f"{progress[0]}/{progress[1]}")
             in_battle = (
-                keyword_match_count(progress_text, (IN_BATTLE_TEXT,)) >= 1
+                progress is not None
+                or keyword_match_count(progress_text, (IN_BATTLE_TEXT,)) >= 1
                 or keyword_match_count(self._boxes_text(buttons), (STOP_AUTO_TEXT,)) >= 1
             )
             back = self._box_with(buttons, (RESULT_BACK_TEXT,))
             if in_battle:
+                fought = True
                 calm = 0
                 defeat_calm = 0
                 busy_at = battle_at = monotonic()
@@ -1582,10 +1609,11 @@ class EventBattleTask(_ClaimTaskBase):
                     return max(seen, 1)
                 screen = self._roi_boxes(frame, None, "活动战斗画面")
                 if field_battle.auto_on(screen):
-                    busy_at = monotonic()
+                    fought = True
+                    busy_at = battle_at = monotonic()
                     tapped = False
                 elif self._between_battles(
-                    frame, screen, seen > 0, still, monotonic() - battle_at
+                    frame, screen, seen > 0 or fought, still, monotonic() - battle_at
                 ):
                     busy_at = monotonic()
                     self.info_set("当前阶段", "连战之间：等下一场开打")
@@ -1637,8 +1665,24 @@ class EventBattleTask(_ClaimTaskBase):
         )
 
     def _defeat_shown(self, frame=None) -> bool:
-        text = self._boxes_text(self._defeat_boxes(frame))
-        return keyword_match_count(text, DEFEAT_KEYWORDS) >= 1
+        frame = self.capture_frame() if frame is None else frame
+        boxes = self._defeat_boxes(frame)
+        text = self._boxes_text(boxes)
+        if keyword_match_count(text, DEFEAT_WORDS) >= 1:
+            return True
+        # 重新挑战 alone: the defeat screen's sits at the bottom centre; the
+        # win screen has one too, at the bottom right beside 返回 (player
+        # summary v0.5.7 2026-12-05), which is no defeat.
+        width = max(1, int(frame.shape[1])) if hasattr(frame, "shape") else REFERENCE_WIDTH
+        right_edge = RESULT_BUTTONS_ROI[0] / REFERENCE_WIDTH * width
+        for found in boxes:
+            if keyword_match_count(str(getattr(found, "name", "")), (DEFEAT_RETRY_TEXT,)) < 1:
+                continue
+            x = getattr(found, "x", None)
+            box_width = getattr(found, "width", 0) or 0
+            if x is None or float(x) + float(box_width) / 2 < right_edge:
+                return True
+        return False
 
     @staticmethod
     def _defeat_leave_box(boxes: list):

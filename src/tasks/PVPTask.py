@@ -65,6 +65,14 @@ from src.utils.image_utils import (
     stabilize_template_match,
 )
 from src.utils.ocr_utils import keyword_read, normalize_ocr_text
+from src.utils.pvp_repeat import (
+    RUNNING,
+    RepeatState,
+    background_row_read,
+    merge_states,
+    parse_repeat_state,
+    started_toast_read,
+)
 from src.utils.pvp_dialog import (
     MULTIPLIER_RANGE,
     adjust_step,
@@ -127,7 +135,17 @@ ENTRY_REFERENCE_HEIGHT = QHD_1440.height
 # 参考系约定：*_SCREEN_* 常量与 *_CLICK_REFERENCE 由 _click_screen_reference /
 # _screen_reference_* 按 2560×1440（QHD_1440）归一；带 OCR_REFERENCE_ROI 且经
 # _mf_roi 消费的常量是 1280×720（HD_720）参考；其余 *_REFERENCE_* 为 1920×1080。
-FREE_AP_SWITCH_SCREEN_ROI = (1680, 535, 120, 55)  # 2560×1440 参考
+# 2026-12-05 game update (背景模式): the dialog grew; 「仅使用免费鲜血鸡尾酒」
+# moved up to the title row (top right) and its old place (y 557) is now the
+# 战斗自动跳过 switch, with the new 背景模式 row under it.  Measured on Leo's
+# 4K 繁中 screenshot (3840×2160) of 2026-12-05, here in 2560×1440.
+FREE_AP_SWITCH_SCREEN_ROI = (1680, 335, 120, 55)  # 2560×1440 参考
+# The 背景模式 switch, same column, its own row.
+PVP_BACKGROUND_SWITCH_SCREEN_ROI = (1680, 652, 120, 55)  # 2560×1440 参考
+PVP_BACKGROUND_SWITCH_SCREEN_POINT = (1736, 680)  # 2560×1440 参考
+# The row's label 「背景模式」 and its 说明 (1920×1080 参考): the switch is
+# only pressed when this row is read here, never blind.
+PVP_BACKGROUND_ROW_REFERENCE_ROI = (580, 475, 680, 100)
 PVP_RESULT_SCREEN_ROI = (932, 368, 699, 704)  # 2560×1440 参考
 PVP_RESULT_CLOSE_SCREEN_POINT = (1585, 410)  # 2560×1440 参考
 PVP_FAILURE_LEAVE_REFERENCE_ROI = (696, 952, 535, 87)  # 1920×1080 参考
@@ -157,12 +175,13 @@ PVP_MULTIPLIER_WIDER_GROW = (40, 20, 0, 20)  # 1920×1080 参考
 PVP_SETTING_VALUE_WIDER_GROW = (60, 0, 60, 15)  # 1920×1080 参考
 PVP_AUTO_BATTLE_CLICK_REFERENCE = (2026, 1291)  # 2560×1440 参考
 PVP_STAGE_CLICK_REFERENCE_OFFSET = (0, -75)  # 1920×1080 参考位移
-PVP_BATTLE_START_SCREEN_POINT = (1381, 1061)  # 2560×1440 参考
-PVP_FREE_AP_SWITCH_SCREEN_POINT = (1732, 557)  # 2560×1440 参考
+PVP_BATTLE_START_SCREEN_POINT = (1389, 1097)  # 2560×1440 参考（2026-12-05 新版）
+PVP_FREE_AP_SWITCH_SCREEN_POINT = (1736, 362)  # 2560×1440 参考（2026-12-05 新版）
 PVP_FREE_AP_SWITCH_ON_RATIO = 0.05
 PVP_FREE_AP_SWITCH_SETTLE_SECONDS = 2.0
 # The switch's middle (2560×1440 参考, Leo's 1080p dialog: knob off at x 1721,
-# on at 1750).
+# on at 1750; same column in the 2026-12-05 dialog).  The 背景模式 switch sits
+# in the same column.
 PVP_FREE_AP_SWITCH_MIDDLE_X = 1735
 PVP_MULTIPLIER_BUTTON_SCREEN_POINT = (1719, 465)  # 2560×1440 参考
 PVP_MULTIPLIER_40_OPTION_SCREEN_POINT = (1584, 715)  # 2560×1440 参考
@@ -177,6 +196,24 @@ PVP_BATTLE_ONGOING_OCR_REFERENCE_ROI = (50, 576, 203, 69)  # 1280×720 参考
 PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI = (451, 101, 379, 184)  # 1280×720 参考
 PVP_MULTIPLIER_SETTING_VALUE_OCR_REFERENCE_ROI = (596, 372, 105, 50)  # 1280×720 参考
 PVP_RESULT_BASE_MINUTES = 20.0
+# 背景模式 on 主页 (1920×1080 参考, Leo's 4K 繁中 screenshots 2026-12-05): the
+# 重复战斗 icon joins the left icon grid (its 「0/3」 sits right at the top of
+# the home check's box, so this box starts higher) and the PVP card at the
+# bottom right reads 「重复战斗中 0/3」 / 「重复战斗完成 3/3」.
+PVP_REPEAT_ICON_REFERENCE_ROI = (110, 135, 450, 190)
+PVP_REPEAT_CARD_REFERENCE_ROI = (1630, 935, 200, 60)
+PVP_REPEAT_ICON_PATTERNS = [r"重复战斗", r"反复战斗", r"自动战斗"]
+# The 一键日常 report row says how far the background battles got (Leo
+# 2026-12-05 「報表出來時還沒打完 報表要寫進度」「鏡中之戰 17/20 類似這樣」).
+PVP_REPORT_ROW = "自动PVP"
+PVP_REPORT_PREFIX = "后台战斗"
+# Looking for 主页 with the icon after 开始战斗 (the PVP exit loading only
+# stretches it, as for every load).
+PVP_BACKGROUND_HOME_SECONDS = STUCK_SECONDS
+# Looks for the icon at 主页 (a frame still drawing can miss it), this far apart.
+PVP_REPEAT_LOOKS = 2
+PVP_REPEAT_LOOK_EVERY = 1.0
+PVP_REPEAT_RESULT_SECONDS = 5.0
 # The base covers 40 battles (30 s each), scaled by the count actually set;
 # one battle used to get only 30 s and a slow one stopped 一键日常 (audit
 # 2026-10-09).  That is only the longest a running chain may take: while
@@ -303,19 +340,20 @@ PVP_MULTIPLIER_STEP_POINTS = {
     "plus": (1242, 637),
     "minus": (677, 637),
 }
-PVP_COUNT_MIN_POINT = (695, 636)
+# 2026-12-05 dialog: the count row moved 12 px down.
+PVP_COUNT_MIN_POINT = (694, 648)
 PVP_COUNT_STEP_POINTS = {
-    "big_plus": (1054, 636),
-    "big_minus": (874, 636),
-    "plus": (1305, 739),
-    "minus": (625, 739),
+    "big_plus": (1054, 648),
+    "big_minus": (874, 648),
+    "plus": (1304, 750),
+    "minus": (625, 750),
 }
 PVP_COUNT_ROI = (700, 665, 530, 55)
 # How long a 场数 press may take to change the number before it is pressed again.
 PVP_COUNT_CONFIRM_SECONDS = 1.0
 PVP_START_BUTTON_ROI = (880, 780, 340, 65)
 PVP_FREE_COCKTAIL_ROI = (1560, 30, 330, 60)
-PVP_DIALOG_CANCEL_POINT = (802, 811)
+PVP_DIALOG_CANCEL_POINT = (803, 823)
 # A real promotion flow shows the confirm text while the page is still fading
 # in. Waiting for a fresh frame avoids clicking a stale/transient OCR result.
 PVP_RANK_CONFIRM_SETTLE_SECONDS = 1.5
@@ -520,6 +558,12 @@ class PVPTask(BaseBD2Task):
         self.info_set("状态", "镜中之战启动。")
         self.info_set("目标倍率", target_multiplier)
         self.log_info(f"镜中之战：目标倍率 {target_multiplier}。")
+        self.background_pending = False
+        self._background_on = False
+        self._repeat_seen = None
+
+        if self._repeat_before_start():
+            return True
 
         if not self._ensure_pvp_hub():
             self.info_set("状态", "镜中之战失败：未能进入 PVP 箱庭。")
@@ -575,6 +619,13 @@ class PVPTask(BaseBD2Task):
                 self.info_set("状态", "1 倍仍 AP 不足。")
                 self.log_completion("镜中之战：1 倍 AP 仍不足，流程结束。")
                 return True
+            if start_state == "started" and self._background_on:
+                # The press was confirmed some other way (the dialog gone):
+                # 背景模式 goes back to 主页, a battle in front shows 正在进行.
+                if self._background_home_seen():
+                    start_state = "background"
+            if start_state == "background":
+                return self._background_started(current_multiplier)
             if start_state != "started":
                 if self._close_server_error() is not None:
                     return self._leave_after_server_error()
@@ -1540,6 +1591,7 @@ class PVPTask(BaseBD2Task):
             self._save_flow_diagnostic("pvp_cost_check_failed")
             return "failed"
 
+        self._background_on = self._ensure_background_mode()
         self.info_set("当前阶段", "点击战斗开始")
         self.info_set("PVP 开始战斗 OCR", "跳过前置 OCR，按固定比例点击")
         return self._press_battle_start(multiplier)
@@ -1659,6 +1711,9 @@ class PVPTask(BaseBD2Task):
             return "started"
 
         ap_text = self._ocr_text(frame, name="PVP AP不足")
+        if getattr(self, "_background_on", False) and started_toast_read(ap_text):  # 有备案：没读到提示就看主页的自动战斗图标
+            self.info_set("PVP 背景开打提示", ap_text)
+            return "background"
         if self._matches_any(ap_text, [PVP_AP_SHORTAGE_PATTERN]):
             self.info_set("PVP AP不足 OCR", ap_text)
             if multiplier > 1:
@@ -1666,6 +1721,11 @@ class PVPTask(BaseBD2Task):
             return "ap_depleted"
         if self._season_settling_toast(frame):
             return "season_settling"
+        if getattr(self, "_background_on", False):
+            repeat = self._repeat_state_on(frame)
+            if repeat is not None:
+                self._repeat_seen = repeat
+                return "background"
         return None
 
     def _start_dialog_unchanged(self, multiplier: int) -> bool:
@@ -1759,30 +1819,81 @@ class PVPTask(BaseBD2Task):
         return self._free_ap_switch_ratio() > PVP_FREE_AP_SWITCH_ON_RATIO
 
     def _free_ap_switch_knob_side(self) -> str | None:
-        frame = self.capture_frame()
-        crop = self._crop_screen_reference(frame, FREE_AP_SWITCH_SCREEN_ROI)
-        if crop.size == 0:
-            return None
-        x, _y, w, _h = FREE_AP_SWITCH_SCREEN_ROI
-        middle = (PVP_FREE_AP_SWITCH_MIDDLE_X - x) / w * crop.shape[1]
-        side = switch_knob_side(crop, middle)
-        self.info_set("PVP 免费AP 圆点", side or "认不准")
-        return side
+        return self._switch_knob_side(FREE_AP_SWITCH_SCREEN_ROI, "PVP 免费AP 圆点")
 
     def _free_ap_switch_ratio(self) -> float:
+        return self._switch_ratio(FREE_AP_SWITCH_SCREEN_ROI, "PVP 免费AP", "免费AP开关")
+
+    def _switch_knob_side(self, roi, info_key: str) -> str | None:
         frame = self.capture_frame()
-        crop = self._crop_screen_reference(frame, FREE_AP_SWITCH_SCREEN_ROI)
+        crop = self._crop_screen_reference(frame, roi)
+        if crop.size == 0:
+            return None
+        x, _y, w, _h = roi
+        middle = (PVP_FREE_AP_SWITCH_MIDDLE_X - x) / w * crop.shape[1]
+        side = switch_knob_side(crop, middle)
+        self.info_set(info_key, side or "认不准")
+        return side
+
+    def _switch_ratio(self, roi, info_key: str, label: str) -> float:
+        frame = self.capture_frame()
+        crop = self._crop_screen_reference(frame, roi)
         if crop.size == 0:
             return 0.0
         # Capture backends produce 3-channel (BGR) or 4-channel (BGRA) frames;
         # only the first three channels carry the switch colour, and any other
         # shape must fail closed instead of raising.
         if crop.ndim != 3 or crop.shape[2] < 3:
-            self.log_info(f"镜中之战：免费AP开关区域帧形状异常 {crop.shape}。")
+            self.log_info(f"镜中之战：{label}区域帧形状异常 {crop.shape}。")
             return 0.0
         yellow_ratio = switch_yellow_ratio(crop)
-        self.info_set("PVP 免费AP", f"开关黄色占比 {yellow_ratio:.3f}")
+        self.info_set(info_key, f"开关黄色占比 {yellow_ratio:.3f}")
         return yellow_ratio
+
+    def _ensure_background_mode(self) -> bool:
+        """Turn 背景模式 on before 开始战斗 (Leo 2026-12-05 「現在鏡中之戰要用
+        這個背景模式」).  True once it reads on.
+
+        The switch is pressed only where its row (「背景模式」 or its 说明) is
+        read, at most once (same rule as 仅使用免费): an already-on switch is
+        left alone.  False means the battle runs in front as before, which
+        still works; it never stops the run.
+        """
+        self.info_set("当前阶段", "确认背景模式")
+        frame = self.capture_frame()
+        row_text = (
+            self._ocr_text(frame, name="PVP 背景模式", roi=PVP_BACKGROUND_ROW_REFERENCE_ROI)
+            if frame is not None
+            else ""
+        )
+        self.info_set("PVP 背景模式 OCR", row_text or "-")
+        if not background_row_read(row_text):  # 有备案：没读到这一行就不按，照旧在前台打完等结算
+            self.log_info(
+                f"镜中之战：开关位置没读到「背景模式」（读到：{row_text or '无'}），"
+                "不去按它，照旧在战斗画面等结算。"
+            )
+            return False
+        on = ensure_free_switch_on(
+            "镜中之战：背景模式开关",
+            lambda: self._switch_ratio(
+                PVP_BACKGROUND_SWITCH_SCREEN_ROI, "PVP 背景模式开关", "背景模式开关"
+            ),
+            lambda: self._click_screen_reference(  # 不用确认：开关只按一次，多按会关掉（同免费开关）
+                *PVP_BACKGROUND_SWITCH_SCREEN_POINT,
+                after_sleep=1.0,
+            ),
+            on_above=PVP_FREE_AP_SWITCH_ON_RATIO,
+            settle=PVP_FREE_AP_SWITCH_SETTLE_SECONDS,
+            sleep=self.sleep,
+            log=self.log_info,
+            knob_side=lambda: self._switch_knob_side(
+                PVP_BACKGROUND_SWITCH_SCREEN_ROI, "PVP 背景模式圆点"
+            ),
+        )
+        self.info_set("PVP 背景模式", "已开启" if on else "未开启")
+        if not on:
+            self.log_info("镜中之战：背景模式没能确认打开，照旧在战斗画面等结算。")
+        return on
 
     def _ensure_multiplier(self, multiplier: int) -> bool:
         self.info_set("当前阶段", "确认战斗倍率")
@@ -2430,6 +2541,203 @@ class PVPTask(BaseBD2Task):
         if not self._ensure_pvp_hub_after_leave():
             return False
         return self._return_home_from_pvp_hub()
+
+    # ---- 背景模式 / 重复战斗 on 主页 (game update 2026-12-05) ----
+
+    def _repeat_state_on(self, frame) -> RepeatState | None:
+        """The 重复战斗 icon (left grid) and the PVP card (bottom right) on one
+        frame: running, finished, or None when neither shows it."""
+        if frame is None:
+            return None
+        icon = self._ocr_text(frame, name="PVP 重复战斗图标", roi=PVP_REPEAT_ICON_REFERENCE_ROI)
+        card = self._ocr_text(frame, name="PVP 重复战斗卡带", roi=PVP_REPEAT_CARD_REFERENCE_ROI)
+        state = merge_states(parse_repeat_state(icon), parse_repeat_state(card))  # 有备案：图标和右下卡带两处任一读到即可
+        if state is not None:
+            self.info_set("PVP 重复战斗", f"{state.words()}（图标：{icon or '-'}；卡带：{card or '-'}）")
+        return state
+
+    def _repeat_now(self) -> RepeatState | None:
+        return self._repeat_state_on(self.capture_frame())
+
+    def _background_home_seen(self) -> bool:
+        """After 开始战斗 with 背景模式: 主页 with the 重复战斗 icon (True) or
+        the battle screen in front (False).  Loading only stretches the wait."""
+        self.info_set("当前阶段", "确认背景开打（回到主页）")
+        wait = ProgressWait(
+            monotonic(),
+            stuck=PVP_BACKGROUND_HOME_SECONDS,
+            cap=max(PVP_BACKGROUND_HOME_SECONDS, LOADING_MAX_SECONDS),
+        )
+        while True:
+            frame = self.capture_frame()
+            loading = is_loading_dark(frame)
+            if not loading:
+                repeat = self._repeat_state_on(frame)
+                if repeat is not None:
+                    self._repeat_seen = repeat
+                    return True
+                if started_toast_read(self._ocr_text(frame, name="PVP 背景开打提示")):
+                    return True
+                battle = self._ocr_text(
+                    frame,
+                    name="PVP 战斗中",
+                    roi=self._mf_roi(*PVP_BATTLE_ONGOING_OCR_REFERENCE_ROI),
+                )
+                if self._matches_any(battle, [PVP_BATTLE_ONGOING_PATTERN]):
+                    self.log_info("镜中之战：开了背景模式，游戏却在前台开打，照旧等结算。")
+                    return False
+            if wait.over(None, monotonic(), loading=loading):
+                self.log_info(
+                    "镜中之战：开了背景模式，按开始后没看到主页的「重复战斗」，照旧等结算。"
+                )
+                return False
+            self.sleep(0.5)
+
+    def _background_started(self, multiplier: int) -> bool:
+        """Leo 2026-12-05 「按下背景模式然後戰鬥後就可以放著不管進行下個動作了」:
+        the battles go on at 主页, so 镜中之战 is done here; the result is
+        opened later (finish_background_battle)."""
+        battles = getattr(self, "_verified_battles", None)
+        repeat = getattr(self, "_repeat_seen", None)
+        if repeat is not None and repeat.total:
+            battles = repeat.total
+        self.background_pending = True
+        self._background_battles = battles
+        self._background_started_at = monotonic()
+        count = f" {battles} 场" if battles else ""
+        if repeat is None and battles:
+            repeat = RepeatState(RUNNING, 0, battles)
+        self._report_progress(repeat)
+        self.info_set("状态", f"已用背景模式开打{count}，游戏在后台继续打。")
+        self.log_completion(
+            f"镜中之战：已用背景模式开打{count}（{multiplier} 倍），"
+            "游戏在主页后台继续打，不等结算，接着做下一项。"
+        )
+        return True
+
+    def _report_progress(self, repeat: RepeatState | None) -> None:
+        """「后台战斗 17/20」 on the report row; the latest look replaces the last."""
+        if repeat is None:
+            return
+        count = repeat.count_words()
+        if repeat.done:
+            note = f"{PVP_REPORT_PREFIX}已打完" + (f" {count}" if count else "")
+        else:
+            note = f"{PVP_REPORT_PREFIX} {count}" if count else f"{PVP_REPORT_PREFIX}进行中"
+        try:
+            if not run_report.replace_note(PVP_REPORT_ROW, PVP_REPORT_PREFIX, note):
+                run_report.add_current_note(note)
+        except Exception:
+            pass
+
+    def _repeat_before_start(self) -> bool:
+        """At 主页 before going in: a 重复战斗 still running means today's
+        battles were started already (True = done, nothing else pressed); a
+        finished one is opened and closed first so it never stays behind."""
+        repeat = self._repeat_now()
+        if repeat is None:
+            return False
+        if repeat.running:
+            note = "游戏里的镜中之战重复战斗还在后台进行"
+            self.info_set("状态", f"{note}。")
+            self.log_info(f"镜中之战：{note}（{repeat.words()}），这次不再开打。")
+            self.done_already(note)
+            return True
+        self._open_repeat_result(repeat)
+        return False
+
+    def _repeat_result_patterns(self) -> list[str]:
+        # 简中 (live 2026-12-05): 反复战斗结果 胜利分2667 已完成3次的战斗。
+        # 攻击战绩 积分变化 斗魂奖牌总获得量; 繁中: 重複戰鬥結果 積分2610 …
+        # 攻擊戰績 積分變化 鬥志的獎牌總獲得量.
+        return [
+            r"反复战斗结果",
+            r"胜利分",
+            r"已完成.*次.*战斗",
+            r"攻击(成绩|战绩)",
+            r"积分变化",
+            r"(斗魂|斗志的?)奖牌.*获得量",
+        ]
+
+    def _repeat_result_up(self) -> bool:
+        roi = self._screen_reference_roi_to_reference_roi(PVP_RESULT_SCREEN_ROI)
+        text = self._ocr_text(self.capture_frame(), name="PVP 后台战斗结果", roi=roi)
+        hits = self._ocr_pattern_match_count(text, self._repeat_result_patterns())
+        if hits:
+            self.info_set("PVP 后台战斗结果 OCR", text)
+        return hits >= PVP_RESULT_PARTIAL_MATCHES
+
+    def _open_repeat_result(self, repeat: RepeatState) -> bool:
+        """Press the finished 重复战斗 icon, then the result's ✕ (Leo
+        2026-12-05 「打完後會顯示完成」「點下後會顯示結果」)."""
+        self.info_set("当前阶段", "打开后台战斗结果")
+        self.log_info(f"镜中之战：主页显示{repeat.words()}，点开看结果再关掉。")
+        opened = self.press_and_confirm(
+            "镜中之战「重复战斗完成」图标",
+            lambda: self._click_ocr_pattern_center(
+                PVP_REPEAT_ICON_PATTERNS,
+                name="PVP 重复战斗图标",
+                roi=PVP_REPEAT_ICON_REFERENCE_ROI,
+                after_sleep=1.0,
+            ),
+            self._repeat_result_up,
+            still_before=lambda: self._repeat_now() is not None and not self._repeat_result_up(),
+            timeout=PVP_REPEAT_RESULT_SECONDS,
+            poll=0.5,
+        )
+        if not opened:
+            self.log_info("镜中之战：点了「重复战斗」图标没看到结果，留给玩家自己点开。")
+            return False
+        closed = self.press_and_confirm(
+            "镜中之战「后台战斗结果」✕",
+            lambda: self._click_screen_reference(  # 不用确认：外层 press_and_confirm 看结果是否关掉
+                *PVP_RESULT_CLOSE_SCREEN_POINT,
+                after_sleep=1.0,
+            ),
+            lambda: not self._repeat_result_up(),
+            still_before=self._repeat_result_up,
+            timeout=PVP_REPEAT_RESULT_SECONDS,
+            poll=0.5,
+        )
+        if closed:
+            self.log_info("镜中之战：后台战斗结果已看过并关掉。")
+            self.background_pending = False
+        else:
+            self.log_warning("镜中之战：后台战斗结果按 ✕ 没关掉。")
+        return bool(closed)
+
+    def finish_background_battle(self, why: str = "") -> bool:
+        """一键日常 calls this before 领取任务奖励 and at its end: one look at
+        主页, and the result is opened only when the icon says 完成 (Leo
+        2026-12-05 「要看到完成才點開 不然都不用管」).  Nothing is waited for.
+        True when nothing is left."""
+        if not getattr(self, "background_pending", False):
+            return True
+        self.info_set("当前阶段", "看后台重复战斗完成没有")
+        try:
+            from src.tasks.recovery import recover_to_home
+
+            recover_to_home(self)
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:
+            self.log_info(f"镜中之战：回主页出错：{exc!r}")
+        repeat = None
+        for look in range(PVP_REPEAT_LOOKS):
+            if look:
+                self.sleep(PVP_REPEAT_LOOK_EVERY)
+            repeat = self._repeat_now()
+            if repeat is not None:
+                break
+        if repeat is None:
+            self.log_info(f"镜中之战：{why or '收尾'}，主页没有「重复战斗」，不用管。")
+            self.background_pending = False
+            return True
+        self._report_progress(repeat)
+        if repeat.done:
+            return self._open_repeat_result(repeat)
+        self.log_info(f"镜中之战：{why or '收尾'}，{repeat.words()}，还没完成，不用管。")
+        return False
 
     def _season_settling_toast(self, frame) -> bool:
         """「賽季結算時無法確認。」 floating at the top middle (one look)."""

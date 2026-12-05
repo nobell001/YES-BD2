@@ -83,7 +83,20 @@ LEVEL_ROW_PITCH = 99
 # Where a row is clicked to pick it: on its 「LV.N」 label, left of the ✓.
 LEVEL_LABEL_DX = -60
 LEVEL_LABEL_DY = 12
-LEVEL_BADGE_ROI = (780, 110, 110, 90)
+# The big badge is two lines, 「LV」 over the number.  Read whole, 「LV」 over
+# a single digit came out as a digit too: 「LV 3」 read 「13」 or 「W3」 (player
+# v0.5.7 简中 1080p window 150%, 2026-12-05: 「页面开在 LV13」, and LV3 picked
+# with 快速战斗 lit was taken for 「not picked」 three days running).  Only the
+# number line is read: 「3」 and 「10」 on the player's and Leo's frames, also
+# with the page 4 px higher or lower.
+LEVEL_BADGE_ROI = (795, 153, 80, 42)
+# The picked row's 「LV.N」 label is drawn white, the others grey (player 简中
+# 1080p: LV.3 250, other rows at most 132; Leo's 繁中 2K: LV.10 255 vs 131).
+# Box from each row's ✓ height, where the character art never reaches.
+LEVEL_ROW_LABEL_X = (240, 330)
+LEVEL_ROW_LABEL_DY = (-8, 30)
+ROW_PICKED_SHARE = 0.75  # of the page's white
+ROW_OTHER_SHARE = 0.7  # every other row at most this share of the picked one
 
 # 快速战斗 is greyed until the picked level (the top one, picked on entry) is
 # cleared this season (Leo 2026-11-13, 繁中 2K: LV10 not cleared, LV1-7 ✓):
@@ -279,8 +292,31 @@ def row_below(frame_1080: np.ndarray, tick_y: int) -> bool:
     return False
 
 
+def picked_row(frame_1080: np.ndarray) -> int | None:
+    """The level whose row is the picked one (its label white, every other
+    row's grey), or None when no row stands out."""
+    value = frame_1080[::4, ::4, :3].max(axis=2)
+    white = max(float(np.percentile(value, 99)), PAGE_WHITE_FLOOR)
+    x0, x1 = LEVEL_ROW_LABEL_X
+    top, bottom = LEVEL_ROW_LABEL_DY
+    labels = []
+    while True:
+        y = LEVEL_FIRST_TICK_Y + len(labels) * LEVEL_ROW_PITCH
+        if y + bottom > min(LIST_BOTTOM_Y, frame_1080.shape[0]):
+            break
+        patch = frame_1080[y + top : y + bottom, x0:x1, :3].max(axis=2)
+        labels.append(float(np.percentile(patch, 95)))
+    if len(labels) < 2:
+        return None
+    best = int(np.argmax(labels))
+    others = max(v for i, v in enumerate(labels) if i != best)
+    if labels[best] < ROW_PICKED_SHARE * white or others > ROW_OTHER_SHARE * labels[best]:
+        return None
+    return best + 1
+
+
 def parse_level(text: str) -> int | None:
-    """The big badge 「LV 10」 / 「10」 → 10."""
+    """The badge's number line 「10」 → 10 (a 「LV」 that slipped in is no number)."""
     numbers = re.findall(r"\d+", normalize_ocr_text(text or ""))
     if not numbers:
         return None
@@ -744,7 +780,7 @@ class RedemptionTowerTask(CartridgeFieldTask):
             return None
         level, point = lowest
         top = not row_below(frame, point[1] - LEVEL_LABEL_DY)
-        opened_on = self._badge_level()
+        opened_on = self._opened_level(frame)
         lit = quick_battle_lit(frame)
         if top:
             self.log_info(f"{LABEL}：最高难度 LV{level} 已通关，扫荡 MAX 场。")
@@ -758,8 +794,10 @@ class RedemptionTowerTask(CartridgeFieldTask):
         self.info_set("当前阶段", f"选择 LV{level}")
 
         def picked() -> bool:
+            # Two cues: 快速战斗 lit, and LV{level} is the picked row (its
+            # white label; the badge's number only where no row stands out).
             shown = self._reference(self.capture_frame())
-            return quick_battle_lit(shown) and self._badge_level() in (level, None)
+            return quick_battle_lit(shown) and self._opened_level(shown) in (level, None)
 
         # Picking a row only changes the page shown: a second press is harmless.
         if not self.press_and_confirm(
@@ -769,9 +807,20 @@ class RedemptionTowerTask(CartridgeFieldTask):
             timeout=3.0,
         ):
             self._save_flow_diagnostic("redemption_tower_level_pick_failed")
-            self._note_why(f"点了 LV{level} 后快速战斗还是灰的")
+            shown = self._reference(self.capture_frame())
+            if not quick_battle_lit(shown):
+                self._note_why(f"点了 LV{level} 后快速战斗还是灰的")
+            else:
+                on = self._opened_level(shown)
+                self._note_why(f"点了 LV{level} 后选中的是 LV{on or '?'}，不是 LV{level}")
             return None
-        return (self._badge_level() or level), top
+        return level, top
+
+    def _opened_level(self, frame_1080) -> int | None:
+        """The level the page shows: the white row in the list, else the
+        badge's number."""
+        row = picked_row(frame_1080)
+        return row if row is not None else self._badge_level()
 
     # -- the dialog ------------------------------------------------------------------
 
