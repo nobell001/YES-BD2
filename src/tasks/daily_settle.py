@@ -330,7 +330,11 @@ class DailySettleMixin(ClaimPageMixin):
         order = rows
         if one_click_first:
             ran = self._settle_one_click([], who=one_click_first)
-            results[ONE_CLICK_KEY] = ROW_CLAIMED if ran else ROW_FAILED
+            # A grey 一键进行 (nothing left) is not pressed: 「没有可领的」, not
+            # 「已领取」 (Leo's 4K daily 2026-12-05 12:59:02 said 按钮是灰的，没按
+            # and the summary still read 一键进行：已领取).
+            pressed = getattr(self, "_one_click_pressed", True)
+            results[ONE_CLICK_KEY] = (ROW_CLAIMED if pressed else ROW_DONE) if ran else ROW_FAILED
             if not ran:
                 rows = order = ()
             else:
@@ -430,6 +434,7 @@ class DailySettleMixin(ClaimPageMixin):
         run; with none, a grey button only means nothing is left (True)."""
         label = f"{who}·一键进行"
         self._status_set(f"{who}当前阶段", f"一键进行（{'、'.join(rows) or '领其他几行'}）")
+        self._one_click_pressed = False
         if not one_click_lit(self.capture_frame()):
             self.log_info(f"{label}：按钮是灰的，没按。")
             if not rows:
@@ -444,6 +449,7 @@ class DailySettleMixin(ClaimPageMixin):
             still_before=lambda: one_click_lit(self.capture_frame()),
             timeout=3.0,
         )
+        self._one_click_pressed = bool(pressed)
         if not pressed:
             self._note_why("按了一键进行，画面没变")
             self._save_flow_diagnostic("settle_quick_hunt_one_click_unconfirmed")

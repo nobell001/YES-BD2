@@ -124,6 +124,32 @@ def find_costume(costume_name: str, character_name: str = "", path: Path = BANK_
     return best if best_ratio >= 0.75 else None
 
 
+def known_costume_name(read: str, character: str = "", path: Path = BANK_FILE) -> str:
+    """The list's costume name with one OCR-swapped character put right.
+
+    Leo's 4K 简中 daily 2026-12-05: the list read 白雷 as 「自雷」 while the
+    panel read 「白雷」, so the panel was taken for another costume and 白雷
+    was skipped.  Only a name the bank does not know is changed, and only to
+    the one bank name of the same character (exact) that has the same length
+    and differs in exactly one character; two bank names (1楼/3楼-like pairs)
+    are never merged, and a costume newer than the bank stays as read."""
+    read = normalize(read)
+    who = normalize(character)
+    if not read or not who:
+        return read
+    costumes = bank(path)
+    if any(read in costume.costume_names or read == costume.costume for costume in costumes):
+        return read
+    fits = set()
+    for costume in costumes:
+        if who not in (costume.character_names or (costume.character,)):
+            continue
+        for name in costume.costume_names or (costume.costume,):
+            if len(name) == len(read) and sum(a != b for a, b in zip(name, read)) == 1:
+                fits.add(name)
+    return fits.pop() if len(fits) == 1 else read
+
+
 def _best_ratio(read: str, names: tuple[str, ...]) -> float:
     return max((SequenceMatcher(None, read, name).ratio() for name in names if name), default=0.0)
 

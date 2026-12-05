@@ -802,12 +802,13 @@ class TradePage(Page):
         # Leo 2026-10-11: show the 停止 key as set in 设置, not changed here.
         column.addWidget(Text(self._stop_key_hint(), "sub", wrap=True))
         # Leo 2026-10-11: standing at the merchant skips 主页 and the
-        # cartridge; the auto stop is not proven live yet, say so.
+        # cartridge.  Leo 2026-12-05: the game keeps the bargain experience,
+        # so the loop runs the full count (no 传说 / 升星 stop).
         column.addWidget(
             self._tip(
                 (
                     "最好先站在第一章商人（无聊收集狂大叔）面前再开始，会直接砍价",
-                    "砍价技能到传说或出现升星提示时会自动停下，但这点还没实测过，建议自己留意，以免浪费资源",
+                    "会跑完设定的次数：砍价经验游戏会存起来，不用升星，到传说也不会停",
                 )
             )
         )

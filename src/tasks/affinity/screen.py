@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from src.tasks.affinity.answers import normalize
+from src.tasks.affinity.answers import known_costume_name, normalize
 
 MAX_LEVEL = 20
 RECORD_FULL = 15
@@ -203,10 +203,12 @@ def parse_cards(boxes: list) -> list[Card]:
         character = above(CHARACTER_LINE_ABOVE)
         if costume is None:
             continue
+        character_name = normalize(_text(character)) if character is not None else ""
         cards.append(
             Card(
-                costume=normalize(_text(costume)),
-                character=normalize(_text(character)) if character is not None else "",
+                # 有备案：认不出的名字只在题库里同角色恰好一件只差一个字时改正（自雷→白雷）
+                costume=known_costume_name(_text(costume), character_name),
+                character=character_name,
                 level=read_level(_text(level_box)),
                 percent=read_percent(_text(level_box)),
                 press=(

@@ -370,6 +370,21 @@ class SettleRowTest(unittest.TestCase):
         self.assertEqual([], page.presses)
         task._leave_to_home.assert_called_once()
 
+    def test_grey_one_click_is_not_reported_as_claimed(self):
+        # Leo's 4K daily 2026-12-05 12:59:02: 「一键进行：按钮是灰的，没按」 yet
+        # the summary read 「一键进行：已领取」.
+        page = FakePage(PAGE_ROWS, lit=set())
+        task, patcher = settle_task(page)
+        self.addCleanup(patcher.stop)
+
+        def grey(rows, who=""):
+            task._one_click_pressed = False
+            return True
+
+        task._settle_one_click = grey
+        results = task._settle_rows((FISH_TRAP,), one_click_first="任务奖励")
+        self.assertEqual(ROW_DONE, results[daily_settle.ONE_CLICK_KEY])
+
     def _after_one_click(self, page, rows):
         task, patcher = settle_task(page)
         self.addCleanup(patcher.stop)

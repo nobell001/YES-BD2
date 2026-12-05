@@ -83,6 +83,42 @@ class ListPageTest(unittest.TestCase):
         self.assertEqual(sum(1 for c in cards if answers.find_costume(c.costume, c.character)), 22)
 
 
+class ListNameMisreadTest(unittest.TestCase):
+    """Leo's 4K 简中 daily 2026-12-05: the list read 白雷 as 「自雷」, the
+    panel read 「白雷」, and 白雷 was skipped as 「打开的不是它」."""
+
+    def test_one_swapped_character_is_put_right(self):
+        cards = screen.parse_cards(
+            [box("自雷", 644, 528), box("尤里", 644, 552), box("LV.20(0%)", 642, 576)]
+        )
+        self.assertEqual("白雷/尤里", cards[0].key)
+        panel = screen.Detail("白雷", "尤里", 20, (15, 15), None, False)
+        self.assertTrue(screen.same_costume(panel, cards[0].key))
+
+    def test_bank_names_and_unknown_names_stay(self):
+        self.assertEqual("白雷", answers.known_costume_name("白雷", "尤里"))
+        self.assertEqual("回归偶像", answers.known_costume_name("回归偶像", "尤里"))
+        # A costume newer than the bank, nothing one character away.
+        self.assertEqual("全新服装", answers.known_costume_name("全新服装", "尤里"))
+        # Another character's name is never borrowed.
+        self.assertEqual("自雷", answers.known_costume_name("自雷", "鲁"))
+        self.assertEqual("自雷", answers.known_costume_name("自雷", ""))
+
+    def test_two_bank_names_one_character_away_stay_as_read(self):
+        import json
+        import tempfile
+
+        entries = [
+            {"character_zh_cn": "甲", "character_zh_tw": "甲", "costume_zh_cn": name, "costume_zh_tw": name}
+            for name in ("学校1楼", "学校3楼")
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bank.json"
+            path.write_text(json.dumps({"costumes": entries}, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual("学校2楼", answers.known_costume_name("学校2楼", "甲", path))
+            self.assertEqual("学校1楼", answers.known_costume_name("学校1楼", "甲", path))
+
+
 class DetailPageTest(unittest.TestCase):
     def _detail(self, name):
         path = FIXTURES / f"{name}.jpg"

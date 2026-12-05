@@ -124,6 +124,12 @@ BARGAIN_PAID_MESSAGE = "砍价弹窗提到付费货币，为了不花钱没有�
 BARGAIN_LEGEND_RANK = "传说"
 BARGAIN_LEGEND_MESSAGE = "砍价技能已经是传说等级，不用再砍了"
 BARGAIN_LEGEND_READS = 2
+# Words only the 砍价 popup shows (live 4K 2026-10-11: 「与无聊收集狂大叔砍价
+# 砍价成功率100% 使用砍价技能后，可享受商店折扣价。使用时享受60%的折扣 取消
+# 砍价 10」); the first one alone proves the popup is up.
+BARGAIN_POPUP_WORDS = (BARGAIN_SHOP_CONFIRM_POPUP_KEYWORD, "折扣", "取消")
+# The 砍价 popup still up after its 确认 was pressed (and pressed again).
+BARGAIN_POPUP_STAYED_MESSAGE = "按了砍价确认，砍价弹窗一直没关（可能是砍价要用的道具不够）"
 
 
 MERCHANT_STAGE = "找商人无聊收集狂大叔"
@@ -214,7 +220,10 @@ class TradeNavigationMixin:
         if refuse_paid and self._bargain_popup_names_paid_currency():
             return NavigationResult(False, self.classify(), BARGAIN_PAID_MESSAGE)
         self.task.operate_click(*BARGAIN_CONFIRM_POINT, after_sleep=0.0)
+        self.bargain_popup_stayed = False
         if not self._wait_for_bargain_shop_confirmation():
+            if getattr(self, "bargain_popup_stayed", False):
+                return NavigationResult(False, self.classify(), BARGAIN_POPUP_STAYED_MESSAGE)
             return NavigationResult(
                 False,
                 self.classify(),
@@ -302,20 +311,28 @@ class TradeNavigationMixin:
         end_at = started + timeout
         menu_hits = 0
         reclicked = False
+        popup_words = tuple(normalize_text(word) for word in BARGAIN_POPUP_WORDS)
         while True:
             passed, text = self._ocr_keywords_in_frame(
                 self.vision.capture(), (bargain_tip,), "砍价说明"
             )
             self.bargain_popup_text = text or ""
-            if passed:
+            normalized = normalize_text(text)
+            # Two cues, either one: the long tip sentence, or the popup's own
+            # 「砍价成功率」 (循环砍价 player 2026-12-05: one misread character
+            # in the 14-character sentence ended the whole loop).
+            if passed or popup_words[0] in normalized:
                 return "tip"
-            if BARGAIN_UPGRADE_HINT in normalize_text(text):
+            if BARGAIN_UPGRADE_HINT in normalized:
                 return "upgrade"
             if monotonic() >= end_at:
                 return "none"
             # A swallowed 砍价 press leaves the menu up with no tip; press it
-            # once more only while that menu is still read.
-            menu_hits = menu_hits + 1 if "砍价" in normalize_text(text) else 0
+            # once more only while that menu is still read.  The popup holds
+            # 砍价 too (与…砍价, the 砍价 button): any popup word means it is
+            # up, and a press on the 砍价 card spot would land outside it.
+            menu_up = "砍价" in normalized and not any(word in normalized for word in popup_words)
+            menu_hits = menu_hits + 1 if menu_up else 0
             if (
                 not reclicked
                 and menu_hits >= SHOP_ENTRY_RECLICK_HITS
@@ -1017,6 +1034,8 @@ class TradeNavigationMixin:
                     reclicked = True
                     before_hits = 0
             self.task.sleep(Q_SP6_SHOP_PAGE_OCR_INTERVAL)
+        # The 砍价 popup was the last screen read: its 确认 never took.
+        self.bargain_popup_stayed = popup_marker in normalize_text(self.vision.simplify(last_text))
         self.task.log_warning(f"跑商：砍价确认后未通过OCR确认商店页面，OCR={last_text or '-'}。")
         return False
 
@@ -1466,6 +1485,32 @@ class TradeNavigationMixin:
         return NavigationResult(
             False, self.classify(), "点击返回后没回到商人菜单（砍价），也没看到折扣商店关闭确认"
         )
+
+    def back_to_bargain_menu(self) -> bool:
+        """After a 循环砍价 round that did not finish: back on the merchant's
+        砍价 menu (True), or off it so the merchant is found again (False).
+
+        Player 2026-12-05 「经常次数没完成就断了」: one unread screen ended the
+        whole loop.  The screen it left is looked at and closed step by step:
+        the 折扣商店 close dialog, the discount shop, the 砍价 popup (Esc,
+        harmless: it only cancels), then the menu itself.
+        """
+
+        if self._discount_close_dialog_shown():
+            self.task.operate_click(*DISCOUNT_SHOP_CLOSE_POINT, after_sleep=0.8)  # 不用确认：下面读商人菜单
+            if self._menu_bargain_readable(MERCHANT_BACK_LOOK_SECONDS):
+                return True
+        if self.classify_trade() == ScreenState.SHOP:
+            # The shop opened but was not confirmed in time: close only it.
+            return self.close_discount_shop_to_menu().success
+        popup, _text = self._ocr_keywords_in_frame(
+            self.vision.capture(), (BARGAIN_SHOP_CONFIRM_POPUP_KEYWORD,), "砍价弹窗"
+        )
+        if popup:
+            tap_escape = getattr(self.task, "tap_escape", None)
+            if callable(tap_escape):
+                tap_escape(after_sleep=0.8)  # 不用确认：下面读商人菜单
+        return self._menu_bargain_readable(MERCHANT_BACK_LOOK_SECONDS)
 
     def _menu_bargain_readable(self, timeout: float = Q_SP6_BARGAIN_OCR_TIMEOUT) -> bool:
         end_at = monotonic() + timeout

@@ -31,11 +31,21 @@ MENU = NavigationResult(True, ScreenState.MERCHANT_DIALOG, "已回到商人菜�
 
 
 class FakeNavigator:
-    def __init__(self, enters, closes=None):
+    def __init__(self, enters, closes=None, backs=None, shop_up=False):
         # One result per bargain, whether from the field or from the menu.
         self.enters = list(enters)
         self.closes = list(closes or [])
+        # back_to_bargain_menu answers (True = on his menu), default True.
+        self.backs = list(backs or [])
+        self.shop_up = shop_up
         self.calls = []
+
+    def back_to_bargain_menu(self):
+        self.calls.append(("back", {}))
+        return self.backs.pop(0) if self.backs else True
+
+    def classify_trade(self):
+        return ScreenState.SHOP if self.shop_up else ScreenState.MERCHANT_DIALOG
 
     def enter_q_sp6_buy_flow(self, **kwargs):
         self.calls.append(("enter", kwargs))
@@ -59,7 +69,8 @@ def _task():
     task.warnings = []
     task.info_set = lambda key, value: task.info.__setitem__(key, value)
     task._note_phase_problem = lambda how, note: task.problems.append((how, note))
-    task._save_diagnostic = lambda name: None
+    task.diagnostics = []
+    task._save_diagnostic = lambda name: task.diagnostics.append(name)
     task.log_warning = lambda message, **_kw: task.warnings.append(message)
     task.log_info = lambda *_a, **_kw: None
     return task
@@ -85,74 +96,171 @@ class BargainLoopTest(unittest.TestCase):
         for name, kwargs in navigator.calls:
             if name == "enter":
                 self.assertEqual(
-                    {"bargain": True, "refuse_paid": True, "stop_at_legend": True}, kwargs
+                    {"bargain": True, "refuse_paid": True, "stop_at_legend": False}, kwargs
                 )
             if name == "bargain":
-                self.assertEqual({"refuse_paid": True, "stop_at_legend": True}, kwargs)
+                self.assertEqual({"refuse_paid": True, "stop_at_legend": False}, kwargs)
         self.assertEqual("3/3", task.info["已砍价次数"])
 
     def test_menu_not_read_after_closing_finds_the_merchant_again(self):
         task = _task()
         lost = NavigationResult(False, ScreenState.SANDBOX, "关闭折扣商店后没看到商人菜单（砍价）")
-        navigator = FakeNavigator([SHOP] * 3, closes=[MENU, lost, MENU])
+        navigator = FakeNavigator([SHOP] * 3, closes=[MENU, lost, MENU], backs=[False])
+
+        ok, message = task._loop(navigator, 3)
+
+        self.assertTrue(ok, message)
+        self.assertEqual(3, task._done)
+        # His menu is looked for first (a slow menu is not left); not read →
+        # find him again.
+        self.assertEqual(
+            ["enter", "close", "bargain", "close", "back", "enter", "close"],
+            [name for name, _ in navigator.calls],
+        )
+
+    def test_never_asks_to_stop_at_legend(self):
+        # Leo 2026-12-05 「不用升星 也不用停止 因為現在會存經驗 就是把指定的
+        # 目標次數跑完就對了」: every round, from the field or the menu.
+        task = _task()
+        navigator = FakeNavigator([SHOP] * 3)
 
         ok, message = task._loop(navigator, 3)
 
         self.assertTrue(ok, message)
         self.assertEqual(3, task._done)
         self.assertEqual(
-            ["enter", "close", "bargain", "close", "enter", "close"],
+            [False] * 3,
+            [kwargs["stop_at_legend"] for name, kwargs in navigator.calls if name != "close"],
+        )
+
+    def test_star_up_prompt_is_redone_not_a_stop(self):
+        # The game keeps the experience now; a stray 可以强化砍价了 is one miss.
+        task = _task()
+        upgrade = NavigationResult(False, ScreenState.SANDBOX, BARGAIN_UPGRADE_MESSAGE)
+        navigator = FakeNavigator([SHOP, upgrade, SHOP, SHOP, SHOP])
+
+        ok, message = task._loop(navigator, 4)
+
+        self.assertTrue(ok, message)
+        self.assertEqual(4, task._done)
+        self.assertEqual([], task.problems)
+
+    def test_star_up_prompt_twice_says_so(self):
+        task = _task()
+        upgrade = NavigationResult(False, ScreenState.SANDBOX, BARGAIN_UPGRADE_MESSAGE)
+        navigator = FakeNavigator([SHOP, upgrade, upgrade])
+
+        ok, message = task._loop(navigator, 4)
+
+        self.assertFalse(ok)
+        self.assertIn(FULL_SKILL_MESSAGE, message)
+        self.assertEqual(1, task._done)
+
+    def test_one_missed_round_is_redone_and_the_count_is_finished(self):
+        # Player 2026-12-05 「经常次数没完成就断了」: one unread screen used to
+        # end the whole loop.  The round is redone from the merchant menu.
+        task = _task()
+        missed = NavigationResult(False, ScreenState.SANDBOX, "未识别到砍价技能折扣说明")
+        navigator = FakeNavigator([SHOP, missed, SHOP, SHOP])
+
+        ok, message = task._loop(navigator, 3)
+
+        self.assertTrue(ok, message)
+        self.assertEqual(3, task._done)
+        self.assertEqual("3/3", task.info["已砍价次数"])
+        self.assertEqual(
+            ["enter", "close", "bargain", "back", "bargain", "close", "bargain", "close"],
+            [name for name, _ in navigator.calls],
+        )
+        self.assertEqual([], task.problems)
+        # The miss keeps its frame for the 问题摘要 even though the run goes on.
+        self.assertEqual(["bargain_loop_round_redo"], task.diagnostics)
+
+    def test_redo_off_the_menu_finds_the_merchant_again(self):
+        task = _task()
+        missed = NavigationResult(False, ScreenState.SANDBOX, "砍价确认后未通过OCR确认商店页面")
+        navigator = FakeNavigator([SHOP, missed, SHOP], backs=[False])
+
+        ok, message = task._loop(navigator, 2)
+
+        self.assertTrue(ok, message)
+        self.assertEqual(2, task._done)
+        self.assertEqual(
+            ["enter", "close", "bargain", "back", "enter", "close"],
             [name for name, _ in navigator.calls],
         )
 
-    def test_full_skill_stops_early_without_failing(self):
+    def test_shop_page_not_seen_is_redone_too(self):
         task = _task()
-        upgrade = NavigationResult(False, ScreenState.SANDBOX, BARGAIN_UPGRADE_MESSAGE)
-        navigator = FakeNavigator([SHOP, upgrade, SHOP])
+        odd = NavigationResult(True, ScreenState.UNKNOWN, "")
+        navigator = FakeNavigator([odd, SHOP])
 
-        ok, message = task._loop(navigator, 5)
+        ok, message = task._loop(navigator, 1)
 
-        self.assertTrue(ok)
-        self.assertEqual(FULL_SKILL_MESSAGE, message)
+        self.assertTrue(ok, message)
         self.assertEqual(1, task._done)
-        self.assertEqual([], task.problems)
 
-    def test_legend_rank_stops_without_failing(self):
-        task = _task()
-        legend = NavigationResult(False, ScreenState.MERCHANT_DIALOG, BARGAIN_LEGEND_MESSAGE)
-        navigator = FakeNavigator([SHOP, legend, SHOP])
-
-        ok, message = task._loop(navigator, 5)
-
-        self.assertTrue(ok)
-        self.assertEqual(BARGAIN_LEGEND_MESSAGE, message)
-        self.assertEqual(1, task._done)
-        self.assertEqual([], task.problems)
-
-    def test_a_failed_round_stops_and_says_why(self):
+    def test_the_same_round_failing_twice_stops_and_says_why(self):
         task = _task()
         failed = NavigationResult(False, ScreenState.SANDBOX, "未识别到砍价技能折扣说明")
-        navigator = FakeNavigator([SHOP, failed])
+        navigator = FakeNavigator([SHOP, failed, failed])
 
         ok, message = task._loop(navigator, 4)
 
         self.assertFalse(ok)
         self.assertIn("第 2 次", message)
         self.assertIn("未识别到砍价技能折扣说明", message)
+        self.assertIn("已重做 1 次", message)
         self.assertEqual(1, task._done)
         self.assertEqual([("fail", message)], task.problems)
 
-    def test_shop_not_closed_stops_after_counting_the_bargain(self):
+    def test_redo_budget_is_per_round(self):
+        # A miss in round 2 and another in round 4 both get their redo.
+        task = _task()
+        missed = NavigationResult(False, ScreenState.SANDBOX, "未识别到砍价技能折扣说明")
+        navigator = FakeNavigator([SHOP, missed, SHOP, SHOP, missed, SHOP])
+
+        ok, message = task._loop(navigator, 4)
+
+        self.assertTrue(ok, message)
+        self.assertEqual(4, task._done)
+
+    def test_paid_popup_is_never_redone(self):
+        task = _task()
+        paid = NavigationResult(False, ScreenState.UNKNOWN, BARGAIN_PAID_MESSAGE)
+        navigator = FakeNavigator([paid, SHOP])
+
+        ok, message = task._loop(navigator, 3)
+
+        self.assertFalse(ok)
+        self.assertIn(BARGAIN_PAID_MESSAGE, message)
+        self.assertEqual(0, task._done)
+        self.assertEqual(["enter"], [name for name, _ in navigator.calls])
+
+    def test_shop_not_closed_is_closed_again_before_the_next_round(self):
         task = _task()
         stuck = NavigationResult(False, ScreenState.SHOP, "点击返回后未识别到折扣商店关闭确认")
         navigator = FakeNavigator([SHOP, SHOP], closes=[stuck])
 
         ok, message = task._loop(navigator, 2)
 
+        self.assertTrue(ok, message)
+        self.assertEqual(2, task._done)
+        self.assertEqual(
+            ["enter", "close", "back", "bargain", "close"], [name for name, _ in navigator.calls]
+        )
+
+    def test_shop_that_stays_up_stops_after_counting_the_bargain(self):
+        task = _task()
+        stuck = NavigationResult(False, ScreenState.SHOP, "点击返回后未识别到折扣商店关闭确认")
+        navigator = FakeNavigator([SHOP, SHOP], closes=[stuck], backs=[False], shop_up=True)
+
+        ok, message = task._loop(navigator, 2)
+
         self.assertFalse(ok)
         self.assertIn("关闭商店", message)
         self.assertEqual(1, task._done)
-        self.assertEqual(["enter", "close"], [name for name, _ in navigator.calls])
+        self.assertEqual(["enter", "close", "back"], [name for name, _ in navigator.calls])
 
     def test_started_in_the_merchant_menu_bargains_right_there(self):
         task = _task()
@@ -369,3 +477,153 @@ class LeoLegendFrameTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BargainTipCuesTest(unittest.TestCase):
+    """Player 2026-12-05 「经常次数没完成就断了」: the 砍价 popup was proven
+    only by its 14-character tip sentence; one misread character ran the
+    10 s wait out (and a 补点 on the 砍价 card spot, outside the popup, could
+    close it), which ended the loop."""
+
+    def _navigator(self, reads):
+        from unittest import mock
+
+        clock = [0.0]
+        clicks = []
+        task = SimpleNamespace(
+            config={},
+            operate_click=lambda x, y, after_sleep=0: clicks.append((x, y)),
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+        )
+        navigator = Navigator(task, SimpleNamespace(capture=lambda: None, simplify=str))
+        texts = list(reads)
+        navigator._ocr_keywords_in_frame = lambda _f, keywords, *_a, **_k: (
+            (lambda text: (all(k in text for k in keywords), text))(
+                texts.pop(0) if len(texts) > 1 else texts[0]
+            )
+        )
+        patcher = mock.patch(
+            "src.tasks.map_trade.navigator_trade.monotonic", lambda: clock[0]
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return navigator, clicks
+
+    def test_popup_with_a_misread_sentence_is_the_tip_cn(self):
+        # 简中 popup words from Leo's 4K frame, 享 misread as 亨.
+        navigator, clicks = self._navigator(
+            ["与无聊收集狂大叔砍价 砍价成功率100% 使用砍价技能后，可亨受商店折扣价。 取消 砍价 10"]
+        )
+
+        self.assertEqual("tip", navigator._wait_for_bargain_tip("使用砍价技能后可享受商店折扣价"))
+        self.assertEqual([], clicks)
+
+    def test_popup_with_a_misread_sentence_is_the_tip_tw(self):
+        from src.utils.game_text import to_tool_text
+
+        # 繁中 client: 討價還價 is the game's word for 砍价 (word table), the
+        # sentence cut short by OCR.
+        raw = "與無聊收集狂大叔討價還價 討價還價成功率100% 使用討價還價技能後，可以在商店以折扣金 取消"
+        navigator, clicks = self._navigator([to_tool_text(raw, traditional_client=True)])
+
+        self.assertEqual("tip", navigator._wait_for_bargain_tip("使用砍价技能后可享受商店折扣价"))
+        self.assertEqual([], clicks)
+
+    def test_full_tw_sentence_still_reads(self):
+        from src.utils.game_text import to_tool_text
+
+        raw = "使用討價還價技能後，可以在商店以折扣金額購買。"
+        navigator, _clicks = self._navigator([to_tool_text(raw, traditional_client=True)])
+
+        self.assertEqual("tip", navigator._wait_for_bargain_tip("使用砍价技能后可享受商店折扣价"))
+
+    def test_popup_words_never_trigger_the_card_repress(self):
+        # Popup up but neither cue read: its 取消/折扣 words keep the 补点 off,
+        # so no press lands outside the popup.
+        navigator, clicks = self._navigator(["与无聊收集狂大叔砍价 砍价成功 折扣 取消 砍价 10"])
+
+        self.assertEqual("none", navigator._wait_for_bargain_tip("使用砍价技能后可享受商店折扣价"))
+        self.assertEqual([], clicks)
+
+    def test_menu_left_up_still_gets_one_repress(self):
+        navigator, clicks = self._navigator(["对话 商店 砍价 天赋"])
+
+        self.assertEqual("none", navigator._wait_for_bargain_tip("使用砍价技能后可享受商店折扣价"))
+        self.assertEqual([BARGAIN_POINT], clicks)
+
+    def test_upgrade_hint_is_read_in_both_clients(self):
+        from src.utils.game_text import to_tool_text
+
+        for text in ("可以强化砍价了", to_tool_text("可以強化討價還價了", traditional_client=True)):
+            navigator, _clicks = self._navigator([text])
+            self.assertEqual(
+                "upgrade", navigator._wait_for_bargain_tip("使用砍价技能后可享受商店折扣价"), text
+            )
+
+
+class BackToBargainMenuTest(unittest.TestCase):
+    def _navigator(self, *, dialog=False, state=ScreenState.MERCHANT_DIALOG, popup=False, menu=True):
+        presses = []
+        task = SimpleNamespace(
+            config={},
+            operate_click=lambda x, y, after_sleep=0: presses.append((x, y)),
+            tap_escape=lambda after_sleep=0: presses.append("Esc") or True,
+            sleep=lambda _s: None,
+        )
+        navigator = Navigator(task, SimpleNamespace(capture=lambda: None, simplify=str))
+        navigator._discount_close_dialog_shown = lambda: dialog
+        navigator.classify_trade = lambda frame=None: state
+        navigator._ocr_keywords_in_frame = lambda *_a, **_k: (popup, "")
+        navigator._menu_bargain_readable = lambda timeout=0: menu
+        navigator.close_discount_shop_to_menu = lambda: presses.append("close") or MENU
+        return navigator, presses
+
+    def test_menu_already_up(self):
+        navigator, presses = self._navigator()
+        self.assertTrue(navigator.back_to_bargain_menu())
+        self.assertEqual([], presses)
+
+    def test_unconfirmed_shop_is_closed_to_the_menu(self):
+        navigator, presses = self._navigator(state=ScreenState.SHOP)
+        self.assertTrue(navigator.back_to_bargain_menu())
+        self.assertEqual(["close"], presses)
+
+    def test_close_dialog_is_answered(self):
+        navigator, presses = self._navigator(dialog=True)
+        self.assertTrue(navigator.back_to_bargain_menu())
+        self.assertEqual([DISCOUNT_SHOP_CLOSE_POINT], presses)
+
+    def test_popup_still_up_is_cancelled_with_esc(self):
+        navigator, presses = self._navigator(popup=True)
+        self.assertTrue(navigator.back_to_bargain_menu())
+        self.assertEqual(["Esc"], presses)
+        self.assertNotIn(BARGAIN_CONFIRM_POINT, presses)
+
+    def test_nothing_read_means_find_him_again(self):
+        navigator, presses = self._navigator(state=ScreenState.SANDBOX, menu=False)
+        self.assertFalse(navigator.back_to_bargain_menu())
+        self.assertEqual([], presses)
+
+
+class PopupStayedMessageTest(unittest.TestCase):
+    def test_popup_still_up_after_confirm_says_so(self):
+        from src.tasks.map_trade.navigator_trade import BARGAIN_POPUP_STAYED_MESSAGE
+
+        task = SimpleNamespace(
+            config={}, operate_click=lambda *a, **k: None, sleep=lambda _s: None
+        )
+        navigator = Navigator(task, SimpleNamespace(simplify=str))
+        navigator._bargain_card_is_legend = lambda: False
+        navigator._wait_for_bargain_tip = lambda _tip: "tip"
+        navigator.bargain_popup_text = ""
+        navigator.classify = lambda: ScreenState.UNKNOWN
+
+        def stays():
+            navigator.bargain_popup_stayed = True
+            return False
+
+        navigator._wait_for_bargain_shop_confirmation = stays
+        result = navigator.bargain_in_menu(refuse_paid=True)
+
+        self.assertFalse(result.success)
+        self.assertEqual(BARGAIN_POPUP_STAYED_MESSAGE, result.message)

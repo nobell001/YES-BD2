@@ -393,6 +393,31 @@ class ReportProgressTest(unittest.TestCase):
         PVPTask._report_progress(task, RepeatState(DONE, 20, 20))
         self.assertEqual("后台战斗已打完 20/20", self.note())
 
+    def test_done_icon_without_count_keeps_the_total(self):
+        # Leo's 4K 简中 daily 2026-12-05: the finished icon reads only
+        # 「完成 自动战斗」, so the row lost its 28/28.
+        from src.tasks.PVPTask import PVPTask
+
+        task = _task()
+        PVPTask._report_progress(task, RepeatState(RUNNING, 26, 28))
+        PVPTask._report_progress(task, parse_repeat_state(cn("完成 自动战斗")))
+        self.assertEqual("后台战斗已打完 28/28", self.note())
+
+    def test_done_icon_without_count_uses_battles_set_at_start(self):
+        from src.tasks.PVPTask import PVPTask
+
+        task = _task()
+        task._background_battles = 28
+        PVPTask._report_progress(task, parse_repeat_state(tw("完成 重複戰鬥")))
+        self.assertEqual("后台战斗已打完 28/28", self.note())
+
+    def test_done_icon_without_any_total_says_done_only(self):
+        from src.tasks.PVPTask import PVPTask
+
+        task = _task()
+        PVPTask._report_progress(task, parse_repeat_state(cn("完成 自动战斗")))
+        self.assertEqual("后台战斗已打完", self.note())
+
     def test_other_notes_stay(self):
         from src.tasks.PVPTask import PVPTask
 

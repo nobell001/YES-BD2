@@ -561,6 +561,7 @@ class PVPTask(BaseBD2Task):
         self.background_pending = False
         self._background_on = False
         self._repeat_seen = None
+        self._repeat_total_seen = None
 
         if self._repeat_before_start():
             return True
@@ -2620,6 +2621,18 @@ class PVPTask(BaseBD2Task):
         if repeat is None:
             return
         count = repeat.count_words()
+        if repeat.total:
+            self._repeat_total_seen = repeat.total
+        if repeat.done and not count:
+            # The finished icon reads only 「完成 自动战斗」, no N/M (Leo's 4K
+            # 简中 daily 2026-12-05: report showed 「后台战斗已打完」 without
+            # 28/28): fall back to the total seen earlier or the battles set
+            # at start, so the row still says how many were played.
+            total = getattr(self, "_repeat_total_seen", None) or getattr(
+                self, "_background_battles", None
+            )
+            if total:
+                count = f"{total}/{total}"
         if repeat.done:
             note = f"{PVP_REPORT_PREFIX}已打完" + (f" {count}" if count else "")
         else:
