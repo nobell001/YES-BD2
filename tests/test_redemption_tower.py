@@ -591,7 +591,15 @@ class BadgeReadTest(unittest.TestCase):
         from src.utils import ocr_reread
 
         if BadgeReadTest.engine is None:
-            BadgeReadTest.engine = ONNXPaddleOcr(use_angle_cls=False, use_gpu=False)
+            # Same engine as the tool (OpenVINO, src/config.py); the Windows
+            # Build has no onnxruntime, so only fall back to it when OpenVINO
+            # is missing.
+            try:
+                BadgeReadTest.engine = ONNXPaddleOcr(
+                    use_angle_cls=False, use_openvino=True, use_npu=False
+                )
+            except ImportError:
+                BadgeReadTest.engine = ONNXPaddleOcr(use_angle_cls=False, use_gpu=False)
         x, y, w, h = LEVEL_BADGE_ROI
         crop = frame[y : y + h, x : x + w]
         found = BadgeReadTest.engine.ocr(crop)[0] or []
