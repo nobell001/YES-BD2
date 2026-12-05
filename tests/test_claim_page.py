@@ -308,3 +308,69 @@ class OverrideSignatureTest(unittest.TestCase):
                         list(inspect.signature(base).parameters),
                         list(inspect.signature(override).parameters),
                     )
+
+    def test_test_fakes_keep_the_mixin_signatures(self):
+        """12-03 #676 and 12-04 #703: a fake in another test file overrode a
+        ClaimPageMixin method with other parameter names. The check above only
+        sees classes that are loaded, so the per-file gate passed and the
+        one-batch YES-BD2 Build failed. Read every test file's source instead."""
+        import ast
+        import importlib
+        import inspect
+        import pkgutil
+        from pathlib import Path
+
+        import src.tasks as tasks_pkg
+
+        for module_info in pkgutil.iter_modules(tasks_pkg.__path__):
+            importlib.import_module(f"src.tasks.{module_info.name}")
+
+        def subclasses(cls):
+            for sub in cls.__subclasses__():
+                yield sub
+                yield from subclasses(sub)
+
+        claim_names = {"ClaimPageMixin"} | {c.__name__ for c in subclasses(ClaimPageMixin)}
+        shared = {
+            name: list(inspect.signature(member).parameters)
+            for name, member in vars(ClaimPageMixin).items()
+            if inspect.isfunction(member)
+        }
+
+        def base_name(node):
+            if isinstance(node, ast.Attribute):
+                return node.attr
+            if isinstance(node, ast.Name):
+                return node.id
+            return None
+
+        def params(func):
+            a = func.args
+            names = [p.arg for p in a.posonlyargs + a.args]
+            if a.vararg:
+                names.append(a.vararg.arg)
+            names += [p.arg for p in a.kwonlyargs]
+            if a.kwarg:
+                names.append(a.kwarg.arg)
+            return names
+
+        for path in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
+            fakes = set()
+            grew = True
+            while grew:  # a fake may subclass another fake in the same file
+                grew = False
+                for cls in classes:
+                    if cls.name not in fakes and any(
+                        base_name(b) in claim_names | fakes for b in cls.bases
+                    ):
+                        fakes.add(cls.name)
+                        grew = True
+            for cls in classes:
+                if cls.name not in fakes:
+                    continue
+                for func in cls.body:
+                    if isinstance(func, ast.FunctionDef) and func.name in shared:
+                        with self.subTest(file=path.name, cls=cls.name, method=func.name):
+                            self.assertEqual(shared[func.name], params(func))

@@ -242,7 +242,7 @@ class FakeFlow(sqh.SettleQuickHuntMixin):
     def sleep(self, _seconds):
         pass
 
-    def _reference_boxes(self, _frame, _roi, _name):
+    def _reference_boxes(self, frame, roi, name):
         return []
 
     def _settle_any_window(self):
@@ -428,7 +428,7 @@ class ClearedFlow(sqh.SettleQuickHuntMixin):
     def _settle_hunt_titles(self):
         return sqh.hunt_row_titles(self._hunt_boxes)
 
-    def _reference_boxes(self, _frame, _roi, _name):
+    def _reference_boxes(self, frame, roi, name):
         return list(self._hunt_boxes)
 
     def sleep(self, _seconds):
