@@ -2854,6 +2854,8 @@ class BaseBD2Task(BaseTask):
         elif outcome == FOLLOWERS_ABSENT:
             self.log_info(f"派遣：{where}找了 {waited:.1f} 秒，F键上没出现感叹号。")
         self.note_dispatch(outcome, waited)
+        if outcome in (FOLLOWERS_DISMISSED, FOLLOWERS_STILL_VISIBLE):
+            self.close_npc_panel_after_f()  # 有备案：F 打开了旁边 NPC 的天赋技能就按 Esc 关掉
         return outcome
 
     def note_dispatch(self, outcome: str, waited: float = 0.0) -> None:
@@ -2911,7 +2913,48 @@ class BaseBD2Task(BaseTask):
         self.log_info("派遣：画面上有一群头顶「!」的跟随角色挡着，F 键上没认到「!」，按一次 F 领掉。")
         self.tap_key(FIELD_FOLLOWERS_KEY, after_sleep=FIELD_FOLLOWERS_SETTLE_SECONDS)
         self.note_dispatch(KEY_PRESSED_BLIND)
+        self.close_npc_panel_after_f()  # 有备案：盲按的 F 打开了旁边 NPC 的天赋技能就按 Esc 关掉
         return True
+
+    def close_npc_panel_after_f(self) -> bool:
+        """After an F meant for 派遣: when it opened the 天赋技能 panel of an
+        NPC standing next to the character, close it with Esc.  True when no
+        panel is left open.
+
+        4K live 2026-12-06 (偷窃 then 跑图 ch5): the F went to 坠入爱河的青年;
+        his panel hid C/H/M/Q, so the minimap, ≡ and the way home all failed
+        and ch5-7 were lost.  Esc only while the panel is read on screen, one
+        look after each press (two Esc in a row go from the field to 主页).
+        """
+        from src.utils import npc_panel
+
+        def shown() -> bool:
+            frame = self.capture_frame()
+            if frame is None:
+                return False
+            boxes = self.ocr(frame=npc_panel.crop(frame), name="NPC天赋技能面板", reread=False)
+            return npc_panel.talent_panel_shown(npc_panel.texts_of(boxes))
+
+        try:
+            if not shown():
+                return True
+            for press in range(npc_panel.CLOSE_PRESSES):
+                self.log_info(
+                    f"派遣：按 F 后打开了旁边 NPC 的天赋技能面板，按 Esc 关掉（第 {press + 1} 次）。"
+                )
+                self.info_set("当前阶段", "按 F 打开了 NPC 天赋技能，按 Esc 关掉")
+                if not self.tap_escape(after_sleep=npc_panel.CLOSE_SETTLE_SECONDS):
+                    return False
+                if not shown():  # 每按一次 Esc 都先看一眼，不连按
+                    return True
+            self.log_warning("派遣：NPC 的天赋技能面板按了 Esc 还开着。")
+            self._save_flow_diagnostic("npc_panel_still_open")
+            return False
+        except PlayerSteppedIn:
+            raise
+        except Exception as exc:  # 只是备案：读不到就照原流程走
+            self.log_info(f"派遣：看 NPC 天赋技能面板时出错（{exc}），照原流程继续。")
+            return False
 
     def _retry_recent_cartridge_entry(
         self,

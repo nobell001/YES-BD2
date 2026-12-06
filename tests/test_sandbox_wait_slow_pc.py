@@ -92,10 +92,7 @@ class RewardPageGetsItsTurnTest(unittest.TestCase):
             SimpleNamespace(_handle_recent_cartridge_special_pages=pages), SimpleNamespace()
         )
         navigator._wait_for_field_hud = wait
-        with (
-            patch.object(navigator_sandbox, "monotonic", clock),
-            patch.object(navigator_sandbox, "dismiss_once_per_run", lambda _task: None),
-        ):
+        with patch.object(navigator_sandbox, "monotonic", clock):
             result = navigator._wait_for_story_sandbox(1, timeout=45.0)
 
         self.assertIs(success, result)

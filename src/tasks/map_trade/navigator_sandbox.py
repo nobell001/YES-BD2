@@ -196,7 +196,6 @@ from src.tasks.map_trade.navigator_constants import (
 from src.tasks.map_trade.vision import normalize_text
 from src.utils.calibration import FHD_1080
 from src.utils import field_battle
-from src.utils.field_followers import dismiss_once_per_run
 from src.utils.press_confirm import press_and_confirm, wait_for
 from src.tasks.map_trade.field_circle import find_field_circle
 from src.utils.stage_walk import STAGE_PROGRESS_PIXELS, plan_step
@@ -1114,8 +1113,8 @@ class SandboxNavigationMixin:
                 failure_message=f"剧情游戏卡{target_number}入场确认超时",
                 handle_intermediate=True,
             )
-            if result.success:
-                dismiss_once_per_run(self)
+            # No 派遣 look on the map run's cards (Leo 12-06 「派遣已經不用管了」):
+            # an F next to an NPC opens his 天赋技能 panel (4K live 2026-12-06).
             # A dialog that may spend something stops here, not retried.
             if result.success or attempt or result.message == FIRST_CARD_PAID_DIALOG_MESSAGE:
                 return result
@@ -1169,15 +1168,11 @@ class SandboxNavigationMixin:
     ) -> bool:
         """Click the portal interaction prompt when the character is already nearby."""
 
-        if self._click_teleport_hand(timeout):  # 不用确认：helper 本身，调用处看传送阵地图开没开
-            return True
-        # A 派遣 crowd that came after the entry look puts its "!" on the F
-        # slot in place of the hand (player via Leo 2026-11-27): send it
-        # away, then look for the hand once more.
-        clear = getattr(self.task, "clear_followers_in_way", None)
-        if not callable(clear) or not clear():
-            return False
-        self.task.log_info("跑图：传送阵的手势被派遣的「!」占着，领掉派遣后再找一次。")
+        # No F for 派遣 here any more (Leo 12-06 「派遣已經不用管了」): with
+        # no hand, the old fallback took an NPC's 「对话」 balloon and the
+        # townsfolk for a 派遣 crowd and pressed F blind.  4K live 2026-12-06
+        # after 偷窃: that F opened 坠入爱河的青年's 天赋技能 panel and ch5-7
+        # failed.  The callers' own fallbacks (walk, area map) follow.
         return self._click_teleport_hand(timeout)  # 不用确认：helper 本身，调用处看传送阵地图开没开
 
     def _click_teleport_hand(self, timeout: float) -> bool:

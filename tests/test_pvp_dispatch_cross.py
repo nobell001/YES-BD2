@@ -127,6 +127,7 @@ class FollowersInTheWayTest(unittest.TestCase):
         task.log_info = mock.Mock()
         task.tap_key = mock.Mock(return_value=True)
         task.note_dispatch = mock.Mock()
+        task.close_npc_panel_after_f = mock.Mock(return_value=True)
         return task
 
     def test_f_slot_exclamation_is_pressed(self):
@@ -143,6 +144,7 @@ class FollowersInTheWayTest(unittest.TestCase):
         task.tap_key.assert_called_once()
         self.assertEqual("F", task.tap_key.call_args.args[0])
         task.note_dispatch.assert_called_once_with(KEY_PRESSED_BLIND)
+        task.close_npc_panel_after_f.assert_called_once_with()
 
     def test_no_crowd_presses_nothing(self):
         frame = cv2.imread(str(FIXTURES / "pvp" / "stage_curtain_player_1080.jpg"))
@@ -152,23 +154,19 @@ class FollowersInTheWayTest(unittest.TestCase):
 
 
 class PortalHandUnderDispatchTest(unittest.TestCase):
-    """跑图: the F slot shows the 派遣 "!" instead of the circle's hand."""
+    """跑图 without the circle's hand: no F for 派遣 any more (Leo 12-06
+    「派遣已經不用管了」).  4K live 2026-12-06 after 偷窃: the blind F went to
+    坠入爱河的青年 and opened his 天赋技能 panel (tests/test_map_no_dispatch_f_1206.py)."""
 
-    def nav(self, clear_result):
+    def nav(self, hand_seen):
         from src.tasks.map_trade.navigator import Navigator
         from src.utils.vision_models import MatchResult
-
-        state = {"hand": False}
-
-        def clear():
-            state["hand"] = clear_result
-            return clear_result
 
         task = SimpleNamespace(
             info_set=lambda *_a: None,
             sleep=lambda *_a: None,
             log_info=lambda *_a: None,
-            clear_followers_in_way=mock.Mock(side_effect=clear),
+            clear_followers_in_way=mock.Mock(return_value=True),
         )
         nav = Navigator(task, SimpleNamespace())
         nav.task = task
@@ -176,22 +174,22 @@ class PortalHandUnderDispatchTest(unittest.TestCase):
         nav.clicks = []
         nav.vision = SimpleNamespace(
             capture=lambda: SimpleNamespace(shape=(1080, 1920, 3)),
-            match=lambda *_a: MatchResult(0.99 if state["hand"] else 0.1, (1500, 900), (60, 60), 0.99, 0.99),
+            match=lambda *_a: MatchResult(0.99 if hand_seen else 0.1, (1500, 900), (60, 60), 0.99, 0.99),
             passes=lambda result, _spec: result.score > 0.9,
-            click_client=lambda *_a, **_k: (nav.clicks.append(1), state.update(hand=False)),
+            click_client=lambda *_a, **_k: nav.clicks.append(1),
         )
         return nav, task
 
-    def test_hand_pressed_after_the_crowd_went(self):
-        nav, task = self.nav(clear_result=True)
+    def test_hand_seen_is_pressed(self):
+        nav, task = self.nav(hand_seen=True)
         self.assertTrue(nav._click_sandbox_teleport_interaction(timeout=0.0))
-        task.clear_followers_in_way.assert_called_once_with()
-        self.assertEqual(1, len(nav.clicks))
+        task.clear_followers_in_way.assert_not_called()
+        self.assertTrue(nav.clicks)
 
-    def test_no_crowd_no_second_look(self):
-        nav, task = self.nav(clear_result=False)
+    def test_no_hand_presses_no_f_for_dispatch(self):
+        nav, task = self.nav(hand_seen=False)
         self.assertFalse(nav._click_sandbox_teleport_interaction(timeout=0.0))
-        task.clear_followers_in_way.assert_called_once_with()
+        task.clear_followers_in_way.assert_not_called()
         self.assertEqual([], nav.clicks)
 
 
