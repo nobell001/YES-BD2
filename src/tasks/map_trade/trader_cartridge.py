@@ -801,6 +801,13 @@ class ShopCartridgeNavigationMixin:
             ),
             scale_ratios=SHOP_CARTRIDGE_SCALE_RATIOS,
             min_pixel_score=STAR_PIXEL_THRESHOLD,
+            # The template is the gray star; a yellow star only just cleared
+            # the pixel gate and on a picture 10 % brighter was not found at
+            # all, so a page of yellow favourites read as "all gray" (=
+            # nothing to buy).  Brightness stress test 2026-12-06.  The
+            # shape is matched after brightness matching; colour still
+            # decides yellow or gray.
+            brightness_tolerant=True,
         )
 
     def _star_state(

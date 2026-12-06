@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import os
 
+from src.compat import real_pc_guard
 from src.game_path import get_game_exe_names
 
 CLOSE_WAIT_SECONDS = 15.0
@@ -37,6 +38,9 @@ def _game_processes() -> list | None:
             if session.value == own.value:
                 found.append(process)
     return found
+
+
+_REAL_GAME_PROCESSES = _game_processes
 
 
 def game_running() -> bool | None:
@@ -77,6 +81,11 @@ def close_game(wait: float = CLOSE_WAIT_SECONDS) -> bool:
     is and False tells the player to close it.  Only the game on this session:
     a game on the player's own desktop is left alone when this runs in a 桌面分身.
     """
+    if _game_processes is _REAL_GAME_PROCESSES and real_pc_guard.refuse(
+        "game_process.close_game：会对真的游戏按 Alt+F4（测试没有 mock 掉）"
+    ):
+        # Only in unit tests (2026-12-05: a test closed Leo's open game).
+        return False
     found = _game_processes()
     if not found:
         return found is not None

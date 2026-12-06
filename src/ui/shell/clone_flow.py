@@ -723,8 +723,16 @@ def _check_started_job() -> bool:
     if not _started_job:
         return False
     task = _started_job["task"]
-    if data.busy() or data.waiting_for_login() or task in data.onetime_tasks() and task.enabled:
+    running = (
+        data.busy() or data.waiting_for_login() or task in data.onetime_tasks() and task.enabled
+    )
+    # A task that ran and ended between two checks (5 s) was never seen
+    # running: 回到主页 on the home screen takes about a second, and the tool
+    # here then said 「正在打开游戏」 for ten minutes (live 4K clone
+    # 2026-12-06 09:50).  ok stamps start_time when it picks the task up.
+    if running or _ran_since_started(task):
         _started_job["seen"] = True
+    if running:
         return False
     if _started_job["seen"]:
         _started_job.clear()  # it ran and ended
@@ -745,6 +753,15 @@ def _check_started_job() -> bool:
         task, None, _started_job["run_mode"], by_player=_started_job.get("by_player", True)
     )
     return True
+
+
+def _ran_since_started(task) -> bool:
+    """ok's executor stamps start_time when it picks the task up: a stamp
+    from after this start means it ran, even if it already ended."""
+    try:
+        return float(getattr(task, "start_time", 0) or 0) >= float(_started_job.get("at") or 0)
+    except (TypeError, ValueError):
+        return False
 
 
 def _open_game_only() -> None:

@@ -204,6 +204,20 @@ class DailyBatchTaskTest(unittest.TestCase):
         self.assertNotIn("启用", task.default_config)
         self.assertNotIn("启用", task.config_type)
 
+    def _scheduled_run_stays_off_the_pc(self):
+        """A scheduled run reads 定时启动's own 做完关闭游戏 / 做完关机 (关闭游戏
+        is on by default): never the saved file of the PC running the tests,
+        never its real game (2026-12-05: this closed Leo's open game)."""
+        from src.utils import scheduled_start
+
+        for patch in (
+            mock.patch.object(scheduled_start, "load", return_value=scheduled_start.Settings()),
+            mock.patch("src.tasks.DailyBatchTask.game_process.close_game", return_value=True),
+            mock.patch("src.tasks.DailyBatchTask._schedule_system_shutdown", return_value=False),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def test_a_scheduled_slots_own_items_run_and_the_ticks_stay(self):
         # Leo 2026-10-29 「也要選擇該時段進行的任務」.
         from src.utils import scheduled_start
@@ -222,6 +236,7 @@ class DailyBatchTaskTest(unittest.TestCase):
             specs,
             dict(ticks),
         )
+        self._scheduled_run_stays_off_the_pc()
         self.addCleanup(scheduled_start.mark_run_pending, False)
         scheduled_start.mark_run_pending(tasks=["第二项"])
         self.assertTrue(DailyBatchTask.run(task))
@@ -245,6 +260,7 @@ class DailyBatchTaskTest(unittest.TestCase):
         task, _resets = self.make_task(
             {First: child}, (DailyBatchChild("第一项", First),), {"启用": True, "第一项": True}
         )
+        self._scheduled_run_stays_off_the_pc()
         self.addCleanup(scheduled_start.mark_run_pending, False)
         scheduled_start.mark_run_pending(settings={"第一项": {"保留配置": 3}})
         self.assertTrue(DailyBatchTask.run(task))

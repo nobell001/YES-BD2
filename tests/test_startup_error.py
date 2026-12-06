@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import main
+import src  # noqa: F401  real_pc_guard on before the tests below swap ctypes.windll
 
 ROOT = Path(__file__).resolve().parents[1]
 

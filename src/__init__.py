@@ -1,6 +1,12 @@
 import os
 
-from src.game_path import (
+# Unit tests never touch the real PC (keys, game window, registry, shutdown …);
+# does nothing in the tool players run.  See src/compat/real_pc_guard.py.
+from src.compat import real_pc_guard as _real_pc_guard
+
+_real_pc_guard.install()
+
+from src.game_path import (  # noqa: E402
     get_game_exe_config_value,
     get_launcher_exe_config_value,
 )

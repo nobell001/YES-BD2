@@ -24,9 +24,15 @@ REFERENCE_WIDTH = 1920
 # the darker green pattern in its blue rim as dim maps draw it (Leo's frames
 # 2026-11-10 「傳送陣會隨著地圖光線而不同」: a dungeon lit yellow, hue 17-77,
 # value 44-166; the rim closes the shape, its inside counts with it).
+# Brightness stress 2026-12-06: on a capture 10-20 % brighter the stone
+# around the glow crosses V 120 and joins it (behind_pillar 195x116 fill
+# 0.98 -> 240x140 fill 0.75, subway at x1.2), so the shape no longer passes.
+# The third range keeps only the brighter core of the glow then; it is a
+# subset of the first, so it adds no colour the first did not already take.
 DISC_HSV_RANGES = (
     ((70, 40, 120), (105, 255, 255)),
     ((45, 70, 50), (118, 255, 255)),
+    ((70, 40, 160), (105, 255, 255)),
 )
 # px at 1080p.  Nine frames (day, night, snow, dungeon, lava with a rope
 # across, a dark subway, an office, two of a forest village): 178-206 wide,

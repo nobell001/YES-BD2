@@ -32,6 +32,11 @@ class TemplateSpec:
     # are matched to the template (HDR, screen filters shift a whole frame).
     # Only for icons without a lit / grey state that matters.
     brightness_tolerant: bool = False
+    # Lowest region/template brightness share the brightness-matched pixel
+    # may accept (task_vision.BRIGHTNESS_SHIFT_MIN_RATIO when None).  Only for
+    # a mark whose brightness says nothing about its state; the contrast
+    # guard still rejects a mark under a dimming popup.
+    brightness_min_ratio: float | None = None
 
 
 @dataclass(frozen=True)

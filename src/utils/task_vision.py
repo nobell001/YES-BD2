@@ -244,8 +244,13 @@ def _brightness_shifted_match(frame, spec, config, template_dir, cache, *, loade
     similarity, ratio, contrast = image_utils.brightness_matched_similarity(
         region, scaled, scaled_mask
     )
+    min_ratio = (
+        BRIGHTNESS_SHIFT_MIN_RATIO
+        if spec.brightness_min_ratio is None
+        else spec.brightness_min_ratio
+    )
     if (
-        ratio < BRIGHTNESS_SHIFT_MIN_RATIO
+        ratio < min_ratio
         or contrast < BRIGHTNESS_SHIFT_MIN_CONTRAST
         or similarity < spec.min_pixel_score
     ):

@@ -3,7 +3,9 @@
 offered its Microsoft account, so the PC's own password never worked."""
 
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from src.utils import clone_desktop
@@ -58,7 +60,19 @@ class SignInAccountTest(unittest.TestCase):
 class OpenViewerAccountTest(unittest.TestCase):
     def _args(self, *, saved, account="DESKTOP-ABC\\leo"):
         started = []
+        # The real 桌面分身 folder and startup programs stay as they are:
+        # opening the viewer also writes its language and tray files and
+        # pauses startup programs in the registry (2026-12-05: this test did
+        # all three on the PC that ran it).
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        here = Path(folder.name)
         with (
+            mock.patch.object(clone_desktop, "LAUNCH_RESULT", here / "launch-result.txt"),
+            mock.patch.object(clone_desktop, "END_REQUEST", here / "end-request.txt"),
+            mock.patch.object(clone_desktop, "write_viewer_language"),
+            mock.patch("src.utils.tray_mode.sync_viewer"),
+            mock.patch.object(clone_desktop, "pause_startup_programs", return_value=[]),
             mock.patch.object(clone_desktop, "update_viewer"),
             mock.patch.object(clone_desktop, "write_startup_list"),
             mock.patch.object(clone_desktop, "saved_sign_in", return_value=saved),

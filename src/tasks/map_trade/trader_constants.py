@@ -102,6 +102,13 @@ BUY_TO_SELL_SOLD_OUT_TEMPLATE = TemplateSpec(
     min_pixel_score=0.93,
     min_zncc_score=0.84,
     minimum_safe_threshold=0.84,
+    # Brightness stress test 2026-12-06: the stamp's plain pixel score fell
+    # to 0.90-0.92 on a picture 20 % darker / 20 levels darker (gate 0.93),
+    # so a finished purchase never switched to 出售.  Brightness-matched it
+    # reads 0.944-0.954 at every change; a dimming popup also halves the
+    # contrast, which the contrast guard rejects.
+    brightness_tolerant=True,
+    brightness_min_ratio=0.55,
     relative_roi=(
         360 / FHD_1080.width,
         140 / FHD_1080.height,
