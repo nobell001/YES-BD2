@@ -201,6 +201,7 @@ class ToolNeverCameUpTest(unittest.TestCase):
         self.job_ages = []
         self.viewer = True
         self.failed = []
+        self.real_read_status = clone_desktop.read_status
 
         def job_waiting(max_age):
             self.job_ages.append(max_age)
@@ -211,7 +212,7 @@ class ToolNeverCameUpTest(unittest.TestCase):
             mock.patch.object(clone_flow.time, "monotonic", lambda: self.clock[0]),
             mock.patch.object(clone_desktop, "launch_result", lambda: "started"),
             mock.patch.object(clone_desktop, "viewer_running", lambda: self.viewer),
-            mock.patch.object(clone_desktop, "read_status", lambda max_age: self.status),
+            mock.patch.object(clone_desktop, "read_status", lambda max_age, since=None: self.status),
             mock.patch.object(clone_desktop, "job_waiting", job_waiting),
             mock.patch.object(clone_desktop, "clear_job", lambda: self.cleared.append(True)),
         ]
@@ -296,6 +297,46 @@ class ToolNeverCameUpTest(unittest.TestCase):
         self.assertFalse(self.launch.active())
         self.assertFalse(self.cleared)
 
+    def _status_file(self, at):
+        """A real clone-status.json, read by the real read_status."""
+        import json
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "clone-status.json"
+        path.write_text(json.dumps({"running": False, "at": at}), encoding="utf-8")
+        for patch in (
+            mock.patch.object(clone_desktop, "STATUS_FILE", path),
+            mock.patch.object(clone_desktop, "read_status", self.real_read_status),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_status_left_by_an_earlier_clone_does_not_count(self):
+        """Codex on #723 (2026-12-06): a clone closed and opened again within
+        10 s (an older tool is closed before the task) left its tool's
+        status, young enough to read as the new tool being up, so the 120 s
+        notice never came and the watch ended at once."""
+        import time
+
+        self._status_file(time.time() - 3)  # 3 s before this start
+        self._after(1)
+        self._after(5)
+        self.assertTrue(self.launch.active())  # still waiting for the new tool
+        self._after(self.flow.TOOL_OPEN_SECONDS + 5)
+        self.assertEqual(2, len(self.messages))
+        self.assertIn("viewer.log", self.messages[-1][0])  # the notice came
+
+    def test_status_written_after_this_start_counts(self):
+        import time
+
+        self._after(1)
+        self._status_file(time.time() + 0.5)  # the new tool's first status
+        self._after(5)
+        self.assertFalse(self.launch.active())
+        self.assertFalse(self.cleared)
+
     def test_messages_in_both_chinese(self):
         from src.ui.traditional import to_traditional
 
@@ -306,6 +347,78 @@ class ToolNeverCameUpTest(unittest.TestCase):
         never = self.flow.tool_not_up_text()
         self.assertIn("没有开始跑", never)
         self.assertIn("沒有開始跑", to_traditional(never))
+
+
+class ReadStatusSinceTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "clone-status.json"
+        patch = mock.patch.object(clone_desktop, "STATUS_FILE", self.path)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _write(self, at):
+        import json
+
+        self.path.write_text(json.dumps({"running": True, "at": at}), encoding="utf-8")
+
+    def test_older_than_since_is_none(self):
+        import time
+
+        now = time.time()
+        self._write(now - 2)
+        self.assertIsNotNone(clone_desktop.read_status(10))  # latest state: still fresh
+        self.assertIsNone(clone_desktop.read_status(10, since=now))
+        self._write(now + 0.1)
+        self.assertIsNotNone(clone_desktop.read_status(10, since=now))
+
+    def test_unreadable_time_is_none(self):
+        self._write("soon")
+        self.assertIsNone(clone_desktop.read_status(10))
+        self._write(None)
+        self.assertIsNone(clone_desktop.read_status(10, since=0))
+
+
+class LeftoverControlTest(unittest.TestCase):
+    """A 暂停/停止 sent to a clone that then closed stayed in
+    clone-control.txt, and the next clone's tool took it at its first check."""
+
+    def setUp(self):
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.control = self.folder / "clone-control.txt"
+        self.control.write_text("stop", encoding="utf-8")
+        self.viewer = False
+        patches = [
+            mock.patch.object(clone_desktop, "CONTROL_FILE", self.control),
+            mock.patch.object(clone_desktop, "LAUNCH_RESULT", self.folder / "launch-result.txt"),
+            mock.patch.object(clone_desktop, "END_REQUEST", self.folder / "end-request.txt"),
+            mock.patch.object(clone_desktop, "viewer_running", lambda: self.viewer),
+            mock.patch.object(clone_desktop, "update_viewer", mock.Mock(side_effect=StopIteration)),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def _open(self):
+        with self.assertRaises(StopIteration):  # stops right after the clean-up
+            clone_desktop.open_viewer()
+
+    def test_no_clone_open_clears_it(self):
+        self._open()
+        self.assertFalse(self.control.exists())
+
+    def test_open_clone_keeps_it_for_its_tool(self):
+        self.viewer = True
+        self._open()
+        self.assertEqual("stop", self.control.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

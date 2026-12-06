@@ -70,6 +70,7 @@ class OpenViewerAccountTest(unittest.TestCase):
         with (
             mock.patch.object(clone_desktop, "LAUNCH_RESULT", here / "launch-result.txt"),
             mock.patch.object(clone_desktop, "END_REQUEST", here / "end-request.txt"),
+            mock.patch.object(clone_desktop, "CONTROL_FILE", here / "clone-control.txt"),
             mock.patch.object(clone_desktop, "write_viewer_language"),
             mock.patch("src.utils.tray_mode.sync_viewer"),
             mock.patch.object(clone_desktop, "pause_startup_programs", return_value=[]),

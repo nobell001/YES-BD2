@@ -677,7 +677,12 @@ def open_viewer(launch_tool: bool = True) -> bool:
     elevated opens the viewer through one Windows confirmation and the viewer
     starts the tool elevated.  False when the user said no to it.
     """
-    for stale in (LAUNCH_RESULT, END_REQUEST):
+    leftovers = [LAUNCH_RESULT, END_REQUEST]
+    if not viewer_running():
+        # No clone, so no tool reads it: a pause/stop pressed for a run whose
+        # clone then closed would otherwise stop the next clone's run.
+        leftovers.append(CONTROL_FILE)
+    for stale in leftovers:
         try:
             stale.unlink()
         except OSError:
@@ -825,13 +830,22 @@ def write_atomic(path: Path, payload: bytes) -> None:
     os.replace(temp, path)
 
 
-def read_status(max_age: float) -> dict | None:
-    """The clone's last published run state, None when missing or older than ``max_age``."""
+def read_status(max_age: float, since: float | None = None) -> dict | None:
+    """The clone's last published run state, None when missing or older than
+    ``max_age``.  ``since`` (a ``time.time()``): only a state written after it,
+    so a state the tool of an earlier clone left behind does not count as the
+    new tool being up (Codex on #723, 2026-12-06)."""
     try:
         status = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(status, dict) or time.time() - float(status.get("at", 0)) > max_age:
+    if not isinstance(status, dict):
+        return None
+    try:
+        at = float(status.get("at", 0))
+    except (TypeError, ValueError):
+        return None
+    if time.time() - at > max_age or (since is not None and at < since):
         return None
     return status
 

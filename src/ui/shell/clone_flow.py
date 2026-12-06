@@ -53,6 +53,7 @@ class _Launch(QObject):
         self.window = None
         self.scheduled = False
         # Set once the viewer reported 「started」: now waiting for the tool there.
+        self.started_wall = 0.0
         self.tool_since: float | None = None
         self.had_job = False
         self.told_slow = False
@@ -61,6 +62,9 @@ class _Launch(QObject):
         self.window = window
         self.scheduled = scheduled
         self.started_at = time.monotonic()
+        # Wall clock, as the status file's 「at」: only a status written after
+        # this start is the new tool (an earlier clone's tool may have left one).
+        self.started_wall = time.time()
         self.tool_since = None
         self.told_slow = False
         self.timer.start(1000)
@@ -94,7 +98,7 @@ class _Launch(QObject):
         self._scheduled_failed(launch_failure_text(result))
 
     def _tool_alive(self) -> bool:
-        if clone_desktop.read_status(STATUS_FRESH_SECONDS) is not None:
+        if clone_desktop.read_status(STATUS_FRESH_SECONDS, since=self.started_wall) is not None:
             return True
         # Taken: the job file is gone (its age does not matter here, an
         # expired job is not a taken one).
