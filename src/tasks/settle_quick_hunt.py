@@ -490,6 +490,30 @@ def stage_rows(boxes: list) -> list[tuple[float, bool]]:
     return [(y, any(abs(y - lock) < 40 for lock in locks)) for y in stages]
 
 
+# 「火之洞穴」 「水之洞穴」 「风之洞穴」 「光明洞穴」 「黑暗洞穴」 (繁中 「風之洞穴」
+# comes in as 风 through the word table).  All five are open every day (Leo
+# 12-05); the window shows four at a time.
+CAVE_PATTERN = re.compile(r"([火水风光暗]).?之?.?洞穴")
+
+
+def cave_boxes(boxes: list) -> dict:
+    """Element → name box of each cave the ☰ list shows on screen now."""
+    caves = {}
+    for box in boxes:
+        matched = CAVE_PATTERN.search(normalize_ocr_text(getattr(box, "name", "")))
+        if matched and matched.group(1) not in caves:
+            caves[matched.group(1)] = box
+    return caves
+
+
+def cave_rows(boxes: list) -> dict[str, float]:
+    """Element → centre y of each cave the ☰ list shows on screen now."""
+    return {
+        element: float(box.y) + float(getattr(box, "height", 0) or 0) / 2
+        for element, box in cave_boxes(boxes).items()
+    }
+
+
 def double_case(doubled: dict[str, bool]) -> str | None:
     """"金币" / "史莱姆" / "都" from the 哥布林 / 史莱姆 pills; None: neither read."""
     gold, slime = doubled.get(GOBLIN.label, False), doubled.get(SLIME.label, False)
@@ -741,8 +765,10 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             if not picked:
                 return self._settle_hunt_give_up(label, f"{row.label}的难度「{DIFFICULTIES[want]}」没选上")
 
-        if row is CRYSTAL and not self._settle_pick_cave(label):
-            return self._settle_hunt_give_up(label, "圣石洞穴没选上要打的洞穴")
+        if row is CRYSTAL:
+            cave_problem = self._settle_pick_cave(label)
+            if cave_problem:
+                return self._settle_hunt_give_up(label, cave_problem)
         if row is HUNTING_GROUND and not self._settle_keep_stage(label):
             return self._settle_hunt_give_up(label, "狩猎场这个难度没有能打的关卡")
 
@@ -775,34 +801,60 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
     def _settle_list_boxes_now(self, name: str) -> list:
         return self._reference_boxes(self.capture_frame(), LIST_ROI, name)
 
-    def _settle_pick_cave(self, label: str) -> bool:
+    def _settle_pick_cave(self, label: str) -> str | None:
+        """Choose the element's cave in the ☰ list; None when chosen, else why.
+
+        All five caves are open every day (Leo 12-05), but the list can open
+        scrolled down to the cave chosen last (issue #109 / #111: 光明 and
+        黑暗 shown, 火 above out of sight), so it is searched up AND down."""
         element = self._quick_hunt_stone_element()  # the setting, or the least held
         if element is None:
-            return False
-        pattern = re.compile(rf"{re.escape(element)}.?之?.?洞穴")
-        for scroll in range(LIST_MAX_SCROLLS + 1):
-            boxes = self._settle_list_boxes_now(f"{element}之洞穴")
-            box = next(
-                (b for b in boxes if pattern.search(normalize_ocr_text(getattr(b, "name", "")))),
-                None,
+            return "圣石数量没读到，不知道打哪个洞穴"
+        box, seen = self._settle_find_cave(element)
+        if box is None:
+            self.log_info(
+                f"{label}：洞穴列表上下都找过，没找到{element}属性洞穴"
+                f"（看到：{'、'.join(seen) or '没读到洞穴名'}）。"
             )
-            if box is not None:
-                y = float(box.y) + float(box.height) / 2
-                if radio_chosen(self.capture_frame(), y):
-                    return True
-                return bool(
-                    self.press_and_confirm(
-                        f"{label}：选{element}属性洞穴",
-                        lambda: self._click_reference_box(box, after_sleep=0.5),
-                        lambda: radio_chosen(self.capture_frame(), y),
-                        still_before=lambda: not radio_chosen(self.capture_frame(), y),
-                        timeout=2.0,
-                    )
-                )
-            if scroll < LIST_MAX_SCROLLS:
-                self.scroll_client(LIST_SCROLL_POINT, -LIST_SCROLL_NOTCHES, after_sleep=0.6)
-        self.log_info(f"{label}：洞穴列表里没找到{element}属性洞穴。")
-        return False
+            return f"圣石洞穴列表里没找到{element}属性洞穴"
+        y = float(box.y) + float(box.height) / 2
+        if radio_chosen(self.capture_frame(), y):
+            self.log_info(f"{label}：{element}属性洞穴已选上。")
+            return None
+        chosen = self.press_and_confirm(
+            f"{label}：选{element}属性洞穴",
+            lambda: self._click_reference_box(box, after_sleep=0.5),
+            lambda: radio_chosen(self.capture_frame(), y),
+            still_before=lambda: not radio_chosen(self.capture_frame(), y),
+            timeout=2.0,
+        )
+        return None if chosen else f"{element}属性洞穴按了没选上"
+
+    def _settle_find_cave(self, element: str) -> tuple[object | None, list[str]]:
+        """The element's name box once on screen: this page, then scrolling up
+        until the list stops moving, then down; and every cave seen."""
+        seen: list[str] = []
+
+        def look() -> tuple[object | None, str]:
+            boxes = self._settle_list_boxes_now(f"{element}之洞穴")
+            caves = cave_boxes(boxes)
+            seen.extend(name for name in caves if name not in seen)
+            return caves.get(element), self._boxes_text(boxes)
+
+        box, text = look()
+        if box is not None:
+            return box, seen
+        for notches in (LIST_SCROLL_NOTCHES, -LIST_SCROLL_NOTCHES):  # up, then down
+            last_text = text
+            for _ in range(LIST_MAX_SCROLLS):
+                self.scroll_client(LIST_SCROLL_POINT, notches, after_sleep=0.6)
+                box, text = look()
+                if box is not None:
+                    return box, seen
+                if text == last_text:
+                    break  # this end of the list
+                last_text = text
+        return None, seen
 
     def _settle_keep_stage(self, label: str) -> bool:
         """Keep the chosen 狩猎场 stage; none chosen in this 难度 → the last open one."""
