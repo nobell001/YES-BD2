@@ -798,7 +798,21 @@ static class Program
         {
             using (process)
             {
-                try { if (process.SessionId == (int)id) return "running " + process.Id; }
+                // Only this same program counts: another Python program the
+                // player has open in the clone is also pythonw (YES-BD2 #110).
+                // A path this viewer may not read (an elevated tool seen from a
+                // viewer without Administrator) counts as the tool, as before,
+                // so a second copy is not started.
+                try
+                {
+                    if (process.SessionId != (int)id) continue;
+                    string path = null;
+                    try { path = process.MainModule.FileName; }
+                    catch { }
+                    if (path == null ||
+                        string.Equals(Path.GetFullPath(path), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase))
+                        return "running " + process.Id;
+                }
                 catch { }
             }
         }
@@ -828,6 +842,8 @@ static class Program
         // administrator" does not work inside the clone, so an elevated viewer
         // starts it elevated (TASK_RUNLEVEL_HIGHEST).
         task.Principal.RunLevel = IsElevated() ? 1 : 0;
+        // The tool also says in its own log whether it got Administrator (#110).
+        Log("launch: run level " + (IsElevated() ? "highest" : "limited") + ", args " + (arguments ?? ""));
         dynamic action = task.Actions.Create(0);  // TASK_ACTION_EXEC
         action.Path = exe;
         action.Arguments = arguments ?? "";

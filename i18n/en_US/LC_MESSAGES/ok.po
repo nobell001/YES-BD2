@@ -4739,3 +4739,9 @@ msgstr "In battle areas, Overpower goes first to clear the monsters, then Search
 
 msgid "按周进度跑剧情卡带；每天最多7张，每张安全区吸收1次，战斗区域1、2各先压制，再吸收、召集。"
 msgstr "Farms Story Packs by weekly progress; up to 7 a day. Each Pack: Absorb once in the Safe area; in Battle areas 1 and 2, Overpower first, then Absorb and Assemble."
+
+msgid "分身里的工具 {seconds} 秒还没打开，会继续等它。一直没打开的话，请在分身里自己打开 YES-BD2；还是不行请把 {folder} 里的 viewer.log 传给我们"
+msgstr "The tool on the Clone Desktop hasn't opened after {seconds} seconds. It will keep waiting. If it never opens, open YES-BD2 there yourself. If that doesn't work, send us viewer.log from {folder}"
+
+msgid "分身里的工具一直没有打开，这次没有开始跑。请在分身里自己打开 YES-BD2 再按一次开始；还是不行请把 {folder} 里的 viewer.log 传给我们"
+msgstr "The tool on the Clone Desktop never opened, so nothing ran this time. Open YES-BD2 there yourself and press Start again. If it still doesn't work, send us viewer.log from {folder}"

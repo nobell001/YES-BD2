@@ -202,8 +202,10 @@ if __name__ == "__main__":
 
         # 以管理员身份启动：Windows 确认一次，取代 ok-script 的「需要管理员权限」
         # 对话框（Leo, 2026-10-03）。桌面分身里不问。
-        from src.compat.elevate import relaunch_as_admin
+        from src.compat.elevate import relaunch_as_admin, take_clone_flag
 
+        # 桌面分身的视窗打开工具时带着「在分身里」的标记（YES-BD2 #110），先拿掉。
+        take_clone_flag()
         if relaunch_as_admin():
             raise SystemExit(0)
 

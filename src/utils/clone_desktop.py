@@ -374,9 +374,38 @@ def in_clone() -> bool:
     """
     own = _session_of(os.getpid())
     console = _console_session()
-    if own is None or console is None or own == console:
+    if own is not None and console is not None and own == console:
+        return False
+    if launched_in_clone():
+        # The viewer said so (YES-BD2 #110): the search below missed the
+        # clone on a player's PC, and the tool there asked for Administrator.
+        return True
+    if own is None or console is None:
         return False
     return _viewer_in_other_session(own)
+
+
+# The viewer starts the tool in the clone with this flag, so the tool knows
+# where it is without searching (YES-BD2 #110, 2026-12-05: on a player's PC
+# the search missed it, the tool asked for Administrator inside the clone and
+# nothing ran).  main.py takes it off sys.argv and keeps it in CLONE_ENV, so a
+# restart of the tool in the clone (language change) still knows.
+CLONE_FLAG = "--in-clone"
+CLONE_ENV = "OK_BD2_IN_CLONE"
+
+
+def launched_in_clone(environ=None) -> bool:
+    environ = os.environ if environ is None else environ
+    return environ.get(CLONE_ENV) == "1"
+
+
+def take_clone_flag(argv: list[str], environ=None) -> bool:
+    """main.py, first thing: True when the viewer started this tool in the clone."""
+    environ = os.environ if environ is None else environ
+    if CLONE_FLAG in argv:
+        argv[:] = [arg for arg in argv if arg != CLONE_FLAG]
+        environ[CLONE_ENV] = "1"
+    return launched_in_clone(environ)
 
 
 def child_session_id() -> int | None:
@@ -561,11 +590,13 @@ def is_admin() -> bool:
 
 
 def _tool_command() -> tuple[str, str]:
-    """How this tool was started, to start it the same way inside the clone."""
+    """How this tool was started, to start it the same way inside the clone,
+    with :data:`CLONE_FLAG` so the tool there knows it is in the clone."""
+    arguments = [arg for arg in sys.argv[1:] if arg != CLONE_FLAG] + [CLONE_FLAG]
     if getattr(sys, "frozen", False):
-        return sys.executable, subprocess.list2cmdline(sys.argv[1:])
+        return sys.executable, subprocess.list2cmdline(arguments)
     script = os.path.abspath(sys.argv[0])
-    return sys.executable, subprocess.list2cmdline([script, *sys.argv[1:]])
+    return sys.executable, subprocess.list2cmdline([script, *arguments])
 
 
 VIEWER_SOURCE = REPO / "tools" / "clone_desktop" / "CloneDesktop.cs"
