@@ -15,7 +15,7 @@ from src.ui.shell import costume_picker, gacha_page
 from src.ui.shell.costume_picker import MAX_CHOSEN, ChosenSlot, CostumePicker, EmptySlot
 from src.ui.shell.widgets import Slider, Stepper
 
-FIVE_STARS = ["Mamonir_3", "Justia_1"]
+FIVE_STARS = ["Mamonir_2", "Justia_1"]
 
 
 def app():
@@ -62,9 +62,10 @@ class PickerTest(unittest.TestCase):
 
     def test_pure_santa_is_not_offered(self):
         self.assertNotIn("SacredJustia_2", costume_picker.by_id())
-        self.assertIn("Mamonir_3", costume_picker.by_id())
-        picker = CostumePicker(["SacredJustia_2", "Mamonir_3"])
-        self.assertEqual(["Mamonir_3"], picker.chosen)
+        self.assertIn("Mamonir_2", costume_picker.by_id())
+        self.assertNotIn("Mamonir_3", costume_picker.by_id())  # not in the pull's list (12-05)
+        picker = CostumePicker(["SacredJustia_2", "Mamonir_3", "Mamonir_2"])
+        self.assertEqual(["Mamonir_2"], picker.chosen)
 
 
 class PickerSpeedTest(unittest.TestCase):

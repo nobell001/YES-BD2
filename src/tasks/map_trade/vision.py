@@ -22,6 +22,7 @@ from src.utils import ocr_count, task_vision
 from src.utils.calibration import FHD_1080
 from src.utils.home_confirmation import grey_picture_gain, screen_whitest
 from src.utils.image_utils import (
+    brightness_matched_similarity,
     candidate_scales,
     independent_match_candidates,
     independent_pixel_valid_matches,
@@ -1036,6 +1037,46 @@ class Vision:
         # 1.0 and nothing changes (2 of 347 library frames, neither a field
         # frame, have another gain).
         return ratio * grey_picture_gain(screen_whitest(frame))
+
+    def brightness_matched_pixel(
+        self,
+        frame: np.ndarray,
+        spec: TemplateSpec,
+        result: MatchResult,
+        *,
+        min_ratio: float | None = None,
+    ) -> float:
+        """Pixel score of one found spot after matching its mean and contrast
+        to the template; -1.0 when the spot is too far off to be the same
+        picture (same guards as task_vision brightness_tolerant).
+
+        ``min_ratio`` lowers the brightness guard for a caller that only asks
+        "is this the same picture" and reads lit/dim state another way (a used
+        skill icon is about half as bright as its template).
+
+        Brightness stress test 2026-12-05: a whole capture 10 % darker drops
+        the plain pixel score of a skill icon from 0.645 to 0.601 while its
+        shape stays 0.987."""
+        width, height = result.size
+        if width <= 0 or height <= 0:
+            return -1.0
+        template, mask = self._load(spec)
+        scaled = cv2.resize(template, (width, height), interpolation=cv2.INTER_AREA)
+        scaled_mask = (
+            cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST)
+            if mask is not None
+            else None
+        )
+        x, y = result.position
+        if x < 0 or y < 0:
+            return -1.0
+        region = self._gray(frame)[y : y + height, x : x + width]
+        similarity, ratio, contrast = brightness_matched_similarity(region, scaled, scaled_mask)
+        if min_ratio is None:
+            min_ratio = task_vision.BRIGHTNESS_SHIFT_MIN_RATIO
+        if ratio < min_ratio or contrast < task_vision.BRIGHTNESS_SHIFT_MIN_CONTRAST:
+            return -1.0
+        return float(similarity)
 
     @classmethod
     def foreground_brightness_ratio(

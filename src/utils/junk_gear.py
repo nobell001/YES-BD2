@@ -341,9 +341,21 @@ OCCUPIED_MIN_STD = 12.0
 # 1920x1080 reference; live: 29% orange in the marked cell, 0% elsewhere.
 NEW_MARKER_BOX = (42, -68, 28, 26)
 NEW_MARKER_MIN_RATIO = 0.12
+NEW_MARKER_MIN_VALUE = 200
+# The same orange measured against the badge's own white 「!」: a screen 10 %
+# darker took the orange under 200 and every new item was missed (Leo's 4K
+# bag frames: share 0.229 -> 0.049, brightness stress test 2026-12-05).  The
+# badge orange sits at ~0.86 of its glyph's white at any brightness; marked
+# cells read >= 0.158 this way from x0.8 to x1.2 and +-20, unmarked <= 0.01.
+NEW_MARKER_GLYPH_PERCENTILE = 98
+NEW_MARKER_GLYPH_MIN_VALUE = 150
+NEW_MARKER_VALUE_OF_GLYPH = 0.8
 
 
 def new_marker_ratio(frame_1080: np.ndarray, centre: tuple[int, int]) -> float:
+    """Share of the badge's orange in a cell's top-right corner: the fixed
+    brightness reading or the one relative to the badge's white glyph,
+    whichever is larger."""
     dx, dy, w, h = NEW_MARKER_BOX
     x, y = centre[0] + dx, centre[1] + dy
     patch = frame_1080[max(0, y) : y + h, max(0, x) : x + w]
@@ -351,8 +363,13 @@ def new_marker_ratio(frame_1080: np.ndarray, centre: tuple[int, int]) -> float:
         return 0.0
     hsv = cv2.cvtColor(patch[:, :, :3], cv2.COLOR_BGR2HSV)
     hue, saturation, value = cv2.split(hsv)
-    orange = (hue >= 10) & (hue <= 25) & (saturation >= 170) & (value >= 200)
-    return float(orange.mean())
+    hue_sat = (hue >= 10) & (hue <= 25) & (saturation >= 170)
+    fixed = float((hue_sat & (value >= NEW_MARKER_MIN_VALUE)).mean())
+    glyph = float(np.percentile(value, NEW_MARKER_GLYPH_PERCENTILE))
+    if glyph < NEW_MARKER_GLYPH_MIN_VALUE:
+        return fixed
+    relative = float((hue_sat & (value >= NEW_MARKER_VALUE_OF_GLYPH * glyph)).mean())
+    return max(fixed, relative)
 
 
 def leading_new_cells(

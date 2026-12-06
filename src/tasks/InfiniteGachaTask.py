@@ -20,12 +20,15 @@ page (it is not a 主页 task and never leaves the page).  Each round:
    the new result page.
 
 A result page that cannot be read whole is never drawn away: after a few
-looks the run stops and calls the player.  A close but not sure costume
-also stops (the player looks; a good result drawn away is gone for good).
+looks the run stops and calls the player.  A close but not sure costume is
+looked at on a few more frames, then its card is opened and its name read
+(Leo 2026-12-05); only a name nobody matches still stops for the player (a
+good result drawn away is gone for good).
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from time import monotonic
 
 import numpy as np
@@ -51,6 +54,15 @@ DIALOG_ROI = (680, 360, 560, 400)  # 「特別無限抽抽樂」 … 取消 / �
 REROLL_POINT = (1462, 1000)  # measured centre, 2K clone 2026-12-04
 DIALOG_OK_POINT = (1044, 674)  # measured centre (取消 874,674)
 SKIP_POINT = (1770, 60)  # the animation's ⏭ (白嫖抽抽乐's skip spot)
+# A card's detail (Leo 2026-12-05 「點開該服裝看服裝名稱」), 4K 桌面分身 简中:
+# tap the face (bar y - 150, e.g. 416,517), the popup's first lines are the
+# costume and character names, then 「服装」; ✕ top right closes it and
+# the same ten cards are back.
+DETAIL_TAP_ABOVE = 150  # px above the star bar (1080p)
+DETAIL_NAME_ROI = (480, 320, 560, 140)  # costume name, character, 「服装」
+DETAIL_CLOSE_POINT = (1420, 323)  # the popup's ✕
+DETAIL_WORDS = ("服装",)
+DETAIL_WAIT = 2.0  # s for the popup to open, and again to close
 # The 确定结果/购买 button and everything right of 再抽一次 below it: no
 # click of this task may land here, whatever any read says.
 BUY_BOX = (1575, 940, 1920, 1080)  # x0, y0, x1, y1
@@ -83,6 +95,7 @@ SNAP_PAD_X = 0.8  # of the box width, each side
 SNAP_PAD_Y = 0.8  # of the box height, each side
 SNAP_BLUR = 9  # px median at 1080p (sparkles are a few px)
 OCR_EVERY = 0.6  # s: an unknown screen is OCR-read at most this often
+RELOOK_GAP = 0.25  # seconds between the extra looks at a 「not sure」 page
 UNREADABLE_SECONDS = 3.0  # result buttons shown, cards not readable this long: stop
 SAME_FACES = 0.97  # a card's face this alike = the same card
 SAME_FACES_SPARE = 2  # cards that may differ on the same page (shimmer)
@@ -436,6 +449,19 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
             self.__dict__.pop("timing", None)
             round_started = monotonic()
             verdict = gacha.judge(frame, page, goal, gacha.every_costume)
+            if verdict.maybe:
+                # Not sure: the 5★ shimmer moves on; the same page on a few
+                # more frames, each card's best look counts (player
+                # 2026-12-05 「两三分钟就会有1次无法确认角色」).
+                more = self._relook(page)
+                if more:
+                    verdict = gacha.judge(frame, page, goal, gacha.every_costume, more=more)
+                    self.log_info(f"{LABEL}：服装不够确定，多看 {len(more)} 张画面后：{self._verdict_word(verdict)}")
+            if verdict.maybe:
+                # Still not sure: open the card and read its name (Leo).
+                verdict = self._read_names(page, verdict, goal)
+                if verdict is None:
+                    return self._stop_stuck("服装详情没关掉，结果页没回来，没有再抽")
             self._note_page(page, verdict, goal)
             if verdict.met:
                 return self._stop_met(frame, page, verdict, goal)
@@ -573,6 +599,90 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
             parts.append(f"SSR 至少 {goal.min_ssr} 张")
         return " + ".join(parts)
 
+    def _relook(self, page: gacha.Page) -> list:
+        """The same result page on up to RELOOK_FRAMES more frames."""
+        frames = []
+        for _ in range(gacha.RELOOK_FRAMES):
+            self.sleep(RELOOK_GAP)
+            frame = self.capture_frame()
+            if frame is not None and gacha.read_page(frame).same_cards(page):
+                frames.append(frame)
+        return frames
+
+    def _read_names(self, page: gacha.Page, verdict: gacha.Verdict, goal: gacha.Goal):
+        """Each 「not sure」 card's name read off its detail; None when the
+        result page did not come back (nothing more is pressed then)."""
+        found = list(verdict.found)
+        for index, f in enumerate(found):
+            if not f.maybe or not 0 <= f.card < len(page.cards):
+                continue
+            text = self._card_text(page, f.card)
+            if text is None:
+                return None
+            says = gacha.name_says(text, f.costume)
+            label = gacha.costume_label(f.costume, self._traditional())
+            word = {True: "是想要的", False: "不是想要的"}.get(says, "没读懂，还是不确定")
+            self.log_info(f"{LABEL}：点开第 {f.card + 1} 张看名称「{text}」，对 {label}：{word}")
+            if says is True:
+                found[index] = replace(f, sure=True, maybe=False)
+            elif says is False:
+                found[index] = replace(f, maybe=False)
+        return gacha.verdict_of(found, verdict.ssr, goal)
+
+    def _card_text(self, page: gacha.Page, index: int) -> str | None:
+        """Tap card ``index``, read its detail, close it.  "" when nothing
+        opened; None when the result page is not back after closing."""
+        card = page.cards[index]
+        text, opened, frame = "", False, None
+        for _tap in range(2):  # a swallowed tap is tapped once more
+            if not self._click_safe(card.x, card.y - DETAIL_TAP_ABOVE, f"第 {index + 1} 张卡片（看服装名称）"):  # 不用确认：下面等详情框，没开再点一次
+                return ""
+            started = monotonic()
+            while monotonic() - started < DETAIL_WAIT:
+                self.sleep(SKIP_GAP)
+                frame = self.capture_frame()
+                if frame is None:
+                    continue
+                words = self._text(self._words(frame, DETAIL_NAME_ROI, "gacha_card_name"))
+                if keyword_match_count(words, DETAIL_WORDS):
+                    text, opened = words, True
+                    break
+            if opened or frame is None or not gacha.read_page(frame).same_cards(page):
+                break
+        if not opened:
+            if frame is not None and gacha.read_page(frame).same_cards(page):
+                return ""  # the tap opened nothing; the page is as it was
+            # Something else is up: never press ✕ blind (it is over card 9).
+            return None
+        for attempt in range(PRESSES_MAX):
+            if attempt and not (frame is not None and self._detail_open(frame)):
+                # The popup is gone but the page reads otherwise: another ✕
+                # would land on card 9, so wait instead.
+                self.sleep(PRESS_AGAIN_AFTER)
+                frame = self.capture_frame()
+                if frame is not None and gacha.read_page(frame).same_cards(page):
+                    return text
+                continue
+            self._click_safe(*DETAIL_CLOSE_POINT, "关闭服装详情")  # 不用确认：下面等结果页回来，详情框还在才再按
+            started = monotonic()
+            while monotonic() - started < PRESS_AGAIN_AFTER:
+                self.sleep(SKIP_GAP)
+                frame = self.capture_frame()
+                if frame is not None and gacha.read_page(frame).same_cards(page):
+                    return text
+        return None
+
+    def _detail_open(self, frame) -> bool:
+        return bool(keyword_match_count(self._text(self._words(frame, DETAIL_NAME_ROI, "gacha_card_name")), DETAIL_WORDS))
+
+    @staticmethod
+    def _verdict_word(verdict: gacha.Verdict) -> str:
+        if verdict.met:
+            return "确定抽到"
+        if verdict.maybe:
+            return "还是不确定"
+        return "不是想要的，继续抽"
+
     def _note_page(self, page: gacha.Page, verdict: gacha.Verdict, goal: gacha.Goal) -> None:
         got = sum(1 for f in verdict.found if f.sure)
         line = f"第 {self.draws + 1} 次结果：SSR {verdict.ssr} 张（{page.stars_line()}）"
@@ -580,7 +690,24 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
             line += f"，想要的服装 {got}/{len(goal.wanted)}" if verdict.found else "，SSR 不够没比服装"
         self.last_page_line = line
         self.info_set("上次结果", line)
-        self.log_info(f"{LABEL}：{line}")
+        scores = self._scores_line(verdict)
+        self.log_info(f"{LABEL}：{line}" + (f"；分数 {scores}" if scores else ""))
+
+    @staticmethod
+    def _scores_line(verdict: gacha.Verdict) -> str:
+        """Each wanted costume's score, for a player's log (why 「不够确定」)."""
+        parts = []
+        for f in verdict.found:
+            if f.card < 0:
+                parts.append(f"{f.costume} 最高 {f.score:.2f}")
+                continue
+            if not f.strict:
+                parts.append(f"{f.costume} 第 {f.card + 1} 张 {f.score:.2f}（另一件不在这页，没细比）")
+                continue
+            state = "确定" if f.sure else ("不够确定" if f.maybe else "不是")
+            rival = f"，次像 {f.runner_up} {f.runner_up_score:.2f}" if f.runner_up else ""
+            parts.append(f"{f.costume} 第 {f.card + 1} 张 {f.score:.2f} {state}{rival}")
+        return "；".join(parts)
 
     def _save(self, frame) -> None:
         try:

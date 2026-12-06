@@ -627,3 +627,153 @@ class PopupStayedMessageTest(unittest.TestCase):
 
         self.assertFalse(result.success)
         self.assertEqual(BARGAIN_POPUP_STAYED_MESSAGE, result.message)
+
+
+class StuckWatchInsideRoundTest(unittest.TestCase):
+    """v0.5.16 player 2026-12-05 「还是会没到设定次数就退」: the summary said
+    「卡在「返回章节主页」：画面 10 秒没有变化」 with 状态 still 「启动，共 200 次」
+    and the last log 「已用通用返回回到主页」.  Only a stuck watch (FrozenScreen)
+    fired inside a round gives that: it left the loop past the redo, the
+    finally went home (the fired watch made the navigator's way home fail,
+    hence the generic way), then the exception ended the run, named after
+    the step the trip home had just set."""
+
+    def _task(self):
+        task = _task()
+        task.name = "循环砍价"
+        task._frozen_watch = object()
+        return task
+
+    def test_stuck_round_is_redone_and_the_count_is_finished(self):
+        from src.utils.frozen_screen import FrozenScreen
+
+        task = self._task()
+        navigator = FakeNavigator([SHOP, FrozenScreen(), SHOP, SHOP])
+        enter = navigator.enter_q_sp6_buy_flow
+        bargain = navigator.bargain_in_menu
+
+        def raising(call):
+            def run(**kwargs):
+                result = call(**kwargs)
+                if isinstance(result, Exception):
+                    raise result
+                return result
+            return run
+
+        navigator.enter_q_sp6_buy_flow = raising(enter)
+        navigator.bargain_in_menu = raising(bargain)
+
+        ok, message = task._loop(navigator, 3)
+
+        self.assertTrue(ok, message)
+        self.assertEqual(3, task._done)
+        self.assertEqual(
+            ["enter", "close", "bargain", "back", "bargain", "close", "bargain", "close"],
+            [name for name, _ in navigator.calls],
+        )
+        self.assertIn("bargain_loop_round_frozen", task.diagnostics)
+        # The watch starts over, or every later look would fail at once.
+        from src.utils.frozen_screen import FrozenWatch
+
+        self.assertIsInstance(task._frozen_watch, FrozenWatch)
+
+    def test_stuck_twice_in_one_round_stops_naming_that_round(self):
+        from src.utils.frozen_screen import FrozenScreen
+
+        task = self._task()
+        navigator = FakeNavigator([SHOP])
+
+        calls = {"n": 0}
+
+        def bargain(**kwargs):
+            navigator.calls.append(("bargain", kwargs))
+            calls["n"] += 1
+            raise FrozenScreen()
+
+        navigator.bargain_in_menu = bargain
+
+        ok, message = task._loop(navigator, 4)
+
+        self.assertFalse(ok)
+        self.assertEqual(1, task._done)
+        self.assertIn("第 2/4 次", message)
+        self.assertIn("10 秒没有变化", message)
+        self.assertNotIn("返回章节主页", message)
+        self.assertEqual(2, calls["n"])
+
+    def test_stuck_closing_the_shop_counts_and_goes_on(self):
+        from src.utils.frozen_screen import FrozenScreen
+
+        task = self._task()
+        navigator = FakeNavigator([SHOP, SHOP])
+        closes = [FrozenScreen()]
+
+        def close():
+            navigator.calls.append(("close", {}))
+            if closes:
+                raise closes.pop(0)
+            return MENU
+
+        navigator.close_discount_shop_to_menu = close
+
+        ok, message = task._loop(navigator, 2)
+
+        self.assertTrue(ok, message)
+        self.assertEqual(2, task._done)
+        self.assertEqual(
+            ["enter", "close", "back", "bargain", "close"], [name for name, _ in navigator.calls]
+        )
+
+    def test_stuck_while_getting_back_finds_the_merchant_again(self):
+        from src.utils.frozen_screen import FrozenScreen
+
+        task = self._task()
+        missed = NavigationResult(False, ScreenState.SANDBOX, "未识别到砍价技能折扣说明")
+        navigator = FakeNavigator([SHOP, missed, SHOP])
+
+        def back():
+            navigator.calls.append(("back", {}))
+            raise FrozenScreen()
+
+        navigator.back_to_bargain_menu = back
+
+        ok, message = task._loop(navigator, 2)
+
+        self.assertTrue(ok, message)
+        self.assertEqual(
+            ["enter", "close", "bargain", "back", "enter", "close"],
+            [name for name, _ in navigator.calls],
+        )
+
+    def test_run_never_lets_the_stuck_watch_out_and_names_the_real_step(self):
+        from unittest import mock
+
+        from src.utils.frozen_screen import FrozenScreen
+
+        task = self._task()
+        task.config = {"循环次数": 200}
+        task.log_completion = lambda *_a, **_k: None
+        went_home = []
+
+        def loop(navigator, total):
+            task.info_set("当前阶段", "第 37/200 次：在商人菜单砍价")
+            task._done = 36
+            raise FrozenScreen()
+
+        def home(navigator):
+            task.info_set("当前阶段", "返回章节主页")
+            went_home.append(True)
+            return True
+
+        task._loop = loop
+        task._return_home_after_phases = home
+        with mock.patch("src.tasks.BargainLoopTask.Navigator"), mock.patch(
+            "src.tasks.BargainLoopTask.Vision"
+        ):
+            result = task.run()
+        self.assertFalse(result)
+        self.assertEqual([True], went_home)
+        status = task.info["状态"]
+        self.assertIn("完成 36/200", status)
+        self.assertIn("第 37/200 次", status)
+        self.assertNotIn("返回章节主页", status)

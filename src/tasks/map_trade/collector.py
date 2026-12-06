@@ -278,6 +278,7 @@ class Collector(SkillExecutionMixin):
                 self.progress.mark_card_complete_from_badge(card.card_id, look_again=True)
                 self._badge_only.append(card.card_id)
                 continue
+            self._stage(f"{card.label}：已进卡带，看人在哪张图")
             if look_again:
                 # The badges no longer say done: the earlier read was last
                 # week's picture.  Forget it and collect the card now.
@@ -315,6 +316,7 @@ class Collector(SkillExecutionMixin):
                 # or last -> ... -> town).  Anywhere else: hunting ground ->
                 # the town, then the forward route.
                 self._status("采集进度", f"{card.card_id} 不在起点或终点，经狩猎场或艾琳回主城")
+                self._stage(f"{card.label}：人不在第一张或最后一张图，先回主城")
                 reset = self.navigator.prepare_collection_main_area(
                     card.card_id, via_hunting_ground=True
                 )
@@ -341,6 +343,8 @@ class Collector(SkillExecutionMixin):
             while index < len(order):
                 target = order[index]
                 role = CollectionMapRole(target.key)
+                if current is None or current.key != target.key:
+                    self._stage(f"{card.label}：前往{target.title}")
                 arrived = self._go_to_collection_target(card, current, target)
                 if (
                     arrived is not None
@@ -364,6 +368,20 @@ class Collector(SkillExecutionMixin):
                         current = here
                     continue
                 if arrived is not None and not arrived.success:
+                    if CIRCLES_NOT_OPEN in str(arrived.message):
+                        # The target's teleport page was read and shows no
+                        # usable circle: going back by 艾琳 reads the same page
+                        # again (player via Leo 2026-12-05 「一直艾琳→传送阵」),
+                        # and so would the card's retry at the end.
+                        self.__dict__.setdefault("_no_retry_cards", set()).add(card.card_id)
+                        stopped = self._skip_card(
+                            card,
+                            f"前往{target.title}失败（{arrived.message}）",
+                            completed_this_run,
+                        )
+                        if stopped is not None:
+                            return stopped
+                        break
                     if restarted:
                         if target.key == restart_failed_at:
                             # The same map failed again after going back by
@@ -381,6 +399,7 @@ class Collector(SkillExecutionMixin):
                         break
                     restarted = True
                     restart_failed_at = target.key
+                    self._stage(f"{card.label}：前往{target.title}没成功，回主城重来")
                     self._status(
                         "采集进度",
                         f"前往{target.title}失败（{arrived.message}），经狩猎场或艾琳回主城重来",
@@ -410,6 +429,7 @@ class Collector(SkillExecutionMixin):
                 if target.key in done_here:
                     index += 1
                     continue
+                self._stage(f"{card.label}：在{target.title}按技能")
                 used_up = self._absorb_used_up(card_id=card.card_id, map_role=role)
                 if used_up is not None:
                     return self._skill_failure(card.card_id, role.label, used_up, completed_this_run)
@@ -849,8 +869,12 @@ class Collector(SkillExecutionMixin):
         if card not in self._skipped_cards:
             return False
         if card.card_id in getattr(self, "_no_retry_cards", ()):
-            self._status("采集进度", f"{card.card_id} 回艾琳重来后同一张图还是失败，不再重跑")
-            self.task.log_warning(f"地图采集：{card.label}回艾琳重来后同一张图还是失败，不再重跑，先跑下一张。")
+            if CIRCLES_NOT_OPEN in self._skip_reasons.get(card.card_id, ""):
+                why = "传送页上没有可用的传送阵"
+            else:
+                why = "回艾琳重来后同一张图还是失败"
+            self._status("采集进度", f"{card.card_id} {why}，不再重跑")
+            self.task.log_warning(f"地图采集：{card.label}{why}，不再重跑，先跑下一张。")
             return False
         reason = self._skip_reasons.get(card.card_id, "")
         return not reason.startswith("进不去")
@@ -892,6 +916,7 @@ class Collector(SkillExecutionMixin):
         self._skipped_cards.append(card)
         self._skip_reasons.setdefault(card.card_id, reason)
         self.task.log_warning(f"地图采集：{card.label}{reason}，先跳过，继续下一张。")
+        self._skip_noted = (card, reason)
         self._note_skip_screen()
         # A skipped card keeps the collection group too when a later card
         # follows (Leo 2026-10-15 「一張卡帶跑完都會把技能欄切成錯的 下張圖又
@@ -929,14 +954,28 @@ class Collector(SkillExecutionMixin):
 
     def _note_skip_screen(self) -> None:
         """The 问题摘要 shows where the first skipped card stopped, not the
-        run's last screen (player 2026-10-23: 第11章 under 第14章's frame)."""
+        run's last screen (player 2026-10-23: 第11章 under 第14章's frame).
+        A card skipped for its teleport page showing no usable circle shows
+        that page as it was, not the field after it closed (2026-12-05)."""
+        card, reason = getattr(self, "_skip_noted", (None, ""))
+        kept = getattr(self.navigator, "no_circle_frame", None)
+        if kept is not None:
+            self.navigator.no_circle_frame = None
+        page = (
+            kept[1]
+            if kept is not None
+            and card is not None
+            and kept[0] == card.card_id
+            and CIRCLES_NOT_OPEN in str(reason)
+            else None
+        )
         capture = getattr(self.task, "capture_frame", None)
-        if capture is None:
+        if capture is None and page is None:
             return
         try:
             from src.tasks import problem_report
 
-            problem_report.note_skip(self.task, capture())
+            problem_report.note_skip(self.task, page if page is not None else capture())
         except (TaskDisabledException, FinishedException):
             raise
         except Exception as exc:  # a lost picture must never stop the run
@@ -1143,6 +1182,16 @@ class Collector(SkillExecutionMixin):
             self.task.info_set(key, value)
         except AttributeError:
             pass
+
+    def _stage(self, step: str) -> None:
+        """当前阶段, the step the home page and the 问题摘要 show.
+
+        The card entry sets 「寻找快速切换按钮」 and nothing in the map run
+        set it again, so a whole card (walks, teleports, skills) showed that
+        step: a player's 每周跑图 at 4:41 in 雷瓦汀 camp, the character on the
+        circle, read 「寻找快速切换按钮」 and was reported as stuck there
+        (player via Leo 2026-12-05).  Each card and map step says itself."""
+        self._status("当前阶段", f"地图采集：{step}")
 
 
 _NOT_OPEN_MAP = re.compile(re.escape(CIRCLES_NOT_OPEN) + r"：(.+?)的传送页上")

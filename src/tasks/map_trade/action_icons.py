@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 import numpy as np
@@ -157,6 +157,12 @@ ACTION_ICON_CONSENSUS_ZNCC_VOTE = 0.60
 # compatibility matcher remains unchanged for generic callers and for icons
 # without a calibrated HUD slot.
 ACTION_ICON_EVIDENCE_MIN_MARGIN = 0.02
+PIXEL_EVIDENCE_LOW_PREFIX = "局部像素证据过低："
+# Brightness-matched pixel for identity only: a used icon is about half as
+# bright as its template (ratio 0.56 on the player's 召集, 0.45 at x0.8), so
+# the usual 0.75 guard would block exactly the icons that need it.  Lit or
+# used is still read from the bright core afterwards.
+ACTION_ICON_MATCHED_PIXEL_MIN_RATIO = 0.30
 ACTION_ICON_EVIDENCE_MIN_PIXEL = 0.68
 ACTION_ICON_EVIDENCE_MIN_ZNCC = 0.68
 ACTION_ICON_EVIDENCE_MIN_GRADIENT = 0.35
@@ -558,7 +564,9 @@ class ActionIconDetector:
         if match.score < icon.identity_min_score:
             return False, f"模板身份分过低：{match.score:.3f}<{icon.identity_min_score:.3f}"
         if match.pixel_score < icon.evidence_min_pixel:
-            return False, f"局部像素证据过低：{match.pixel_score:.3f}<{icon.evidence_min_pixel:.3f}"
+            return False, (
+                f"{PIXEL_EVIDENCE_LOW_PREFIX}{match.pixel_score:.3f}<{icon.evidence_min_pixel:.3f}"
+            )
         if match.zncc_score < icon.evidence_min_zncc:
             return False, f"原始ZNCC过低：{match.zncc_score:.3f}<{icon.evidence_min_zncc:.3f}"
         if match.gradient_zncc_score < icon.evidence_min_gradient:
@@ -577,6 +585,44 @@ class ActionIconDetector:
             return False, f"局部候选分差不足：{margin:.3f}<{ACTION_ICON_EVIDENCE_MIN_MARGIN:.3f}"
         return True, "局部多尺度多证据通过"
 
+    def _brightness_matched_identity(
+        self,
+        frame: np.ndarray,
+        icon: ActionIconSpec,
+        match: MatchResult,
+        margin: float,
+        plain_reason: str,
+    ) -> tuple[MatchResult, bool, str]:
+        """Second way to pass the pixel gate: the same spot compared after
+        matching its brightness to the template.  Every other gate (shape,
+        ZNCC, gradient, edge, composite, margin) still has to pass."""
+        measure = getattr(self.vision, "brightness_matched_pixel", None)
+        if not callable(measure):
+            return match, False, plain_reason
+        try:
+            matched_pixel = float(
+                measure(
+                    frame,
+                    icon.detection_template or icon.template,
+                    match,
+                    min_ratio=ACTION_ICON_MATCHED_PIXEL_MIN_RATIO,
+                )
+            )
+        except (AttributeError, TypeError, ValueError):
+            return match, False, plain_reason
+        if not np.isfinite(matched_pixel) or matched_pixel < icon.evidence_min_pixel:
+            return match, False, f"{plain_reason}；亮度校正后 {matched_pixel:.3f}"
+        corrected = replace(match, pixel_score=matched_pixel)
+        passed, reason = self._evidence_identity_passes(corrected, icon, margin)
+        if not passed:
+            return match, False, f"{plain_reason}；亮度校正后仍不通过：{reason}"
+        return (
+            corrected,
+            True,
+            f"{reason}（画面偏暗/偏亮，亮度校正后像素 {matched_pixel:.3f}，"
+            f"原始 {match.pixel_score:.3f}）",
+        )
+
     def detect(
         self,
         frame: np.ndarray,
@@ -593,6 +639,10 @@ class ActionIconDetector:
                 icon,
                 candidate_margin,
             )
+            if not identity_passed and identity_reason.startswith(PIXEL_EVIDENCE_LOW_PREFIX):
+                match, identity_passed, identity_reason = self._brightness_matched_identity(
+                    frame, icon, match, candidate_margin, identity_reason
+                )
         else:
             match = self.vision.match(frame, search_spec)
             evidence_candidates = ()

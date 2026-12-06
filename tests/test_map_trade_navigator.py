@@ -1202,7 +1202,7 @@ class NavigatorTest(unittest.TestCase):
     def test_teleport_generation_rejects_missing_and_selects_strongest_multiple_candidate(self):
         weaker = MatchResult(0.989, (800, 400), (60, 60), 0.932, 0.947)
         stronger = MatchResult(0.994, (1038, 659), (60, 60), 0.949, 0.973)
-        task = SimpleNamespace(info_set=lambda *_args: None)
+        task = SimpleNamespace(info_set=lambda *_args: None, sleep=lambda *_args: None)
         vision = SimpleNamespace(click_client=lambda *_args, **_kwargs: None)
         navigator = Navigator(task, vision)
         navigator.ensure_small_minimap = lambda: True

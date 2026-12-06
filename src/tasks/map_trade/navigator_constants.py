@@ -895,6 +895,12 @@ HAND_TEMPLATE = TemplateSpec(
     min_pixel_score=0.90,
     minimum_safe_threshold=0.95,
     min_zncc_score=0.85,
+    # 画面整体变暗或变亮时像素分会掉到门槛下：形状对了再按亮度对齐比一次。
+    # 4K 简中桌面分身 2026-12-05：站在传送阵上 0.984/0.929/0.883，同一张画面
+    # 暗 10% 或亮 10% 手势就认不到（繁中 Leo 帧暗 15%、亮 20% 认不到），每张图
+    # 都在传送阵上等 45 秒、再经艾琳绕回来（玩家「每张图进去吸完第一面就在传送阵
+    # 卡半天，一直艾琳→传送阵」）。10-12 的亮度根治只测了变亮，没测变暗。
+    brightness_tolerant=True,
 )
 SANDBOX_TELEPORT_SKILL_TEMPLATE = TemplateSpec(
     "箱庭5号传送阵技能",
@@ -1094,6 +1100,31 @@ TELEPORT_MAP_TELEPORT_CIRCLE_TEMPLATE = TemplateSpec(
     min_zncc_score=0.85,
 )
 TELEPORT_MAP_TELEPORT_CIRCLE_TEMPLATES = (TELEPORT_MAP_TELEPORT_CIRCLE_TEMPLATE,)
+# An activated circle on the teleport page whose pixel score fell under the
+# template's 0.90 still counts when its gold ring is seen (player via Leo
+# 2026-12-05, 简中 1080p 桌面分身: 角色卡2 「废墟地道（前段）的传送页上没有可用
+# 的传送阵」 though the player says every circle is open; his page picture
+# shows the gold ring there, gold share 0.21, an unopened page 0.00).  Live
+# 4K clone 12-05: that circle passed at pixel 0.916 only, and the same frame
+# 10-15 % darker or brighter fell to 0.885-0.896 (shape scores unchanged).
+# The pixel score is an absolute difference: a dimmer or brighter screen, or
+# the blurred field behind the page, lowers it while the shape still matches.
+# Grey unopened circles have no gold ring (0.00), so they stay refused.
+TELEPORT_CIRCLE_GOLD_MIN_PIXEL = 0.80
+# Gold ring: share of gold pixels (OpenCV HSV hue 12-35, saturation >= 70,
+# value >= 110) on the ring 15-32 px from the centre at 1080p.  Activated
+# circles on the fixtures 0.13-0.39 (a player's dark ch19 page the lowest);
+# an unopened page's best spot 0.00.
+TELEPORT_CIRCLE_GOLD_RING_RADII = (15, 32)
+TELEPORT_CIRCLE_GOLD_HUE = (12, 35)
+TELEPORT_CIRCLE_GOLD_MIN_SATURATION = 70
+TELEPORT_CIRCLE_GOLD_MIN_VALUE = 110
+TELEPORT_CIRCLE_GOLD_MIN_SHARE = 0.05
+# 传送页第一张图没认到可用传送阵时，再隔一小段看几张才判「没有可用的传送阵」：
+# 那个判断会让整张卡这周跳过（不回艾琳重来、最后补跑也跳过），只凭一张画面
+# 太冒险，例如刚好截在传送页淡入的一瞬间（审查 2026-12-06）。
+TELEPORT_CIRCLE_RECHECK_FRAMES = 2
+TELEPORT_CIRCLE_RECHECK_GAP_SECONDS = 0.4
 TELEPORT_MAP_SKILL_TEMPLATE = TemplateSpec(
     "传送阵地图传送技能",
     "image/green/TpSkillMapGE.png",

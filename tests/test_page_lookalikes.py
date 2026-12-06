@@ -134,7 +134,10 @@ CHECKS = {
     # carries its title at the top left (player 4K v0.4.1 2026-11-19: 10
     # taps, never the back arrow).  No picture of a notice over 主页 that
     # reads the home signs yet: it may say yes on none of these.
-    "主页上的公告": (lambda nav, frame: _notice_over_home(nav, frame), set()),
+    # The 3.5周年 「成长支援30日」 notice over 主页 (YES-BD2 #111, v0.5.7
+    # 2026-12-04): the player's name 「生活老师」 read in the title box but is
+    # dimmed with 主页, so it is no title and the notice is tapped away.
+    "主页上的公告": (lambda nav, frame: _notice_over_home(nav, frame), {"home_notice_dimmed"}),
     "抽卡结果页": (
         lambda nav, frame: _gacha_result(nav, frame),
         {"gacha_result"},
@@ -199,7 +202,7 @@ def _notice_over_home(nav, frame):
         HOME_LEFT_COLUMN_REQUIRED_HITS,
         PAGE_TITLE_RELATIVE_ROI,
         home_temporary_announcement_detected,
-        page_title_shown,
+        page_title_over_home,
     )
     from src.tasks.map_trade.navigator import HOME_DIMMED_P95_THRESHOLD
 
@@ -213,7 +216,7 @@ def _notice_over_home(nav, frame):
     ):
         return False
     title = nav.vision.ocr_text(frame, "页面标题", relative_roi=PAGE_TITLE_RELATIVE_ROI)
-    return not page_title_shown(title)
+    return not page_title_over_home(frame, title)
 
 
 def _story_row(frame):

@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
+import numpy as np
 
 from src.tasks import InfiniteGachaTask as task_file
 from src.tasks import infinite_gacha as gacha
@@ -25,6 +26,23 @@ def frame(name: str):
     return image
 
 
+def shimmer(image, card, radius=10, colour=(230, 140, 255), strength=0.45):
+    """A 5★ card's light over its face: a colour sweep and white sparkles
+    (player 2026-12-05: the run stopped 「不够确定」 every few minutes)."""
+    out = image.astype(np.float32).copy()
+    k = image.shape[1] / 1920
+    top, bottom = int((card.y - gacha.FACE_TOP) * k), int((card.y - gacha.FACE_BOTTOM) * k)
+    left, right = int((card.x - gacha.FACE_HALF) * k), int((card.x + gacha.FACE_HALF) * k)
+    yy, xx = np.mgrid[top:bottom, left:right].astype(np.float32)
+    sweep = 0.83 * (xx - left) + 0.56 * (yy - top)
+    alpha = (strength * sweep / sweep.max())[..., None]
+    out[top:bottom, left:right] = out[top:bottom, left:right] * (1 - alpha) + np.array(colour, np.float32) * alpha
+    for fx, fy in ((0.3, 0.25), (0.7, 0.5), (0.45, 0.8), (0.2, 0.6)):
+        centre = (int(left + fx * (right - left)), int(top + fy * (bottom - top)))
+        cv2.circle(out, centre, int(radius * k), (255, 255, 255), -1)
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
 MAMONIR = "result_mamonir_tw_1440"  # 5★ 马莫尼勒 奇迹海洋 … 威格 帽T下的炸弹
 MARIA = "result_maria_tw_1440"  # 5★ 卢班希亚 … 玛丽亚 大魔法师 twice
 DIALOG = "redraw_dialog_tw_1440"
@@ -34,6 +52,13 @@ LIVE_A = "result_a_tw_1080"
 LIVE_STALL = "result_stall_tw_1080"  # the page fb605d7 left unread 10 s
 LIVE_DIALOG = "redraw_dialog_tw_1080"
 LIVE_REVEAL = "ssr_reveal_tw_1080"
+# 4K PC's 桌面分身 (game 1920x1080, 简中) 2026-12-05, frames where the light
+# over a card took the raw-picture score under 0.82:
+SHINE_LEVIA = "result_shine_levia_cn_1080"  # 5★ 雷比亚 card 1: raw 0.705
+SHINE_KRY = "result_shine_kry_cn_1080"  # 5★ 格雷 card 1 raw 0.798, 4★ 克莉 card 2 raw 0.693
+MICHAELA = "result_michaela_cn_1080"
+ANASTASIA = "result_anastasia_cn_1080"  # 5★ 安娜塔西亚 热火涂鸦 on card 1
+DETAIL = "card_detail_cn_1080"  # card 1 tapped: 热火涂鸦 / 安娜塔西亚 / 服装  # 5★ 米凯拉 card 7; 奥利维耶 万圣 looks most alike
 
 
 class ResultPageTest(unittest.TestCase):
@@ -93,6 +118,66 @@ class CostumeTest(unittest.TestCase):
             self.assertFalse(hit.sure, (costume, hit))
             self.assertFalse(hit.maybe, (costume, hit))
 
+    def test_five_star_shimmer_is_still_sure(self):
+        # Synthetic light + sparkles over the 5★ face: raw-picture scores
+        # 0.67-0.80 (the old 「不够确定」 band).  Light as strong as seen live
+        # (radius 8): sure.  Heavier (10): sure or 「maybe」 on the right
+        # card, never another costume (a maybe is looked at again).
+        for name, costume in ((MAMONIR, "Mamonir_2"), (MARIA, "Luvencia_1"), (LIVE_A, "Olivier_4"), (LIVE_STALL, "Eclipse_3")):
+            image = frame(name)
+            card = gacha.read_page(image).cards[0]
+            for radius in (8, 10):
+                lit = shimmer(image, card, radius)
+                page = gacha.read_page(lit)
+                self.assertTrue(page.complete, (name, radius))
+                hit = gacha.find_costume(gacha.work_image(lit), page, costume, gacha.every_costume)
+                if radius == 8:
+                    self.assertTrue(hit.sure, (name, radius, hit))
+                self.assertTrue(hit.sure or hit.maybe, (name, radius, hit))
+                self.assertEqual(0, hit.card)
+                self.assertLess(hit.runner_up_score, gacha.MAYBE_MIN, (name, radius, hit))
+
+    def test_live_frames_under_the_light_are_sure(self):
+        for name, costume, card in ((SHINE_LEVIA, "Levia_2", 0), (SHINE_KRY, "Kry_1", 1), (SHINE_KRY, "Gray_3", 0), (MICHAELA, "Michaela_3", 6)):
+            hit = self.found(name, costume)
+            self.assertTrue(hit.sure, (name, costume, hit))
+            self.assertEqual(card, hit.card, (name, costume))
+
+    def test_closest_look_alike_seen_live_stays_far(self):
+        # 奥利维耶 万圣 scored 0.49 on 米凯拉's card, the highest wrong score of
+        # the 1500 live looks: under MAYBE_MIN, so neither sure nor asked.
+        hit = self.found(MICHAELA, "Olivier_2")
+        self.assertFalse(hit.sure, hit)
+        self.assertFalse(hit.maybe, hit)
+        self.assertLess(hit.score, gacha.MAYBE_MIN)
+
+    def test_shimmer_does_not_make_a_look_alike_close(self):
+        # Under the light, the costumes that looked most like these faces
+        # on the raw picture (尤米 0.67, 蚀 黑夜 0.66) are neither sure nor
+        # 「maybe」, so the run neither stops nor asks.
+        for name, other in ((MARIA, "Yumi_1"), (LIVE_STALL, "Eclipse_4"), (MAMONIR, "Mamonir_1")):
+            image = frame(name)
+            lit = shimmer(image, gacha.read_page(image).cards[0], 12)
+            hit = gacha.find_costume(gacha.work_image(lit), gacha.read_page(lit), other, gacha.every_costume)
+            self.assertFalse(hit.sure, (name, other, hit))
+            self.assertFalse(hit.maybe, (name, other, hit))
+
+    def test_every_card_beats_every_other_costume_clearly(self):
+        # All 70 fixture cards: own costume >= MATCH_MIN, every other
+        # costume below MAYBE_MIN (no look-alike reaches the strict check).
+        every = gacha.every_costume()
+        for name in (MAMONIR, MARIA, LIVE_A, LIVE_STALL, SHINE_LEVIA, SHINE_KRY, MICHAELA):
+            image = frame(name)
+            page = gacha.read_page(image)
+            small = gacha.work_image(image)
+            for index, card in enumerate(page.cards):
+                art = gacha.face(small, card)
+                scores = sorted(((gacha.score(art, costume), costume) for costume in every), reverse=True)
+                (best, costume), (second, other) = scores[0], scores[1]
+                self.assertGreaterEqual(best, gacha.MATCH_MIN, (name, index, costume))
+                self.assertLess(second, gacha.MAYBE_MIN, (name, index, costume, other))
+                self.assertGreaterEqual(best - second, gacha.MATCH_MARGIN, (name, index))
+
     def test_found_at_1080p_and_4k(self):
         for size in ((1920, 1080), (3840, 2160)):
             self.assertTrue(self.found(MAMONIR, "Mamonir_2", size).sure, size)
@@ -133,6 +218,15 @@ class GoalTest(unittest.TestCase):
         self.assertFalse(verdict.met)
         self.assertFalse(verdict.maybe)
         self.assertEqual(("Maria_1",), verdict.missing())
+        # The one on the page is still named (4K live 12-05: the log said
+        # 0/2 and listed only the far one).
+        near = next(f for f in verdict.found if f.costume == "Mamonir_2")
+        self.assertEqual(0, near.card)
+        self.assertFalse(near.strict)
+        line = task_file.InfiniteGachaTask._scores_line(verdict)
+        self.assertIn("Mamonir_2 第 1 张", line)
+        self.assertIn("没细比", line)
+        self.assertIn("Maria_1 最高", line)
 
     def test_no_goal_is_empty(self):
         self.assertTrue(gacha.Goal().empty)
@@ -158,8 +252,20 @@ class SettingsTest(unittest.TestCase):
         # Leo 2026-12-04 「純白聖誕不要在裡面」.
         self.assertIn("SacredJustia_2", gacha.NOT_IN_POOL)
         self.assertNotIn("SacredJustia_2", gacha.every_costume())
-        self.assertIn("Mamonir_3", gacha.every_costume())
-        self.assertEqual(("Mamonir_3",), task_file.wanted_costumes(["SacredJustia_2", "Mamonir_3"]))
+        self.assertIn("Mamonir_2", gacha.every_costume())
+        self.assertEqual(("Mamonir_2",), task_file.wanted_costumes(["SacredJustia_2", "Mamonir_2"]))
+
+    def test_only_the_pull_list_costumes(self):
+        # Leo 2026-12-05 「不在卡池的服裝就把它從工具移除」: the 查看概率 list
+        # (2026-12-05) holds 162 costumes, each row tapped and its name read.
+        every = gacha.every_costume()
+        self.assertEqual(162, len(every))
+        for gone in ("Roxy_1", "Eris_1", "GoblinSlayer_1", "Yumi_1", "Mamonir_3", "Eclipse_2", "Eclipse_4", "Morpeah_2", "Justia_5"):
+            self.assertNotIn(gone, every)
+        # Drawn on live result pages, so in the pool.
+        for kept in ("Eclipse_3", "Morpeah_3", "Mamonir_1", "Mamonir_2", "SacredJustia_1", "Rou_3"):
+            self.assertIn(kept, every)
+        self.assertEqual(("Mamonir_2",), task_file.wanted_costumes(["Mamonir_3", "Roxy_1", "Mamonir_2"]))
 
 
 class NeverBuyTest(unittest.TestCase):
@@ -301,6 +407,212 @@ class DrawLoopTest(unittest.TestCase):
         other = task_file.faces_signature(frame(MARIA), gacha.read_page(frame(MARIA)))
         self.assertTrue(task_file.same_faces(faces, again))
         self.assertFalse(task_file.same_faces(faces, other))
+
+
+class RelookTest(unittest.TestCase):
+    """A 「not sure」 page is looked at on more frames before the player is asked."""
+
+    def run_with(self, verdicts, traditional=True):
+        game = FakeGame(traditional)
+        task = fake_task(game, ("Maria_1",), draws=1)
+        calls = []
+        real = gacha.judge
+
+        def judge(frame_, page, goal, every, load=None, more=()):
+            calls.append(len(list(more)))
+            return verdicts[min(len(calls), len(verdicts)) - 1]
+
+        gacha.judge = judge
+        try:
+            task.run()
+        finally:
+            gacha.judge = real
+        return task, game, calls
+
+    MAYBE = gacha.Verdict(False, True, 1, (gacha.Found("Maria_1", 2, 0.43, False, maybe=True),))
+    MET = gacha.Verdict(True, False, 1, (gacha.Found("Maria_1", 2, 0.80, True),))
+    NOT = gacha.Verdict(False, False, 1, (gacha.Found("Maria_1", -1, 0.20, False),))
+
+    def test_sure_on_a_later_frame_stops_as_got_it(self):
+        for traditional in (True, False):  # 繁中 and 简中 clients
+            task, game, calls = self.run_with([self.MAYBE, self.MET], traditional)
+            self.assertEqual([0, gacha.RELOOK_FRAMES], calls)
+            self.assertIn("抽到了", task.info["状态"])
+            self.assertEqual([], game.clicks)  # nothing pressed, no buy
+
+    def test_not_it_on_later_frames_draws_on(self):
+        for traditional in (True, False):
+            task, game, calls = self.run_with([self.MAYBE, self.NOT, self.NOT], traditional)
+            self.assertEqual(1, task.draws)
+            self.assertNotIn("不够确定", task.info["状态"])
+            self.assertFalse(any(task_file.in_buy_box(*c) for c in game.clicks))
+
+    def test_still_not_sure_asks_the_player(self):
+        for traditional in (True, False):
+            task, game, calls = self.run_with([self.MAYBE, self.MAYBE], traditional)
+            self.assertIn("不够确定", task.info["状态"])
+            self.assertEqual(0, task.draws)
+
+    def test_log_says_each_wanted_costume_score(self):
+        verdict = gacha.Verdict(
+            False,
+            True,
+            1,
+            (
+                gacha.Found("Maria_1", 2, 0.43, False, maybe=True, runner_up="Loen_3", runner_up_score=0.21),
+                gacha.Found("Wiggle_1", -1, 0.12, False),
+            ),
+        )
+        line = task_file.InfiniteGachaTask._scores_line(verdict)
+        self.assertIn("Maria_1 第 3 张 0.43 不够确定，次像 Loen_3 0.21", line)
+        self.assertIn("Wiggle_1 最高 0.12", line)
+
+    def test_frames_of_another_page_are_not_counted(self):
+        game = FakeGame()
+        task = fake_task(game)
+        page = gacha.read_page(frame(MAMONIR))
+        shots = iter([frame(MAMONIR), frame(MARIA), frame(DIALOG)])
+        task.capture_frame = lambda: next(shots)
+        self.assertEqual(1, len(task._relook(page)))
+
+
+class CardNameTest(unittest.TestCase):
+    """Leo 2026-12-05: a costume still not sure is opened and its name read."""
+
+    def test_names_of_both_clients(self):
+        self.assertTrue(gacha.name_says("热火涂鸦 安娜塔西亚 服装", "Anastasia_2"))
+        self.assertTrue(gacha.name_says("火之塗鴉 安娜塔西亞 服裝", "Anastasia_2"))  # 繁中 client
+        self.assertFalse(gacha.name_says("热火涂鸦 安娜塔西亚 服装", "Anastasia_1"))  # same character, other costume
+        self.assertFalse(gacha.name_says("卢戈猎人 君特 服装", "Anastasia_2"))
+        self.assertIsNone(gacha.name_says("", "Anastasia_2"))
+        self.assertIsNone(gacha.name_says("看不懂 服装", "Anastasia_2"))  # misread: ask, never draw away
+        # One character misread: no 「closest guess」 (Leo), the player is asked.
+        self.assertIsNone(gacha.name_says("热火涂鸭 安娜塔西亚 服装", "Anastasia_2"))
+
+    def test_tap_points_are_off_the_buy_corner(self):
+        page = gacha.read_page(frame(ANASTASIA))
+        self.assertTrue(page.complete)
+        for card in page.cards:
+            self.assertFalse(task_file.in_buy_box(card.x, card.y - task_file.DETAIL_TAP_ABOVE))
+        self.assertEqual((416, 517), (round(page.cards[0].x), round(page.cards[0].y - task_file.DETAIL_TAP_ABOVE)))
+        self.assertFalse(task_file.in_buy_box(*task_file.DETAIL_CLOSE_POINT))
+        self.assertFalse(gacha.read_page(frame(DETAIL)).complete)  # the popup hides the row
+
+
+class DetailGame(FakeGame):
+    """The result page with card 1's detail popup on a tap of its face."""
+
+    def __init__(self, traditional=True, names=("热火涂鸦", "安娜塔西亚", "服装"), closes=True):
+        super().__init__(traditional)
+        self.screens["result"] = frame(ANASTASIA)
+        self.screens["detail"] = frame(DETAIL)
+        self.names = names
+        self.closes = closes
+
+    def words(self, image, roi, name):
+        kind = {id(v): k for k, v in self.screens.items()}[id(image)]
+        if kind == "detail" and roi == task_file.DETAIL_NAME_ROI:
+            texts = [gacha_tw(text) if self.traditional else text for text in self.names]
+            return [
+                SimpleNamespace(name=game_text.to_tool_text(text, self.traditional), x=500, y=340 + 50 * i, width=110, height=28)
+                for i, text in enumerate(texts)
+            ]
+        if kind == "detail":
+            return []
+        return super().words(image, roi, name)
+
+    def click(self, x, y, after_sleep=0.0):
+        if self.now == "result" and (round(x), round(y)) == (416, 517):
+            self.clicks.append((x, y))
+            self.now = "detail"
+            return
+        if self.now == "detail":
+            self.clicks.append((x, y))
+            assert (x, y) == task_file.DETAIL_CLOSE_POINT, (x, y)
+            if self.closes:
+                self.now = "result"
+            return
+        super().click(x, y, after_sleep)
+
+
+TW_NAMES = {"热火涂鸦": "火之塗鴉", "安娜塔西亚": "安娜塔西亞", "服装": "服裝", "卢戈猎人": "盧戈獵人", "君特": "君特"}
+
+
+def gacha_tw(text):
+    return TW_NAMES.get(text, text)
+
+
+class ReadNameLoopTest(unittest.TestCase):
+    MAYBE = gacha.Verdict(False, True, 4, (gacha.Found("Anastasia_2", 0, 0.55, False, maybe=True),))
+
+    def run_game(self, game):
+        task = fake_task(game, ("Anastasia_2",), draws=1)
+        real = gacha.judge
+        not_it = gacha.Verdict(False, False, 1, (gacha.Found("Anastasia_2", -1, 0.2, False),))
+        gacha.judge = lambda *a, **k: self.MAYBE if task.draws == 0 else not_it  # the next page: not it
+        try:
+            result = task.run()
+        finally:
+            gacha.judge = real
+        return task, result
+
+    def test_its_name_stops_as_got_it(self):
+        for traditional in (True, False):
+            game = DetailGame(traditional)
+            task, result = self.run_game(game)
+            self.assertTrue(result)
+            self.assertIn("抽到了", task.info["状态"], traditional)
+            self.assertEqual([(416, 517), task_file.DETAIL_CLOSE_POINT], [(round(x), round(y)) for x, y in game.clicks])
+            self.assertEqual("result", game.now)  # popup closed, page kept
+
+    def test_another_name_draws_on(self):
+        for traditional in (True, False):
+            game = DetailGame(traditional, names=("卢戈猎人", "君特", "服装"))
+            task, _ = self.run_game(game)
+            self.assertNotIn("不够确定", task.info["状态"])
+            self.assertIn(task_file.REROLL_POINT, [(round(x), round(y)) for x, y in game.clicks])
+            self.assertFalse(any(task_file.in_buy_box(*c) for c in game.clicks))
+
+    def test_unreadable_name_asks_the_player(self):
+        game = DetailGame(names=("服装",))
+        task, _ = self.run_game(game)
+        self.assertIn("不够确定", task.info["状态"])
+        self.assertNotIn(task_file.REROLL_POINT, [(round(x), round(y)) for x, y in game.clicks])
+
+    def test_swallowed_tap_is_tapped_once_more(self):
+        game = DetailGame()
+        real_click = game.click
+        taps = []
+
+        def click(x, y, after_sleep=0.0):
+            if game.now == "result" and (round(x), round(y)) == (416, 517) and not taps:
+                taps.append((x, y))  # the first tap does nothing
+                game.clicks.append((x, y))
+                return
+            real_click(x, y, after_sleep)
+
+        game.click = click
+        task, result = self.run_game(game)
+        task_clicks = [(round(x), round(y)) for x, y in game.clicks]
+        self.assertTrue(result)
+        self.assertIn("抽到了", task.info["状态"])
+        self.assertEqual([(416, 517), (416, 517), task_file.DETAIL_CLOSE_POINT], task_clicks)
+
+    def test_popup_that_does_not_close_stops_without_drawing(self):
+        game = DetailGame(closes=False)
+        clock = iter(range(0, 100000))
+        import src.tasks.InfiniteGachaTask as module
+
+        real = module.monotonic
+        module.monotonic = lambda: next(clock) * 0.1
+        try:
+            task, result = self.run_game(game)
+        finally:
+            module.monotonic = real
+        self.assertFalse(result)
+        self.assertIn("服装详情没关掉", task.info["状态"])
+        self.assertNotIn(task_file.REROLL_POINT, [(round(x), round(y)) for x, y in game.clicks])
+        self.assertFalse(any(task_file.in_buy_box(*c) for c in game.clicks))
 
 
 class CyclingGame(FakeGame):

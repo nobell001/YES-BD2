@@ -11,18 +11,20 @@ from __future__ import annotations
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.tasks.BaseBD2Task import stuck_reason
 from src.tasks.MapTradeTask import (
     TRADE_OCR_THRESHOLD_KEY,
     TRADE_VISION_THRESHOLD_KEY,
     MapAutomationTaskBase,
 )
-from src.tasks.map_trade.models import ScreenState
+from src.tasks.map_trade.models import NavigationResult, ScreenState
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.navigator_trade import (
     BARGAIN_PAID_MESSAGE,
     BARGAIN_UPGRADE_MESSAGE,
 )
 from src.tasks.map_trade.vision import Vision
+from src.utils.frozen_screen import FrozenScreen, FrozenWatch
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
 LOOP_COUNT_KEY = "循环次数"
@@ -127,6 +129,12 @@ class BargainLoopTask(MapAutomationTaskBase):
         home = False
         try:
             ok, message = self._loop(navigator, total)
+        except FrozenScreen as exc:
+            # Said here, before the trip home rewrites 当前阶段: the summary
+            # of a v0.5.16 player run named 「返回章节主页」 and the start line
+            # 「启动，共 200 次」 instead of the round it stuck on.
+            ok, message = False, self._stuck_here(stuck_reason(self, exc))
+            self._note_phase_problem("fail", message)
         finally:
             home = self._return_home_after_phases(navigator)
         if not home:
@@ -153,15 +161,19 @@ class BargainLoopTask(MapAutomationTaskBase):
             tries += 1
             # Leo 2026-10-11: after closing the discount shop the merchant
             # menu is still up; bargain again there, no leaving and re-talking.
+            # Leo 2026-12-05 「不用升星 也不用停止 因為現在會存經驗 就是把
+            # 指定的目標次數跑完就對了」: 传说 is no reason to stop.
             if in_menu:
                 self.info_set("当前阶段", f"第 {round_no}/{total} 次：在商人菜单砍价")
-                entered = navigator.bargain_in_menu(refuse_paid=True, stop_at_legend=False)
+                entered = self._guarded(
+                    lambda: navigator.bargain_in_menu(refuse_paid=True, stop_at_legend=False)
+                )
             else:
                 self.info_set("当前阶段", f"第 {round_no}/{total} 次：找商人并砍价")
-                # Leo 2026-12-05 「不用升星 也不用停止 因為現在會存經驗 就是把
-                # 指定的目標次數跑完就對了」: 传说 is no reason to stop.
-                entered = navigator.enter_q_sp6_buy_flow(
-                    bargain=True, refuse_paid=True, stop_at_legend=False
+                entered = self._guarded(
+                    lambda: navigator.enter_q_sp6_buy_flow(
+                        bargain=True, refuse_paid=True, stop_at_legend=False
+                    )
                 )
             if not entered.success and entered.message == BARGAIN_PAID_MESSAGE:
                 # Never retried: a paid currency is never spent.
@@ -179,7 +191,7 @@ class BargainLoopTask(MapAutomationTaskBase):
                 in_menu = self._redo_round(navigator, failed)
                 continue
             self.info_set("当前阶段", f"第 {round_no}/{total} 次：关闭商店")
-            closed = navigator.close_discount_shop_to_menu()
+            closed = self._guarded(navigator.close_discount_shop_to_menu)
             # The bargain already counted once the shop opened.
             self._done = round_no
             self.info_set("已砍价次数", f"{round_no}/{total}")
@@ -205,15 +217,47 @@ class BargainLoopTask(MapAutomationTaskBase):
         self._save_diagnostic(f"{self.diagnostic_prefix}_round_redo")
         return self._back_to_menu(navigator)
 
-    @staticmethod
-    def _back_to_menu(navigator) -> bool:
+    def _back_to_menu(self, navigator) -> bool:
         back = getattr(navigator, "back_to_bargain_menu", None)
-        return bool(back()) if callable(back) else False
+        if not callable(back):
+            return False
+        try:
+            return bool(back())
+        except FrozenScreen as exc:
+            self._stuck_here(stuck_reason(self, exc))
+            return False  # find the merchant again
 
-    @staticmethod
-    def _shop_still_up(navigator) -> bool:
+    def _guarded(self, step) -> NavigationResult:
+        """One step of a round; the stuck watch firing inside it is that
+        round's miss, redone like any other.
+
+        v0.5.16 player 2026-12-05 「还是会没到设定次数就退」: the watch (same
+        screen 10 s) fired inside a round, the exception left the loop past
+        the redo, and the run ended after going home.
+        """
+        try:
+            return step()
+        except FrozenScreen as exc:
+            return NavigationResult(False, ScreenState.UNKNOWN, self._stuck_here(stuck_reason(self, exc)))
+
+    def _stuck_here(self, why: str) -> str:
+        """``why`` (stuck_reason: the round it fired in) is logged, the frame
+        kept and the watch started over, or every later look fails at once."""
+        self.log_warning(f"循环砍价：{why}。")
+        self._save_diagnostic(f"{self.diagnostic_prefix}_round_frozen")
+        if getattr(self, "_frozen_watch", None) is not None:
+            self._frozen_watch = FrozenWatch()
+        return why
+
+    def _shop_still_up(self, navigator) -> bool:
         classify = getattr(navigator, "classify_trade", None)
-        return callable(classify) and classify() == ScreenState.SHOP
+        if not callable(classify):
+            return False
+        try:
+            return classify() == ScreenState.SHOP
+        except FrozenScreen as exc:
+            self._stuck_here(stuck_reason(self, exc))
+            return True  # not read: the shop may still be up, stop and say so
 
     def _stop_here(self, step: str, message: str) -> tuple[bool, str]:
         """Keep the 问题摘要 frame before going home: the step, why, the screen."""

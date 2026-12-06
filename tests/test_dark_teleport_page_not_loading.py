@@ -217,6 +217,9 @@ class TeleportThatNeverStartedTest(unittest.TestCase):
         for here, arrived in ((target.key, True), (card.targets[1].key, False)):
             with self.subTest(here=here):
                 navigator = _navigator([_read(PLAYER_PAGE)])
+                # The marker hides the circle on every look, the page's
+                # re-checks too (this picture itself shows the circle).
+                navigator._teleport_map_teleports = lambda _frame: ()
                 closed = []
                 navigator._close_confirmed_map_page = lambda modes, closed=closed, **_k: (
                     closed.append(modes) or NavigationResult(True, ScreenState.SANDBOX, "关了")

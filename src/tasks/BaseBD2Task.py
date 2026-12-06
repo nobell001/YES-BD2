@@ -44,8 +44,11 @@ from src.utils.frozen_screen import (
 from src.utils.game_day import DAILY_REFRESH_HOUR
 from src.utils.home_confirmation import (
     HOME_ANNOUNCEMENT_CLEAR_RELATIVE_POINT,
+    PAGE_TITLE_BRIGHT_MIN,
     PAGE_TITLE_RELATIVE_ROI,
     home_temporary_announcement_detected,
+    page_title_brightness,
+    page_title_over_home,
     page_title_shown,
 )
 from src.utils.image_utils import (
@@ -2544,15 +2547,28 @@ class BaseBD2Task(BaseTask):
             vision = getattr(self, "_page_title_vision", None)
             if vision is None:
                 vision = self._page_title_vision = Vision(self)
-            text = vision.ocr_text(
-                self.capture_frame(), "主页上的页面标题", relative_roi=PAGE_TITLE_RELATIVE_ROI
-            )
+            frame = self.capture_frame()
+            text = vision.ocr_text(frame, "主页上的页面标题", relative_roi=PAGE_TITLE_RELATIVE_ROI)
         except (TaskDisabledException, FinishedException):
             raise
         except Exception as exc:  # no title read: the notice check stands as before
             self.info_set("主页上的页面标题 OCR 错误", str(exc))
             return ""
-        return str(text).strip() if page_title_shown(text) else ""
+        if not page_title_shown(text):
+            return ""
+        title = str(text).strip()
+        brightness = page_title_brightness(frame)
+        self.info_set("主页上的页面标题亮度", f"{brightness:.0f}/{PAGE_TITLE_BRIGHT_MIN:.0f}")
+        if page_title_over_home(frame, text):
+            return title
+        # Dimmed with 主页: the player's own name on 主页 (YES-BD2 #111).
+        if title != getattr(self, "_nameplate_logged", ""):
+            self._nameplate_logged = title
+            self.log_info(
+                f"左上角读到「{title}」但跟主页一起变暗（亮度 {brightness:.0f}），"
+                "是主页上的玩家名字，不是页面标题，照公告处理。"
+            )
+        return ""
 
     def open_cartridge_quick_switcher(
         self,

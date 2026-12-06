@@ -24,7 +24,8 @@ HOME_ANNOUNCEMENT_CLEAR_RELATIVE_POINT = (
     HOME_ANNOUNCEMENT_CLEAR_REFERENCE_POINT[1] / FHD_1080.height,
 )
 # Top-left page title beside the back arrow (「通行证」「任务」「邮箱」...).
-# 主页 has no text there, with or without a notice over it.
+# 主页 shows the player's nameplate there (avatar, name, ⚔ power, +): a name
+# in Chinese reads as text too, so page_title_bright tells the two apart.
 PAGE_TITLE_RELATIVE_ROI = (
     225 / FHD_1080.width,
     15 / FHD_1080.height,
@@ -43,6 +44,40 @@ def page_title_shown(title_text: object) -> bool:
     same three signs as a notice over 主页.  Tapping the notice's blank spot
     there does nothing; the page's back arrow is its way home."""
     return bool(_PAGE_TITLE_PATTERN.search(str(title_text or "")))
+
+
+# A page title is drawn white over the dimmed 主页 (通行证 255); the player's
+# nameplate is dimmed with the rest of 主页 under a notice (生活老师 60).
+PAGE_TITLE_BRIGHT_MIN = 170.0
+
+
+def page_title_brightness(frame) -> float:
+    """Whitest text grey in PAGE_TITLE_RELATIVE_ROI (p99.5), judged as if the
+    picture's whitest were pure white (relative_to_whitest, HDR grey)."""
+    if not isinstance(frame, np.ndarray) or frame.size == 0:
+        return 0.0
+    _left, _top, crop = relative_roi_frame(frame, PAGE_TITLE_RELATIVE_ROI)
+    if crop.size == 0:
+        return 0.0
+    raw = float(np.percentile(to_gray(crop), 99.5))
+    return relative_to_whitest(raw, screen_whitest(frame))
+
+
+def page_title_bright(frame) -> bool:
+    """The top-left text is lit, as a page's own title is.
+
+    Player v0.5.7 2026-12-04 (YES-BD2 #111, 1920x1080 window): the 3.5周年
+    「成长支援30日」 notice dimmed 主页 and the player's name 「生活老师」 read
+    in the title box.  Taken for a page title, the notice was never tapped
+    away and the way home stopped.  The name is dimmed with 主页 (max 60);
+    a page title over the dimmed 主页 stays white (通行证 255)."""
+    return page_title_brightness(frame) >= PAGE_TITLE_BRIGHT_MIN
+
+
+def page_title_over_home(frame, title_text: object) -> bool:
+    """A titled page (not a notice) is drawn over the dimmed 主页: Chinese
+    text in the title box, and lit (the dimmed nameplate is not a title)."""
+    return page_title_shown(title_text) and page_title_bright(frame)
 
 # 左上图标列整列大 ROI（我的小屋/格鲁TALK/街机游戏）。检测模型需要上下文，
 # 禁止单独拆出单标签小 ROI（实测丢字/返回空）。来源：BUG-20260829-01 实测标定。

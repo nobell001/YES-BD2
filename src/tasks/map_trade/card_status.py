@@ -126,11 +126,16 @@ class _ActionSpec:
     completed_green_maximum: float = 1.0
     completed_red_maximum: float = 1.0
     completed_neutral_minimum: float = 0.0
+    # The other action's done icon: both are grey, and the 已吸取 template
+    # also fits the 已压制 icon (raw pixel 0.947 at 1x, gate 0.95; 0.949
+    # after brightness matching, where the 已压制 template reads 0.970).
+    sibling_completed: TemplateSpec | None = None
 
 
 ABSORB_ACTION = _ActionSpec(
     pending=ABSORB_PENDING_TEMPLATE,
     completed=ABSORB_COMPLETED_TEMPLATE,
+    sibling_completed=SUPPRESS_COMPLETED_TEMPLATE,
     pending_green_minimum=0.12,
     completed_green_maximum=0.03,
     completed_neutral_minimum=0.78,
@@ -138,6 +143,7 @@ ABSORB_ACTION = _ActionSpec(
 SUPPRESS_ACTION = _ActionSpec(
     pending=SUPPRESS_PENDING_TEMPLATE,
     completed=SUPPRESS_COMPLETED_TEMPLATE,
+    sibling_completed=ABSORB_COMPLETED_TEMPLATE,
     pending_red_minimum=0.20,
     completed_red_maximum=0.03,
     completed_neutral_minimum=0.85,
@@ -215,18 +221,29 @@ class CardStatusDetector:
             right / max(1, width),
             bottom / max(1, height),
         )
+        # The pixel gate is taken after the search: raw OR after matching the
+        # spot's brightness to the template (brightness stress test
+        # 2026-12-05: a done card's icons read raw 0.84-0.93 under 0.95 when
+        # the picture was 10-20 % darker or brighter, so a done card was
+        # entered again; brightness-matched they read 0.957-0.973).  Shape
+        # score, ZNCC and the colour shares still decide as before.
         search_spec = replace(
             spec,
             roi=None,
             relative_roi=relative_roi,
+            min_pixel_score=0.0,
         )
         client_scale = min(width / FHD_1080.width, height / FHD_1080.height)
-        matches = self.vision.match_all(
-            frame,
-            search_spec,
-            minimum_score=self.vision.threshold_for(spec),
-            peak_radius=max(4, round(14 * client_scale)),
-            max_results=4,
+        matches = tuple(
+            result
+            for result in self.vision.match_all(
+                frame,
+                search_spec,
+                minimum_score=self.vision.threshold_for(spec),
+                peak_radius=max(4, round(14 * client_scale)),
+                max_results=4,
+            )
+            if self._pixel_passes(frame, spec, result)
         )
         return tuple(
             CardIconEvidence(
@@ -244,6 +261,64 @@ class CardStatusDetector:
                 )
             )
             is not None
+        )
+
+    def _pixel_passes(
+        self,
+        frame: np.ndarray,
+        spec: TemplateSpec,
+        result: MatchResult,
+    ) -> bool:
+        minimum = spec.min_pixel_score
+        if minimum is None or result.pixel_score >= minimum:
+            return True
+        measure = getattr(self.vision, "brightness_matched_pixel", None)
+        if not callable(measure):
+            return False
+        return measure(frame, spec, result) >= minimum
+
+    def _best_pixel(
+        self,
+        frame: np.ndarray,
+        spec: TemplateSpec,
+        result: MatchResult,
+    ) -> float:
+        measure = getattr(self.vision, "brightness_matched_pixel", None)
+        matched = measure(frame, spec, result) if callable(measure) else -1.0
+        return max(result.pixel_score, matched)
+
+    def _sibling_fits_better(
+        self,
+        frame: np.ndarray,
+        evidence: CardIconEvidence,
+        spec: TemplateSpec,
+        sibling: TemplateSpec | None,
+    ) -> bool:
+        """The other action's done icon template fits this same spot better:
+        the spot is that icon, not this one."""
+        if sibling is None:
+            return False
+        x, y = evidence.result.position
+        width, height = evidence.result.size
+        pad = max(4, width // 4)
+        found = self.vision.match_all(
+            frame,
+            replace(
+                sibling,
+                roi=None,
+                relative_roi=None,
+                candidate_center_roi=None,
+                min_pixel_score=0.0,
+            ),
+            minimum_score=self.vision.threshold_for(sibling),
+            peak_radius=max(4, pad),
+            max_results=1,
+            search_roi=(x - pad, y - pad, width + 2 * pad, height + 2 * pad),
+        )
+        if not found:
+            return False
+        return self._best_pixel(frame, sibling, found[0]) > self._best_pixel(
+            frame, spec, evidence.result
         )
 
     def _detect_action(
@@ -268,6 +343,9 @@ class CardStatusDetector:
                 and evidence.red_ratio <= action.completed_red_maximum
                 and evidence.neutral_ratio
                 >= action.completed_neutral_minimum
+                and not self._sibling_fits_better(
+                    frame, evidence, action.completed, action.sibling_completed
+                )
             )
         )
         if len(pending) == 1 and not completed:

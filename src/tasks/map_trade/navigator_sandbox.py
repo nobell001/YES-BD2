@@ -166,6 +166,14 @@ from src.tasks.map_trade.navigator_constants import (
     MAP_NAME_TELLING_CHARS,
     TELEPORT_MAP_TITLE_REREAD_MIN_RATIO,
     TELEPORT_MAP_TITLE_REREAD_SCALES,
+    TELEPORT_CIRCLE_GOLD_HUE,
+    TELEPORT_CIRCLE_GOLD_MIN_PIXEL,
+    TELEPORT_CIRCLE_GOLD_MIN_SATURATION,
+    TELEPORT_CIRCLE_GOLD_MIN_SHARE,
+    TELEPORT_CIRCLE_RECHECK_FRAMES,
+    TELEPORT_CIRCLE_RECHECK_GAP_SECONDS,
+    TELEPORT_CIRCLE_GOLD_MIN_VALUE,
+    TELEPORT_CIRCLE_GOLD_RING_RADII,
     TELEPORT_MAP_TELEPORT_CIRCLE_TEMPLATES,
     TELEPORT_MAP_TITLE_OCR_RELATIVE_ROI,
     TELEPORT_LOADING_DARK_P95,
@@ -1999,7 +2007,11 @@ class SandboxNavigationMixin:
                 ScreenState.SANDBOX,
                 "走向传送阵时两次撞到怪进了战斗，都已逃跑，没走到传送阵",
             )
+        if self._map_page_marks(self.vision.capture()):
+            return self._use_page_opened_by_itself("徒步回退")
         if not self._click_sandbox_teleport_interaction(timeout=self._loading_timeout()):  # 不用确认：读不到改按 F，再取消走路
+            if self._map_page_marks(self.vision.capture()):
+                return self._use_page_opened_by_itself("徒步回退")
             if walked == "done" and self._press_interact_key_on_circle():
                 # The walk ended on the circle: its hand may just not read
                 # (player 1080p 125% 2026-10-17 at the hunting ground's).
@@ -2806,6 +2818,7 @@ class SandboxNavigationMixin:
         templates: tuple[TemplateSpec, ...],
         *,
         status_name: str,
+        gold_ring_floor: float | None = None,
     ) -> tuple[MatchResult, ...]:
         height, width = frame.shape[:2]
         cluster_radius = max(
@@ -2817,9 +2830,16 @@ class SandboxNavigationMixin:
         )
         candidates: list[MatchResult] = []
         for spec in templates:
+            # With a gold-ring floor the pixel gate is applied here, not in
+            # match_all: a dim circle whose ring is gold still counts.
+            search_spec = (
+                replace(spec, min_pixel_score=gold_ring_floor)
+                if gold_ring_floor is not None and spec.min_pixel_score is not None
+                else spec
+            )
             for result in self.vision.match_all(
                 frame,
-                spec,
+                search_spec,
                 minimum_score=self.vision.threshold_for(spec),
                 peak_radius=cluster_radius,
             ):
@@ -2827,10 +2847,18 @@ class SandboxNavigationMixin:
                     frame,
                     result,
                 )
-                accepted = (
-                    self.vision.passes(result, spec)
-                    and bright_ratio >= AREA_MAP_TELEPORT_BRIGHT_NEUTRAL_RATIO
-                )
+                bright_ok = bright_ratio >= AREA_MAP_TELEPORT_BRIGHT_NEUTRAL_RATIO
+                accepted = self.vision.passes(result, spec) and bright_ok
+                gold = None
+                if not accepted and bright_ok and search_spec is not spec:
+                    # Shape passed, only the pixel score is short (dimmer or
+                    # brighter screen): the gold ring of an activated circle
+                    # decides; an unopened grey circle has none.
+                    gold = self._teleport_circle_gold_share(frame, result.center)
+                    accepted = (
+                        self.vision.passes(result, search_spec)
+                        and gold >= TELEPORT_CIRCLE_GOLD_MIN_SHARE
+                    )
                 self._status(
                     status_name,
                     (
@@ -2838,7 +2866,8 @@ class SandboxNavigationMixin:
                         f"pixel={result.pixel_score:.3f}, "
                         f"zncc={result.zncc_score:.3f}, "
                         f"bright={bright_ratio:.3f}, "
-                        f"accepted={accepted}"
+                        + (f"gold={gold:.3f}, " if gold is not None else "")
+                        + f"accepted={accepted}"
                     ),
                 )
                 if accepted:
@@ -2860,7 +2889,41 @@ class SandboxNavigationMixin:
             frame,
             TELEPORT_MAP_TELEPORT_CIRCLE_TEMPLATES,
             status_name="传送阵地图传送阵候选",
+            gold_ring_floor=TELEPORT_CIRCLE_GOLD_MIN_PIXEL,
         )
+
+    @staticmethod
+    def _teleport_circle_gold_share(frame: np.ndarray, center: tuple[int, int]) -> float:
+        """Share of gold pixels on the ring around a teleport-page circle's
+        centre (TELEPORT_CIRCLE_GOLD_RING_RADII at 1080p).  An activated
+        circle has a gold ring, an unopened one is grey (player v0.3.16
+        2026-11-15).  0.0 when it cannot be measured."""
+
+        if frame.ndim != 3 or frame.shape[2] < 3:
+            return 0.0
+        scale = frame.shape[1] / FHD_1080.width
+        inner, outer = (radius * scale for radius in TELEPORT_CIRCLE_GOLD_RING_RADII)
+        reach = int(np.ceil(outer))
+        x, y = int(center[0]), int(center[1])
+        left, top = max(0, x - reach), max(0, y - reach)
+        right, bottom = min(frame.shape[1], x + reach + 1), min(frame.shape[0], y + reach + 1)
+        if right <= left or bottom <= top:
+            return 0.0
+        crop = np.ascontiguousarray(frame[top:bottom, left:right, :3])
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        yy, xx = np.mgrid[top:bottom, left:right]
+        distance = np.hypot(xx - x, yy - y)
+        ring = (distance >= inner) & (distance <= outer)
+        if not np.any(ring):
+            return 0.0
+        hue, saturation, value = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+        gold = (
+            (hue >= TELEPORT_CIRCLE_GOLD_HUE[0])
+            & (hue <= TELEPORT_CIRCLE_GOLD_HUE[1])
+            & (saturation >= TELEPORT_CIRCLE_GOLD_MIN_SATURATION)
+            & (value >= TELEPORT_CIRCLE_GOLD_MIN_VALUE)
+        )
+        return float(np.mean(gold[ring]))
 
     @staticmethod
     def _select_map_teleport(teleports: tuple[MatchResult, ...]) -> MatchResult | None:
@@ -3393,6 +3456,11 @@ class SandboxNavigationMixin:
                 (f"传送前地图名不符：expected={target.title}, actual={context.raw_text or '-'}"),
             )
         teleport = self._select_map_teleport(context.teleports)
+        if teleport is None:
+            context = self._recheck_teleport_circles(target, context)
+            teleport = self._select_map_teleport(context.teleports)
+        if teleport is None:
+            self._keep_no_circle_frame(card)
         if teleport is None and context.map_page_mode == MapPageMode.DIRECT_TELEPORT:
             # Live 4K clone 2026-11-11, standing on 通往神殿之路's circle: on
             # the page of the map the character is on, the portrait marker
@@ -3449,6 +3517,50 @@ class SandboxNavigationMixin:
                 True, ScreenState.SANDBOX, f"{card.card_id}/{target.key}/{target.title}"
             )
         return self._confirm_collection_arrival(card, target)
+
+    def _recheck_teleport_circles(
+        self,
+        target: CollectionMapTarget,
+        context: AreaMapContext,
+    ) -> AreaMapContext:
+        """Look at the teleport page again, TELEPORT_CIRCLE_RECHECK_FRAMES more
+        frames TELEPORT_CIRCLE_RECHECK_GAP_SECONDS apart, before it is judged
+        to have no usable circle: that judgement skips the card for the week
+        (no 艾琳 retry, no make-up pass), so one frame caught mid fade-in must
+        not decide it.  The context with the first frame's circles found, or
+        the same context when every frame still has none."""
+        for attempt in range(1, TELEPORT_CIRCLE_RECHECK_FRAMES + 1):
+            self.task.sleep(TELEPORT_CIRCLE_RECHECK_GAP_SECONDS)
+            try:
+                frame = self.vision.capture()
+            except (TaskDisabledException, FinishedException):
+                raise
+            except Exception:
+                frame = None
+            if frame is None:
+                continue
+            teleports = self._teleport_map_teleports(frame)
+            self._status(
+                "传送阵地图传送阵复查",
+                f"target={target.title}, 第{attempt}次复查, candidates={len(teleports)}",
+            )
+            if teleports:
+                return replace(context, frame_shape=frame.shape, teleports=teleports)
+        return context
+
+    def _keep_no_circle_frame(self, card: CardSpec) -> None:
+        """The teleport page as it was when no usable circle was found, kept
+        for the 问题摘要 if the card is skipped for it: the page is closed
+        right after, and the record's own frame would show the field (player
+        via Leo 2026-12-05: only a 285 px thumbnail of 废墟地道（前段）'s page
+        was left, its cause had to be proven on the 4K clone)."""
+        try:
+            frame = self.vision.capture()
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception:
+            frame = None
+        self.no_circle_frame = (card.card_id, frame) if frame is not None else None
 
     def _after_teleport_that_never_started(
         self,
@@ -3729,12 +3841,16 @@ class SandboxNavigationMixin:
         walked = self._follow_click_walk_to_circle(frame, circle)
         if walked == "hand":
             return self._open_circle_page("点画面上的传送阵走过去")
+        if walked == "page":
+            return self._use_page_opened_by_itself("点画面上的传送阵走过去")
         self._log_info(
             "跑图：点了画面上的传送阵，画面没动（键盘移动），改用方向键走过去。"
             if walked == "still"
             else "跑图：点了画面上的传送阵，走完了手势还没出现，用方向键补几步。"
         )
         if self._walk_keys_to_circle_in_view():
+            if self._map_page_marks(self.vision.capture()):
+                return self._use_page_opened_by_itself("方向键走到画面上的传送阵")
             return self._open_circle_page("方向键走到画面上的传送阵")
         self._status("导航状态", "没走到画面上的传送阵，改用区域地图")
         self._log_info("跑图：方向键也没走到画面上的传送阵（手势没出现），改用区域地图找传送阵。")
@@ -3756,9 +3872,21 @@ class SandboxNavigationMixin:
             self._status("导航状态", f"走完后没认到场景（{back.message}）")
             self._log_info(f"跑图：走去画面上的传送阵之后没认到场景（{back.message}）。")
 
+    def _use_page_opened_by_itself(self, how: str) -> NavigationResult:
+        """The teleport page is already up although no hand was pressed: a
+        click on the field circle walks onto it and the game opens 移动魔法阵
+        by itself (live 4K 简中 2026-12-06, 2 of 2 runs, ~2 s after the
+        click).  The tool waited for the hand the page hides, stepped by
+        keys, then closed the page as one left over and went round by 艾琳
+        (+60 s, the player's 「一直艾琳→传送阵」).  The page is confirmed and
+        used as if the hand had opened it."""
+        self._status("导航状态", f"{how}后传送页自己打开了，直接用")
+        self._log_info(f"跑图：{how}后游戏自己打开了传送页，直接用这一页。")
+        return self._open_circle_page(f"{how}（传送页自己打开）")
+
     def _follow_click_walk_to_circle(self, frame: np.ndarray, circle) -> str:
         """After the click on the circle: "hand" once its hand showed and was
-        pressed; "still" when the screen never moved (the player moves by
+        pressed; "page" once the teleport page opened by itself; "still" when the screen never moved (the player moves by
         keys: a click on the ground does nothing; Leo 2026-11-10 「畫面沒有
         移動 那就是」); "stopped" when it moved and came to rest without the
         hand.  Moving is the circle's place shifting on screen (the camera
@@ -3773,6 +3901,10 @@ class SandboxNavigationMixin:
             if self._click_sandbox_teleport_interaction(timeout=FIELD_CIRCLE_HAND_LOOK_SECONDS):  # 不用确认：没手势继续看画面动不动
                 return "hand"
             look = self.vision.capture()
+            if self._map_page_marks(look):
+                # A click on the circle walks there AND uses it: the game
+                # opens 移动魔法阵 by itself ~2 s later, over the hand.
+                return "page"
             now_circle = find_field_circle(look)
             shifted = now_circle is not None and (
                 float(np.hypot(now_circle.center[0] - start[0], now_circle.center[1] - start[1]))
@@ -3802,6 +3934,8 @@ class SandboxNavigationMixin:
             if self._click_sandbox_teleport_interaction(timeout=FIELD_CIRCLE_HAND_LOOK_SECONDS):  # 不用确认：没手势就再走一步
                 return True
             frame = self.vision.capture()
+            if self._map_page_marks(frame):
+                return True  # the page opened by itself: the caller uses it
             circle = find_field_circle(frame)
             if circle is None:
                 return False

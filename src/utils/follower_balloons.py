@@ -42,6 +42,17 @@ WIDE_REACH = 14
 MIN_WIDE_FILL = 0.75
 MAX_FILL_STD = 45.0
 MIN_BAR_CONTRAST = 80.0
+# The same contrast as a share of the balloon's own brightness, so a picture a
+# bit brighter or darker reads the same.  Brightness stress test 2026-12-05
+# (118 saved frames x 9 brightness changes): real balloons 0.66-0.79; three
+# frames turned 2-3 stray single hits (snow, pool edge, a PVP stage) into a
+# "crowd" at x0.9-x1.2, all of them below 0.62 except one hit each.  A crowd
+# only ever adds a blind F press, so a lookalike must not make one.
+MIN_BAR_RELATIVE_CONTRAST = 0.62
+# The field F button's own "!" (field_followers.FIELD_TALK_ICON_ROI, padded)
+# is no head balloon; with gamma 1.25 it passed as one and made a "crowd" of
+# two with a story NPC's single balloon (main_story/f_button_bang_live.jpg).
+F_BUTTON_BOX = (1366, 852, 86, 71)
 
 
 def _reference(frame: np.ndarray) -> np.ndarray:
@@ -94,7 +105,9 @@ def _smooth_balloon(val: np.ndarray, fill: np.ndarray, x: int, y: int, w: int, h
     if side_fill.mean() < MIN_WIDE_FILL or sides.std() > MAX_FILL_STD:
         return False
     bar = val[y0:y1, max(0, x):min(width, x + w)].astype(np.float32)
-    return float(np.median(sides) - bar.min()) >= MIN_BAR_CONTRAST
+    fill_level = float(np.median(sides))
+    contrast = fill_level - float(bar.min())
+    return contrast >= MIN_BAR_CONTRAST and contrast >= MIN_BAR_RELATIVE_CONTRAST * fill_level
 
 
 def find_balloons(frame: np.ndarray | None) -> list[tuple[float, float]]:
@@ -123,7 +136,11 @@ def find_balloons(frame: np.ndarray | None) -> list[tuple[float, float]]:
         # The bar ends above its dot; the dot is dark too but its own part.
         if not _has_dot_below(dark, x, w, y + h, h):
             continue
-        found.append(((x + w / 2) / REFERENCE[0], (y + h / 2) / REFERENCE[1]))
+        centre_x, centre_y = x + w / 2, y + h / 2
+        box_x, box_y, box_w, box_h = F_BUTTON_BOX
+        if box_x <= centre_x <= box_x + box_w and box_y <= centre_y <= box_y + box_h:
+            continue
+        found.append((centre_x / REFERENCE[0], centre_y / REFERENCE[1]))
     return found
 
 
