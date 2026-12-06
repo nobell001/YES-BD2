@@ -20,6 +20,7 @@ import ctypes
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -313,6 +314,57 @@ class StopsEachKindTest(unittest.TestCase):
                 # Reading is fine.
                 self.assertEqual("zh_CN", target.read_text(encoding="utf-8"))
             self.assertEqual(3, len(self.tried()))
+
+    def test_player_folders_and_files_are_not_created(self):
+        # Codex 12-06: Path.mkdir (clone-desktop folder) and os.open(O_CREAT)
+        # (launcher_swap lock) used to get past the guard.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            kept = root / "kept"
+            kept.mkdir()
+            (kept / "a.txt").write_text("a", encoding="utf-8")
+            lock = root / "yes-bd2.exe.updating"
+            with mock.patch.object(guard, "_protected_roots", [root]):
+                attempts = {
+                    "Path.mkdir": lambda: (root / "clone-desktop").mkdir(parents=True),
+                    "os.makedirs": lambda: os.makedirs(root / "a" / "b", exist_ok=True),
+                    "os.mkdir": lambda: os.mkdir(root / "c"),
+                    "os.open O_CREAT": lambda: os.close(
+                        os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                    ),
+                    "Path.touch": lambda: (root / "t.txt").touch(),
+                    "shutil.rmtree": lambda: shutil.rmtree(kept),
+                    "shutil.copytree": lambda: shutil.copytree(kept, root / "copy"),
+                    "shutil.move": lambda: shutil.move(str(kept), str(root / "moved")),
+                    "os.truncate": lambda: os.truncate(kept / "a.txt", 0),
+                }
+                for what, attempt in attempts.items():
+                    with self.subTest(what), self.assertRaises(PermissionError):
+                        attempt()
+                # Reading still works, a read-only os.open too.
+                os.close(os.open(kept / "a.txt", os.O_RDONLY))
+                self.assertEqual("a", (kept / "a.txt").read_text(encoding="utf-8"))
+            self.assertEqual(["a.txt"], sorted(p.name for p in root.rglob("*") if p.is_file()))
+            self.assertEqual(["kept"], sorted(p.name for p in root.iterdir()))
+            # Path.touch tries os.utime first, then os.open: both written down.
+            self.assertGreaterEqual(len(self.tried()), len(attempts), self.tried())
+
+    def test_every_call_that_changes_a_file_is_guarded(self):
+        for owner, name, _picks, _when in guard.FILE_CHANGES:
+            real = getattr(owner, name, None)
+            if real is None:
+                continue  # not on this OS
+            with self.subTest(f"{owner.__name__}.{name}"):
+                self.assertTrue(getattr(real, guard._MARK, False))
+        listed = {(owner.__name__, name) for owner, name, *_ in guard.FILE_CHANGES}
+        for name in (
+            "replace rename renames remove unlink rmdir removedirs mkdir makedirs open "
+            "truncate chmod lchmod chown lchown chflags lchflags utime link symlink "
+            "mkfifo mknod"
+        ).split():
+            self.assertIn(("os", name), listed)
+        for name in ("rmtree", "move", "copytree"):
+            self.assertIn(("shutil", name), listed)
 
     def test_the_protected_folders(self):
         with tempfile.TemporaryDirectory() as folder:

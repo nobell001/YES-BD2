@@ -293,6 +293,17 @@ def in_game_page(task) -> bool:
     return bool(re.search(r"[一-鿿]{2,}", str(title)))
 
 
+def field_shown(task) -> bool:
+    """The field (箱庭) is on screen now: templates only, no OCR, so the
+    auto-login can look on every clearing round (see in_game_page)."""
+
+    vision = Vision(task)
+    frame = vision.capture()
+    if frame is None or _transition_frame(frame):
+        return False
+    return Navigator(task, vision).sandbox_cues_shown(frame)
+
+
 def recover_to_home(task, attempts: int = RECOVERY_ATTEMPTS) -> bool:
     """Try to bring the game back to the confirmed home screen.
 

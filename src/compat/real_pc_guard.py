@@ -17,8 +17,8 @@ nothing and writes down what the test tried:
 - programs that shut down, close or start things (shutdown.exe, taskkill,
   reg, mstsc, CloneDesktop, the game …), os.startfile, ShellExecute, killing a
   process that is not the test's own child;
-- writing or deleting files in the installed tool, the 桌面分身 folder and the
-  game's own settings (%LOCALAPPDATA%\\yes-bd2, %LOCALAPPDATA%\\bd2-auto,
+- creating, writing or deleting files and folders in the installed tool, the
+  桌面分身 folder and the game's own settings (%LOCALAPPDATA%\\yes-bd2, %LOCALAPPDATA%\\bd2-auto,
   AppData\\LocalLow\\Gamfs).
 
 A test that tried any of these fails at its end with the list, even when the
@@ -34,6 +34,7 @@ import contextlib
 import ctypes
 import io
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -489,28 +490,70 @@ def _guard_files() -> None:
     io.open = guarded_open
     builtins.open = guarded_open
 
-    def wrap(name, picks):
-        real = getattr(os, name)
+    def wrap(owner, name, picks, writes=None):
+        real = getattr(owner, name, None)
+        if real is None or getattr(real, _MARK, False):
+            return
+        label = f"{owner.__name__}.{name}"
 
         def changed(*args, **kwargs):
-            if not _is_allowed():
-                for index in picks:
-                    if index < len(args) and protected_path(args[index]):
-                        _block(f"os.{name}：{args[index]}")
-                        raise PermissionError(f"单元测试不能改玩家的设定档：{args[index]}")
+            if not _is_allowed() and (writes is None or writes(args, kwargs)):
+                for index, keyword in picks:
+                    target = args[index] if index < len(args) else kwargs.get(keyword)
+                    if target is not None and protected_path(target):
+                        _block(f"{label}：{target}")
+                        raise PermissionError(f"单元测试不能改玩家的设定档：{target}")
             return real(*args, **kwargs)
 
         setattr(changed, _MARK, True)
-        setattr(os, name, changed)
+        setattr(owner, name, changed)
 
-    for name, picks in (
-        ("replace", (0, 1)),
-        ("rename", (0, 1)),
-        ("remove", (0,)),
-        ("unlink", (0,)),
-        ("rmdir", (0,)),
-    ):
-        wrap(name, picks)
+    for owner, name, picks, writes in FILE_CHANGES:
+        wrap(owner, name, picks, writes)
+
+
+def _open_writes(args, kwargs) -> bool:
+    """os.open with flags that create, empty or write the file."""
+    flags = args[1] if len(args) > 1 else kwargs.get("flags", 0)
+    return bool(flags & _WRITE_FLAGS)
+
+
+_WRITE_FLAGS = (
+    os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND | getattr(os, "O_EXCL", 0)
+)
+
+# Every call that creates, changes or deletes a file or folder by path
+# (owner, name, ((arg index, keyword), …), only-when).  Path.mkdir/touch/
+# unlink/rename/chmod/symlink_to all end in these os calls; os.makedirs
+# calls os.mkdir; shutil.copy* end in open().  Codex 12-06: Path.mkdir and
+# os.open(O_CREAT) used to slip through (clone-desktop folder, launcher lock).
+FILE_CHANGES = (
+    (os, "replace", ((0, "src"), (1, "dst")), None),
+    (os, "rename", ((0, "src"), (1, "dst")), None),
+    (os, "renames", ((0, "old"), (1, "new")), None),
+    (os, "remove", ((0, "path"),), None),
+    (os, "unlink", ((0, "path"),), None),
+    (os, "rmdir", ((0, "path"),), None),
+    (os, "removedirs", ((0, "name"),), None),
+    (os, "mkdir", ((0, "path"),), None),
+    (os, "makedirs", ((0, "name"),), None),
+    (os, "open", ((0, "path"),), _open_writes),
+    (os, "truncate", ((0, "path"),), None),
+    (os, "chmod", ((0, "path"),), None),
+    (os, "utime", ((0, "path"),), None),
+    (os, "lchmod", ((0, "path"),), None),
+    (os, "chown", ((0, "path"),), None),
+    (os, "lchown", ((0, "path"),), None),
+    (os, "chflags", ((0, "path"),), None),
+    (os, "lchflags", ((0, "path"),), None),
+    (os, "mkfifo", ((0, "path"),), None),
+    (os, "mknod", ((0, "path"),), None),
+    (os, "link", ((1, "dst"),), None),
+    (os, "symlink", ((1, "dst"),), None),
+    (shutil, "rmtree", ((0, "path"),), None),
+    (shutil, "move", ((0, "src"), (1, "dst")), None),
+    (shutil, "copytree", ((1, "dst"),), None),
+)
 
 
 # ------------------------------------------------------------------ tests ---

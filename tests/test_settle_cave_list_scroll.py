@@ -116,8 +116,13 @@ class CaveFlow(sqh.SettleQuickHuntMixin):
     def _settle_list_boxes_now(self, name):
         return self.pages[self.page]
 
+    drop_scrolls = 0  # wheel events the game drops, from the first
+
     def scroll_client(self, relative_point, scroll_amount, count=1, interval=0.1, after_sleep=0.0):
         self.scrolls.append(scroll_amount)
+        if self.drop_scrolls:
+            self.drop_scrolls -= 1
+            return
         step = 1 if scroll_amount < 0 else -1
         self.page = max(0, min(len(self.pages) - 1, self.page + step))
 
@@ -164,6 +169,22 @@ class PickCaveTest(unittest.TestCase):
             self.assertEqual([sqh.LIST_SCROLL_NOTCHES], flow.scrolls)  # one scroll up
             self.assertEqual([(680, 421)], flow.clicks)
 
+    def test_dropped_first_scroll_up_is_tried_again(self):
+        # Codex on #722: the list at its bottom, the first wheel up dropped;
+        # the unchanged text is not the end yet, one more scroll up finds 火.
+        for top, shown, traditional in (
+            (FIVE_TOP_CN, SCROLLED_CN, False),
+            (FIVE_TOP_TW, SCROLLED_TW, True),
+        ):
+            flow = CaveFlow([top, shown], "火", "暗", traditional=traditional)
+            flow.page = 1
+            flow.drop_scrolls = 1
+            self.assertIsNone(self._pick(flow), flow.logs)
+            self.assertEqual("火", flow.chosen)
+            up = sqh.LIST_SCROLL_NOTCHES
+            self.assertEqual([up, up], flow.scrolls)
+            self.assertEqual([(680, 421)], flow.clicks)
+
     def test_chosen_cave_on_screen_needs_no_scroll_or_press(self):
         flow = CaveFlow([SCROLLED_CN], "暗", "暗")
         self.assertIsNone(self._pick(flow))
@@ -181,8 +202,9 @@ class PickCaveTest(unittest.TestCase):
         flow = CaveFlow([FIVE_TOP_CN, FIVE_END_CN], "最少", counts=counts)
         self.assertIsNone(self._pick(flow))
         self.assertEqual("暗", flow.chosen)
-        # Up does not move the list (top), then down once.
-        self.assertEqual([sqh.LIST_SCROLL_NOTCHES, -sqh.LIST_SCROLL_NOTCHES], flow.scrolls)
+        # Up does not move the list (top; tried twice), then down once.
+        up, down = sqh.LIST_SCROLL_NOTCHES, -sqh.LIST_SCROLL_NOTCHES
+        self.assertEqual([up, up, down], flow.scrolls)
         self.assertEqual([(680, 721)], flow.clicks)
 
     def test_not_found_up_and_down_says_what_it_saw(self):
@@ -196,6 +218,36 @@ class PickCaveTest(unittest.TestCase):
         flow = CaveFlow([SCROLLED_CN], "最少", "暗", counts=None)
         self.assertEqual("圣石数量没读到，不知道打哪个洞穴", self._pick(flow))
         self.assertEqual([], flow.clicks)
+
+
+class StageListDroppedScrollTest(unittest.TestCase):
+    """狩猎场 stage list, the same end check: a dropped wheel is tried again."""
+
+    PAGES = [
+        [("6.封印指定室", 638, 411, 121, 21), ("7.蜥蜴人祭坛", 630, 508, 129, 24)],
+        [("8.角斗士竞技场", 638, 511, 141, 21), ("9.守山人休息处", 633, 608, 146, 24)],
+    ]
+
+    def _flow(self, traditional):
+        flow = CaveFlow(self.PAGES, "最少", traditional=traditional)
+        flow.drop_scrolls = 1
+        flow._reference_boxes = lambda frame, roi, name: flow.pages[flow.page]
+        flow._boxes_text = lambda boxes: " ".join(b.name for b in boxes)
+        flow.pressed = []
+        flow._click_reference = lambda x, y, after_sleep=0.0: flow.pressed.append((x, y))
+        return flow
+
+    def test_last_open_stage_after_a_dropped_scroll(self):
+        radio = sqh.radio_chosen
+        try:
+            for traditional in (False, True):
+                flow = self._flow(traditional)
+                sqh.radio_chosen = lambda _frame, y, flow=flow: (sqh.RADIO_X, round(y)) in flow.pressed
+                self.assertTrue(flow._settle_keep_stage("快速狩猎·狩猎场"))
+                # 9.守山人休息处 on the second page, not 7. on the first.
+                self.assertEqual([(sqh.RADIO_X, 620)], flow.pressed)
+        finally:
+            sqh.radio_chosen = radio
 
 
 class SetupGivesThePickReasonTest(unittest.TestCase):

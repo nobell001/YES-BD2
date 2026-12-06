@@ -40,6 +40,7 @@ from src.tasks.quick_hunt import (
     QUICK_HUNT_TARGETS,
 )
 from src.tasks.daily_settle import one_click_lit
+from src.utils.list_end import ListEnd
 from src.utils.ocr_utils import normalize_ocr_text
 
 REFERENCE_SIZE = (1920, 1080)
@@ -845,22 +846,22 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         if box is not None:
             return box, seen
         for notches in (LIST_SCROLL_NOTCHES, -LIST_SCROLL_NOTCHES):  # up, then down
-            last_text = text
-            for _ in range(LIST_MAX_SCROLLS):
+            end = ListEnd(text)
+            # One more scroll each way: a dropped wheel is tried again.
+            for _ in range(LIST_MAX_SCROLLS + 1):
                 self.scroll_client(LIST_SCROLL_POINT, notches, after_sleep=0.6)
                 box, text = look()
                 if box is not None:
                     return box, seen
-                if text == last_text:
+                if end.reached(text):
                     break  # this end of the list
-                last_text = text
         return None, seen
 
     def _settle_keep_stage(self, label: str) -> bool:
         """Keep the chosen 狩猎场 stage; none chosen in this 难度 → the last open one."""
-        last_text = None
+        end = ListEnd()
         last_open = None
-        for scroll in range(LIST_MAX_SCROLLS + 1):
+        for scroll in range(LIST_MAX_SCROLLS + 2):  # +1: a dropped wheel tried again
             frame = self.capture_frame()
             boxes = self._reference_boxes(frame, LIST_ROI, "狩猎场关卡")
             stages = stage_rows(boxes)
@@ -869,11 +870,9 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             open_stages = [y for y, locked in stages if not locked]
             if open_stages:
                 last_open = open_stages[-1]
-            text = self._boxes_text(boxes)
-            if text == last_text:
+            if end.reached(self._boxes_text(boxes)):
                 break
-            last_text = text
-            if scroll < LIST_MAX_SCROLLS:
+            if scroll < LIST_MAX_SCROLLS + 1:
                 self.scroll_client(LIST_SCROLL_POINT, -LIST_SCROLL_NOTCHES, after_sleep=0.6)
         if last_open is None:
             return False

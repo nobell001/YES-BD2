@@ -78,6 +78,7 @@ from src.utils.junk_gear import (
     popup_close_point,
     slot_icon_shown,
 )
+from src.utils.list_end import ListEnd
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS, wait_for
 from src.utils.wait_limits import STUCK_SECONDS
@@ -808,8 +809,8 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
         if self._sort_option_shown(boxes, keyword):
             return boxes
         for direction in (1, -1):
-            last_text = self._boxes_text(boxes)
-            for _step in range(SORT_MENU_MAX_STEPS):
+            end = ListEnd(self._boxes_text(boxes))
+            for _step in range(SORT_MENU_MAX_STEPS + 1):  # +1: a dropped wheel tried again
                 self.scroll_client(
                     SORT_MENU_SCROLL_POINT,
                     direction * SORT_MENU_STEP_NOTCHES,
@@ -819,10 +820,8 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
                 boxes = self._sort_menu_boxes()
                 if self._sort_option_shown(boxes, keyword):
                     return boxes
-                text = self._boxes_text(boxes)
-                if text == last_text:
+                if end.reached(self._boxes_text(boxes)):
                     break  # this end of the list
-                last_text = text
         return boxes
 
     @staticmethod

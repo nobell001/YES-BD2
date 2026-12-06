@@ -46,7 +46,7 @@ class FakeRegistry:
         def __exit__(self, *exc):
             return False
 
-    def OpenKey(self, root, path):
+    def OpenKey(self, root, path, reserved=0, access=0):
         if path not in self.keys:
             raise FileNotFoundError(path)
         return self._Key(path)
@@ -71,6 +71,11 @@ class FakeRegistry:
 
     def SetValueEx(self, key, name, reserved, kind, data):
         self.keys[key.path][name] = (kind, data)
+
+    def DeleteValue(self, key, name):
+        if name not in self.keys[key.path]:
+            raise FileNotFoundError(name)
+        del self.keys[key.path][name]
 
 
 class LiveTestGuardTest(unittest.TestCase):
@@ -149,17 +154,49 @@ class LiveTestGuardTest(unittest.TestCase):
         self.assertEqual(["ui_config.json"], report["configs:checkout"]["changed"])
         self.assertEqual(["new.json"], report["configs:checkout"]["added"])
 
-    def test_tool_settings_changed_or_deleted_come_back_added_ones_stay(self):
+    def test_tool_settings_come_back_and_files_the_test_added_go(self):
         target = self._backup()
         (self.configs / "ui_config.json").write_text('{"Language": "zh_CN"}', encoding="utf-8")
         (self.configs / "DailyBatchTask.json").unlink()
         (self.configs / "new.json").write_text("{}", encoding="utf-8")
+        (self.configs / "sub").mkdir()
+        (self.configs / "sub" / "x.json").write_text("{}", encoding="utf-8")
         result = lg.restore(target, winreg=self.reg, game_open=False)
         self.assertEqual(["ui_config.json", "DailyBatchTask.json"], result["configs"]["checkout"])
         self.assertIn("zh_TW", (self.configs / "ui_config.json").read_text(encoding="utf-8"))
         self.assertTrue((self.configs / "DailyBatchTask.json").exists())
-        self.assertTrue((self.configs / "new.json").exists())
-        self.assertEqual(["new.json"], result["configs_added"]["checkout"])
+        self.assertFalse((self.configs / "new.json").exists())
+        self.assertFalse((self.configs / "sub" / "x.json").exists())
+        self.assertEqual(["new.json", "sub/x.json"], result["configs_deleted"]["checkout"])
+        self.assertTrue(lg._print_check(lg.check(target, winreg=self.reg)))
+
+    def test_a_setting_the_game_added_during_the_test_is_deleted(self):
+        # Codex 12-06: a setting first written during the test used to stay,
+        # and check called the PC clean.
+        target = self._backup()
+        new_setting = "Screenmanager Window Position X_h77"
+        self.reg.keys[lg.GAME_KEY][new_setting] = (4, 120)
+        self.reg.keys[lg.GAME_KEY + "\\Sub"]["SoundVolume_h8"] = (4, 5)
+        self.reg.keys[lg.GAME_KEY]["LastLoginTime_h3"] = (4, 99)
+        self.assertFalse(lg._print_check(lg.check(target, winreg=self.reg)))
+        result = lg.restore(target, winreg=self.reg, game_open=False)
+        self.assertEqual(
+            sorted([new_setting, "Sub\\SoundVolume_h8"]), sorted(result["registry_deleted"])
+        )
+        self.assertNotIn(new_setting, self.reg.keys[lg.GAME_KEY])
+        self.assertNotIn("SoundVolume_h8", self.reg.keys[lg.GAME_KEY + "\\Sub"])
+        # A new account / progress value stays (listed): deleting it could sign Leo out.
+        self.assertEqual(99, self._live("LastLoginTime_h3"))
+        self.assertEqual(["LastLoginTime_h3"], result["registry_left"])
+        self.assertTrue(lg._print_check(lg.check(target, winreg=self.reg)))
+
+    def test_all_also_deletes_every_value_the_game_added(self):
+        target = self._backup()
+        self.reg.keys[lg.GAME_KEY]["LastLoginTime_h3"] = (4, 99)
+        result = lg.restore(target, everything=True, winreg=self.reg, game_open=False)
+        self.assertEqual(["LastLoginTime_h3"], result["registry_deleted"])
+        self.assertNotIn("LastLoginTime_h3", self.reg.keys[lg.GAME_KEY])
+        self.assertEqual([], result["registry_left"])
 
     def test_no_game_registry_on_this_pc(self):
         empty = FakeRegistry({})

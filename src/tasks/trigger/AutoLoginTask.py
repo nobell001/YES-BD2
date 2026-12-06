@@ -1343,7 +1343,11 @@ class AutoLoginTask(BaseBD2Task):
         # Every few rounds, before any press: already inside the game but not
         # on 主页 goes home the recovery way (a popup press that kept
         # answering used to keep this from ever being tried).
-        if self._clear_clicks % CLEAR_CLICKS_BEFORE_RECOVERY == 0 and self._finish_by_recovery():
+        # The field showing goes home at once: live 4K clone 2026-12-06
+        # 09:05, the field was up after a card's loading screen and the clear
+        # spot was still pressed three times there before the fifth round.
+        due = self._clear_clicks % CLEAR_CLICKS_BEFORE_RECOVERY == 0 or self._field_shown()
+        if due and self._finish_by_recovery():
             return
         self._set_stage("清理公告")
 
@@ -1368,6 +1372,16 @@ class AutoLoginTask(BaseBD2Task):
             self._last_clear_click_at = monotonic()
             return
         self._last_clear_click_at = now
+
+    def _field_shown(self) -> bool:
+        from src.tasks import recovery
+
+        try:
+            return recovery.field_shown(self)
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception:
+            return False
 
     def _finish_by_recovery(self) -> bool:
         """Clearing is not reaching home: if the game is already in, go home that way.

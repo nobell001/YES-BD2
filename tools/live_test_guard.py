@@ -29,11 +29,13 @@ Restore rules:
   --close-game reaches only a game on this desktop: one in the 桌面分身
   (another Windows login) is closed with the tool's own clone flow.
 - Registry: settings values (screen, resolution, 画面模式, quality, sound,
-  language …) that differ are put back.  Other values the game changed
+  language …) that differ are put back, and settings values that were not
+  there at the backup are deleted.  Other values the game changed or added
   (account, progress, dates …) are listed, not touched: putting an old login
-  back could sign Leo out.  --all puts those back too.
+  back could sign Leo out.  --all puts those back (and deletes the new ones)
+  too.
 - Config files that changed or were deleted are put back; files the test
-  added are listed, not deleted.
+  added are deleted.  ``check`` counts added settings and files as changes.
 
 ``keep_until_exit()`` is the same for a Python tool that changes settings
 itself (tools/dev/render_shell.py writes configs/ui_config.json).
@@ -173,6 +175,22 @@ def write_registry_values(values: dict, names, winreg=None, key_path: str = GAME
     return written
 
 
+def delete_registry_values(names, winreg=None, key_path: str = GAME_KEY) -> list[str]:
+    """Remove values the backup did not have; the names removed."""
+    winreg = winreg or _winreg()
+    removed = []
+    for name in names:
+        sub, _, value_name = name.rpartition("\\")
+        path = key_path + ("\\" + sub if sub else "")
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.DeleteValue(key, value_name)
+        except FileNotFoundError:
+            continue  # already gone
+        removed.append(name)
+    return removed
+
+
 # ---------------------------------------------------------------- files ---
 
 
@@ -219,13 +237,18 @@ def folder_diff(saved: Path, live: Path) -> dict:
     }
 
 
-def restore_folder(saved: Path, live: Path) -> list[str]:
+def restore_folder(saved: Path, live: Path, *, remove_added: bool = False) -> list[str]:
+    """Copy changed and removed files back; with ``remove_added`` also delete
+    files that were not there at the backup.  The names put back."""
     diff = folder_diff(saved, live)
     put_back = diff["changed"] + diff["removed"]
     for name in put_back:
         destination = live / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(saved / name, destination)
+    if remove_added:
+        for name in diff["added"]:
+            (live / name).unlink()
     return put_back
 
 
@@ -398,18 +421,32 @@ def restore(target: Path, *, everything: bool = False, winreg=None, game_open=No
     running = game_running() if game_open is None else game_open
     if running:
         return {"game_open": True}
-    result: dict = {"game_open": False, "registry": [], "registry_left": [], "configs": {}}
+    result: dict = {
+        "game_open": False,
+        "registry": [],
+        "registry_deleted": [],
+        "registry_left": [],
+        "configs": {},
+        "configs_deleted": {},
+    }
     if registry is not None:
         diff = registry_diff(registry, read_registry(winreg))
         names = diff["changed"] + diff["removed"]
         wanted = [n for n in names if everything or is_setting(n)]
         result["registry"] = write_registry_values(registry, wanted, winreg)
-        result["registry_left"] = [n for n in names if n not in wanted]
-        result["registry_added"] = diff["added"]
+        # A setting the game wrote for the first time during the test (Codex
+        # 12-06: it used to stay): remove it.  New account / progress values
+        # stay unless --all.
+        extra = [n for n in diff["added"] if everything or is_setting(n)]
+        result["registry_deleted"] = delete_registry_values(extra, winreg)
+        result["registry_left"] = [
+            n for n in names + diff["added"] if n not in wanted and n not in extra
+        ]
     for label, path in meta.get("folders", {}).items():
         saved = target / "configs" / label
-        result["configs"][label] = restore_folder(saved, Path(path))
-        result.setdefault("configs_added", {})[label] = folder_diff(saved, Path(path))["added"]
+        added = folder_diff(saved, Path(path))["added"]
+        result["configs"][label] = restore_folder(saved, Path(path), remove_added=True)
+        result["configs_deleted"][label] = added
     return result
 
 
@@ -424,6 +461,11 @@ def _print_restore(result: dict, target: Path) -> int:
         return EXIT_GAME_OPEN
     print(f"已還原（備份 {target.name}）：")
     print(f"  遊戲登錄檔改回 {len(result['registry'])} 項：{', '.join(result['registry']) or '無'}")
+    if result.get("registry_deleted"):
+        print(
+            f"  測試時新增的遊戲設定已刪掉 {len(result['registry_deleted'])} 項："
+            f"{', '.join(result['registry_deleted'])}"
+        )
     if result.get("registry_left"):
         print(
             f"  另有 {len(result['registry_left'])} 項遊戲自己改的值沒動（帳號、進度等）："
@@ -431,9 +473,9 @@ def _print_restore(result: dict, target: Path) -> int:
         )
     for label, files in result.get("configs", {}).items():
         print(f"  工具設定 {label} 改回：{', '.join(files) or '無'}")
-        added = result.get("configs_added", {}).get(label)
-        if added:
-            print(f"    測試新增的檔案（沒刪）：{', '.join(added)}")
+        deleted = result.get("configs_deleted", {}).get(label)
+        if deleted:
+            print(f"    測試新增的檔案已刪掉：{', '.join(deleted)}")
     return 0
 
 
@@ -445,10 +487,11 @@ def _print_check(report: dict) -> bool:
             continue
         lines = [f"{kind} {', '.join(names)}" for kind, names in diff.items() if names]
         if part == "registry" and diff:
-            settings = [n for n in diff["changed"] + diff["removed"] if is_setting(n)]
-            if settings:
+            # A setting the game added counts too (Codex 12-06).
+            settings = [n for kind in ("changed", "removed", "added") for n in diff[kind]]
+            if any(is_setting(n) for n in settings):
                 clean = False
-        elif any(diff.get(kind) for kind in ("changed", "removed")):
+        elif any(diff.get(kind) for kind in ("changed", "removed", "added")):
             clean = False
         print(f"{part}: {'; '.join(lines) if lines else '和備份相同'}")
     return clean
@@ -524,9 +567,7 @@ def put_back_kept(saved: Path) -> list[str]:
             elif kind == "file":
                 shutil.copy2(copy, path)
             else:
-                for name in folder_diff(copy, path)["added"]:
-                    (path / name).unlink()
-                restore_folder(copy, path)
+                restore_folder(copy, path, remove_added=True)
         except OSError as exc:
             problems.append(f"{path}：{exc}")
             print(f"live_test_guard: 沒能還原 {path}：{exc}", file=sys.stderr)

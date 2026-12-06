@@ -410,14 +410,10 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
         self._status("页面被遮挡", f"{state.value} 顶栏亮度p99={top:.0f} {'被遮挡' if covered else '未遮挡'}")
         return covered
 
-    def _classify_frame(self, frame) -> ScreenState:
-        frame = self.vision.capture() if frame is None else frame
-        if self._home_confirmation_signals(frame)[0]:
-            return ScreenState.HOME
-        if self.vision.match(frame, LOADING_TEMPLATE).score >= self.vision.threshold_for(
-            LOADING_TEMPLATE
-        ):
-            return ScreenState.LOADING
+    def sandbox_cues_shown(self, frame) -> bool:
+        """The field (箱庭) cues on ``frame``: the minimap zoom button, the
+        quick-switch button with a C/M/Q key, or enough key caps.  Templates
+        only, no OCR (logged as 箱庭确认信号)."""
         sandbox_signals = []
         template_passes = {}
         for spec in SANDBOX_TEMPLATES:
@@ -456,6 +452,17 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
             + ")"
         )
         self._status("箱庭确认信号", "; ".join(sandbox_signals))
+        return sandbox_confirmed
+
+    def _classify_frame(self, frame) -> ScreenState:
+        frame = self.vision.capture() if frame is None else frame
+        if self._home_confirmation_signals(frame)[0]:
+            return ScreenState.HOME
+        if self.vision.match(frame, LOADING_TEMPLATE).score >= self.vision.threshold_for(
+            LOADING_TEMPLATE
+        ):
+            return ScreenState.LOADING
+        sandbox_confirmed = self.sandbox_cues_shown(frame)
         if sandbox_confirmed:
             return ScreenState.SANDBOX
 

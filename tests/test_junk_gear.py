@@ -795,6 +795,32 @@ class SortMenuSearchTest(unittest.TestCase):
         self.assertEqual("按强化从高到低排序", boxes[0].name)
 
 
+    def test_a_dropped_wheel_is_tried_again(self):
+        # Codex on #722: one dropped wheel read the same text and ended the
+        # search; the option further down was never seen.
+        from types import SimpleNamespace
+
+        from src.tasks.JunkGearTask import JunkGearTask
+
+        pages = [["按获得时间"], ["按星级"], ["按强化从高到低排序"]]
+        position = [0]
+        dropped = [1]
+        task = object.__new__(JunkGearTask)
+        task._sort_menu_boxes = lambda: [SimpleNamespace(name=n) for n in pages[position[0]]]
+        task._boxes_text = lambda boxes: " ".join(b.name for b in boxes)
+
+        def scroll(_point, notches, **_kwargs):
+            if dropped[0]:
+                dropped[0] -= 1
+                return
+            step = 1 if notches > 0 else -1
+            position[0] = max(0, min(len(pages) - 1, position[0] + step))
+
+        task.scroll_client = scroll
+        boxes = task._find_sort_option("按强化从")
+        self.assertEqual("按强化从高到低排序", boxes[0].name)
+
+
 class GridLabelCertaintyTest(unittest.TestCase):
     """Leo 2026-09-30: R/SR are judged on the grid without opening them."""
 

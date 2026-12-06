@@ -43,6 +43,7 @@ from src.tasks.claim_page import (
     ClaimButton,
     ClaimPageMixin,
 )
+from src.utils.list_end import ListEnd
 from src.utils.ocr_utils import normalize_ocr_text
 
 LABEL = "每日结算"
@@ -275,19 +276,17 @@ class DailySettleMixin(ClaimPageMixin):
         """The row's title y with its button in view, scrolling down for it.
 
         The page opens at the top every time; a list that reads the same
-        after a scroll is at its end.
+        after two scrolls in a row is at its end (one wheel can be dropped).
         """
-        last_text = None
-        for scroll in range(MAX_SCROLLS + 1):
+        end = ListEnd()
+        for scroll in range(MAX_SCROLLS + 2):  # +1: a dropped wheel tried again
             boxes = self._settle_list_boxes()
             title_y = row_title_y(boxes, row)
             if title_y is not None and title_y + BUTTON_BAND_HEIGHT <= LIST_BOTTOM:
                 return title_y
-            text = self._boxes_text(boxes)
-            if text == last_text:
+            if end.reached(self._boxes_text(boxes)):
                 break
-            last_text = text
-            if scroll < MAX_SCROLLS:
+            if scroll < MAX_SCROLLS + 1:
                 self.log_info(f"{LABEL}：这一屏没看到「{row.label}」，往下滚。")
                 self.scroll_client(SCROLL_POINT, -SCROLL_NOTCHES, after_sleep=SCROLL_SETTLE_SECONDS)
         return None
@@ -375,8 +374,8 @@ class DailySettleMixin(ClaimPageMixin):
         twice).  ROW_MISSING: the title never showed down to the list's end.
         """
         verdicts: dict[str, str] = {}
-        last_text = None
-        for scroll in range(MAX_SCROLLS + 1):
+        end = ListEnd()
+        for scroll in range(MAX_SCROLLS + 2):  # +1: a dropped wheel tried again
             boxes = self._settle_list_boxes()
             in_view = []
             for row in rows:
@@ -410,11 +409,9 @@ class DailySettleMixin(ClaimPageMixin):
                     self.log_info(f"{label}：这一行没读到按钮，当作没有可领的。")
             if len(verdicts) == len(rows):
                 break
-            text = self._boxes_text(boxes)
-            if text == last_text:
+            if end.reached(self._boxes_text(boxes)):
                 break
-            last_text = text
-            if scroll < MAX_SCROLLS:
+            if scroll < MAX_SCROLLS + 1:
                 self.log_info(f"{LABEL}：这一屏没看完要看的行，往下滚。")
                 self.scroll_client(SCROLL_POINT, -SCROLL_NOTCHES, after_sleep=SCROLL_SETTLE_SECONDS)
         for row in rows:

@@ -331,14 +331,36 @@ class SettleRowTest(unittest.TestCase):
         self.assertEqual([1352], page.presses)
         self.assertTrue(page.scrolls and page.scrolls[0] < 0)
 
+    def test_a_dropped_wheel_still_reaches_the_row_further_down(self):
+        # Codex on #722: one dropped wheel left the list text unchanged and
+        # was taken for the end; the row was reported missing.
+        page = FakePage(PAGE_ROWS, lit={1352})
+        scroll = page.scroll
+        dropped = []
+
+        def drop_first(point, notches, **k):
+            if not dropped:
+                dropped.append(notches)
+                page.scrolls.append(notches)
+                return
+            scroll(point, notches, **k)
+
+        page.scroll = drop_first
+        task, patcher = settle_task(page)
+        self.addCleanup(patcher.stop)
+        results = task._settle_rows((CONTENT_REWARDS,))
+        self.assertEqual({"游戏内容奖励": ROW_CLAIMED}, results)
+        self.assertEqual([1352], page.presses)
+
     def test_a_row_the_page_does_not_have_is_missing_after_the_end(self):
         rows = [row for row in PAGE_ROWS if "游戏内容" not in row[0] and row[0] != "完成"]
         page = FakePage(rows, lit={635})
         _task, results = self.run_rows(page, (CONTENT_REWARDS,))
         self.assertEqual({"游戏内容奖励": ROW_MISSING}, results)
         self.assertEqual([], page.presses)
-        # Stops once the list reads the same after a scroll (its end).
-        self.assertLessEqual(len(page.scrolls), daily_settle.MAX_SCROLLS)
+        # Stops once the list reads the same after two scrolls (its end; one
+        # more scroll in case a wheel was dropped).
+        self.assertLessEqual(len(page.scrolls), daily_settle.MAX_SCROLLS + 1)
 
     def test_a_press_that_changes_nothing_is_a_failure(self):
         page = FakePage(PAGE_ROWS, lit={635, 878})
@@ -447,7 +469,7 @@ class SettleRowTest(unittest.TestCase):
         _task, results, _waited = self._after_one_click(page, (FISH_TRAP, CONTENT_REWARDS))
         self.assertEqual(ROW_DONE, results["渔笼"])
         self.assertEqual(ROW_MISSING, results["游戏内容奖励"])
-        self.assertLessEqual(len(page.scrolls), daily_settle.MAX_SCROLLS)
+        self.assertLessEqual(len(page.scrolls), daily_settle.MAX_SCROLLS + 1)
 
     def test_grey_one_click_with_no_hunt_is_nothing_left(self):
         task = object.__new__(RestaurantStoneTask)
