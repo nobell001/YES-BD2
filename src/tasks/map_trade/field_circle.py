@@ -29,10 +29,16 @@ REFERENCE_WIDTH = 1920
 # 0.98 -> 240x140 fill 0.75, subway at x1.2), so the shape no longer passes.
 # The third range keeps only the brighter core of the glow then; it is a
 # subset of the first, so it adds no colour the first did not already take.
+# 4K live shots 2026-12-06 (废墟地道, dark): at x1.2 / gamma 0.8 / +20 the
+# lit stone still crossed V 160 (206x134 too tall, solidity 0.89), but the
+# glow is far more saturated than the stone (S median 241 vs 106, 199 vs
+# 63), so the fourth range keeps the saturated glow only (also a subset of
+# the first).  All 9 variants found on both shots; no new hit on any fixture.
 DISC_HSV_RANGES = (
     ((70, 40, 120), (105, 255, 255)),
     ((45, 70, 50), (118, 255, 255)),
     ((70, 40, 160), (105, 255, 255)),
+    ((70, 150, 140), (105, 255, 255)),
 )
 # px at 1080p.  Nine frames (day, night, snow, dungeon, lava with a rope
 # across, a dark subway, an office, two of a forest village): 178-206 wide,
