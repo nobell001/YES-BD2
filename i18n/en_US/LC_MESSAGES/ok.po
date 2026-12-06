@@ -4745,3 +4745,42 @@ msgstr "The tool on the Clone Desktop hasn't opened after {seconds} seconds. It 
 
 msgid "分身里的工具一直没有打开，这次没有开始跑。请在分身里自己打开 YES-BD2 再按一次开始；还是不行请把 {folder} 里的 viewer.log 传给我们"
 msgstr "The tool on the Clone Desktop never opened, so nothing ran this time. Open YES-BD2 there yourself and press Start again. If it still doesn't work, send us viewer.log from {folder}"
+
+msgid "至少"
+msgstr "At least"
+
+msgid "选范围"
+msgstr "Pick range"
+
+msgid "选择范围"
+msgstr "Choose range"
+
+msgid "全选这些"
+msgstr "Select shown"
+
+msgid "已选 {n} 套 · 点服装加入或移出；结果里有够多张是范围里的就停"
+msgstr "{n} picked · Click a costume to add or remove; stops when enough cards are from the range"
+
+msgid "指定服装"
+msgstr "Set costumes"
+
+msgid "最多 5 套，结果里全部都有才停"
+msgstr "Up to 5; stops when all are in the result"
+
+msgid "或"
+msgstr "or"
+
+msgid "范围"
+msgstr "Range"
+
+msgid "5★ 选几十套都行，抽到其中几张就停"
+msgstr "Pick dozens of 5★; stops at N cards from them"
+
+msgid "先选范围和张数"
+msgstr "Choose a range and a count first"
+
+msgid "「{task}」没有开始：游戏停在「同意《棕色尘埃2》使用条款」的画面，等了 {minutes} 分钟没人同意。这要你本人同意，工具不会替你按，也不会按 Esc（这个画面按 Esc 游戏会直接关掉）。请在桌面分身里勾「全部同意」再按「开始游戏」，然后重新开始"
+msgstr "\"{task}\" did not start: the game is on the \"Agree to the Brown Dust 2 Terms of Service\" screen and nobody agreed within {minutes} minutes. Only you can agree; the tool will not press it for you, and will not press Esc either (Esc on this screen closes the game). On the Clone Desktop tick \"Agree to All\", press \"Start Game\", then start again"
+
+msgid "跑图前，游戏里先设好这两样（{n}/2）"
+msgstr "Set these two in the game before farming ({n}/2)"

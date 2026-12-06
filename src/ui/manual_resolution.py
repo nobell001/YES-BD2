@@ -39,6 +39,30 @@ GAME_FULLSCREEN_MESSAGE = (
 )
 
 
+def covers_monitor(hwnd: int, backend: "Win32WindowBackend | None" = None) -> bool:
+    """The game window lies over its whole monitor with no title bar: the
+    game's own 全屏 (or a borderless window as large as the screen).
+
+    False when it cannot tell.  The saved-size watch leaves such a window
+    alone (a player 2026-12-06 「全屏游戏打开工具会掉帧」; live 4K 12-06: the
+    watch turned the fullscreen game into a window and the game put itself
+    back to fullscreen 3 s later, two hitches).
+    """
+    backend = backend or Win32WindowBackend()
+    try:
+        if not hwnd or not backend.is_window(hwnd):
+            return False
+        if backend.get_style(hwnd) & win32con.WS_CAPTION:
+            return False
+        rect = tuple(int(value) for value in backend.get_window_rect(hwnd))
+        bounds = tuple(int(value) for value in backend.get_monitor_bounds(hwnd))
+    except Exception:
+        return False
+    if len(rect) != 4 or rect[2] <= rect[0] or rect[3] <= rect[1]:
+        return False
+    return rect == bounds
+
+
 def _text(template: str, size: tuple[int, int]) -> str:
     """A message with a size in it, in the tool's language."""
     return ui_text(template).format(size=format_resolution(size))

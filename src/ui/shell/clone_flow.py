@@ -614,15 +614,62 @@ def drop_waiting_job() -> bool:
 
 
 def _login_pending() -> bool:
-    try:
-        from src.tasks.trigger.AutoLoginTask import AutoLoginTask
-
-        login = data.executor().get_task_by_class(AutoLoginTask)
-    except Exception:
-        return False
+    login = _login_task()
     if login is None or not getattr(login, "_enabled", False):
         return False
     return not getattr(login, "_finished", False)
+
+
+def _login_task():
+    try:
+        from src.tasks.trigger.AutoLoginTask import AutoLoginTask
+
+        return data.executor().get_task_by_class(AutoLoginTask)
+    except Exception:
+        return None
+
+
+def _login_waits_on_terms() -> bool:
+    """The auto-login stands on the game's 使用条款 dialog, waiting for the
+    player to agree (it never presses there)."""
+    login = _login_task()
+    waits = getattr(login, "waiting_on_terms", None)
+    try:
+        return bool(callable(waits) and waits())
+    except Exception:
+        return False
+
+
+def terms_job_text(task_name: str) -> str:
+    """The clone job given up on the terms dialog: what the player reads."""
+    return tf(
+        "「{task}」没有开始：游戏停在「同意《棕色尘埃2》使用条款」的画面，等了 {minutes} 分钟没人同意。"
+        "这要你本人同意，工具不会替你按，也不会按 Esc（这个画面按 Esc 游戏会直接关掉）。"
+        "请在桌面分身里勾「全部同意」再按「开始游戏」，然后重新开始",
+        task=data.tr(task_name),
+        minutes=str(LOGIN_WAIT_SECONDS // 60),
+    )
+
+
+def _drop_job_on_terms(task) -> None:
+    """The job is not started on the terms dialog: say why (the tray notice
+    is shown outside too, clone notices) and end a 定时启动 run as failed."""
+    name = str(getattr(task, "name", "") or "")
+    why = terms_job_text(name)
+    logger.warning(f"clone job: {name} not started, the game waits on its terms dialog")
+    _started_job.clear()
+    try:
+        from src.utils import scheduled_start
+
+        scheduled_start.mark_run_pending(False)
+    except Exception:
+        pass
+    try:
+        from ok.core.events import communicate
+
+        communicate.notification.emit(why, data.tr(name) or None, True, True, "start", None, None)
+    except Exception as error:
+        logger.warning(f"clone job: the terms notice was not sent ({error})")
 
 
 def _run_pending_job() -> None:
@@ -639,6 +686,12 @@ def _run_pending_job() -> None:
         if waiting and time.time() < _waiting_job["until"]:
             return
         _waiting_job.clear()
+        if waiting and _login_waits_on_terms():
+            # Live 4K 桌面分身 2026-12-06: after the ten minutes 领取邮件
+            # started anyway, its way home pressed Esc on this dialog and the
+            # game closed.  Nothing runs on it; the player is told why.
+            _drop_job_on_terms(task)
+            return
     else:
         if not clone_desktop.JOB_FILE.exists():
             return
@@ -656,6 +709,7 @@ def _run_pending_job() -> None:
         _reload_settings()
         log_in_this_run()
         actions.rearm_login_for_closed_game()
+        actions.wake_login()
         # A batch waits for the login itself; a single task would start on the
         # title screen (live 2026-10-04: 跑图路线测试 failed 进入卡带失败).
         single = task.name not in (data.DAILY_BATCH, data.WEEKLY_BATCH)

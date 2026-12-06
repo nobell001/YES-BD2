@@ -23,7 +23,7 @@ from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.home_house import HOUSE_POINT, find_house
 from src.tasks.map_trade.vision import Vision
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
-from src.utils import field_battle, home_confirmation, known_popups, title_screen
+from src.utils import field_battle, home_confirmation, known_popups, terms_dialog, title_screen
 from src.utils.home_confirmation import HOME_LEFT_COLUMN_REQUIRED_HITS
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
@@ -94,16 +94,25 @@ BACK_MOVES_BEFORE_HOME_KEY = 2
 TOP_RIGHT_HOME_PRESSES_MAX = 2
 # The game went back to its title screen (08:00 reset, disconnect, restart):
 # src/utils/title_screen.py, also with TOUCH TO START hidden (YES-BD2 #75).
+# The game's 使用条款 dialog (src/utils/terms_dialog.py): nothing is pressed
+# there, Esc least of all (it closes the game at once, live 4K 桌面分身
+# 2026-12-06).  The player agrees; the auto-login then goes on.
+TERMS_WHY = (
+    "游戏停在「同意《棕色尘埃2》使用条款」的画面，这要你本人同意；"
+    "工具不会替你按，也不会按 Esc（在这个画面按 Esc 游戏会直接关掉）"
+)
 
 
 def _handle_dialog(task, vision: Vision) -> str:
     """Close one known dialog: "dismissed", "quit" (the game's quit dialog,
-    cancelled), "title" (title screen), "battle" (a field battle being
-    fought) or "none"."""
+    cancelled), "terms" (the 使用条款 dialog, nothing pressed), "title"
+    (title screen), "battle" (a field battle being fought) or "none"."""
 
     frame = task.capture_frame()
     height, width = frame.shape[:2]
     boxes = vision.ocr_boxes(frame, "恢复主页弹窗")
+    if terms_dialog.shown(boxes):
+        return "terms"
     if title_screen.shown(boxes, frame.shape):
         return "title"
     if getattr(task, "FIELD_BATTLE_ESCAPE", False) and field_battle.battle_shown(boxes):
@@ -176,6 +185,10 @@ def _rearm_auto_login(task) -> bool:
         return False
     if getattr(login, "_finished", False):
         login._reset_login_state("游戏回到了标题画面，重新自动登录。")
+    else:
+        wake = getattr(login, "wake_from_rest", None)
+        if callable(wake):
+            wake("游戏回到了标题画面，重新开始识别登录画面。")
     return True
 
 
@@ -491,6 +504,19 @@ def _recover_to_home(task, attempts: int) -> bool:
                 task.log_info("恢复主页：跑商自己的返回按了没反应，画面没变，改按 H 和 Esc。")
             continue
         outcome = _handle_dialog(task, vision)
+        if outcome == "terms":
+            # Like the title screen: the login goes on once the player has
+            # agreed, and a waiting 一键日常 then carries on from here.
+            task._recovery_saw_title = True
+            rearmed = _rearm_auto_login(task)
+            task._recovery_why = TERMS_WHY
+            task.log_warning(
+                f"恢复主页：{TERMS_WHY}。"
+                + ("同意后自动登录会接着登录。" if rearmed else "同意后请手动登录。"),
+                notify=True,
+            )
+            _keep_failure_picture(task, navigator)
+            return False
         if outcome == "title":
             # Clicking here does nothing useful; auto-login takes over.
             task._recovery_saw_title = True

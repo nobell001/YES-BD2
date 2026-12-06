@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
+from time import time as wall_time
 
 import cv2
 import numpy as np
@@ -16,11 +17,13 @@ from src.utils import (
     maintenance_notice,
     scheduled_start,
     task_vision,
+    terms_dialog,
     title_screen,
     wait_settings,
 )
 from src.utils.calibration import FHD_1080
 from src.utils.game_day import GAME_TZ
+from src.utils import game_process
 from src.utils.game_process import game_running
 from src.utils.colour_check import (
     check_settled,
@@ -55,14 +58,12 @@ PRELOGIN_STATES = frozenset(
 # player's own agreement, never pressed for them.  Live 10-10 on the 4K PC the
 # tool sat 10 minutes on it logging only "state=browndustx".  One frame with it
 # already stops every press; two in a row tell the player.
-TERMS_WORDS = ("使用条款", "使用條款", "服务条款", "服務條款", "利用規約", "이용약관", "termsof")
-AGREE_WORDS = ("同意", "동의", "agree")
-AGREE_ALL_WORDS = ("全部同意", "すべて同意", "모두동의", "agreeall", "agreetoall")
+# Words and message live in src/utils/terms_dialog.py (recovery asks too).
+TERMS_WORDS = terms_dialog.TERMS_WORDS
+AGREE_WORDS = terms_dialog.AGREE_WORDS
+AGREE_ALL_WORDS = terms_dialog.AGREE_ALL_WORDS
 TERMS_HITS_NEEDED = 2
-TERMS_MESSAGE = (
-    "游戏在问你是否同意《棕色尘埃2》使用条款。这要你本人同意，"
-    "工具不会替你按「全部同意」或「开始游戏」；请自己看过后按下去，按完工具会接着登录。"
-)
+TERMS_MESSAGE = terms_dialog.TERMS_MESSAGE
 # A swallowed TOUCH TO START press sat in waiting_loading until the 5-min
 # budget ran out: the title still showing this long after the press, on 2
 # frames, is pressed again (at most this many presses per login).
@@ -78,6 +79,15 @@ LOGIN_MAX_CLICKS = 3
 # forever with a gated batch never released: no login-screen signal this long
 # while a batch waits -> check whether the game is already in (once per span).
 PRELOGIN_QUIET_RECOVERY_SECONDS = 180.0
+# A player 2026-12-06 「全屏游戏打开工具会掉帧」: with nobody waiting for a
+# login, the look went on every ~1.2 s for as long as the game stayed off the
+# login screen and 主页 (the player playing), each look reading the WHOLE
+# picture; on Leo's 4K PC (240 fps fullscreen) the game's 1% low fell to
+# 48 fps and the PC's CPU went 26 % -> 59 %.  Leo 「沒在登入當然要停掉阿」:
+# no run waiting, the game opened longer ago than its opening may take
+# (_game_gone_limit) and no login screen this long -> stop looking until the
+# game is opened again, a run waits for the login, or 开始 starts one over.
+IDLE_REST_QUIET_SECONDS = 60.0
 # A run waiting for the login while the game is gone (closed by the player,
 # a crash, or it never opened): after the longest the game's opening may take
 # plus this, the run is cancelled.  Before, it stayed waiting with the tool
@@ -250,6 +260,7 @@ class AutoLoginTask(BaseBD2Task):
         self._maintenance_warned = False
         self._no_picture = game_no_picture.NoPictureWatch()
         self._no_picture_reopens = 0
+        self._rest_pids: frozenset[int] | None = None
 
     def on_create(self):
         self._enabled = bool(self.config.get("_enabled", True))
@@ -283,7 +294,78 @@ class AutoLoginTask(BaseBD2Task):
             return False
         if not super().should_trigger():
             return False
+        if self._resting():
+            return False
         return not self._game_closed()
+
+    def _resting(self) -> bool:
+        """Stopped looking (_rest_when_nobody_waits): True while it stays so.
+
+        Looks again once a run waits for the login, or the game is not the
+        same opening any more (closed, or closed and opened again).
+        """
+        rest = getattr(self, "_rest_pids", None)
+        if rest is None:
+            return False
+        if self._gated_batch_waiting():
+            reason = "有任务在等登录，重新开始识别登录画面。"
+        else:
+            opened = game_process.game_opened()
+            if opened is not None and opened[0] == rest:
+                return True
+            reason = "游戏重新打开了，重新开始识别登录画面。"
+        self.wake_from_rest(reason)
+        return False
+
+    def wake_from_rest(self, reason: str = "按了开始，重新开始识别登录画面。") -> bool:
+        """Look again after _rest_when_nobody_waits; True when it was resting.
+
+        Also called on 开始 (actions.start), a 桌面分身 job and a run that saw
+        the title screen (recovery), as the 「游戏重新打开或按开始跑任务时再看」
+        the rest promises.
+        """
+        if getattr(self, "_rest_pids", None) is None:
+            return False
+        self._rest_pids = None
+        self._no_login_signal_since = None
+        self._set_stage("等待登录页")
+        self._set_action(reason)
+        self.log_info(f"自动登录：{reason}")
+        return True
+
+    def _rest_when_nobody_waits(self) -> bool:
+        """No run waits for a login and the game was opened long ago, with no
+        login screen for IDLE_REST_QUIET_SECONDS: stop looking (True).
+
+        The player is playing: every look read the whole picture about once a
+        second and slowed a fullscreen game (IDLE_REST_QUIET_SECONDS).  A game
+        still within its opening time is looked at as before, and so is a game
+        whose opening time cannot be told.
+        """
+        since = getattr(self, "_no_login_signal_since", None)
+        if since is None or monotonic() - since < IDLE_REST_QUIET_SECONDS:
+            return False
+        if self._gated_batch_waiting():
+            return False
+        opened = game_process.game_opened()
+        if opened is None:
+            return False
+        pids, started = opened
+        if not pids or started is None:
+            return False
+        if wall_time() - started < self._game_gone_limit():
+            return False
+        self._rest_pids = pids
+        self._set_stage("暂停识别")
+        self._set_action(
+            "没有任务在等登录，游戏也早就开着：先不看画面，"
+            "游戏重新打开或按开始跑任务时再看。"
+        )
+        self.log_info(
+            f"自动登录：{IDLE_REST_QUIET_SECONDS:.0f} 秒没看到登录画面，也没有任务在等登录，"
+            "游戏早就开着：暂停识别，游戏重新打开或有任务等登录时再看。"
+        )
+        return True
 
     def _game_closed(self) -> bool:
         """The game is not running: nothing to log into, so no check at all.
@@ -568,7 +650,9 @@ class AutoLoginTask(BaseBD2Task):
             self._state = "waiting"
             self._set_stage("等待登录页")
             self._set_action("等待 BrownDustX、Confirm、更新下载提示或 TOUCH TO START。")
-        if self._state in ("waiting", "browndustx") and self._quiet_prelogin_recovery():
+        if self._state in ("waiting", "browndustx") and (
+            self._quiet_prelogin_recovery() or self._rest_when_nobody_waits()
+        ):
             return False
         self.log_info(
             "自动登录：登录前等待中，"
@@ -699,14 +783,16 @@ class AutoLoginTask(BaseBD2Task):
         return True
 
     def _is_terms_dialog(self, boxes: list) -> bool:
-        text = self._normalize_ocr_text(
-            " ".join(str(getattr(box, "name", "")) for box in boxes)
-        )
-        if any(word in text for word in AGREE_ALL_WORDS):
-            return True
-        return any(word in text for word in TERMS_WORDS) and any(
-            word in text for word in AGREE_WORDS
-        )
+        return terms_dialog.shown(boxes)
+
+    def waiting_on_terms(self) -> bool:
+        """The terms dialog showed on the last looks (2 in a row) and the
+        login waits for the player to agree.  A run waiting for this login
+        must not start then: its way home presses Esc, which closes the game
+        on that dialog (live 4K 桌面分身 2026-12-06)."""
+        if getattr(self, "_finished", False):
+            return False
+        return int(getattr(self, "_terms_hits", 0) or 0) >= TERMS_HITS_NEEDED
 
     def _tell_waiting_batches(self, status: str) -> None:
         try:
@@ -1554,6 +1640,7 @@ class AutoLoginTask(BaseBD2Task):
         self._last_confirm_click_at = 0.0
         self._last_download_click_at = 0.0
         self._no_login_signal_since = None
+        self._rest_pids = None
         self._title_held_for().reset()
         self._wake_taps = 0
         self._wake_tapped_at = None

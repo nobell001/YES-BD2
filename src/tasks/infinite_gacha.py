@@ -300,18 +300,20 @@ def find_costume(
     if arts is None:
         arts = card_faces([small], page)
     for index, art in enumerate(arts):
-        if index in taken:
+        if index in taken or not card_can_be(page.cards[index], costume_id):
             continue
         value = score(art, costume_id, load=load)
         if value > best:
             best, best_card = value, index
     if best < MAYBE_MIN:
         return Found(costume_id, -1, best, False)
-    # Strict: the card against every costume; the wanted one must win clearly.
+    # Strict: the card against every costume of its star count; the wanted
+    # one must win clearly.
     art = arts[best_card]
+    card = page.cards[best_card]
     rival, rival_score = "", -1.0
     for other in every():
-        if other == costume_id:
+        if other == costume_id or not card_can_be(card, other):
             continue
         value = score(art, other, load=load)
         if value > rival_score:
@@ -322,14 +324,30 @@ def find_costume(
 
 @dataclass(frozen=True)
 class Goal:
-    """What the player waits for; both parts set = both must hold (Leo)."""
+    """What the player waits for; every part set must hold (Leo).
+
+    ``wanted``: all of these on the page (at most MAX_WANTED).  ``pool`` +
+    ``pool_min`` (player 2026-12-06 「选择一个想要的范围(几十套服装)，再限制
+    至少抽到多少件才停止」): at least ``pool_min`` cards of the page are
+    costumes of ``pool`` (each card counts, so a costume drawn twice counts
+    twice: a page the player may want is never drawn away)."""
 
     wanted: tuple[str, ...] = ()
     min_ssr: int = 0
+    pool: tuple[str, ...] = ()
+    pool_min: int = 0
+
+    @property
+    def pool_on(self) -> bool:
+        return bool(self.pool) and self.pool_min > 0
+
+    @property
+    def pool_need(self) -> int:
+        return min(self.pool_min, CARD_COUNT) if self.pool_on else 0
 
     @property
     def empty(self) -> bool:
-        return not self.wanted and self.min_ssr <= 0
+        return not self.wanted and self.min_ssr <= 0 and not self.pool_on
 
 
 @dataclass(frozen=True)
@@ -338,6 +356,11 @@ class Verdict:
     maybe: bool  # a wanted costume looked close but not sure
     ssr: int
     found: tuple[Found, ...] = field(default_factory=tuple)
+    pool_found: tuple[Found, ...] = field(default_factory=tuple)  # one per card that looked like a pool costume
+
+    @property
+    def pool_sure(self) -> int:
+        return sum(1 for f in self.pool_found if f.sure)
 
     def missing(self) -> tuple[str, ...]:
         """Wanted costumes not near any card of the page."""
@@ -358,18 +381,25 @@ def judge(
     look (the 5★ shimmer moves on)."""
     ssr = page.ssr_count
     ssr_ok = ssr >= goal.min_ssr
-    found: list[Found] = []
-    if goal.wanted and ssr_ok:  # no SSR enough: nothing to score (fast)
-        small = work_image(frame)
-        smalls = [small] + [work_image(other) for other in more]
+    if not ssr_ok or not (goal.wanted or goal.pool_on):  # no SSR enough: nothing to score (fast)
+        return verdict_of((), ssr, goal)
+    small = work_image(frame)
+    smalls = [small] + [work_image(other) for other in more]
+    arts = card_faces(smalls, page)
+    quick: list[Found] = []
+    if goal.wanted:
         # Quick pass first: one wanted costume nowhere near any card = not
         # met and not maybe, so no card is checked against every costume
         # (that strict check takes seconds; with two wanted costumes one of
         # them often shows alone, Leo 「速度要快」).
-        arts = card_faces(smalls, page)
-        quick, far = [], False
+        far = False
         for costume_id in goal.wanted:
-            scores = [score(art, costume_id, load=load) for art in arts]
+            # Only cards of the costume's own star count (Leo 2026-12-06 「好可以」
+            # to the speed-up: a 5★ costume is not scored on 3★/4★ cards).
+            scores = [
+                score(art, costume_id, load=load) if card_can_be(card, costume_id) else -1.0
+                for art, card in zip(arts, page.cards)
+            ]
             best = max(scores, default=-1.0)
             if best < MAYBE_MIN:
                 far = True
@@ -378,24 +408,127 @@ def judge(
                 quick.append(Found(costume_id, scores.index(best), best, False, strict=False))
         if far:
             return Verdict(False, False, ssr, tuple(quick))
+    pool_quick: list[Found] = []
+    if goal.pool_on:
+        pool_quick = pool_candidates(page, arts, goal.pool, load=load)
+        if len(pool_quick) < goal.pool_need:
+            # Not enough cards even look like a pool costume: not met, no
+            # strict check (the common page, fast).
+            return Verdict(False, False, ssr, tuple(quick), tuple(pool_quick))
+    found: list[Found] = []
+    if goal.wanted:
         taken: set[int] = set()
         for costume_id in goal.wanted:
             hit = find_costume(small, page, costume_id, every, load=load, taken=taken, arts=arts)
             if hit.sure:
                 taken.add(hit.card)
             found.append(hit)
-    return verdict_of(found, ssr, goal)
+    pool_found: list[Found] = []
+    if goal.pool_on:
+        pool_found = pool_strict(page, arts, pool_quick, goal.pool_need, every, load=load)
+    return verdict_of(found, ssr, goal, pool_found)
 
 
-def verdict_of(found: Iterable[Found], ssr: int, goal: Goal) -> Verdict:
-    """Met / maybe from each wanted costume's finding (also after the card's
-    name was read)."""
+@lru_cache(maxsize=1)
+def _stars_by_costume() -> dict[str, int]:
+    from src.tasks.fiend_hunt import costumes
+
+    book = costumes.book()
+    return {
+        costume.id: int(character.star or 0)
+        for character in book.characters
+        for costume in book.costumes(character.name)
+    }
+
+
+def card_can_be(card: Card, costume_id: str) -> bool:
+    """A card can only be a costume of its own star count (the list's 133
+    5★ / 13 4★ / 16 3★ match the pull's odds table, and all 80 fixture
+    cards' costumes have their card's stars).  A rainbow card may also be
+    any 5★ one; an unknown star count rules nothing out."""
+    star = _stars_by_costume().get(costume_id, 0)
+    return not star or star == card.stars or (card.rainbow and star == 5)
+
+
+def pool_candidates(page: Page, arts: list, pool: Iterable[str], load=_detail_sized) -> list[Found]:
+    """Quick pass of the 范围 goal: each card's best costume of ``pool`` (only
+    costumes of the card's star count are scored: a page of 3★/4★ cards
+    against a 5★ range costs nothing), kept when it is close enough."""
+    pool = tuple(pool)
+    hits = []
+    for index, card in enumerate(page.cards):
+        best, best_id = -1.0, ""
+        for costume_id in pool:
+            if not card_can_be(card, costume_id):
+                continue
+            value = score(arts[index], costume_id, load=load)
+            if value > best:
+                best, best_id = value, costume_id
+        if best >= MAYBE_MIN:
+            hits.append(Found(best_id, index, best, False, strict=False))
+    return hits
+
+
+def pool_strict(
+    page: Page,
+    arts: list,
+    candidates: list[Found],
+    need: int,
+    every: Callable[[], Iterable[str]],
+    load=_detail_sized,
+) -> list[Found]:
+    """Each candidate card against every costume of its star count; the pool
+    costume must win clearly (the same rule as a wanted costume).  Stops as
+    soon as the answer is known (enough sure, or too few left)."""
+    every_ids = tuple(every())
+    done: list[Found] = []
+    rest = sorted(candidates, key=lambda f: f.score, reverse=True)
+    while rest:
+        sure = sum(1 for f in done if f.sure)
+        could = sum(1 for f in done if f.sure or f.maybe) + len(rest)
+        if sure >= need or could < need:
+            break
+        f = rest.pop(0)
+        card = page.cards[f.card]
+        rival, rival_score = "", -1.0
+        for other in every_ids:
+            if other == f.costume or not card_can_be(card, other):
+                continue
+            value = score(arts[f.card], other, load=load)
+            if value > rival_score:
+                rival, rival_score = other, value
+        sure_now = f.score >= MATCH_MIN and f.score - rival_score >= MATCH_MARGIN
+        done.append(
+            Found(
+                f.costume,
+                f.card,
+                f.score,
+                sure_now,
+                maybe=not sure_now and f.score >= rival_score,
+                runner_up=rival,
+                runner_up_score=rival_score,
+            )
+        )
+    return done + rest
+
+
+def verdict_of(found: Iterable[Found], ssr: int, goal: Goal, pool_found: Iterable[Found] = ()) -> Verdict:
+    """Met / maybe from each wanted costume's finding and the 范围 cards
+    (also after a card's name was read)."""
     found = tuple(found)
+    pool_found = tuple(pool_found)
     ssr_ok = ssr >= goal.min_ssr
     costumes_ok = all(f.sure for f in found) if goal.wanted else True
-    met = ssr_ok and costumes_ok and (not goal.wanted or len(found) == len(goal.wanted))
-    maybe = ssr_ok and not met and bool(found) and all(f.sure or f.maybe for f in found)
-    return Verdict(met, maybe, ssr, found)
+    wanted_ok = costumes_ok and (not goal.wanted or len(found) == len(goal.wanted))
+    pool_sure = sum(1 for f in pool_found if f.sure)
+    pool_close = sum(1 for f in pool_found if f.sure or f.maybe)
+    pool_ok = not goal.pool_on or pool_sure >= goal.pool_need
+    met = ssr_ok and wanted_ok and pool_ok
+    wanted_could = not goal.wanted or (len(found) == len(goal.wanted) and all(f.sure or f.maybe for f in found))
+    pool_could = not goal.pool_on or pool_close >= goal.pool_need
+    any_maybe = any(f.maybe for f in found + pool_found)
+    maybe = ssr_ok and not met and wanted_could and pool_could and any_maybe
+    return Verdict(met, maybe, ssr, found, pool_found)
 
 
 # The card's own name (Leo 2026-12-05 「不夠確定的服裝 你可以在抽卡結算畫面點開

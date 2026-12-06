@@ -3,7 +3,7 @@
 Bullets, not paragraphs (Leo: 「條列式言簡意賅…提示即可」), on cards turned
 left and right (Leo 2026-10-22 「要分類 卡片型式」「不要下拉 每個卡片左右切」):
 微信通知 first, then the two ways to run the dailies with a nudge to look at
-the settings once, then the three game settings 跑图 depends on, one each.
+the settings once, then the two game settings 跑图 depends on, one each.
 The game pictures are Leo's own screenshots with the parts to look at
 circled (assets/ui/guide); a click shows one large.
 """
@@ -493,12 +493,13 @@ class GuidePage(Page):
     # ---------------------------------------------------------- 3 跑图
 
     def _step(self, number: int, title: str, important: bool = False):
-        """One of the three 跑图 settings, a card of its own."""
+        """One of the two 跑图 settings, a card of its own.  (The minimap card
+        went, Leo 2026-12-07: the tool shrinks an enlarged minimap itself.)"""
         return self._category(
             "map",
             "map",
             title,
-            tf("跑图前，游戏里先设好这三样（{n}/3）", n=number),
+            tf("跑图前，游戏里先设好这两样（{n}/2）", n=number),
             "重要" if important else "",
             "must",
         )
@@ -524,20 +525,7 @@ class GuidePage(Page):
         row.addLayout(texts, 1)
         column.addLayout(row, 1)
 
-        column = self._step(2, "左上角保持小地图")
-        self._bullets(column, ("地图放大了，按小地图旁边的「−」缩回来",))
-        row = hbox(None, (0, 0, 0, 0), 14)
-        for name, label, tone in (
-            ("minimap_small", "✓ 保持小地图", "ok"),
-            ("minimap_big", "✗ 不要放大", "bad"),
-        ):
-            box = vbox(None, (0, 0, 0, 0), 8)
-            box.addWidget(pill(label, tone), 0, Qt.AlignLeft)
-            box.addWidget(SlidePicture(name, 340), 1, Qt.AlignTop | Qt.AlignLeft)
-            row.addLayout(box, 1)
-        column.addLayout(row, 1)
-
-        column = self._step(3, "战场角色设定", important=True)
+        column = self._step(2, "战场角色设定", important=True)
         row = hbox(None, (0, 0, 0, 0), 18)
         left = vbox(None, (0, 0, 0, 0), 10)
         self._bullets(left, ("点画面最下面中间的按钮",))

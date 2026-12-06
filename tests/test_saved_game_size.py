@@ -62,6 +62,18 @@ class SavedSizeWatchTest(unittest.TestCase):
     def due(self, now, hwnd=7, size=(1920, 1080), idle=True, saved=SAVED):
         return self.watch.due(hwnd, size, saved, idle, now)
 
+    def test_a_fullscreen_game_is_left_alone(self):
+        """Live 4K 2026-12-06 (player 「全屏游戏打开工具会掉帧」): the watch turned
+        the game's own 全屏 into a window, the game went back to fullscreen
+        3 s later, two hitches.  A fullscreen window has its turn at once."""
+        for now in (0, 10, 20, 60):
+            self.assertFalse(self.watch.due(7, (3840, 2160), self.SAVED, True, now, fullscreen=True))
+        # Still left alone after the player makes it a window: it had its turn.
+        self.assertFalse(self.due(70, size=(1920, 1080)))
+        # Another window (the game opened again) gets its own turn.
+        self.assertFalse(self.due(80, hwnd=8))
+        self.assertTrue(self.due(90, hwnd=8))
+
     def test_a_new_window_is_set_once_after_it_settles(self):
         self.assertFalse(self.due(0))
         self.assertFalse(self.due(9))
@@ -271,6 +283,44 @@ class TextsTranslatedTest(unittest.TestCase):
             for lang in ("en", "ja", "ko"):
                 table = json.loads((folder / f"ui_{lang}.json").read_text(encoding="utf-8"))
                 self.assertIn(text, table, lang)
+
+
+
+class CoversMonitorTest(unittest.TestCase):
+    """manual_resolution.covers_monitor: the game's own 全屏 told from a window."""
+
+    MONITOR = (0, 0, 3840, 2160)
+
+    def backend(self, rect, style=0):
+        return SimpleNamespace(
+            is_window=lambda _hwnd: True,
+            get_style=lambda _hwnd: style,
+            get_window_rect=lambda _hwnd: rect,
+            get_monitor_bounds=lambda _hwnd: self.MONITOR,
+        )
+
+    def test_fullscreen_window(self):
+        from src.ui.manual_resolution import covers_monitor
+
+        self.assertTrue(covers_monitor(7, self.backend(self.MONITOR)))
+
+    def test_windows_that_are_not_fullscreen(self):
+        import win32con
+
+        from src.ui.manual_resolution import covers_monitor
+
+        self.assertFalse(covers_monitor(7, self.backend((100, 100, 2660, 1540))))
+        # A framed window as large as the screen is a window the player sized.
+        self.assertFalse(covers_monitor(7, self.backend(self.MONITOR, win32con.WS_CAPTION)))
+        self.assertFalse(covers_monitor(0, self.backend(self.MONITOR)))
+        self.assertFalse(covers_monitor(7, self.backend(())))
+
+    def test_cannot_tell_is_not_fullscreen(self):
+        from src.ui.manual_resolution import covers_monitor
+
+        broken = self.backend(self.MONITOR)
+        broken.get_window_rect = mock.Mock(side_effect=OSError("gone"))
+        self.assertFalse(covers_monitor(7, broken))
 
 
 if __name__ == "__main__":

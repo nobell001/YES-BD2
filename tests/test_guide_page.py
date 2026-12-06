@@ -15,7 +15,7 @@ from src.ui.shell.guide_page import GuidePage, GuidePicture
 from src.ui.shell.sidebar import Sidebar
 
 CATALOG_ROOT = Path(__file__).resolve().parents[1] / "i18n"
-PICTURES = ("skills", "minimap_small", "minimap_big", "battle_button", "battle_dialog")
+PICTURES = ("skills", "battle_button", "battle_dialog")
 SOURCE = Path(guide_page.__file__).read_text(encoding="utf-8")
 
 
@@ -52,9 +52,9 @@ class GuidePageTest(unittest.TestCase):
         # Leo 2026-10-22: cards by topic, the 微信通知 steps on top.
         page = GuidePage()
         cards = page.slides.cards
-        self.assertEqual(5, len(cards))
+        self.assertEqual(4, len(cards))  # 2026-12-07: the minimap card went
         self.assertIn("微信通知", cards[0].title.text())
-        self.assertEqual(["wechat", "start", "map", "map", "map"], page._topic_of)
+        self.assertEqual(["wechat", "start", "map", "map"], page._topic_of)
         page.close()
 
     def test_cards_turn_left_and_right_without_scrolling(self):
@@ -71,9 +71,9 @@ class GuidePageTest(unittest.TestCase):
         page._show_topic("map")
         self.assertEqual(2, page.slides.index)
         page.show_card(99)
-        self.assertEqual(4, page.slides.index)
+        self.assertEqual(3, page.slides.index)
         self.assertFalse(page.next.isEnabled())
-        self.assertEqual("5 / 5", page.count.text())
+        self.assertEqual("4 / 4", page.count.text())
         page.close()
 
     def test_every_picture_exists_and_loads(self):
@@ -114,6 +114,14 @@ class GuidePageTest(unittest.TestCase):
         missing = [text for text in texts if catalog.gettext(text) == text]
         self.assertEqual([], sorted(missing))
 
+    def test_no_minimap_card(self):
+        # Leo 2026-12-07 「把說明裡的 把地圖縮小那條移除」: the tool switches an
+        # enlarged minimap back itself (ensure_small_minimap) before it needs
+        # the ≡ button, so the player is not asked to.
+        self.assertNotIn("保持小地图", SOURCE)
+        self.assertNotIn("minimap_small", SOURCE)
+        self.assertIn("先设好这两样", SOURCE)
+
     def test_map_skills_card_says_where_the_cooking_skill_goes(self):
         # Leo 2026-11-28: 跑商 kept failing with no cooking skill on the
         # bottom-right bar; the 跑图 skills card now says to put it there.
@@ -122,7 +130,7 @@ class GuidePageTest(unittest.TestCase):
         line = "跑商要做料理：料理技能也要放在右下角（哪一组、哪一格都可以）"
         self.assertIn(f'"{line}"', SOURCE)
         self.assertLess(SOURCE.index("四个技能放同一组"), SOURCE.index(line))
-        self.assertLess(SOURCE.index(line), SOURCE.index("左上角保持小地图"))
+        self.assertLess(SOURCE.index(line), SOURCE.index("战场角色设定"))
         self.assertEqual(
             "跑商要做料理：料理技能也要放在右下角（哪一組、哪一格都可以）",
             to_traditional(line),

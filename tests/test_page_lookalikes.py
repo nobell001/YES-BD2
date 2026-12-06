@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - CI without OCR
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.vision import Vision
-from src.utils import field_battle, known_popups, title_screen
+from src.utils import field_battle, known_popups, terms_dialog, title_screen
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MANIFEST = FIXTURES / "pages.json"
@@ -147,6 +147,12 @@ CHECKS = {
     "标题画面": (
         lambda nav, frame: title_screen.shown(nav.task.ocr(frame=frame), frame.shape),
         {"title", "title_starting"},
+    ),
+    # The game's 使用条款 dialog: nothing is pressed there, Esc least of all
+    # (it closed the game, live 4K 桌面分身 2026-12-06); recovery stops on it.
+    "使用条款弹窗": (
+        lambda nav, frame: terms_dialog.shown(nav.task.ocr(frame=frame)),
+        {"terms_dialog"},
     ),
     # While 「啟動遊戲中」 shows nothing is tapped.
     "启动游戏中": (

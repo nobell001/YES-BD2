@@ -668,10 +668,24 @@ class GameSizeCard(Card):
         if self.controller.busy:
             return
         hwnd = self._live_hwnd()
-        due = self._watch.due(hwnd, self._live_size(), self._saved, self._idle(), time.monotonic())
+        due = self._watch.due(
+            hwnd,
+            self._live_size(),
+            self._saved,
+            self._idle(),
+            time.monotonic(),
+            fullscreen=self._fullscreen(hwnd),
+        )
         if due:
             self._watch.done(hwnd)
             self.controller.apply_saved_resolution(self._saved)
+
+    def _fullscreen(self, hwnd: int) -> bool:
+        if not hwnd or self._saved is None:
+            return False
+        from src.ui.manual_resolution import covers_monitor
+
+        return covers_monitor(hwnd)
 
     def set_status(self, status: str) -> None:
         self._message = status

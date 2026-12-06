@@ -2233,5 +2233,10 @@
   "en": "In the black window type the Microsoft password once (nothing shows while typing) and press Enter; when the Windows version window opens it is fixed",
   "ja": "黒いウィンドウで Microsoft のパスワードを一度入力（入力しても表示されません）して Enter、Windows のバージョン画面が出たら完了",
   "ko": "검은 창에 Microsoft 비밀번호를 한 번 입력(입력해도 안 보임)하고 Enter, Windows 버전 창이 뜨면 해결"
+ },
+ "跑图前，游戏里先设好这两样（{n}/2）": {
+  "en": "Set these two in the game before farming ({n}/2)",
+  "ja": "周回の前にゲーム内でこの2つを設定（{n}/2）",
+  "ko": "파밍 전에 게임에서 이 두 가지를 설정 ({n}/2)"
  }
 }

@@ -109,6 +109,7 @@ class SavedSizeWatch:
         saved: tuple[int, int] | None,
         idle: bool,
         now: float,
+        fullscreen: bool = False,
     ) -> bool:
         hwnd = int(hwnd or 0)
         if not hwnd or size is None:
@@ -127,6 +128,11 @@ class SavedSizeWatch:
             abs(size[0] - saved[0]) <= TOLERANCE and abs(size[1] - saved[1]) <= TOLERANCE
         ):
             # Already the saved size: nothing to do for this window.
+            self._done_hwnd = hwnd
+            return False
+        if fullscreen:
+            # The game's own 全屏: the player chose it for this window, and
+            # resizing it only makes the game jump back (live 4K 2026-12-06).
             self._done_hwnd = hwnd
             return False
         return idle

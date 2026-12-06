@@ -8,6 +8,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from src.tasks import infinite_gacha as gacha
@@ -240,3 +241,131 @@ class HereStartTest(unittest.TestCase):
         started, handed = self._start(False)
         self.assertEqual([], started)
         self.assertEqual(["restart"], handed)
+
+
+class PoolPageTest(unittest.TestCase):
+    """The 范围 card (player 2026-12-06 「选择一个想要的范围(几十套服装)，再限制
+    至少抽到多少件才停止」, Leo 「做」)."""
+
+    def setUp(self):
+        app()
+        self.ids = [entry.id for entry in costume_picker.entries() if entry.star == 5][:30]
+        self.config = {"想要的服装": [], "最少SSR数量": 0, "最多重抽次数": 500, "范围服装": self.ids, "范围至少几张": 0, "停止方式": "范围"}
+        self.task = SimpleNamespace(config=self.config, info={})
+        patches = [
+            mock.patch.object(gacha_page.data, "task_by_class_name", return_value=self.task),
+            mock.patch.object(gacha_page.data, "current_task", return_value=None),
+            mock.patch.object(gacha_page.actions, "can_start", return_value=True),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_range_needs_a_count_to_start(self):
+        page = gacha_page.GachaPage()
+        self.assertIsInstance(page.pool_min, Stepper)
+        self.assertEqual(30, len(page.pool_faces.ids))
+        self.assertFalse(page.start_button.isEnabled())
+        page.pool_min.setValue(3)
+        self.assertEqual(3, self.config["范围至少几张"])
+        self.assertTrue(page.start_button.isEnabled())
+        self.assertEqual("开始抽", page.start_button.text())
+
+    def test_range_picker_has_no_five_cap(self):
+        page = gacha_page.GachaPage()
+        seen = {}
+
+        def pick(chosen, window, limit=MAX_CHOSEN):
+            seen["limit"] = limit
+            return chosen + ["Maria_1"]
+
+        with mock.patch.object(gacha_page, "pick_costumes", pick):
+            page.open_pool_picker()
+        self.assertIsNone(seen["limit"])
+        self.assertEqual(31, len(self.config["范围服装"]))
+
+    def test_two_ways_one_at_a_time(self):
+        # Leo 2026-12-06 「改成二選一」「視覺上要分開來 讓用戶知道是二選一」.
+        self.config["想要的服装"] = ["Mamonir_2"]
+        page = gacha_page.GachaPage()
+        self.assertTrue(page.pool_card.on)
+        self.assertFalse(page.wanted_card.on)
+        self.assertFalse(page.start_button.isEnabled())  # range without a count; the five don't count here
+        self.assertEqual("先选范围和张数", page.start_button.text())
+        page.set_mode("指定服装")
+        self.assertEqual("指定服装", self.config["停止方式"])
+        self.assertTrue(page.wanted_card.on)
+        self.assertFalse(page.pool_card.on)
+        self.assertTrue(page.start_button.isEnabled())
+        self.assertEqual(1.0, page.wanted_card._fade.opacity())
+        self.assertLess(page.pool_card._fade.opacity(), 1.0)
+
+    def test_press_inside_the_faded_card_picks_it(self):
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QMouseEvent
+
+        self.config["停止方式"] = "指定服装"
+        page = gacha_page.GachaPage()
+        press = QMouseEvent(QEvent.MouseButtonPress, QPointF(5, 5), QPointF(5, 5), Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+        QApplication.sendEvent(page.pool_min, press)
+        self.assertEqual("范围", self.config["停止方式"])
+        self.assertTrue(page.pool_card.on)
+
+    def test_ssr_belongs_to_the_five(self):
+        # Leo 2026-12-06 「ssr最少幾張應該只限上面那種模式」.
+        self.config["最少SSR数量"] = 2
+        page = gacha_page.GachaPage()
+        self.assertTrue(page.wanted_card.isAncestorOf(page.ssr))
+        self.assertFalse(page.start_button.isEnabled())  # range mode: SSR alone doesn't start it
+        self.assertFalse(page.both_chip.isVisibleTo(page))
+        page.set_mode("指定服装")
+        self.assertTrue(page.start_button.isEnabled())  # SSR only, as before
+        self.assertTrue(page.both_chip.isVisibleTo(page))
+
+    def test_old_settings_open_on_the_five(self):
+        del self.config["停止方式"]
+        page = gacha_page.GachaPage()
+        self.assertTrue(page.wanted_card.on)
+
+    def test_wanted_picker_keeps_five(self):
+        page = gacha_page.GachaPage()
+        seen = {}
+
+        def pick(chosen, window, limit=MAX_CHOSEN):
+            seen["limit"] = limit
+            return None
+
+        with mock.patch.object(gacha_page, "pick_costumes", pick):
+            page.open_picker()
+        self.assertEqual(MAX_CHOSEN, seen["limit"])
+
+    def test_range_picker_takes_dozens_and_select_shown(self):
+        picker = CostumePicker([], limit=None)
+        self.assertFalse(picker.row.isVisibleTo(picker))  # no slots on top: ticks in the list
+        for tile in picker.tiles[:12]:
+            picker.toggle(tile.entry.id)
+        self.assertEqual(12, len(picker.chosen))
+        self.assertFalse(picker.full_hint)
+        picker.clear()
+        picker.add_shown()
+        fives = [e.id for e in costume_picker.entries() if e.star == 5]
+        self.assertEqual(sorted(fives), sorted(picker.chosen))
+        self.assertGreater(len(picker.chosen), MAX_CHOSEN)
+
+    def test_range_offers_five_stars_only(self):
+        # Leo 2026-12-06 「大家要抽的都只有5星 ，3 4星都是垃圾」.
+        picker = CostumePicker(["Jayden_2", "Mamonir_2"], limit=None)
+        self.assertEqual({5}, {tile.entry.star for tile in picker.tiles})
+        self.assertFalse(picker.stars.isVisibleTo(picker))
+        self.assertEqual(["Mamonir_2"], picker.chosen)
+        # The five list 5★ only too (Leo 「好可以」); one 4★ picked before stays until taken out.
+        wanted = CostumePicker(["Jayden_2", "Mamonir_2"])
+        self.assertEqual({5}, {tile.entry.star for tile in wanted.tiles})
+        self.assertEqual(["Jayden_2", "Mamonir_2"], wanted.chosen)
+        self.config["范围服装"] = ["Jayden_2", "Mamonir_2"]
+        self.assertEqual(["Mamonir_2"], gacha_page.GachaPage().pool())
+
+    def test_wanted_picker_select_shown_stops_at_five(self):
+        picker = CostumePicker([])
+        picker.add_shown()
+        self.assertEqual(MAX_CHOSEN, len(picker.chosen))

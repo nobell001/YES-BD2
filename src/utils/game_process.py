@@ -52,6 +52,28 @@ def game_running() -> bool | None:
     return None if found is None else bool(found)
 
 
+def game_opened() -> tuple[frozenset[int], float | None] | None:
+    """Which game processes run on this Windows session, and since when.
+
+    (pids, earliest start time as ``time.time()``); the time is None when
+    Windows would not say.  None when it cannot tell at all (no psutil, not
+    Windows).  The auto-login uses it to tell a game the player opened long
+    ago from one still opening, and a new opening from the same game.
+    """
+    found = _game_processes()
+    if found is None:
+        return None
+    pids = frozenset(process.pid for process in found)
+    started = []
+    for process in found:
+        try:
+            started.append(float(process.create_time()))
+        except Exception:
+            # Gone, or access refused: say "not known" rather than guess.
+            return pids, None
+    return pids, (min(started) if started else None)
+
+
 def _press_alt_f4(pids: set[int]) -> int:
     """What Alt+F4 does (WM_SYSCOMMAND SC_CLOSE) to each visible game window;
     sent to the window, so it works without the focus and in a 桌面分身."""

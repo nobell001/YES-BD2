@@ -45,6 +45,7 @@ def start(
         return False
     logger.info(f"start pressed: {getattr(task, 'name', task)} (mode {run_mode or '-'})")
     if task.enabled and task.paused:
+        show_minimized_game(_shows_game(window, by_player))
         task.unpause()
         if not getattr(task, "stays_behind", False) and _shows_game(window, by_player):
             bring_game_to_front()
@@ -70,6 +71,8 @@ def start(
         task.config["_first_run_alert"] = alert
     from src.ui.shell import clone_flow
 
+    # A press is the 「按开始」 an idle auto-login waits for to look again.
+    wake_login()
     if clone_flow.busy_in_clone():
         # The game is on the 桌面分身; starting here would open a second one.
         logger.info("start refused: a run is going in the 桌面分身")
@@ -104,6 +107,9 @@ def start(
         task.request_run_mode(
             run_mode, by_player=window is not None if by_player is None else by_player
         )
+    # Before the start looks at the game: a minimized one fails that look
+    # until the start times out (推剧情 2026-12-06).
+    show_minimized_game(_shows_game(window, by_player))
     try:
         data.og().app.start_controller.start(task)
     except Exception as exc:
@@ -132,6 +138,64 @@ def _shows_game(window, by_player: bool | None) -> bool:
         return bool(in_clone())
     except Exception:
         return False
+
+
+RESTORE_SETTLE = 1.0  # a restored game this long still minimized: it went back
+
+
+def show_minimized_game(pressed: bool = False, sleep=None) -> str:
+    """A minimized game is shown again before a start, leaving the window
+    in front alone.
+
+    Player 2026-12-06 「我已经链接到游戏，但为什么我推剧情执行不了，启动后等
+    一段时间就超时了」: ok's start looks at the game every 2 s and a
+    minimized window never passes (「窗口最小化或在屏幕外」), so the start
+    waited 打开游戏最长等多久 twice and timed out with nothing done; the
+    sidebar still said 已连接游戏.  Starts that bring the game to front
+    restored it (bring_game_to_front); 推剧情 (stays_behind, Leo 2026-11-07
+    「就算被蓋住也能繼續運行」) and starts nobody pressed (定时启动, 打开就自动跑,
+    Leo 2026-12-04 「盡量能後台」) did not.
+
+    The game comes back behind the window in front (SW_SHOWNOACTIVATE).  A
+    full-screen game minimizes itself again while another window has the
+    front: then a press by the player brings it to front (they pressed
+    start, the game is what they want to see); a start nobody pressed
+    leaves it and says so in the log.
+
+    Returns "" (not minimized or no game), "restored", "front" or "still".
+    """
+    try:
+        import win32con
+        import win32gui
+
+        from src.ui.shell.clone_flow import _game_window
+
+        hwnd = _game_window()
+        if hwnd is None or not win32gui.IsIconic(hwnd):
+            return ""
+        win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+        (sleep or _sleep)(RESTORE_SETTLE)
+        if not win32gui.IsIconic(hwnd):
+            logger.info("start: the game was minimized, shown again behind the window in front")
+            return "restored"
+        if pressed:
+            from src.tasks.BaseBD2Task import _set_foreground_attached
+
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+            _set_foreground_attached(hwnd)
+            logger.info("start: the game minimized itself again (full screen), brought to front")
+            return "front"
+        logger.warning("start: the game is minimized and stays so (full screen?); the start may time out")
+        return "still"
+    except Exception as exc:  # never let this block a start
+        logger.error(f"show minimized game failed: {exc}")
+        return ""
+
+
+def _sleep(seconds: float) -> None:
+    import time
+
+    time.sleep(seconds)
 
 
 def _warn(window, text: str) -> None:
@@ -278,6 +342,18 @@ def cancel_login_wait() -> bool:
     """A run still waiting for the login is given up (定时启动 reported that
     it did not run): it must not start later, when the game is opened."""
     return _cancel_login_wait(None)
+
+
+def wake_login() -> None:
+    """An auto-login that stopped looking (nobody was waiting for a login,
+    player 2026-12-06 「全屏游戏打开工具会掉帧」) looks again."""
+    login = _login_task()
+    wake = getattr(login, "wake_from_rest", None)
+    if callable(wake):
+        try:
+            wake()
+        except Exception as exc:
+            logger.warning(f"wake auto-login failed: {exc}")
 
 
 def _login_task():
