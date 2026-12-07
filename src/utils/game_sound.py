@@ -16,6 +16,8 @@ from pathlib import Path
 
 from ok import Logger
 
+from src.compat.safe_json import write_text_atomic
+
 logger = Logger.get_logger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,7 +41,7 @@ def _read() -> dict:
 def _write(saved: dict) -> None:
     try:
         SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps(saved), encoding="utf-8")
+        write_text_atomic(SETTINGS_FILE, json.dumps(saved))
     except OSError as exc:
         logger.warning(f"game sound: not saved ({exc})")
 

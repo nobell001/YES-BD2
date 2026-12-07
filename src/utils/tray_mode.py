@@ -44,9 +44,11 @@ def _read() -> dict:
 
 
 def _write(saved: dict) -> None:
+    from src.compat.safe_json import write_text_atomic
+
     try:
         SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_text_atomic(SETTINGS_FILE, json.dumps(saved, ensure_ascii=False, indent=2))
     except OSError as error:
         logger.warning(f"tray setting not saved: {error}")
 

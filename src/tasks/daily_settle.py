@@ -45,6 +45,7 @@ from src.tasks.claim_page import (
 )
 from src.utils.list_end import ListEnd
 from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.stop_exc import reraise_if_stopping
 
 LABEL = "每日结算"
 TITLE_KEYWORDS = ("每日结算",)
@@ -514,6 +515,7 @@ class DailySettleMixin(ClaimPageMixin):
             try:
                 frame = self.capture_frame()
             except Exception as exc:
+                reraise_if_stopping()
                 self.log_info(f"{label}：奖励画面截图失败（{exc}），不影响领取。")
                 return
             if page and not self._settle_reward_seen()[0]:

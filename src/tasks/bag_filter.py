@@ -17,6 +17,7 @@ from time import monotonic
 
 import cv2
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks.enhance_dialog import crop_reference
 from src.utils import accounts
 from src.utils.ocr_utils import normalize_ocr_text
@@ -283,9 +284,9 @@ class BagFilterMixin:
     def _save_filter(original: dict) -> None:
         try:
             _filter_state_file().parent.mkdir(parents=True, exist_ok=True)
-            _filter_state_file().write_text(
+            write_text_atomic(
+                _filter_state_file(),
                 json.dumps({"original": original, "saved": time.time()}, ensure_ascii=False),
-                encoding="utf-8",
             )
         except OSError:
             pass

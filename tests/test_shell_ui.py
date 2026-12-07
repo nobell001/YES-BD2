@@ -853,6 +853,39 @@ class CloneJobFileTest(unittest.TestCase):
                 clone_desktop.request_job("一键完成日常", "incomplete", by_player=False)
                 self.assertFalse(json.loads(job_file.read_text(encoding="utf-8"))["by_player"])
 
+    def test_a_job_file_held_by_the_clone_reader_is_swapped_in_on_a_retry(self):
+        """Windows refuses the swap while the tool in the clone reads the job;
+        the press must not fail on that (written whole, never half a file)."""
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+
+        from src.compat import safe_json
+        from src.utils import clone_desktop
+
+        real_replace = os.replace
+        calls = []
+
+        def busy_once(source, target):
+            calls.append(target)
+            if len(calls) == 1:
+                raise PermissionError("held by the reader")
+            return real_replace(source, target)
+
+        with tempfile.TemporaryDirectory() as folder:
+            job_file = Path(folder) / "pending-run.json"
+            with (
+                mock.patch.object(clone_desktop, "DATA_DIR", Path(folder)),
+                mock.patch.object(clone_desktop, "JOB_FILE", job_file),
+                mock.patch.object(safe_json.os, "replace", side_effect=busy_once),
+                mock.patch.object(safe_json.time, "sleep"),
+            ):
+                clone_desktop.request_job("一键完成日常", "all")
+            self.assertEqual(2, len(calls))
+            self.assertEqual("all", json.loads(job_file.read_text(encoding="utf-8"))["run_mode"])
+            self.assertFalse(job_file.with_name(job_file.name + ".tmp").exists())
+
 
 class CloneFrontTest(unittest.TestCase):
     """In the clone, whatever pops up over the game during a run is put back."""

@@ -12,6 +12,7 @@ from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS
 from src.utils.press_next import Next, per_frame, press_next
 from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, StillTimer, is_loading_dark, load_wait, scene_at_press
 from src.utils import ocr_size
+from src.utils.stop_exc import reraise_if_stopping
 
 KEYWORD_MATCH_RATIO = 0.9
 
@@ -744,6 +745,7 @@ class FreeGachaTask(TaskVisionMixin, BaseBD2Task):
         try:
             frame = self.capture_frame()
         except Exception as exc:
+            reraise_if_stopping()
             self.log_info(f"{section_name}：结果画面截图失败（{exc}），不影响领取。")
             return
         from src.tasks import run_report
@@ -871,6 +873,7 @@ class FreeGachaTask(TaskVisionMixin, BaseBD2Task):
                 name=name,
             )
         except Exception as exc:
+            reraise_if_stopping()
             self.info_set(f"{name} OCR 错误", str(exc))
             return ""
 

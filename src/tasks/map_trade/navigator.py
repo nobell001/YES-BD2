@@ -137,6 +137,7 @@ from src.utils.home_confirmation import (
 )
 from src.utils.ocr_utils import keyword_read
 from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, is_loading_dark, load_wait, scene_at_press
+from src.utils.stop_exc import reraise_if_stopping
 
 __all__ = [
     "BARGAIN_CONFIRM_POINT",
@@ -262,6 +263,7 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
                 )
             )
         except Exception as exc:
+            reraise_if_stopping()
             self._status("地图页面左上标题 OCR错误", str(exc))
             return MapPageDetection(MapPageMode.UNKNOWN)
 
@@ -326,6 +328,7 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
                     )
                 )
             except Exception as exc:
+                reraise_if_stopping()
                 self._status("箱庭大地图底部控件 OCR错误", str(exc))
                 footer_text = ""
             normalized_footer = normalize_text(footer_text)

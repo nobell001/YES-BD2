@@ -44,6 +44,7 @@ from src.utils.image_utils import (
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.wait_limits import HeldFor
 from src.utils import ocr_size
+from src.utils.stop_exc import reraise_if_stopping
 
 REFERENCE_WIDTH = FHD_1080.width
 REFERENCE_HEIGHT = FHD_1080.height
@@ -557,6 +558,7 @@ class AutoLoginTask(BaseBD2Task):
 
             og.app.start_controller.start(None)
         except Exception as exc:
+            reraise_if_stopping()
             self.log_error("自动登录：重新打开游戏失败。", exc)
 
     def finish_in_game(self) -> bool:
@@ -902,6 +904,7 @@ class AutoLoginTask(BaseBD2Task):
                 )
             )
         except Exception as exc:
+            reraise_if_stopping()
             self.info_set("登录页 OCR", f"错误：{exc}")
             self.info_set("更新下载", "-")
             self.info_set("下载进度", "-")
@@ -1406,6 +1409,7 @@ class AutoLoginTask(BaseBD2Task):
                     reread=scale == 1.0,
                 )
             except Exception as exc:
+                reraise_if_stopping()
                 self.info_set(f"主页抽抽乐 x{scale:g} OCR 错误", str(exc))
                 return ""
             return " ".join(box.name for box in boxes if getattr(box, "name", ""))
@@ -1680,6 +1684,7 @@ class AutoLoginTask(BaseBD2Task):
                 name=name,
             )
         except Exception as exc:
+            reraise_if_stopping()
             self.info_set(f"{name} 错误", str(exc))
             return ""
 

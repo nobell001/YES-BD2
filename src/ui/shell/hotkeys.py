@@ -96,9 +96,11 @@ def set_key(action: str, key: str) -> dict[str, str]:
             current[other] = old
     current[action] = key
     try:
+        from src.compat.safe_json import write_text_atomic
+
         KEYS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        KEYS_FILE.write_text(
-            json.dumps({PAUSE: current[PAUSE], STOP: current[STOP]}), encoding="utf-8"
+        write_text_atomic(
+            KEYS_FILE, json.dumps({PAUSE: current[PAUSE], STOP: current[STOP]})
         )
     except OSError as exc:
         logger.warning(f"hotkeys: not saved ({exc})")

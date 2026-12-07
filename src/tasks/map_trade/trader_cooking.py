@@ -209,12 +209,9 @@ def _ticked_in_click_order(raw, known) -> tuple[str, ...]:
 
 def _stopping() -> bool:
     """A stop (or the player taking over) is unwinding the cooking right now."""
-    import sys
+    from src.utils.stop_exc import stopping
 
-    from ok.task.exceptions import FinishedException, TaskDisabledException
-
-    error = sys.exc_info()[1]
-    return isinstance(error, (TaskDisabledException, FinishedException))
+    return stopping()
 
 class CookingRecipeOutcome(str, Enum):
     COOKED = "cooked"

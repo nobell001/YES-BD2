@@ -30,6 +30,7 @@ from pathlib import Path
 from ok import Logger
 from ok.util.file import get_relative_path
 
+from src.compat.safe_json import write_text_atomic
 from src.utils import image_io
 from src.utils.game_day import GAME_TZ
 from src.utils.plain_text import DIAGNOSTIC_PREFIX, plain
@@ -721,7 +722,7 @@ def _write(record: dict, whole=()) -> str | None:
             log = path.with_name(f"{path.stem}-log.txt")
             log.write_text(text + "\n", encoding="utf-8")
             record["log_file"] = log.name
-        path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_text_atomic(path, json.dumps(record, ensure_ascii=False, indent=1))
         _prune()
         return str(path)
     except Exception as exc:
@@ -757,8 +758,8 @@ def _save(record: dict, whole=()) -> str | None:
             earlier = json.loads(Path(path).read_text(encoding="utf-8"))
             earlier["repeats"] = int(earlier.get("repeats") or 1) + 1
             earlier["finished"] = record["finished"]
-            Path(path).write_text(
-                json.dumps(earlier, ensure_ascii=False, indent=1), encoding="utf-8"
+            write_text_atomic(
+                Path(path), json.dumps(earlier, ensure_ascii=False, indent=1)
             )
             for name in _frame_files(record):
                 (Path(path).parent / name).unlink(missing_ok=True)

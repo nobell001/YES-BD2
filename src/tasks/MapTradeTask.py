@@ -8,6 +8,7 @@ from ok.task.exceptions import FinishedException, TaskDisabledException
 from ok.util.file import get_relative_path
 from qfluentwidgets import FluentIcon
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks import problem_report, run_report
 from src.tasks.BaseBD2Task import BaseBD2Task, stuck_reason
 from src.tasks.map_trade import trade_detail
@@ -134,12 +135,7 @@ def _migrate_collection_config(legacy: dict) -> None:
         return
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_suffix(target.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(migrated, ensure_ascii=False, indent=4),
-        encoding="utf-8",
-    )
-    temporary.replace(target)
+    write_text_atomic(target, json.dumps(migrated, ensure_ascii=False, indent=4))
 
 
 class MapAutomationTaskBase(BaseBD2Task):
