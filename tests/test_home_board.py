@@ -89,6 +89,7 @@ class MapOrderTest(unittest.TestCase):
             DAILY_BATCH_CHILDREN,
             MAP_CHILD_KEY,
             MAP_FIRST_KEY,
+            STEAL_CHILD_KEY,
             DailyBatchTask,
             ordered_children,
         )
@@ -96,12 +97,18 @@ class MapOrderTest(unittest.TestCase):
         self.assertEqual(ordered_children(DAILY_BATCH_CHILDREN, False), DAILY_BATCH_CHILDREN)
         first = ordered_children(DAILY_BATCH_CHILDREN, True)
         self.assertEqual(first[0].config_key, MAP_CHILD_KEY)
-        self.assertEqual(first[1:], DAILY_BATCH_CHILDREN[:-1])
+        # 偷窃 rides right behind 每周跑图 (Leo 2026-12-07 「排在跑圖後面」).
+        self.assertEqual(first[1].config_key, STEAL_CHILD_KEY)
+        self.assertEqual(first[2:], DAILY_BATCH_CHILDREN[:-2])
         task = object.__new__(DailyBatchTask)
         task.config = {MAP_FIRST_KEY: False}
-        self.assertEqual(task.child_tasks[-1].config_key, MAP_CHILD_KEY)
+        self.assertEqual(
+            [c.config_key for c in task.child_tasks[-2:]], [MAP_CHILD_KEY, STEAL_CHILD_KEY]
+        )
         task.config[MAP_FIRST_KEY] = True
-        self.assertEqual(task.child_tasks[0].config_key, MAP_CHILD_KEY)
+        self.assertEqual(
+            [c.config_key for c in task.child_tasks[:2]], [MAP_CHILD_KEY, STEAL_CHILD_KEY]
+        )
         task.child_tasks = DAILY_BATCH_CHILDREN[:2]  # tests may still set their own
         self.assertEqual(task.child_tasks, DAILY_BATCH_CHILDREN[:2])
 
@@ -112,6 +119,7 @@ class MapOrderTest(unittest.TestCase):
             DAILY_BATCH_CHILDREN,
             MAP_CHILD_KEY,
             MAP_FIRST_KEY,
+            STEAL_CHILD_KEY,
             ordered_children,
         )
         from src.ui.shell.home import HomePage
@@ -141,12 +149,15 @@ class MapOrderTest(unittest.TestCase):
             self.assertIsNotNone(tile.order)
             others = [t for t in page._tiles.values() if t is not tile and t.order is not None]
             self.assertEqual(others, [])
-            last = page.tiles.itemAt(page.tiles.count() - 1).widget()
-            self.assertIs(last, tile)
+            steal = page._tiles[STEAL_CHILD_KEY]
+            # 偷窃's card among today's, right behind 每周跑图, though a 周常.
+            self.assertIs(page.tiles.itemAt(page.tiles.count() - 2).widget(), tile)
+            self.assertIs(page.tiles.itemAt(page.tiles.count() - 1).widget(), steal)
 
             tile.order.click()
             self.assertTrue(batch.config[MAP_FIRST_KEY])
             self.assertIs(page.tiles.itemAt(0).widget(), tile)
+            self.assertIs(page.tiles.itemAt(1).widget(), steal)
             page._moving.setCurrentTime(page._moving.totalDuration())
             QApplication.processEvents()
             self.assertIsNone(page._moving)
@@ -154,7 +165,8 @@ class MapOrderTest(unittest.TestCase):
 
             tile.order.click()
             self.assertFalse(batch.config[MAP_FIRST_KEY])
-            self.assertIs(page.tiles.itemAt(page.tiles.count() - 1).widget(), tile)
+            self.assertIs(page.tiles.itemAt(page.tiles.count() - 2).widget(), tile)
+            self.assertIs(page.tiles.itemAt(page.tiles.count() - 1).widget(), steal)
 
 
 if __name__ == "__main__":

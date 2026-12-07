@@ -38,6 +38,11 @@ OWN_PAGE_KEYS = {
     "MapCollectionTask": ("技能间隔秒数",),
 }
 
+# Settings shown on a task but kept on another: (owner task name, key, label).
+BORROWED_KEYS = {
+    "StealTask": ("每周跑图", "跑图时顺便偷窃", "和跑图一起偷"),
+}
+
 BATCH_OPTION_LABELS = {
     "失败后继续": "一项失败后继续跑后面的",
     # Leo 2026-10-25: players who auto-run on open never see the confirm
@@ -417,6 +422,14 @@ class TaskPage(Page):
             # Same right edge as the 加入一键… switch above, which sits in a
             # box with a 16 px inner margin (Leo, 2026-10-04: 開關沒有對齊).
             form = ConfigForm(task, skip=("启用",), right_inset=16)
+            borrowed = self._borrowed_form(task)
+            if borrowed is not None and form.is_empty():
+                form.deleteLater()
+                self.detail_layout.addWidget(Separator())
+                self.detail_layout.addWidget(Text("设定", "h3"))
+                self.detail_layout.addWidget(borrowed)
+            elif borrowed is not None:
+                self.detail_layout.addWidget(borrowed)
             if not form.is_empty():
                 self.detail_layout.addWidget(Separator())
                 self.detail_layout.addWidget(Text("设定", "h3"))
@@ -429,6 +442,20 @@ class TaskPage(Page):
                 self.form = form
             else:
                 form.deleteLater()
+
+    @staticmethod
+    def _borrowed_form(task):
+        """A setting kept on another task but chosen here: 偷窃's 和跑图一起偷
+        is 每周跑图's 跑图时顺便偷窃 (Leo 2026-12-07 「偷竊設定裡選擇要不要
+        和跑圖一起」)."""
+        borrowed = BORROWED_KEYS.get(type(task).__name__)
+        if borrowed is None:
+            return None
+        owner_name, key, label = borrowed
+        owner = data.task_by_name(owner_name)
+        if owner is None or key not in owner.config:
+            return None
+        return ConfigForm(owner, keys=[key], labels={key: label}, right_inset=16)
 
     def _build_parts(self, item: _Item) -> None:
         """每日结算: each item's settings, one under the other.  No switch of

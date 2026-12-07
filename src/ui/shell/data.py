@@ -47,6 +47,7 @@ CHILD_META = {
     "领取活动奖励": ("活动奖励", "star", "claim"),
     "制作装备": ("制作装备", "hammer", "week"),
     "末日之书": ("末日之书", "book-open", "week"),
+    "偷窃": ("偷窃", "hand", "week"),
     "领取人气投票": ("人气投票", "heart", "claim"),
 }
 # Task display name -> (icon, kind) for tasks outside the batches.

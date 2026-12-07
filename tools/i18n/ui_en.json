@@ -614,7 +614,10 @@
   "电脑装了两个版本时，选工具要打开哪一个；已经开着的就直接用": "With both versions installed, pick the one the tool opens; one already open is used as it is",
   "执行游戏内容奖励": "Claim Content Rewards",
   "打开每日结算，按「游戏内容奖励」的完成：派遣、末日之书、恶魔城、广场女神像的奖励一次领完（12/3 游戏更新）。": "Opens Daily Settlement and presses Complete on Content Rewards: Dispatch, Book of Doom, Demon Castle and Square Goddess Statue rewards in one go (12/3 game update).",
-  "执行公会签到，在每日结算里一键收菜、领游戏内容奖励。": "Guild check-in, then Collect All and Content Rewards on Daily Settlement."
+  "执行公会签到，在每日结算里一键收菜、领游戏内容奖励。": "Guild check-in, then Collect All and Content Rewards on Daily Settlement.",
+  "每周偷窃": "Weekly Steal",
+  "偷窃": "Steal",
+  "进剧情卡带找名单上的 NPC，按 F 后用每个会偷窃的角色各偷一次金币（每次花 4 个结晶，每周一次）。": "Goes into the story packs to the listed NPCs, presses F and steals Gold once with every character that can steal (4 crystals each time, once a week)."
  },
  "not_on_souseha": {
   "小屋": "House",

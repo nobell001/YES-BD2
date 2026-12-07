@@ -116,6 +116,11 @@ class Collector(SkillExecutionMixin):
         self._last_count_window_stable = False
         # The player's skill group, put back after the group search switched it.
         self.skill_group_keeper = SkillGroupKeeper(task, vision, "地图采集")
+        # 跑图时顺便偷窃 (src/tasks/steal/with_map_run.py): called with the
+        # card id once a card's route is in its town (Leo 2026-12-06 「你還要
+        # 考量到結合跑圖的路線」): leaving the town for the next map, or at the
+        # end when the route ends there.  No extra trip to the town.
+        self.steal_in_town = None
 
     def run(self) -> CollectionResult:
         # A Collector instance can be reused by the task scheduler.  Recovery
@@ -339,9 +344,12 @@ class Collector(SkillExecutionMixin):
             done_here: set[str] = set()
             battled_here: dict[str, int] = {}
             fled_before_step = 0
+            steal_pending = self.steal_in_town is not None
             index = 0
             while index < len(order):
                 target = order[index]
+                if steal_pending and self._leaving_town(card, current, target):
+                    steal_pending = self._steal_in_town(card)
                 role = CollectionMapRole(target.key)
                 if current is None or current.key != target.key:
                     self._stage(f"{card.label}：前往{target.title}")
@@ -572,6 +580,9 @@ class Collector(SkillExecutionMixin):
                 index += 1
             if card in self._skipped_cards:
                 continue
+            if steal_pending and current is not None and current.key == keys[0]:
+                # The route ended in the town (last map -> ... -> town).
+                steal_pending = self._steal_in_town(card)
 
             # Still on the card's last map: the skill bar is on screen.  The
             # player's group goes back after the last card only (Leo
@@ -1182,6 +1193,18 @@ class Collector(SkillExecutionMixin):
             self.task.info_set(key, value)
         except AttributeError:
             pass
+
+    @staticmethod
+    def _leaving_town(card, current, target) -> bool:
+        town = card.targets[0].key
+        return current is not None and current.key == town and target.key != town
+
+    def _steal_in_town(self, card) -> bool:
+        """跑图时顺便偷窃 in the card's town; False = nothing pending any more."""
+        self._stage(f"{card.label}：在{card.targets[0].title}顺便偷窃")
+        self.steal_in_town(card.card_id)
+        self._stage(f"{card.label}：顺便偷窃结束，继续跑图")
+        return False
 
     def _stage(self, step: str) -> None:
         """当前阶段, the step the home page and the 问题摘要 show.

@@ -226,6 +226,7 @@ config = {
         ["src.tasks.EventRewardTask", "EventRewardTask"],
         ["src.tasks.CraftGearTask", "CraftGearTask"],
         ["src.tasks.DoomBookTask", "DoomBookTask"],
+        ["src.tasks.StealTask", "StealTask"],
         ["src.tasks.AffinityTalkTask", "AffinityTalkTask"],
         ["src.tasks.recovery", "ReturnHomeTask"],
         ["src.tasks.recovery", "FieldBattleEscapeTestTask"],

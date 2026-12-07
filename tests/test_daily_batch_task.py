@@ -34,6 +34,19 @@ _TICKS = mock.patch.object(
 )
 
 
+# Nothing here may touch the real machine: a batch that ends with 「关闭游戏」
+# (a scheduled slot's own settings say so) pressed Alt+F4 on the player's open
+# game (live 2026-12-05: two scheduled-slot tests closed Leo's BD2).  A test
+# that checks these calls patches them itself, over these.
+from src.tasks.DailyBatchTask import _schedule_system_shutdown as _REAL_SCHEDULE_SHUTDOWN  # noqa: E402
+
+_REAL_WORLD = (
+    mock.patch("src.utils.game_process.close_game", return_value=True),
+    mock.patch("src.utils.clone_desktop.end_from_inside", return_value=True),
+    mock.patch("src.tasks.DailyBatchTask._schedule_system_shutdown", return_value=False),
+)
+
+
 def setUpModule():
     # Batches save a run report; keep it out of the real configs folder.
     global _report_dir
@@ -41,9 +54,13 @@ def setUpModule():
     run_report.set_report_file(f"{_report_dir.name}/run_reports.json")
     # 周常 ticks too.
     _TICKS.start()
+    for patch in _REAL_WORLD:
+        patch.start()
 
 
 def tearDownModule():
+    for patch in reversed(_REAL_WORLD):
+        patch.stop()
     run_report.set_report_file(None)
     _TICKS.stop()
     _report_dir.cleanup()
@@ -66,6 +83,18 @@ class _ChildTask:
     def run(self):
         self.calls.append((self.name, True))  # ran
         return self.result
+
+
+class RealWorldGuardTest(unittest.TestCase):
+    def test_no_batch_here_can_close_the_real_game(self):
+        from src.tasks import DailyBatchTask as batch_module
+        from src.utils import clone_desktop, game_process
+
+        self.assertIsInstance(game_process.close_game, mock.Mock)
+        self.assertIsInstance(clone_desktop.end_from_inside, mock.Mock)
+        self.assertIsInstance(batch_module._schedule_system_shutdown, mock.Mock)
+        # DailyBatchTask calls them through the modules, so the guard holds.
+        self.assertIs(batch_module.game_process, game_process)
 
 
 class DailyBatchTaskTest(unittest.TestCase):
@@ -132,6 +161,8 @@ class DailyBatchTaskTest(unittest.TestCase):
             # the daily items, before the long map run.
             "领取人气投票",
             "每周跑图",
+            # Leo 2026-12-07 「偷竊應該也做成小卡片排在跑圖後面」.
+            "偷窃",
         ]
         from src.tasks.DailyBatchTask import DAILY_BATCH_CHILDREN
 
@@ -1561,7 +1592,8 @@ class DailyBatchTaskTest(unittest.TestCase):
         shutdown.assert_called_once_with(SHUTDOWN_COUNTDOWN_SECONDS)
 
     def test_schedule_system_shutdown_uses_system32_and_reports_exit_code(self):
-        from src.tasks.DailyBatchTask import _schedule_system_shutdown
+        # The real one (the module guard above puts a mock in its place).
+        _schedule_system_shutdown = _REAL_SCHEDULE_SHUTDOWN
 
         for returncode, expected in ((0, True), (5, False)):
             with self.subTest(returncode=returncode):

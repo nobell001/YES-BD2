@@ -111,6 +111,7 @@ TASK_POLICIES: dict[str, SchedulePolicy] = {
     "每周跑图": SchedulePolicy("daily"),
     "每周制作装备": SchedulePolicy("weekly"),
     "末日之书": SchedulePolicy("weekly"),
+    "每周偷窃": SchedulePolicy("weekly"),
 }
 
 

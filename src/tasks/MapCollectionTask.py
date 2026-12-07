@@ -21,6 +21,7 @@ from src.tasks.MapTradeTask import (
     MAP_VISION_THRESHOLD_KEY,
     MapAutomationTaskBase,
 )
+from src.tasks.steal import with_map_run
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
 # Leo 2026-10-20: 技能间隔 moved out of 跑图's ⋯ menu to a small 「1.2s」 by
@@ -115,6 +116,7 @@ class MapCollectionTask(MapAutomationTaskBase):
                 "跑图章节": "全部",
                 SKILL_INTERVAL_KEY: SKILL_INTERVAL_DEFAULT,
                 MAP_NOTICE_KEY: False,
+                with_map_run.STEAL_IN_MAP_RUN_KEY: False,
             }
         )
         self.config_description.update(
@@ -129,6 +131,7 @@ class MapCollectionTask(MapAutomationTaskBase):
                     "吸收、召集、压制之间隔几秒再按下一个（0.5–2 秒）。"
                     "电脑或网络较慢、技能常常没按上时调大。"
                 ),
+                with_map_run.STEAL_IN_MAP_RUN_KEY: with_map_run.STEAL_IN_MAP_RUN_DESCRIPTION,
             }
         )
         self.config_type.update(
@@ -187,10 +190,13 @@ class MapCollectionTask(MapAutomationTaskBase):
         # Every run-away of this run presses 压制 straight after
         # (leave_field_battle below); the route test presses no skill.
         self._after_flee = getattr(collector, "suppress_after_flee", None)
-        return self._run_phases(
-            navigator,
-            (("地图采集", None, collector.run),),
-        )
+        phases = [("地图采集", None, collector.run)]
+        if with_map_run.wanted(self.config):
+            steal = with_map_run.StealAlongMapRun(self, vision, navigator)
+            collector.steal_in_town = steal.in_town
+            # After the map run: the NPCs of the cards it did not enter.
+            phases.append(("补偷没顺路的 NPC", with_map_run.STEAL_IN_MAP_RUN_KEY, steal.catch_up))
+        return self._run_phases(navigator, tuple(phases))
 
 
 class MapRouteTestTask(MapCollectionTask):
@@ -227,6 +233,12 @@ class MapRouteTestTask(MapCollectionTask):
         progress = ProgressStore()
         progress.load()
         collector = Collector(self, vision, navigator, progress)
+        # 跑图时顺便偷窃 here too, to try the two together (dev).
+        self._steal = (
+            with_map_run.StealAlongMapRun(self, vision, navigator)
+            if with_map_run.wanted(self.config)
+            else None
+        )
         results = []
         for card in self._chosen_cards():
             results.append(self._walk_card(navigator, collector, card))
@@ -242,6 +254,17 @@ class MapRouteTestTask(MapCollectionTask):
         selected = navigator.select_collection_card(card.card_id, enter_visually_complete=True)
         if not selected.success:
             return f"{card.label} 进入卡带失败"
+        steal = getattr(self, "_steal", None)
+        stolen_secs = None
+
+        def steal_in_town():
+            nonlocal steal, stolen_secs
+            began = monotonic()
+            steal.in_town(card.card_id)
+            stolen_secs = monotonic() - began
+            steal = None
+            self.log_info(f"跑图路线测试：{card.label}顺便偷窃用了 {stolen_secs:.0f}s。")
+
         here = navigator.current_collection_target(card)
         current = next((t for t in card.targets if t.key == here), None)
         steps = []
@@ -264,6 +287,8 @@ class MapRouteTestTask(MapCollectionTask):
         index = 0
         while index < len(order):
             target = order[index]
+            if steal is not None and collector._leaving_town(card, current, target):
+                steal_in_town()
             step_start = monotonic()
             arrived = collector._go_to_collection_target(card, current, target)
             if arrived is not None and not arrived.success:
@@ -285,4 +310,10 @@ class MapRouteTestTask(MapCollectionTask):
             current = target
             steps.append(f"{target.title}{monotonic() - step_start:.0f}s")
             self.log_info(f"跑图路线测试：{card.label}到达{target.title}。")
-        return f"{card.label} 通过 {monotonic() - started:.0f}s（{' → '.join(steps)}）"
+        if steal is not None and current is not None and current.key == card.targets[0].key:
+            steal_in_town()  # the route ended in the town
+        total = monotonic() - started
+        if stolen_secs is not None:
+            steps.append(f"顺便偷窃{stolen_secs:.0f}s")
+            return f"{card.label} 通过 {total:.0f}s，路线{total - stolen_secs:.0f}s（{' → '.join(steps)}）"
+        return f"{card.label} 通过 {total:.0f}s（{' → '.join(steps)}）"
