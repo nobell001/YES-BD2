@@ -27,6 +27,7 @@ from src.interaction.BD2Interaction import BD2Interaction
 from src.process_feature import process_feature
 from src.ui.quest_theme import apply_app_font
 from src.ui.quest_ui import install_quest_ui
+from src.utils.keep_awake import install_clone_display_cap
 
 # This marker is replaced with the Git tag when PyAppify creates the update
 # repository.  Source checkouts always read the project version from pyproject.
@@ -67,6 +68,8 @@ install_update_card_ui()
 install_about_tab_layout()
 # Opening: ok's hidden old pages no longer slow the window down (Leo 2026-11-17).
 install_startup_speed()
+# 桌面分身: a run there no longer turns the player's monitor on (Leo 2026-12-07).
+install_clone_display_cap()
 
 DX11_OPTION = "Launch with DX11"
 

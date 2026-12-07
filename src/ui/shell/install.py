@@ -218,7 +218,9 @@ class Shell(QObject):
         task = data.current_task()
         here = (task is not None and task in data.onetime_tasks()) or data.waiting_for_login()
         paused = bool(getattr(task, "paused", False)) if task is not None else False
-        level = keep_awake.level_for(here, paused, clone_flow.busy_in_clone())
+        level = keep_awake.level_for(
+            here, paused, clone_flow.busy_in_clone(), keep_awake.on_clone_desktop()
+        )
         keep_awake.apply(level)
 
     # ------------------------------------------------------------ hotkeys
