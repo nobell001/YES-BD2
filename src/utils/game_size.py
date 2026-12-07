@@ -32,6 +32,8 @@ import json
 import time
 from pathlib import Path
 
+from src.compat.safe_json import write_text_atomic
+
 SUPPORTED_SIZES = ((1920, 1080), (2560, 1440), (3840, 2160))
 # The smallest supported size: the one most screens fit, and it takes the
 # least of the screen from a player who wanted a small window.
@@ -74,7 +76,7 @@ def remember_size(size: tuple[int, int]) -> None:
         return
     try:
         SAVED_SIZE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SAVED_SIZE_FILE.write_text(json.dumps({"size": [width, height]}), encoding="utf-8")
+        write_text_atomic(SAVED_SIZE_FILE, json.dumps({"size": [width, height]}))
     except OSError:
         pass
 

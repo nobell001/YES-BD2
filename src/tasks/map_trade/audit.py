@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks.map_trade.models import COLLECTABLE_CARDS
 from src.tasks.map_trade.progress import UTC_PLUS_8, weekly_cycle_key
 from src.utils import accounts
@@ -124,9 +125,7 @@ class CollectionVisualAuditStore:
         if self.state is None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_suffix(self.path.suffix + ".tmp")
-        temporary.write_text(
+        write_text_atomic(
+            self.path,
             json.dumps(self.state, ensure_ascii=False, indent=2, sort_keys=True),
-            encoding="utf-8",
         )
-        temporary.replace(self.path)

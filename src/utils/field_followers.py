@@ -140,10 +140,12 @@ def _read_file() -> dict | None:
 def _write_file(record: dict) -> None:
     import json
 
+    from src.compat.safe_json import write_text_atomic
+
     try:
         path = _record_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_text_atomic(path, json.dumps(record, ensure_ascii=False, indent=1))
     except Exception:
         pass  # a record that cannot be saved never stops a run
 

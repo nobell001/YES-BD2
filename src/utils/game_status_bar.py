@@ -58,11 +58,13 @@ def enabled() -> bool:
 
 
 def set_enabled(on: bool) -> None:
+    from src.compat.safe_json import write_text_atomic
+
     saved = _read()
     saved[SHOW_KEY] = bool(on)
     try:
         SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps(saved), encoding="utf-8")
+        write_text_atomic(SETTINGS_FILE, json.dumps(saved))
     except OSError as exc:
         logger.warning(f"game status bar: setting not saved ({exc})")
 
@@ -88,11 +90,13 @@ def offset() -> tuple[int, int]:
 
 
 def _save(**values) -> None:
+    from src.compat.safe_json import write_text_atomic
+
     saved = _read()
     saved.update(values)
     try:
         SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps(saved), encoding="utf-8")
+        write_text_atomic(SETTINGS_FILE, json.dumps(saved))
     except OSError as exc:
         logger.warning(f"game status bar: setting not saved ({exc})")
 

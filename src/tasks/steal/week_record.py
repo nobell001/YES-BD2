@@ -15,6 +15,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks.map_trade.progress import UTC_PLUS_8, weekly_cycle_key
 from src.utils import accounts
 
@@ -44,9 +45,9 @@ def mark_done(name: str, now: datetime | None = None, path: Path | None = None) 
     names = done_names(now, target) | {name}
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
+        write_text_atomic(
+            target,
             json.dumps({"week": _week(now), "done": sorted(names)}, ensure_ascii=False),
-            encoding="utf-8",
         )
     except OSError:
         pass  # only a shortcut for the catch-up: the game decides anyway

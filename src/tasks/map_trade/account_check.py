@@ -18,6 +18,7 @@ import json
 import time
 from pathlib import Path
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks.map_trade.card_status import CardActionState
 from src.tasks.map_trade.collector_constants import UNSUPPORTED_COLLECTION_CARD_NUMBERS
 from src.tasks.map_trade.models import (
@@ -96,9 +97,8 @@ def raise_flag(week: str) -> None:
     path = _flag_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps({"week": week, "at": time.time()}, ensure_ascii=False),
-            encoding="utf-8",
+        write_text_atomic(
+            path, json.dumps({"week": week, "at": time.time()}, ensure_ascii=False)
         )
     except OSError:
         pass  # the run's own failure text still says what happened

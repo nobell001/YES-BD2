@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from src.compat.safe_json import write_text_atomic
+
 
 def _path(relative: Path) -> Path:
     from src.utils import accounts, test_run
@@ -39,6 +41,6 @@ def record_today(relative: Path) -> None:
     try:
         path = _path(relative)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"day": game_day()}), encoding="utf-8")
+        write_text_atomic(path, json.dumps({"day": game_day()}))
     except OSError:
         pass  # a record must never stop the run

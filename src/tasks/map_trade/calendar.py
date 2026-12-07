@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks.map_trade.models import KNOWN_SHOPS, CalendarEntry
 
 CALENDAR_SCHEMA_VERSION = 1
@@ -299,9 +300,9 @@ class PriceCalendarClient:
             "source": source,
             "payload": parsed,
         }
-        temp = self.cache_path.with_suffix(self.cache_path.suffix + ".tmp")
-        temp.write_text(json.dumps(envelope, ensure_ascii=False, indent=2), encoding="utf-8")
-        temp.replace(self.cache_path)
+        write_text_atomic(
+            self.cache_path, json.dumps(envelope, ensure_ascii=False, indent=2)
+        )
 
     def _read_cache(self) -> LoadedCalendar | None:
         envelope = self._read_cache_envelope()

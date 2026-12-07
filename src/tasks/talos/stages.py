@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks.fiend_hunt.recording import RECORD_FILE
 
 RECORDS_DIR = Path(__file__).resolve().parents[1] / "fiend_hunt" / "data" / "talos"
@@ -213,9 +214,7 @@ class Progress:
             "period_end": self.period_end.isoformat() if self.period_end else None,
             "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
-        temp = path.with_suffix(".tmp")
-        temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        temp.replace(path)
+        write_text_atomic(path, json.dumps(data, ensure_ascii=False, indent=1))
 
     def merge_screen(self, marks: dict[int, bool]) -> None:
         """The stage list as read (stage -> cleared); stages not read keep the file's word."""

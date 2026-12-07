@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from src.compat.safe_json import write_text_atomic
 from src.utils import accounts
 
 SOLD_PATH = Path("configs") / "map_trade_sold.json"
@@ -35,9 +36,9 @@ class SoldToday:
         items = self.items(day) | {item}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(
+            write_text_atomic(
+                self.path,
                 json.dumps({"day": day, "items": sorted(items)}, ensure_ascii=False),
-                encoding="utf-8",
             )
         except OSError:
             pass

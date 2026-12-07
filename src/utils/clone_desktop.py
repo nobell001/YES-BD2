@@ -819,7 +819,7 @@ def request_job(
         job["by_player"] = False
     if scheduled is not None:
         job["scheduled"] = scheduled
-    JOB_FILE.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+    write_atomic(JOB_FILE, json.dumps(job, ensure_ascii=False).encode("utf-8"))
 
 
 def write_atomic(path: Path, payload: bytes) -> None:

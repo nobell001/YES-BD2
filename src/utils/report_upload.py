@@ -214,9 +214,11 @@ def remember(record: dict, code: str) -> None:
     if not path:
         return
     try:
+        from src.compat.safe_json import write_text_atomic
+
         saved = json.loads(Path(path).read_text(encoding="utf-8"))
         saved[CODE_KEY] = code
-        Path(path).write_text(json.dumps(saved, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_text_atomic(Path(path), json.dumps(saved, ensure_ascii=False, indent=1))
     except (OSError, ValueError, TypeError):
         pass
 

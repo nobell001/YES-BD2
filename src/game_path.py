@@ -6,6 +6,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.compat.safe_json import write_text_atomic
+
 DEFAULT_GAME_EXE = "BrownDust II.exe"
 DEFAULT_INSTALL_DIR = Path(r"D:\Neowiz\Browndust2\Browndust2_10000001")
 DEFAULT_LAUNCHER_EXE = "Browndust2Starter.exe"
@@ -211,7 +213,7 @@ def _saved_versions(settings_file: Path | None = None) -> dict:
 def _save_versions(saved: dict, settings_file: Path | None = None) -> None:
     target = settings_file or GAME_VERSION_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+    write_text_atomic(target, json.dumps(saved, ensure_ascii=False))
 
 
 def chosen_game_id(settings_file: Path | None = None) -> str:

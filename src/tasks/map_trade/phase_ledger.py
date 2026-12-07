@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks.map_trade.calendar import sale_price_calendar_date
 from src.tasks.map_trade.progress import UTC_PLUS_8, daily_cycle_key
 from src.utils import accounts
@@ -55,7 +56,7 @@ class PhaseLedger:
         records[phase] = key
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
+            write_text_atomic(self.path, json.dumps(records, ensure_ascii=False))
         except OSError:
             pass
 

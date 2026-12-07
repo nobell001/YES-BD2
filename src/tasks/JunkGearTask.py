@@ -29,6 +29,7 @@ import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.compat.safe_json import write_text_atomic
 from src.tasks import run_report
 from src.tasks.bag_filter import BagFilterMixin
 from src.tasks.CraftGearTask import NGearCraftMixin
@@ -889,7 +890,7 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
     def _write_sort_state(state: dict) -> None:
         try:
             _sort_state_file().parent.mkdir(parents=True, exist_ok=True)
-            _sort_state_file().write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            write_text_atomic(_sort_state_file(), json.dumps(state, ensure_ascii=False))
         except OSError:
             pass
 

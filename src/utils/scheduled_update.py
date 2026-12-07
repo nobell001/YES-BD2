@@ -126,8 +126,10 @@ def launcher_running(exe: Path) -> bool:
 
 
 def _write_pending(data: dict) -> None:
+    from src.compat.safe_json import write_text_atomic
+
     PENDING_FILE.parent.mkdir(exist_ok=True)
-    PENDING_FILE.write_text(json.dumps(data), encoding="utf-8")
+    write_text_atomic(PENDING_FILE, json.dumps(data))
 
 
 def _read_pending() -> dict | None:

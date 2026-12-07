@@ -18,6 +18,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QFont, QKeySequence, QPainter, QPainterPath, QShortcut
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from src.compat.safe_json import write_text_atomic
 from src.ui.shell import motion, theme
 from src.ui.shell.page import Page, pill
 from src.ui.shell.widgets import (
@@ -63,7 +64,7 @@ def mark_seen(key: str = "seen") -> None:
             marks = {}
         marks[key] = True
         SEEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SEEN_FILE.write_text(json.dumps(marks), encoding="utf-8")
+        write_text_atomic(SEEN_FILE, json.dumps(marks))
     except OSError:
         pass
 
