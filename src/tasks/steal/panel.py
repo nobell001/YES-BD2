@@ -218,7 +218,9 @@ def read_panel(boxes: list[Box]) -> Panel:
                     cooldown = COOLDOWN_RE.search(box.text).group(0)
                     break
         cards.append(Card(x, select_y, label, cooldown))
-    shown = any(word in text for word in PANEL_TITLE_WORDS) or any(card.is_steal for card in cards)
+    # Title, or any card: a card is placed only by its own words in the card
+    # band (选择, its time, its talent word, its level), never field noise.
+    shown = any(word in text for word in PANEL_TITLE_WORDS) or bool(cards)
     return Panel(shown, tuple(cards))
 
 

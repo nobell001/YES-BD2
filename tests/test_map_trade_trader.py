@@ -56,6 +56,8 @@ from src.tasks.map_trade.navigator import (
     StoryBadgeDetection,
 )
 from src.tasks.map_trade.navigator_constants import (
+    SQUARE_STEP_OUT_KEYS,
+    SQUARE_STEP_OUT_SECONDS,
     AREA_MAP_BACK_TEMPLATE,
     CHAPTER_HOME_RELATIVE_ROI,
     CHAPTER_HOME_TEMPLATES,
@@ -3837,6 +3839,7 @@ class TradeMerchantNavigationTest(unittest.TestCase):
     def test_walk_to_merchant_uses_area_map_when_shop_is_unreachable(self):
         navigator = self._walk_navigator()
         navigator._confirm_travel = lambda: self.events.append("confirm_travel") or "unreachable"
+        navigator._in_square_now = lambda: False  # the square has its own way (below)
         navigator._walk_via_area_map = lambda: self.events.append("area_map") or True
         navigator._wait_for_merchant_prompt = lambda timeout: (
             self.events.append(("prompt", timeout)) or True
@@ -3860,6 +3863,7 @@ class TradeMerchantNavigationTest(unittest.TestCase):
             with self.subTest(prompt=prompt, field=field):
                 navigator = self._walk_navigator()
                 navigator._confirm_travel = lambda: "unreachable"
+                navigator._in_square_now = lambda: False
                 navigator._walk_via_area_map = lambda: False
                 waits = []
                 navigator._wait_for_merchant_prompt = lambda timeout, p=prompt: (
@@ -3908,8 +3912,86 @@ class TradeMerchantNavigationTest(unittest.TestCase):
         navigator.classify = lambda: ScreenState.SANDBOX
         navigator._in_square_now = lambda: True
         navigator._walk_via_area_map = lambda: self.fail("the square's map has no merchant icon")
+        talks = []
+        navigator._talk_key_reaches_roz = lambda why: talks.append(why) or True
+        self.assertTrue(navigator._walk_to_merchant())
+        self.assertEqual(1, len(talks))
+
+    # 梦幻广场: 洛兹 covered / a step off him (player 2026-12-07) ----------
+
+    def _roz_square_navigator(self, *, menus, outcomes=("moving",), prompts=(False,)):
+        """_walk_to_merchant in the square: each F press opens his menu or
+        not (``menus``), each 立即前往 after a step out ends as ``outcomes``."""
+        navigator = self._walk_navigator()
+        navigator._in_square_now = lambda: True
+        navigator.classify = lambda *_a: ScreenState.SANDBOX
+        navigator._walk_via_area_map = lambda: self.fail("the square's map has no merchant icon")
+        travel = iter(("unreachable",) + tuple(outcomes))
+        navigator._confirm_travel = lambda: self.events.append("travel") or next(travel)
+        prompt = iter(prompts)
+        navigator._wait_for_merchant_prompt = lambda _t: next(prompt, False)
+        menu = iter(menus)
+        navigator.task.tap_key = lambda key, after_sleep=0.0: self.events.append(key) or True
+        navigator.task.hold_key = lambda key, seconds, after_sleep=0.0: (
+            self.events.append(("hold", key, seconds)) or True
+        )
+        navigator._ocr_keywords_in_frame = lambda *_a, **_k: (next(menu), "砍价")
+        navigator.vision.capture = lambda: "frame"
+        self._patch_wait()
+        return navigator
+
+    def _patch_wait(self):
+        # wait_for: one look per press here.
+        patcher = patch(
+            "src.tasks.map_trade.navigator_trade.wait_for",
+            side_effect=lambda check, *_a, **_k: check(),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_square_shop_area_refusal_with_roz_covered_talks_with_f(self):
+        # Player 2026-12-07: another player stood on 洛兹 (name covered),
+        # 立即前往 answered 「现在无法移动的区域」; F reaches him: done.
+        navigator = self._roz_square_navigator(menus=(True,))
         self.assertTrue(navigator._walk_to_merchant())
         self.assertTrue(navigator._merchant_prompt_unread)
+        self.assertEqual(["travel", "F"], self.events[2:])
+
+    def test_square_a_step_off_roz_steps_out_and_goes_again(self):
+        # 4K clone 2026-12-07: S 0.3 s off him = refusal + F opens nothing;
+        # a step of >= 0.6 s, then 立即前往, walked to him every time.
+        navigator = self._roz_square_navigator(menus=(False,), outcomes=("moving",), prompts=(True,))
+        self.assertTrue(navigator._walk_to_merchant())
+        events = [e for e in self.events if e == "F" or e == "travel" or (isinstance(e, tuple) and e[0] == "hold")]
+        self.assertEqual(["travel", "F", ("hold", "s", SQUARE_STEP_OUT_SECONDS), "travel"], events)
+
+    def test_square_still_in_shop_area_after_one_step_steps_out_again(self):
+        navigator = self._roz_square_navigator(
+            menus=(False, True), outcomes=("unreachable", "moving"), prompts=(False,)
+        )
+        self.assertTrue(navigator._walk_to_merchant())
+        holds = [e[1] for e in self.events if isinstance(e, tuple) and e[0] == "hold"]
+        self.assertEqual(list(SQUARE_STEP_OUT_KEYS), holds)
+        self.assertEqual(2, self.events.count("F"))
+
+    def test_square_roz_never_reached_fails_instead_of_trusting_f(self):
+        # Old code: True with an F that talked to nobody, and the run stayed
+        # on 「找商人洛兹」.  Now False: the caller goes home / to the other merchant.
+        navigator = self._roz_square_navigator(
+            menus=(False, False, False), outcomes=("moving", "moving"), prompts=(False, False)
+        )
+        self.assertFalse(navigator._walk_to_merchant())
+        self.assertFalse(getattr(navigator, "_merchant_prompt_unread", False))
+        self.assertTrue(any("走不到洛兹" in w for w in self.warnings))
+
+    def test_shop_entry_uses_roz_menu_left_open_by_the_f_check(self):
+        navigator = self._walk_navigator()
+        navigator._merchant_prompt_unread = True
+        navigator._click_merchant_interaction = lambda *_a, **_k: False
+        navigator.vision.capture = lambda: "frame"
+        navigator._merchant_menu_in_frame = lambda _f: True
+        navigator.task.tap_key = lambda *_a, **_k: self.fail("his menu is open: no F")
+        self.assertTrue(navigator._enter_q_sp6_shop(1.0, log_timeout=True))
 
     def test_walk_to_merchant_uses_the_area_map_when_shop_destination_missing(self):
         # Leo 2026-10-20 「讀不到也要有備案」: 商店 unread in the ≡ list.
@@ -3942,6 +4024,8 @@ class TradeMerchantNavigationTest(unittest.TestCase):
         keys = []
         navigator.task.tap_key = lambda key, after_sleep=0.0: keys.append(key) or True
         navigator._click_merchant_interaction = lambda *_a, **_k: False
+        navigator.vision.capture = lambda: "frame"
+        navigator._merchant_menu_in_frame = lambda _frame: False  # on the field
         self.assertTrue(navigator._enter_q_sp6_shop(1.0, log_timeout=True))
         self.assertEqual(["F"], keys)
 
@@ -3981,6 +4065,8 @@ class TradeMerchantNavigationTest(unittest.TestCase):
         for title in ("是否立即前往？", "自动移动"):
             with self.subTest(title=title):
                 navigator = self._travel_navigator({"前往确认": title})
+                # His prompt after the press: the trip is on, no more looks.
+                navigator._merchant_prompt_box = lambda _frame: object()
 
                 self.assertEqual("moving", navigator._confirm_travel())
                 self.assertIn(("前往确认", MERCHANT_TRAVEL_DIALOG_OCR_ROI), self.ocr_reads)
@@ -3989,6 +4075,28 @@ class TradeMerchantNavigationTest(unittest.TestCase):
                     self.ocr_clicks,
                 )
         self.assertEqual(("立即前往", "自动移动"), MERCHANT_TRAVEL_DIALOG_KEYWORDS)
+
+    def test_confirm_travel_sees_the_refusal_toast_after_confirm(self):
+        # 4K clone 2026-12-07: 「现在无法移动的区域。」 shows 1-4 s after 确认,
+        # never before; it was read before the press only.
+        reads = {"n": 0}
+
+        def ocr_text(_frame, name, roi=None):
+            self.ocr_reads.append((name, roi))
+            if name == "前往确认":
+                return "是否立即前往？"
+            reads["n"] += 1
+            return "现在无法移动的区域。" if reads["n"] >= 3 else ""
+
+        navigator = self._travel_navigator({})
+        navigator.vision.ocr_text = ocr_text
+        navigator._merchant_prompt_box = lambda _frame: None
+        self.assertEqual("unreachable", navigator._confirm_travel())
+        self.assertEqual(1, len(self.ocr_clicks))
+
+    def test_confirm_travel_reads_the_traditional_refusal_toast(self):
+        navigator = self._travel_navigator({"导航提示": "現在無法移動的區域"})
+        self.assertEqual("unreachable", navigator._confirm_travel())
 
     def test_confirm_travel_cancels_a_dialog_it_cannot_confirm(self):
         # 确认 unreadable until the timeout: the dialog is cancelled, not left up.

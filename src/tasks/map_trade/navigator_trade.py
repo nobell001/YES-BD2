@@ -43,8 +43,9 @@ from src.tasks.map_trade.navigator_constants import (
     MERCHANT_NAV_MENU_OCR_ROI,
     MERCHANT_NAV_MENU_OCR_TIMEOUT,
     MERCHANT_NAV_OUTCOME_TIMEOUT,
+    MERCHANT_NAV_TOAST_AFTER_CONFIRM_SECONDS,
     MERCHANT_NAV_TOAST_OCR_ROI,
-    MERCHANT_NAV_UNREACHABLE_KEYWORD,
+    MERCHANT_NAV_UNREACHABLE_KEYWORDS,
     MERCHANT_PROMPT_FAILURE_MESSAGE,
     MERCHANT_PROMPT_OCR_ROI,
     MERCHANT_PROMPT_PATTERN,
@@ -53,6 +54,9 @@ from src.tasks.map_trade.navigator_constants import (
     MERCHANT_TALK_KEY,
     MERCHANT_TRAVEL_DIALOG_KEYWORDS,
     MERCHANT_TRAVEL_DIALOG_OCR_ROI,
+    SQUARE_STEP_OUT_KEYS,
+    SQUARE_STEP_OUT_SECONDS,
+    SQUARE_TALK_MENU_SECONDS,
     MINIMAP_CENTER_REFERENCE,
     PLAIN_SHOP_OPTION_TIMEOUT,
     Q_SP6_BARGAIN_CLICK_DELAY,
@@ -288,6 +292,13 @@ class TradeNavigationMixin:
             after_sleep=0.0,
             interval=interval,
         ):
+            if getattr(self, "_merchant_prompt_unread", False) and self._merchant_menu_in_frame(
+                self.vision.capture()
+            ):
+                # The F check in the square left his menu open: F again
+                # would not open it.
+                self._status("商店进入", "商人菜单已经开着")
+                return True
             if getattr(self, "_merchant_prompt_unread", False) and self.task.tap_key(
                 MERCHANT_TALK_KEY, after_sleep=0.0
             ):
@@ -741,6 +752,10 @@ class TradeNavigationMixin:
             outcome = self._confirm_travel()
         if outcome == "stuck":
             return False
+        if outcome == "unreachable" and self._in_square_now():
+            # In 洛兹's shop area but maybe out of his talk ring (4K clone
+            # 2026-12-07); the square's map has no merchant icon.
+            return self._reach_roz_in_square(refused=True)
         if outcome == "unreachable":
             self._status("导航状态", "已在商店区域，改点地图商人图标")
             if not self._walk_via_area_map():
@@ -754,18 +769,17 @@ class TradeNavigationMixin:
             # nothing and no toast says so (live 2026-09-27): walk there via
             # the area map's merchant icon, as the user does.
             if self._in_square_now():
-                # 梦幻广场: 立即前往 always ends next to 洛兹, but another
-                # player's name can sit over his prompt (live 1080p
-                # 2026-10-20), and the square's map has no merchant icon.
-                # The talk key F reaches him; the menu read decides.
-                self._merchant_prompt_unread = True
-                self.task.log_info("跑商：广场前往商店后读不到商人名字，改用 F 键和他说话。")
-                return True
+                # 梦幻广场: other players standing on 洛兹 cover his prompt
+                # (live 1080p 2026-10-20, player 2026-12-07), and the
+                # square's map has no merchant icon.
+                return self._reach_roz_in_square(refused=False)
             self._status("导航状态", "前往后未到商人旁，改点地图商人图标")
             if not self._walk_via_area_map():
                 self._no_map_icon_in_shop_area()
         if self._wait_for_merchant_prompt(MERCHANT_ARRIVAL_TIMEOUT):
             return True
+        if self.classify() == ScreenState.SANDBOX and self._in_square_now():
+            return self._reach_roz_in_square(refused=False)
         if self.classify() == ScreenState.SANDBOX:
             # The trip ended in the field but his name over the prompt never
             # read (Leo 2026-10-20 「點不到商人怎麼辦」): the game's own talk
@@ -777,6 +791,76 @@ class TradeNavigationMixin:
             return True
         self.task.log_warning(f"跑商：前往商店后{MERCHANT_PROMPT_FAILURE_MESSAGE}。")
         return False
+
+    def _reach_roz_in_square(self, *, refused: bool) -> bool:
+        """In 梦幻广场 with 洛兹's prompt unread: True once he is in reach.
+
+        Player 2026-12-07 (简中, v0.5.29): 「找商人洛兹」 stayed with no line
+        after 「广场前往商店后读不到商人名字，改用 F 键和他说话」.  Another
+        player stood on 洛兹 and covered his name, and the character stood
+        in his shop area but outside his talk ring: the game answers 立即前往
+        there with 「现在无法移动的区域」 and does not move (4K clone, a step
+        of S 0.3 s / D 0.6 s off him, 4 of 4), so F talked to nobody.  The
+        old code took any trip in the square for one that ends beside him.
+
+        Now F itself is the check: his menu opens = he is in reach (covered
+        or not).  Otherwise step out of his shop area (a step of 0.6 s or
+        more, then 立即前往 walked to him every time) and go again; still
+        nothing = the caller's way out (home, the other merchant)."""
+        if self._talk_key_reaches_roz(
+            "广场里已在商店区域，读不到洛兹的名字" if refused else "广场前往商店后读不到商人名字"
+        ):
+            return True
+        for key in SQUARE_STEP_OUT_KEYS:
+            self._status("导航状态", f"按 F 没打开洛兹的菜单，先按 {key.upper()} 走开再前往商店")
+            self.task.log_info(
+                f"跑商：按 F 没打开洛兹的菜单（可能被其他玩家挡住或站在他旁边差一步），"
+                f"按 {key.upper()} 走开 {SQUARE_STEP_OUT_SECONDS:g} 秒再前往商店。"
+            )
+            hold_key = getattr(self.task, "hold_key", None)
+            if not callable(hold_key) or not hold_key(key, SQUARE_STEP_OUT_SECONDS, after_sleep=0.5):
+                break
+            if not self._open_minimap_nav_menu() or not self._click_merchant_nav_destination():  # 不用确认：下面看前往的结果
+                break
+            outcome = self._confirm_travel()
+            if outcome == "stuck":
+                break
+            if outcome == "unreachable":
+                continue  # still in his shop area: step out further
+            if self._wait_for_merchant_prompt(MERCHANT_ARRIVAL_TIMEOUT):
+                return True
+            if self._talk_key_reaches_roz("走开后再前往商店，还是读不到商人名字"):
+                return True
+        self.task.log_warning("跑商：广场里走不到洛兹旁边（按 F 打不开他的菜单）。")
+        return False
+
+    def _talk_key_reaches_roz(self, why: str) -> bool:
+        """Press the talk key F once and wait for 洛兹's menu (砍价 read).
+
+        The menu is left open: cooking closes it first
+        (wait_for_q_sp6_sandbox), the shop entry uses it."""
+        tap_key = getattr(self.task, "tap_key", None)
+        if not callable(tap_key):
+            return False
+        self.task.log_info(f"跑商：{why}，改用 F 键和他说话。")
+        if not tap_key(MERCHANT_TALK_KEY, after_sleep=0.0):
+            return False
+        opened = bool(
+            wait_for(
+                lambda: self._ocr_keywords_in_frame(
+                    self.vision.capture(), ("砍价",), "砍价入口"
+                )[0],
+                SQUARE_TALK_MENU_SECONDS,
+                sleep=self.task.sleep,
+                poll=0.5,
+                clock=monotonic,
+            )
+        )
+        if opened:
+            # Beside him; his name may stay covered once the menu closes.
+            self._merchant_prompt_unread = True
+            self._status("导航状态", "按 F 打开了洛兹的菜单")
+        return opened
 
     def _no_map_icon_in_shop_area(self) -> None:
         """The trip to 商店 ended in his room but the area map showed no
@@ -824,8 +908,7 @@ class TradeNavigationMixin:
         dialog_up = False
         while monotonic() <= end_at:
             frame = self.vision.capture()
-            toast = self.vision.ocr_text(frame, "导航提示", roi=MERCHANT_NAV_TOAST_OCR_ROI)
-            if MERCHANT_NAV_UNREACHABLE_KEYWORD in normalize_text(toast):
+            if self._unreachable_toast(frame):
                 return "unreachable"
             title = normalize_text(
                 self.vision.ocr_text(frame, "前往确认", roi=MERCHANT_TRAVEL_DIALOG_OCR_ROI)
@@ -838,7 +921,7 @@ class TradeNavigationMixin:
                     after_sleep=0.8,
                     name="前往确认按钮",
                 ):
-                    return "moving"
+                    return self._outcome_after_travel_confirm()
             self.task.sleep(MERCHANT_NAV_MENU_OCR_INTERVAL)
         if dialog_up:
             self.vision.click_ocr(
@@ -847,6 +930,41 @@ class TradeNavigationMixin:
             self.task.log_warning("跑商：前往确认弹窗的「确认」读不到，已取消。")
             return "stuck"
         return "moving"
+
+    def _unreachable_toast(self, frame) -> bool:
+        """The game's 「现在无法移动的区域」 (繁中 「現在無法移動的區域」):
+        the destination is the area the character already stands in."""
+        toast = normalize_text(
+            str(self.vision.ocr_text(frame, "导航提示", roi=MERCHANT_NAV_TOAST_OCR_ROI))
+        )
+        return any(word in toast for word in MERCHANT_NAV_UNREACHABLE_KEYWORDS)
+
+    def _outcome_after_travel_confirm(self) -> str:
+        """After 确认 on the 立即前往 dialog: "unreachable" when the game
+        answers 「现在无法移动的区域」, else "moving".
+
+        The toast comes only after the 确认 press, 1-4 s later (4K clone
+        2026-12-07, 梦幻广场 a step away from 洛兹): it used to be looked
+        for before the press only, so the refusal read as a trip and the run
+        took the spot it stood on for 洛兹's side.  The merchant's prompt or
+        a dark fade ends the look at once: the trip is on."""
+
+        def look() -> str | None:
+            frame = self.vision.capture()
+            if self._unreachable_toast(frame):
+                return "unreachable"
+            if is_loading_dark(frame) or self._merchant_prompt_box(frame) is not None:
+                return "moving"
+            return None
+
+        outcome = wait_for(
+            look,
+            MERCHANT_NAV_TOAST_AFTER_CONFIRM_SECONDS,
+            sleep=self.task.sleep,
+            poll=MERCHANT_NAV_MENU_OCR_INTERVAL,
+            clock=monotonic,
+        )
+        return outcome or "moving"
 
     def _walk_via_area_map(self) -> bool:
         """Area map → the merchant's money-bag icon → the trip there.
@@ -875,7 +993,14 @@ class TradeNavigationMixin:
             self.task.log_info("跑商：广场地图上读不到商人图标，点它平常的位置。")
             x, y = SQUARE_MAP_MERCHANT_POINT
             self.task.operate_click(x / 1920, y / 1080, after_sleep=0.8)  # 不用确认：等前往
-            return self._confirm_travel() != "stuck"
+            outcome = self._confirm_travel()
+            if self._area_map_kind(0.5):
+                # Standing by his shop, the player's own marker covers that
+                # place and the press does nothing (4K clone 2026-12-07): the
+                # map stayed open over the field.
+                self.task.log_info("跑商：点广场地图上商人的位置没反应，关掉地图。")
+                self._close_area_map_quietly()
+            return outcome != "stuck"
         self.task.log_warning("跑商：区域地图上未识别到商人图标。")
         if map_open:
             self._close_area_map_quietly()
@@ -1231,6 +1356,20 @@ class TradeNavigationMixin:
         # The shared classify reads the merchant's 对话/商店 menu as SHOP.
         return self.classify_trade() == ScreenState.MERCHANT_DIALOG
 
+    def _closed_npc_panel_left_open(self) -> bool:
+        """An NPC's 天赋技能 panel over the field: Esc closes it (with a look
+        after each press), then the field's own way home works.
+
+        Player v0.5.29 2026-12-07 (1920x1080 windowed): 每周偷窃 left
+        吹风的青年's panel open (three grey 「6天」 cards); every later
+        cartridge failed 「回不到主页…当前页面没有已确认的安全返回路径」 for
+        four minutes (ch5-8 lost) while the panel sat there."""
+        close = getattr(self.task, "close_open_npc_panel", None)
+        if not callable(close) or not close("回主页：NPC 的天赋技能面板还开着"):
+            return False
+        # No panel (or closed now): the field decides, as everywhere else.
+        return self.classify() == ScreenState.SANDBOX
+
     def _return_home_pass(self) -> NavigationResult:
         leave_battle = getattr(self, "leave_field_battle_first", None)
         if callable(leave_battle):
@@ -1313,6 +1452,8 @@ class TradeNavigationMixin:
             )
             if state == ScreenState.HOME:
                 return NavigationResult(True, state)
+        if state != ScreenState.SANDBOX and self._closed_npc_panel_left_open():
+            state = ScreenState.SANDBOX
         if state != ScreenState.SANDBOX:
             return NavigationResult(
                 False,

@@ -330,6 +330,70 @@ def fix_or_warn(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic
     return True
 
 
+# Runs going on inside ``fixed_for_run``: while one does, a size the window
+# drifts to is set back (``keep_fixed``).
+_in_run = {"depth": 0}
+# A drift is set back at most this often: a game that keeps jumping back is
+# not resized on every frame.
+REFIX_GAP_SECONDS = 20.0
+_last_refix = {"at": float("-inf")}
+
+
+def drifted_message(size: tuple[int, int]) -> str:
+    return (
+        f"跑到一半游戏窗口变成了 {size[0]}×{size[1]}（游戏会自己套回它设定里的分辨率），"
+        "已重新调成 1920×1080，跑完照样改回原来的窗口。"
+    )
+
+
+def keep_fixed(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic) -> bool:
+    """During a run: the game window is at an untested size again → 1920x1080 again.
+
+    A player on 2026-12-07 (v0.5.20, 塔洛斯战术教材, 150%): every capture of
+    the run was 1980x1113 though the run starts by setting 1920x1080, and
+    「读不到回合数」 followed.  On Leo's 4K PC the same start resize took and
+    held; there the game itself was seen setting its window back to the
+    resolution in its own settings (a maximised or 16:10 window jumped back
+    to it within seconds).  So the size is not trusted to stay: each frame
+    of a run is checked, and a drift is set back (Leo 「用戶沒有1920 1080就
+    把它調好」).  True when it was set back (take a new frame).
+    """
+    if _in_run["depth"] <= 0:
+        return False
+    executor = getattr(task, "executor", None)
+    size = unsupported_size(executor)
+    if size is None:
+        return False
+    now = monotonic()
+    if now - _last_refix["at"] < REFIX_GAP_SECONDS:
+        return False
+    if _last_failed_fix["at"] and now - _last_failed_fix["at"] < NOTIFY_GAP_SECONDS:
+        return False
+    _last_refix["at"] = now
+    before_run = dict(_to_restore)
+    reason = (resize or resize_to_fix)(executor)
+    # What the run's end gives back stays the window from before the run, not
+    # the size the game jumped to; a run that started at a good size keeps it.
+    _to_restore.clear()
+    _to_restore.update(before_run)
+    if not reason and _wait_for_supported(executor, sleep, monotonic):
+        text = drifted_message(size)
+        task.info_set(NOTICE_KEY, text)
+        task.log_info(text)
+        return True
+    if not reason:
+        after = current_size(executor)
+        reason = f"调整后画面是 {after[0]}×{after[1]}" if after else "调整后读不到画面大小"
+    _last_failed_fix.update(at=now, reason=reason)
+    text = (
+        f"跑到一半游戏窗口变成了 {size[0]}×{size[1]}，没能调回 1920×1080（{reason}），"
+        "很容易认不准、卡住。这次照常执行。"
+    )
+    task.info_set(NOTICE_KEY, text)
+    task.log_warning(text, notify=should_notify())
+    return False
+
+
 @contextlib.contextmanager
 def fixed_for_run(task, *, restore=None, **fix_kwargs):
     """``fix_or_warn`` before the run; the window put back when the run ends.
@@ -342,9 +406,11 @@ def fixed_for_run(task, *, restore=None, **fix_kwargs):
     fix_or_warn(task, **fix_kwargs)
     mine = _to_restore.get("id")
     owner = mine is not None and mine != before
+    _in_run["depth"] += 1
     try:
         yield
     finally:
+        _in_run["depth"] -= 1
         if owner and _to_restore.get("id") == mine:
             give_back_now(task, restore=restore)
 

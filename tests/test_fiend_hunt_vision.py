@@ -715,6 +715,59 @@ class TextReadersTest(unittest.TestCase):
                     self.assertEqual(turn, vision.read_turn(frame, ocr))
                     self.assertEqual(team, vision.read_team(frame, ocr))
 
+    def test_turn_read_when_the_dot_blurs_away(self):
+        # Player 2026-12-07 (v0.5.20, game window 1980x1113, 150%): 塔洛斯
+        # stage 4 skipped 「开始时：读不到回合数」.  At such sizes the dot of
+        # 「TURN.」 (a few pixels) falls under the white cut, and the reader
+        # wanted the dot to tell where the number starts.
+        cases = {
+            "planning_topdown_t1.png": 1,
+            "team2_planning_t13.png": 13,
+            "out_slots_t11.png": 11,
+        }
+        for name, turn in cases.items():
+            base = load_fhd_bgr(FIXTURES / name)
+            for size in ((1980, 1113), (1940, 1091), (1366, 768), (1600, 900)):
+                frame = cv2.resize(base, size, interpolation=cv2.INTER_AREA)
+                with self.subTest(fixture=name, size=size):
+                    self.assertEqual(turn, vision.read_turn(frame, ocr))
+
+    def test_turn_read_on_the_players_screen(self):
+        # The player's own screenshots (tests/fixtures/talos/README.md): the
+        # TIP line at the top changes nothing, the dot was the trouble.
+        talos = FIXTURES.parent / "talos"
+        for name in ("turn1_player_2551x1556_tip.jpg", "turn1_player_2551x1556_notip.jpg"):
+            frame = cv2.imread(str(talos / name))
+            with self.subTest(fixture=name):
+                self.assertTrue(vision.planning_visible(frame))
+                self.assertEqual(1, vision.read_turn(frame, ocr))
+
+    def test_turn_read_with_the_dot_painted_out(self):
+        for name, turn in (("planning_topdown_t1.png", 1), ("team2_planning_t13.png", 13)):
+            frame = load_fhd_bgr(FIXTURES / name).copy()
+            white, digits = vision._turn_glyphs(frame)
+            self.assertTrue(digits)
+            # the dot sits between the letters and the digits, low in the pill
+            left, top, right, bottom = layout.TURN_BOX
+            sx = (right - left) / vision._TURN_WORK_SIZE[0]
+            sy = (bottom - top) / vision._TURN_WORK_SIZE[1]
+            x = round(left + (digits[0][0] - 12) * sx)
+            y = round(top + (digits[0][1] + digits[0][3] - 14) * sy)
+            frame[y : y + round(16 * sy), x : x + round(10 * sx)] = 40
+            with self.subTest(fixture=name):
+                self.assertEqual([], [d for d in vision._turn_glyphs(frame)[1] if d[3] < 20])
+                self.assertEqual(turn, vision.read_turn(frame, ocr))
+
+    def test_no_turn_without_the_word_in_front(self):
+        # Only digits and no TURN letters (another screen's white number):
+        # nothing is read rather than a guess.
+        frame = load_fhd_bgr(FIXTURES / "planning_topdown_t1.png").copy()
+        left, top, right, bottom = (round(v) for v in layout.TURN_BOX)
+        box = frame[top:bottom, left:right]
+        box[:] = 30
+        cv2.putText(box, "7", (70, 58), cv2.FONT_HERSHEY_SIMPLEX, 1.8, (255, 255, 255), 4)
+        self.assertIsNone(vision.read_turn(frame, ocr))
+
     def test_a_third_team_is_read(self):
         # Leo 2026-10-01: some fights have TEAM3.
         _, frame = next(iter(frames("planning_topdown_t1.png")))

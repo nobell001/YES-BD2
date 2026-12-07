@@ -597,6 +597,17 @@ MERCHANT_PROMPT_FAILURE_MESSAGE = "未识别到商人（洛兹／无聊收集狂
 # Navigation toast when the destination is the area the character is in,
 # e.g. choosing 商店 while already inside the shop room.
 MERCHANT_NAV_UNREACHABLE_KEYWORD = "无法移动"
+# Any one of them; the 繁中 client writes 「現在無法移動的區域」.
+MERCHANT_NAV_UNREACHABLE_KEYWORDS = (MERCHANT_NAV_UNREACHABLE_KEYWORD, "無法移動")
+# The toast comes 1-4 s after the 立即前往 dialog's 确认 (4K clone 2026-12-07).
+MERCHANT_NAV_TOAST_AFTER_CONFIRM_SECONDS = 4.0
+# 梦幻广场: a step of 0.6 s or more out of 洛兹's shop area, then 立即前往,
+# walked to him every time (4K clone 2026-12-07); 0.3 s stayed inside.  S
+# first (his stall is the square's north-west corner), then D.
+SQUARE_STEP_OUT_KEYS = ("s", "d")
+SQUARE_STEP_OUT_SECONDS = 1.0
+# His menu (砍价) after the talk key F: up within ~1-2 s when in reach.
+SQUARE_TALK_MENU_SECONDS = 4.0
 MERCHANT_NAV_TOAST_OCR_ROI = (430, 115, 420, 100)
 # Titles of the optional travel confirmation ("不再显示" can hide it).
 MERCHANT_TRAVEL_DIALOG_KEYWORDS = ("立即前往", "自动移动")

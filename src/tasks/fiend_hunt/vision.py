@@ -1400,6 +1400,8 @@ def read_dialog_title(frame: np.ndarray, ocr: Ocr) -> str:
 # TURN digits: the crop is scaled to its 4K size before thresholding (the
 # reader was tuned there: 54/54 at 1080p/2K/4K).
 _TURN_WORK_SIZE = (240, 140)
+TURN_LETTER_MIN = 0.5  # a letter of TURN, as a share of the digits' height
+TURN_LETTERS_NEEDED = 3  # letters of TURN seen left of the digits when the dot is lost
 
 
 def _turn_glyphs(frame: np.ndarray) -> tuple[np.ndarray, list[tuple[int, int, int, int]]]:
@@ -1434,9 +1436,19 @@ def _turn_glyphs(frame: np.ndarray) -> tuple[np.ndarray, list[tuple[int, int, in
         and min(blob[2], blob[3]) >= 2
         and 0.5 <= blob[2] / blob[3] <= 2.0
     ]
-    if not dots:
-        return white, []
-    dot_x = max(dot[0] for dot in dots)
+    if dots:
+        dot_x = max(dot[0] for dot in dots)
+    else:
+        # The dot is a few pixels: at window sizes other than 1080p/2K/4K
+        # (a player's 1980x1113 window, 2026-12-07) it can blur below the
+        # white cut and TURN was never read.  Then the word itself marks
+        # where the number starts: TURN's letters are shorter than the
+        # digits (about 0.65 of their height); at least three of them must
+        # stand left of the digits, or nothing is read.
+        letters = [blob for blob in blobs if tall * TURN_LETTER_MIN <= blob[3] <= tall * 0.8]
+        if len(letters) < TURN_LETTERS_NEEDED:
+            return white, []
+        dot_x = max(letter[0] for letter in letters)
     digits = sorted(blob for blob in blobs if blob[0] > dot_x and blob[3] > tall * 0.8)
     return white, digits
 

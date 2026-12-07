@@ -513,6 +513,136 @@ class GuardedRunTest(unittest.TestCase):
         self.assertEqual(1, task.ran)
 
 
+class KeepFixedTest(unittest.TestCase):
+    """Player 2026-12-07 (v0.5.20, 塔洛斯, 150%): every capture of the run was
+    1980x1113 though runs start by setting 1920x1080; on Leo's 4K PC the game
+    set its window back to the size in its own settings by itself.  During a
+    run a drifted size is set back (Leo 「用戶沒有1920 1080就把它調好」)."""
+
+    def setUp(self):
+        reset()
+        game_size._in_run["depth"] = 0
+        game_size._last_refix["at"] = float("-inf")
+        self.addCleanup(game_size._in_run.update, depth=0)
+
+    def in_run(self):
+        game_size._in_run["depth"] = 1
+
+    def test_outside_a_run_nothing_is_resized(self):
+        found = executor(1980, 1113)
+        resize = resizes_to(found)
+        self.assertFalse(game_size.keep_fixed(Recorder(found), resize=resize))
+        self.assertEqual([], resize.calls)
+
+    def test_a_good_size_is_left_alone(self):
+        self.in_run()
+        found = executor(1920, 1080)
+        resize = resizes_to(found)
+        self.assertFalse(game_size.keep_fixed(Recorder(found), resize=resize))
+        self.assertEqual([], resize.calls)
+
+    def test_a_drifted_size_is_set_back_and_said(self):
+        self.in_run()
+        found = executor(1980, 1113)
+        resize = resizes_to(found)
+        task = Recorder(found)
+        clock = Clock()
+        self.assertTrue(
+            game_size.keep_fixed(task, resize=resize, sleep=clock.sleep, monotonic=clock)
+        )
+        self.assertEqual([found], resize.calls)
+        self.assertEqual((1920, 1080), game_size.current_size(found))
+        self.assertIn("1980×1113", task.info[game_size.NOTICE_KEY])
+        self.assertIn("已重新调成 1920×1080", task.infos[0][0])
+        self.assertEqual([], task.warnings)
+
+    def test_the_window_from_before_the_run_is_what_goes_back(self):
+        self.in_run()
+        found = executor(1980, 1113)
+        game_size._to_restore.update(id=7, manager="m", result="before the run", borderless=False)
+        clock = Clock()
+        game_size.keep_fixed(
+            Recorder(found), resize=remembering(found), sleep=clock.sleep, monotonic=clock
+        )
+        self.assertEqual("before the run", game_size._to_restore["result"])
+        self.assertEqual(7, game_size._to_restore["id"])
+
+    def test_a_run_that_started_at_a_good_size_keeps_it(self):
+        # Nothing to give back: the window stays 1920x1080 after the run.
+        self.in_run()
+        found = executor(1980, 1113)
+        clock = Clock()
+        game_size.keep_fixed(
+            Recorder(found), resize=remembering(found), sleep=clock.sleep, monotonic=clock
+        )
+        self.assertEqual({}, game_size._to_restore)
+
+    def test_not_resized_on_every_frame(self):
+        self.in_run()
+        found = executor(1980, 1113)
+        resize = resizes_to(found, size=(1980, 1113))
+        clock = Clock()
+        task = Recorder(found)
+        game_size.keep_fixed(task, resize=resize, sleep=clock.sleep, monotonic=clock)
+        game_size._last_failed_fix["at"] = 0.0  # only the gap is checked here
+        clock.now += 5
+        self.assertFalse(
+            game_size.keep_fixed(task, resize=resize, sleep=clock.sleep, monotonic=clock)
+        )
+        self.assertEqual(1, len(resize.calls))
+
+    def test_a_drift_that_cannot_be_set_back_warns_and_the_run_goes_on(self):
+        self.in_run()
+        found = executor(1980, 1113)
+        resize = resizes_to(found, size=(1980, 1113), reason="窗口没有稳定到目标分辨率")
+        task = Recorder(found)
+        clock = Clock()
+        self.assertFalse(
+            game_size.keep_fixed(task, resize=resize, sleep=clock.sleep, monotonic=clock)
+        )
+        self.assertEqual(1, len(task.warnings))
+        self.assertIn("没能调回 1920×1080（窗口没有稳定到目标分辨率）", task.warnings[0][0])
+        # and is not tried again on the next frames
+        clock.now += game_size.REFIX_GAP_SECONDS + 1
+        self.assertFalse(
+            game_size.keep_fixed(task, resize=resize, sleep=clock.sleep, monotonic=clock)
+        )
+        self.assertEqual(1, len(resize.calls))
+
+    def test_fixed_for_run_marks_the_run(self):
+        found = executor(1920, 1080)
+        task = Recorder(found)
+        with game_size.fixed_for_run(task, resize=resizes_to(found)):
+            self.assertEqual(1, game_size._in_run["depth"])
+        self.assertEqual(0, game_size._in_run["depth"])
+        with self.assertRaises(RuntimeError):
+            with game_size.fixed_for_run(task, resize=resizes_to(found)):
+                raise RuntimeError("stopped")
+        self.assertEqual(0, game_size._in_run["depth"])
+
+    def test_capture_frame_looks_again_after_setting_it_back(self):
+        import numpy as np
+
+        drifted = np.zeros((1113, 1980, 3), np.uint8)
+        fixed = np.zeros((1080, 1920, 3), np.uint8)
+        frames = iter([drifted, fixed])
+        task = object.__new__(BaseBD2Task)
+        task.next_frame = lambda: next(frames)
+        info = {}
+        task.info_set = info.__setitem__
+        with (
+            mock.patch.object(game_size, "keep_fixed", return_value=True) as keep,
+            mock.patch.object(
+                BaseBD2Task, "capture_method_name", new_callable=mock.PropertyMock,
+                return_value="WGC",
+            ),
+        ):
+            frame = BaseBD2Task.capture_frame(task)
+        keep.assert_called_once_with(task)
+        self.assertIs(fixed, frame)
+        self.assertEqual("1920x1080", info["游戏分辨率"])
+
+
 class BatchTest(unittest.TestCase):
     def test_batch_fixes_the_size_once_then_runs_its_children(self):
         try:

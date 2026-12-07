@@ -841,18 +841,30 @@ class StealRunner:
         return False
 
     def close_panel(self) -> bool:
-        """Esc, else the back arrow; True once the panel is gone.  Never two
-        Esc in a row without a look between: two on the field go to 主页."""
-        if not self.look_panel().shown:
+        """Esc, else the back arrow, else Esc again; True once the panel is
+        gone.  Never two Esc in a row without a look between: two on the
+        field go to 主页.
+
+        Gone = no panel read AND the field's keys back (where that can be
+        checked): player v0.5.29 2026-12-07, a look that read no panel let
+        吹风的青年's panel stay open and ch5-8 all failed going home."""
+        if self._panel_gone():
             return True
         for press in (
             lambda: self.task.tap_escape(after_sleep=0.6),  # 不用确认：下面看面板关了没，没关改按返回箭头
             lambda: self.click(PANEL_BACK_POINT, 0.6),  # 不用确认：下面看面板关了没
+            lambda: self.task.tap_escape(after_sleep=0.6),  # 不用确认：下面看面板关了没
         ):
             press()  # 不用确认：下面看面板关了没
-            if self.wait(CLOSE_WAIT, lambda: not self.look_panel().shown):
+            if self.wait(CLOSE_WAIT, self._panel_gone):
                 return True
         return False
+
+    def _panel_gone(self) -> bool:
+        if self.look_panel().shown:
+            return False
+        shown = getattr(self.nav, "_field_keycaps_shown", None)
+        return bool(shown()) if callable(shown) else True
 
     # ------------------------------------------------------------ steal
 
@@ -861,6 +873,10 @@ class StealRunner:
         tries: dict[int, int] = {}
         not_steal: set[int] = set()  # unread cards whose popup was not a steal
         used: set[int] = set()  # the game said 「目前无法使用的技能」
+        # 偷窃 pressed and the popup went, but neither the banner nor the
+        # card's time was read yet: counted once the card shows its time
+        # (player v0.5.29 2026-12-07 吹风的青年: 3 presses, 2 counted).
+        unconfirmed: set[int] = set()
 
         def column(card: screen.Card) -> int:
             return round(card.x / 40)
@@ -873,8 +889,20 @@ class StealRunner:
                     return
             panel = self.settled_panel()
             if not panel.cards:
+                # Remedy: close and talk again (player v0.5.29 2026-12-07:
+                # 吹风的青年 after his third steal read no card for ~5 s while
+                # his three grey 「6天」 cards were there).
+                self.task.log_info(f"{LOG}：{target.name}的天赋技能没读到卡，关掉重新说话再看一次。")
+                if self.close_panel() and self.open_panel(target):
+                    panel = self.settled_panel()
+            if not panel.cards:
                 outcome.why = "天赋技能出来了，但一张卡都没读到（画面太小或被挡住）"
                 return
+            for card in panel.cards:
+                if card.used and column(card) in unconfirmed:
+                    unconfirmed.discard(column(card))
+                    outcome.stolen += 1
+                    tries.pop(column(card), None)
             unread = [card for card in panel.unread if column(card) not in not_steal]
             if not panel.has_steal and not unread:
                 outcome.why = "天赋技能里没有偷窃卡（没有会偷窃的角色，或这个 NPC 不能偷）"
@@ -900,7 +928,9 @@ class StealRunner:
             if result == "refused":
                 outcome.why = "按了偷窃没成功（结晶可能不够）"
                 return
-            if result == "other":
+            if result == "unconfirmed":
+                unconfirmed.add(key)
+            elif result == "other":
                 not_steal.add(key)
             elif result == "used":
                 used.add(key)
@@ -935,7 +965,8 @@ class StealRunner:
         """One card: its popup, 偷窃, the banner.
 
         Returns the gold (0 when the banner did not read but the card went
-        grey), "used" when the game says the card is used, "none" when no
+        grey), "unconfirmed" when 偷窃 closed the popup but neither the banner
+        nor the card's time read, "used" when the game says the card is used, "none" when no
         popup came (a story line can take the press: 丝路商团商人's first
         talk), "other" when another popup came (closed with 取消), "paid", or
         "refused" when 偷窃 did nothing twice."""
@@ -1009,7 +1040,7 @@ class StealRunner:
             same = [other for other in after.cards if abs(other.x - card.x) < screen.COLUMN_HALF_WIDTH]
             return any(other.used for other in same)
 
-        return 0 if self.wait(AFTER_STEAL_WAIT, card_used) else "none"
+        return 0 if self.wait(AFTER_STEAL_WAIT, card_used) else "unconfirmed"
 
     def cancel_popup(self, popup: screen.Popup) -> bool:
         """Its 取消 (read, else its usual place), confirmed by the popup going."""
