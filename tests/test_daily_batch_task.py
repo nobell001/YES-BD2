@@ -750,6 +750,40 @@ class DailyBatchTaskTest(unittest.TestCase):
         self.assertIn("一键完成日常：广场女神像 今天已经许愿过，跳过。", notifications)
         self.assertIn("一键完成日常完成：已执行 0 项，跳过 1 项。", notifications)
 
+    def test_weekly_child_seen_done_already_is_kept_for_its_run_record(self):
+        # Leo 2026-12-07: 偷窃 「跑图时已经顺便偷完」 → its card 本周未完成.
+        class Weekly:
+            pass
+
+        class Daily:
+            pass
+
+        weekly = _ChildTask("weekly", [])
+        daily = _ChildTask("daily", [])
+
+        def run_weekly():
+            BaseBD2Task.done_already(weekly, "跑图时已经顺便偷完，这里不另外跑")
+            return True
+
+        def run_daily():
+            BaseBD2Task.done_already(daily, "今天已经许愿过")
+            return True
+
+        weekly.run = run_weekly
+        daily.run = run_daily
+        specs = (
+            DailyBatchChild("周常项", Weekly, weekly=True),
+            DailyBatchChild("日常项", Daily),
+        )
+        task, _resets = self.make_task(
+            {Weekly: weekly, Daily: daily}, specs, {"启用": True, "周常项": True, "日常项": True}
+        )
+        task.log_info = lambda message, notify=False: None
+
+        self.assertTrue(DailyBatchTask.run(task))
+        self.assertEqual({"周常项": "跑图时已经顺便偷完，这里不另外跑"}, task._week_done_already)
+        self.assertEqual("周常项、日常项", task.info.get("跳过"))
+
     def test_incomplete_mode_skips_children_completed_today_without_mutating_config(self):
         class First:
             pass

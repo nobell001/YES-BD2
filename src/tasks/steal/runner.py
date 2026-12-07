@@ -40,6 +40,8 @@ PANEL_WAIT = 4.0
 POPUP_WAIT = 3.0
 RESULT_WAIT = 5.0
 CLOSE_WAIT = 2.5
+# After 偷窃 with no gold banner read: how long the card may take to show its time.
+AFTER_STEAL_WAIT = 2.0
 # Talk presses before giving up on the panel; card presses before giving up
 # on one card (丝路商团商人's first talk is a story line that eats a press).
 TALK_TRIES = 3
@@ -59,8 +61,11 @@ DOOR_SETTLE_SECONDS = 1.0
 # ≡ trips and walks per ≡ target (第3章佣兵: passers-by stopped the first
 # walk most times, live 2026-12-05).
 NAV_TRIES = 3
-# His name in the panel header after F (it shows a moment after the cards).
+# A name in the panel header after F (it shows a moment after the cards);
+# none read by then: the place says it is him.
 HEADER_WAIT = 2.5
+# Esc presses (each after a look) to close what a key opened by mistake.
+FIELD_BACK_ESC = 2
 # After the teleport to the town circle, before the timed walk.  4K 桌面分身
 # 2026-12-06 (ARRIVAL-TIMING.md): the walk to 渡船船夫 started 0.0-0.1 s after
 # the field was confirmed, with the arrival's green light still up, and the
@@ -111,6 +116,13 @@ class StealResult:
     message: str
     outcomes: list[NpcOutcome] = field(default_factory=list)
     skipped: bool = False
+
+
+def _columns(panel: screen.Panel) -> tuple:
+    """Each card's column and what it is (steal, 砍价, used, unread)."""
+    return tuple(
+        (round(card.x / 40), card.is_steal, card.is_bargain, card.used, card.unread) for card in panel.cards
+    )
 
 
 def _roi(rect):
@@ -316,6 +328,14 @@ class StealRunner:
 
     def _reach_by_town_circle(self, target: StealTarget) -> bool:
         main = self.nav.prepare_collection_main_area(target.card_id, via_hunting_ground=True)
+        if not main.success:
+            # Once more from the start of this step (桌面分身 2026-12-07
+            # 5f2f5cd: right after ≡狩猎场 the circle's hand was not seen in
+            # 3.4 s, F there opened nothing and 好奇青年 was left to the
+            # catch-up; the catch-up's own trip got him).
+            self.task.log_info(f"{LOG}：没回到主城魔法阵（{main.message}），从≡狩猎场再回一次。")
+            self._back_to_field("回主城魔法阵没成功")
+            main = self.nav.prepare_collection_main_area(target.card_id, via_hunting_ground=True)
         if not main.success:
             self._reach_why = f"没回到主城魔法阵（{main.message}）"
             return False
@@ -619,7 +639,7 @@ class StealRunner:
                 self.task.log_info(
                     f"{LOG}：{target.name}：{result.reason}（走了 {result.pulses} 段，看了 {len(result.looks)} 次）。"
                 )
-                if result.arrived or self._talk_confirms(target):
+                if result.arrived or self._talk_confirms(target, locator):
                     return True
                 self._reach_why = f"看小地图走去{target.name}旁：{result.reason}"
             start = None
@@ -726,22 +746,74 @@ class StealRunner:
         self._reach_why = f"去{target.label}那里进门后没认出地图画面（可能没走进门）"
         return False
 
-    def _talk_confirms(self, target: StealTarget) -> bool:
-        """F where the walk ended; True when his panel opened (its header
-        names him).  Someone else's panel is closed again."""
+    def _talk_confirms(self, target: StealTarget, locator: nav.MinimapLocator | None = None) -> bool:
+        """F where the walk ended; True when a 天赋技能 panel opened.
+
+        The place decides, not his name (Leo 2026-12-07 「只要位置有到 F可以
+        按就好了吧」「還要認名子會增加失敗率」): the panel is taken as his
+        unless its header clearly names another steal NPC.  Anything else F
+        opened is closed and the walk goes on (「如果手 點下去不是想要的畫面
+        就關掉 繼續」).
+
+        F only on a field.  The HUD's key caps say so; after a minimap walk
+        (``locator``) the minimap placing him on this map says so too
+        (桌面分身 2026-12-07 eb3b486: beside 达雷普高利贷业主, 6 walks ended
+        within 3 px of him, his name never showed, and F was never pressed:
+        the key caps were not read, the minimap placed him every time)."""
         if not self._in_field():
-            return False
-        self.task.log_info(f"{LOG}：走到了但没读到{target.name}的名字，按 F 看看是不是他。")
+            fix = locator(self.vision.capture()) if locator is not None else None
+            if fix is None:
+                self.task.log_info(
+                    f"{LOG}：走到了但没读到{target.name}的名字；箱庭按键和小地图都没认出，不按 F。"
+                )
+                return False
+            self.task.log_info(
+                f"{LOG}：箱庭按键没认出，小地图认出在 ({fix.point[0]:.0f},{fix.point[1]:.0f})，还在箱庭里。"
+            )
+        self.task.log_info(f"{LOG}：走到{target.name}的位置了，按 F 看是不是他的天赋技能。")
         if not self.task.tap_key(TALK_KEY, after_sleep=0.3):
             return False
         if not self.wait(PANEL_WAIT, lambda: self.look_panel().shown):
+            self._back_to_field(f"按 F 后没出现{target.name}的天赋技能")
             return False
-        named = self.wait(HEADER_WAIT, lambda: screen.prompt_names(
-            self.boxes(screen.HEADER_RECT, "偷窃NPC抬头"), target.regex))
-        if named is not None:
+        other = self._other_npc_on_header(target)
+        if other is None:
             return True
-        self.task.log_info(f"{LOG}：按 F 打开的不是{target.name}的天赋技能，关掉。")
+        self.task.log_info(f"{LOG}：按 F 打开的是{other}的天赋技能，不是{target.name}，关掉继续。")
         self.close_panel()
+        return False
+
+    def _other_npc_on_header(self, target: StealTarget) -> str | None:
+        """Another steal NPC named on the open panel's header, else None
+        (his own name, or none read in HEADER_WAIT: the place already said
+        it is him)."""
+
+        def named():
+            boxes = self.boxes(screen.HEADER_RECT, "偷窃NPC抬头")
+            if screen.prompt_names(boxes, target.regex) is not None:
+                return target.name
+            for other in known_targets():
+                if other.name != target.name and screen.prompt_names(boxes, other.regex) is not None:
+                    return other.name
+            return None
+
+        name = self.wait(HEADER_WAIT, named)
+        return None if name in (None, target.name) else name
+
+    def _back_to_field(self, why: str) -> bool:
+        """After a key that opened nothing wanted: the field again.  Nothing
+        changed (key caps or minimap still there): nothing to close.  Else
+        Esc, with a look after each (two blind Esc on the field go to 主页),
+        at most twice (Leo 「點下去不是想要的畫面 就關掉 繼續」)."""
+        for press in range(FIELD_BACK_ESC + 1):
+            if self._in_field() or nav.find_minimap(self.vision.capture()) is not None:
+                return True
+            if press == FIELD_BACK_ESC:
+                break
+            self.task.log_info(f"{LOG}：{why}，画面变了，按 Esc 关掉继续。")
+            if not self.task.tap_escape(after_sleep=0.6):  # 不用确认：下一圈看回到箱庭没有
+                return False
+        self.task.log_info(f"{LOG}：{why}，按了 Esc 还没回到箱庭。")
         return False
 
     def _in_field(self) -> bool:
@@ -799,7 +871,10 @@ class StealRunner:
                 if not self.open_panel(target):
                     outcome.why = "天赋技能不见了，重开也没出现"
                     return
-                panel = self.look_panel()
+            panel = self.settled_panel()
+            if not panel.cards:
+                outcome.why = "天赋技能出来了，但一张卡都没读到（画面太小或被挡住）"
+                return
             unread = [card for card in panel.unread if column(card) not in not_steal]
             if not panel.has_steal and not unread:
                 outcome.why = "天赋技能里没有偷窃卡（没有会偷窃的角色，或这个 NPC 不能偷）"
@@ -834,6 +909,27 @@ class StealRunner:
                 outcome.gold += result
                 tries.pop(key, None)
         outcome.why = outcome.why or "偷窃次数没对上，先停下"
+
+    def settled_panel(self) -> screen.Panel:
+        """The panel once its card row stops changing.
+
+        4K 桌面分身 1920x1080 2026-12-07 (diag steal-1080-1207/anim, 10 F
+        presses at 50 ms): 「天赋技能」 shows 110-260 ms after F, the cards
+        fade in from 290-460 ms and all read by 350-510 ms; every press had
+        3-5 frames with the title and no card, and a half-faded 「偷窃」 read
+        「愉窃」 4 times in 10.  A look in that gap took the row for 「no steal
+        card」 (player 2026-12-07 魔塔见习魔法师, 渡船船夫).  So: cards read,
+        and the same columns on two looks in a row."""
+        previous = self.look_panel()
+
+        def same_row():
+            nonlocal previous
+            seen = self.look_panel()
+            settled = bool(seen.cards) and _columns(seen) == _columns(previous)
+            previous = seen
+            return seen if settled else None
+
+        return self.wait(PANEL_WAIT, same_row) or previous
 
     def steal_with(self, card: screen.Card):
         """One card: its popup, 偷窃, the banner.
@@ -904,9 +1000,16 @@ class StealRunner:
         if "gold" in gained:
             self.task.sleep(0.8)  # the banner and the card's time settle
             return int(gained["gold"])
-        after = self.look_panel()
-        same = [other for other in after.cards if abs(other.x - card.x) < screen.COLUMN_HALF_WIDTH]
-        return 0 if any(other.used for other in same) else "none"
+        # No banner read (it shows ~0.8 s; a slow look misses it): the card's
+        # time decides.  It greys a moment after the popup goes, so look a
+        # little while, not once (player 2026-12-07 渡船船夫: one look, card
+        # not seen used, a real steal counted as none).
+        def card_used():
+            after = self.look_panel()
+            same = [other for other in after.cards if abs(other.x - card.x) < screen.COLUMN_HALF_WIDTH]
+            return any(other.used for other in same)
+
+        return 0 if self.wait(AFTER_STEAL_WAIT, card_used) else "none"
 
     def cancel_popup(self, popup: screen.Popup) -> bool:
         """Its 取消 (read, else its usual place), confirmed by the popup going."""

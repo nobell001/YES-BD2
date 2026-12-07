@@ -709,6 +709,10 @@ class ChildBatchTask(BaseTask):
         # not with the batch's end (a child done at 07:58 is yesterday's).
         self._child_finished: dict[str, float] = {}
         self._child_started: dict[str, float] = {}
+        # 周常 items the screen showed done (done_already): their run record
+        # counts them done this week, as the unticked box already does
+        # (Leo 2026-12-07: 偷窃 「跑图时已经顺便偷完」 left its card 本周未完成).
+        self._week_done_already: dict[str, str] = {}
         self._gacha_finished: set[str] = set()  # GACHA_CHILD_KEY once it finished
         self._title_screen_hit = False
         self._game_crashed = False
@@ -862,6 +866,8 @@ class ChildBatchTask(BaseTask):
                         # counted as done today like a skip from history.
                         skipped.append(child.config_key)
                         pre_completed.append(child.config_key)
+                        if child.weekly:
+                            self._week_done_already[child.config_key] = str(already)
                         publish_outcome()
                         run_report.row_ended(child.config_key, run_report.SKIP, already)
                         self.log_info(f"{self.batch_label}：{child.config_key} {already}，跳过。")

@@ -248,7 +248,7 @@ class RunConfirm(Floating):
         lists = vbox(body, (2, 2, 8, 2), 12)
         self.tiles: dict[str, PickTile] = {}
         for weekly, title in ((False, "今日任务"), (True, "本周任务")):
-            group = [child for child in children if child.weekly == weekly]
+            group = [child for child in children if data.in_week_box(child) == weekly]
             if not group:
                 continue
             lists.addWidget(Text(title, "h2"))

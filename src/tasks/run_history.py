@@ -257,11 +257,17 @@ class RunHistoryStore:
         name_by_config_key = self._child_display_names(task, child_tasks)
         child_finished = getattr(task, "_child_finished", None) or {}
         child_started = getattr(task, "_child_started", None) or {}
+        week_done_already = getattr(task, "_week_done_already", None) or {}
         recorded = False
         for child in child_tasks:
             config_key = child.config_key
             completed = contains_joined_name(done_text, config_key)
             failed = contains_joined_name(fail_text, config_key)
+            already = not completed and not failed and config_key in week_done_already
+            if already:
+                # A 周常 skipped because the screen showed it done this week
+                # (偷窃 「跑图时已经顺便偷完」): done, like its unticked box.
+                completed = True
             if completed == failed:
                 # Skipped (in neither list) or ambiguous; only the unambiguous
                 # states become records.
@@ -281,7 +287,11 @@ class RunHistoryStore:
             self._records[name] = {
                 "finished": stamp,
                 "duration": child_duration,
-                "status": "随一键完成日常完成" if completed else "随一键完成日常失败",
+                "status": (
+                    f"随一键完成日常跳过（{week_done_already[config_key]}）"
+                    if already
+                    else "随一键完成日常完成" if completed else "随一键完成日常失败"
+                ),
                 "ok": completed,
                 "days": _merge_days(self._records.get(name), stamp, completed),
             }

@@ -739,12 +739,6 @@ STOP_GRACE_SECONDS = 20
 
 
 
-def _in_week_box(child) -> bool:
-    """The 本周任务 box takes the 周常, except 偷窃: its card sits right
-    behind 每周跑图 among today's (Leo 2026-12-07 「偷竊應該也做成小卡片排在
-    跑圖後面」); it is still done once a week."""
-    return bool(child.weekly) and child.key != STEAL_CHILD_KEY
-
 class HomePage(Page):
     interval = 1000
 
@@ -1029,10 +1023,10 @@ class HomePage(Page):
                     on_include=self._set_included,
                     on_move=self._move_map if child.key == MAP_CHILD_KEY else None,
                 )
-                (self.week_tiles if _in_week_box(child) else self.tiles).addWidget(tile)
+                (self.week_tiles if data.in_week_box(child) else self.tiles).addWidget(tile)
                 self._tiles[child.key] = tile
             self._tile_keys = keys
-        has_week = any(_in_week_box(child) for child in children)
+        has_week = any(data.in_week_box(child) for child in children)
         self.week_head.setVisible(has_week)
         self.week_box.setVisible(has_week)
         self.week_note.set_text(
@@ -1074,7 +1068,7 @@ class HomePage(Page):
         first = not data.map_first()
         if not data.set_map_first(first):
             return
-        cards = [tile for tile in self._tiles.values() if not _in_week_box(tile.child)]
+        cards = [tile for tile in self._tiles.values() if not data.in_week_box(tile.child)]
         before = {card: card.pos() for card in cards}
         self.tiles.move_widget(tile, 0 if first else -1)
         steal = self._tiles.get(STEAL_CHILD_KEY)

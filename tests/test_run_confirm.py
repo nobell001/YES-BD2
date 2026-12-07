@@ -57,6 +57,25 @@ class RunConfirmTest(unittest.TestCase):
         dialog = self.make()
         self.assertEqual(set(dialog.tiles), {"a", "b", "c", "w"})
 
+    def test_steal_sits_among_today_like_on_home(self):
+        # Leo 2026-12-07: 偷窃 is a card right behind 每周跑图 among today's;
+        # the window grouped it with the 周常 still (child.weekly).
+        from src.tasks.DailyBatchTask import MAP_CHILD_KEY, STEAL_CHILD_KEY
+
+        self.children = [
+            _child("a"),
+            _child(MAP_CHILD_KEY),
+            _child(STEAL_CHILD_KEY, weekly=True),
+            _child("w", weekly=True),
+        ]
+        self.done = dict.fromkeys((c.key for c in self.children), False)
+        dialog = self.make()
+        today = dialog.tiles["a"].parentWidget()
+        self.assertIs(today, dialog.tiles[STEAL_CHILD_KEY].parentWidget())
+        self.assertIsNot(today, dialog.tiles["w"].parentWidget())
+        self.assertTrue(data.in_week_box(self.children[3]))
+        self.assertFalse(data.in_week_box(self.children[2]))
+
     def test_done_tile_has_no_check_in_unfinished_mode(self):
         dialog = self.make()
         self.assertFalse(dialog.tiles["a"].check.isVisible())

@@ -461,5 +461,163 @@ class ShopNameUnreadTest(unittest.TestCase):
         self.assertEqual(1, runner.nav.area_map)
 
 
+class _TalkNav:
+    def __init__(self, keycaps):
+        self.keycaps = keycaps
+        self.prepared = 0
+        self.results = []
+
+    def _field_keycaps_shown(self):
+        return self.keycaps
+
+    def prepare_collection_main_area(self, card_id, via_hunting_ground=False):
+        self.prepared += 1
+        return self.results.pop(0)
+
+
+class _TalkTask(_Task):
+    def __init__(self):
+        super().__init__()
+        self.keys = []
+
+    def tap_key(self, key, after_sleep=0.0):
+        self.keys.append(key)
+        return True
+
+
+class _TalkRunner(StealRunner):
+    def __init__(self, frame, keycaps):
+        super().__init__(_TalkTask(), _Vision(frame), _TalkNav(keycaps))
+
+    def wait(self, seconds, look):
+        return None  # no panel: only whether F was pressed counts here
+
+
+class TalkWithoutKeycapsTest(unittest.TestCase):
+    """桌面分身 2026-12-07 eb3b486: beside 达雷普高利贷业主 (6 walks ended
+    within 3 px of him) his name never showed and F was never pressed: the
+    HUD key caps were not read.  The minimap placing him is a field too."""
+
+    def locator(self):
+        base, _walk = map_walk.load_map("s02_1")
+        return nav.MinimapLocator(base, map_walk.MAP_SCALES.get("s02_1"))
+
+    def test_minimap_placed_him_so_f_is_pressed(self):
+        runner = _TalkRunner(frame_from("03_s02_1_cn_1080_topleft.jpg"), keycaps=False)
+        runner._talk_confirms(_target("达雷普高利贷业主"), self.locator())
+        self.assertEqual(["f"], [k.lower() for k in runner.task.keys])
+        self.assertTrue(any("小地图认出" in line for line in runner.task.logs))
+
+    def test_neither_keycaps_nor_minimap_no_f(self):
+        runner = _TalkRunner(np.zeros((1080, 1920, 3), np.uint8), keycaps=False)
+        self.assertFalse(runner._talk_confirms(_target("达雷普高利贷业主"), self.locator()))
+        self.assertEqual([], runner.task.keys)
+        self.assertIn("不按 F", runner.task.logs[-1])
+
+    def test_keycaps_alone_still_enough(self):
+        runner = _TalkRunner(np.zeros((1080, 1920, 3), np.uint8), keycaps=True)
+        runner._talk_confirms(_target("达雷普高利贷业主"))
+        self.assertEqual(1, len(runner.task.keys))
+
+
+class _PanelRunner(_TalkRunner):
+    """F opens what ``opens`` says: "panel" (with ``header`` text), "other"
+    (a screen that is not the field) or "nothing"."""
+
+    def __init__(self, opens, header=""):
+        super().__init__(np.zeros((1080, 1920, 3), np.uint8), keycaps=True)
+        self.opens, self.header = opens, header
+        self.pressed = False
+        self.closed = 0
+        self.escapes = 0
+        self.task.tap_key = self._tap
+        self.task.tap_escape = self._esc
+
+    def _tap(self, key, after_sleep=0.0):
+        self.task.keys.append(key)
+        self.pressed = True
+        self.nav.keycaps = self.opens != "other"
+        return True
+
+    def _esc(self, after_sleep=0.0):
+        self.escapes += 1
+        self.nav.keycaps = True
+        return True
+
+    def wait(self, seconds, look):
+        return look()
+
+    def look_panel(self, frame=None):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(shown=self.pressed and self.opens == "panel")
+
+    def boxes(self, rect, name, frame=None):
+        from src.tasks.steal.panel import Box
+
+        return [Box(self.header, 960, 100)] if self.header else []
+
+    def close_panel(self):
+        self.closed += 1
+        return True
+
+
+class PlaceNotNameTest(unittest.TestCase):
+    """Leo 2026-12-07 「只要位置有到 F可以按就好了吧」「還要認名子會增加失敗率」
+    「如果手 點下去不是想要的畫面 就關掉 繼續」."""
+
+    def test_panel_with_no_name_read_is_his(self):
+        runner = _PanelRunner("panel")
+        self.assertTrue(runner._talk_confirms(_target("达雷普高利贷业主")))
+        self.assertEqual(0, runner.closed)
+
+    def test_panel_with_his_name_is_his(self):
+        runner = _PanelRunner("panel", header="达雷普高利贷业主")
+        self.assertTrue(runner._talk_confirms(_target("达雷普高利贷业主")))
+
+    def test_panel_of_another_steal_npc_is_closed(self):
+        runner = _PanelRunner("panel", header="无聊收集狂大叔")
+        self.assertFalse(runner._talk_confirms(_target("好奇青年")))
+        self.assertEqual(1, runner.closed)
+        self.assertIn("无聊收集狂大叔", runner.task.logs[-1])
+
+    def test_something_else_opened_is_closed_and_the_walk_goes_on(self):
+        runner = _PanelRunner("other")
+        self.assertFalse(runner._talk_confirms(_target("达雷普高利贷业主")))
+        self.assertEqual(1, runner.escapes)
+
+    def test_nothing_opened_no_escape(self):
+        runner = _PanelRunner("nothing")
+        self.assertFalse(runner._talk_confirms(_target("达雷普高利贷业主")))
+        self.assertEqual(0, runner.escapes)
+
+
+class TownCircleRetryTest(unittest.TestCase):
+    """桌面分身 2026-12-07 5f2f5cd: after ≡狩猎场 the circle's hand was not
+    seen, F opened nothing, 好奇青年 waited for the catch-up."""
+
+    def runner(self, *results):
+        runner = _TalkRunner(np.zeros((1080, 1920, 3), np.uint8), keycaps=True)
+        runner.nav.results = list(results)
+        runner._walk_to = lambda target: True
+        return runner
+
+    def test_second_trip_after_a_failed_one(self):
+        from types import SimpleNamespace
+
+        runner = self.runner(SimpleNamespace(success=False, message="没认出交互手势"), SimpleNamespace(success=True, message=""))
+        self.assertTrue(runner._reach_by_town_circle(_target("好奇青年")))
+        self.assertEqual(2, runner.nav.prepared)
+
+    def test_two_failed_trips_give_up_with_the_reason(self):
+        from types import SimpleNamespace
+
+        fail = SimpleNamespace(success=False, message="没认出交互手势")
+        runner = self.runner(fail, fail)
+        self.assertFalse(runner._reach_by_town_circle(_target("好奇青年")))
+        self.assertEqual(2, runner.nav.prepared)
+        self.assertIn("没认出交互手势", runner._reach_why)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,13 +16,21 @@ Words come both ways: ``BaseBD2Task.ocr`` turns 繁中 into 简中, the raw
 
 from __future__ import annotations
 
+import re
+
 REF_W, REF_H = 1920, 1080
 # Reference 1920x1080 rectangle (x, y, width, height): 天赋技能 + the cards.
 PANEL_RECT = (60, 640, 760, 420)
 TITLE_WORDS = ("天赋技能", "天賦技能")
-# Every card carries 选择 under its talent word (the steal, 砍价 and level
-# words can grey out or turn into 「升星」; 选择 stays).
-CARD_WORDS = ("选择", "選擇")
+# Every card carries 选择 under its talent word.  A used card turns grey and
+# at 1920x1080 its 选择 can be lost (player 2026-12-07, three grey 「6天」
+# cards at 罗戴夫征税官), so the card's other words count too: its talent
+# word, its level or 升星, its time left.
+CARD_WORDS = (
+    "选择", "選擇", "偷窃", "偷竊", "砍价", "讨价还价", "討價還價",
+    "初级", "初級", "进阶", "進階", "高手", "达人", "達人", "传说", "傳說", "升星",
+)
+CARD_TIME_RE = re.compile(r"\d+\s*(日|天|小时|小時)|\d{1,2}\s*[:：]\s*\d{2}")
 # Esc presses at most, each followed by a look (two Esc in a row with no
 # look between go from the field to 主页).
 CLOSE_PRESSES = 2
@@ -47,6 +55,10 @@ def texts_of(boxes) -> list[str]:
 
 
 def talent_panel_shown(texts) -> bool:
-    """Two cues: the 天赋技能 title and at least one card's 选择."""
-    text = "".join(str(item or "") for item in texts or ())
-    return any(word in text for word in TITLE_WORDS) and any(word in text for word in CARD_WORDS)
+    """Two cues: the 天赋技能 title and at least one card word (选择, its
+    talent word, its level, its time left)."""
+    items = [str(item or "") for item in texts or ()]
+    text = "".join(items)
+    if not any(word in text for word in TITLE_WORDS):
+        return False
+    return any(word in text for word in CARD_WORDS) or any(CARD_TIME_RE.search(item) for item in items)

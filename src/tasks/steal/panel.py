@@ -38,6 +38,10 @@ PROMPT_RECT = (420, 150, 1080, 450)
 
 PANEL_TITLE_WORDS = ("天赋技能",)
 STEAL_WORD = "偷"  # 偷窃 / 偷竊 (a read can lose the second glyph)
+# Either glyph names the steal card: live 1080p frames read blurred or scaled
+# (diag steal-1080-1207 reread) turned 「偷」 into 「俞」「愉」「箭」 while
+# 「窃」 always read.
+STEAL_CHARS = (STEAL_WORD, "窃", "竊")
 SELECT_WORD = "选择"
 BARGAIN_WORDS = ("砍价", "讨价还价", "讨价")
 # 「5日」 on a used card; on the last day a clock 「16:27」 (live 12-06).
@@ -47,6 +51,21 @@ BARGAIN_WORDS = ("砍价", "讨价还价", "讨价")
 # pressed once only to get 「该技能目前无法使用。」 (37 presses on 12 NPCs).
 COOLDOWN_RE = re.compile(r"\d+\s*(日|天|小时|小時|时|時|分)|\d{1,2}\s*[:：]\s*\d{2}")
 COOLDOWN_UNITS = ("日", "天", "小时", "小時", "分钟")
+# A time whose digit the OCR dropped: live 4K 简中 frames read at 1920x1080
+# (steal-1205 c6_010/c7/c8 all used) gave 「天」 for the middle card's 「1天」.
+# Alone in a box it is a time (the panel title 「天赋技能」 is far above).
+BARE_UNITS = ("日", "天", "小时", "小時")
+# Words that only stand in a card column: its time, its talent word, 选择 and
+# the level row under it (or the green 升星 there).  Any one of them places a
+# card: on a used card at 1920x1080 the grey 选择/偷窃 may not read at all
+# (player 2026-12-07, 罗戴夫征税官's three grey 「6天」 cards).
+LEVEL_WORDS = ("初级", "进阶", "高手", "达人", "传说", "升星")
+# The card band (reference y): times ~910, words ~930, 选择 ~955, levels ~1000.
+CARD_BAND_Y = (870, 1030)
+# Where 选择 sits from the other words of its column (live, reference px).
+SELECT_BELOW_LABEL = 25
+SELECT_BELOW_COOLDOWN = 44
+SELECT_ABOVE_LEVEL = 45
 UNUSABLE_WORDS = ("无法使用", "無法使用", "不能使用")
 POPUP_TITLE_WORDS = ("物清单", "拥有物", "持有物", "物列表")  # 繁中 擁有物清單; 简中 live 「…持有物列表」
 # The 偷窃 line or button; 「成功率」 alone is not enough: 砍价's popup says
@@ -88,7 +107,7 @@ class Card:
 
     @property
     def is_steal(self) -> bool:
-        return STEAL_WORD in self.label
+        return is_steal_word(self.label)
 
     @property
     def is_bargain(self) -> bool:
@@ -104,10 +123,11 @@ class Card:
 
     @property
     def unread(self) -> bool:
-        """No word and no time read: a steal card whose word the OCR lost
-        (live 丝路商团商人: 3 of 4 words read).  Pressed after the known ones;
-        its popup decides."""
-        return not self.label.strip() and not self.used
+        """No time and no word it can be told by: a steal card whose word the
+        OCR lost (live 丝路商团商人: 3 of 4 words read) or misread into
+        something else.  Pressed after the known ones; its popup decides (a
+        steal is pressed only in a popup that says 偷窃 or 持有物)."""
+        return not self.used and not self.is_steal and not self.is_bargain
 
     @property
     def press_point(self) -> tuple[int, int]:
@@ -155,48 +175,88 @@ def to_reference(boxes, frame_shape) -> list[Box]:
     return out
 
 
+def is_steal_word(text: str) -> bool:
+    return any(char in text for char in STEAL_CHARS)
+
+
 def joined(boxes: list[Box]) -> str:
     return "".join(box.text for box in boxes)
 
 
 def read_panel(boxes: list[Box]) -> Panel:
-    """The talent panel from the boxes of PANEL_RECT (reference centres)."""
+    """The talent panel from the boxes of PANEL_RECT (reference centres).
+
+    A card is placed by any word of its column (选择, its time, its talent
+    word, its level), not by 选择 alone: a used card turns grey and at
+    1920x1080 its 选择 and 偷窃 can be lost while 「6天」 still reads."""
     text = joined(boxes)
-    selects = sorted(
-        (box for box in boxes if SELECT_WORD in box.text or box.text in ("选", "择")),
-        key=lambda box: box.x,
-    )
-    columns: list[Box] = []
-    for box in selects:
-        if columns and abs(columns[-1].x - box.x) < COLUMN_HALF_WIDTH:
+    anchors = sorted((box for box in boxes if _column_word(box)), key=lambda box: box.x)
+    columns: list[list[Box]] = []
+    for box in anchors:
+        if columns and abs(columns[-1][0].x - box.x) < COLUMN_HALF_WIDTH:
+            columns[-1].append(box)
             continue
-        columns.append(box)
+        columns.append([box])
     cards = []
-    for select in columns:
-        near = [box for box in boxes if abs(box.x - select.x) <= COLUMN_HALF_WIDTH]
+    for column in columns:
+        x, select_y = _column_select(column)
+        near = [box for box in boxes if abs(box.x - x) <= COLUMN_HALF_WIDTH]
         label = " ".join(
             box.text
             for box in near
-            if LABEL_ABOVE[0] <= select.y - box.y <= LABEL_ABOVE[1] and not _is_cooldown(box.text)
+            if LABEL_ABOVE[0] <= select_y - box.y <= LABEL_ABOVE[1] and not _is_cooldown(box.text)
         )
         cooldown = " ".join(
             box.text
             for box in near
-            if COOLDOWN_ABOVE[0] <= select.y - box.y <= COOLDOWN_ABOVE[1] and _is_cooldown(box.text)
+            if COOLDOWN_ABOVE[0] <= select_y - box.y <= COOLDOWN_ABOVE[1] and _is_cooldown(box.text)
         )
         # A time read in one box with the word under it (「5日偷窃」).
         if not cooldown:
             for box in near:
-                if 0 <= select.y - box.y <= COOLDOWN_ABOVE[1] and COOLDOWN_RE.search(box.text):
+                if 0 <= select_y - box.y <= COOLDOWN_ABOVE[1] and COOLDOWN_RE.search(box.text):
                     cooldown = COOLDOWN_RE.search(box.text).group(0)
                     break
-        cards.append(Card(select.x, select.y, label, cooldown))
+        cards.append(Card(x, select_y, label, cooldown))
     shown = any(word in text for word in PANEL_TITLE_WORDS) or any(card.is_steal for card in cards)
     return Panel(shown, tuple(cards))
 
 
+def _is_select(text: str) -> bool:
+    return SELECT_WORD in text or text in ("选", "择")
+
+
+def _column_word(box: Box) -> bool:
+    if not CARD_BAND_Y[0] <= box.y <= CARD_BAND_Y[1]:
+        return False
+    text = box.text
+    return (
+        _is_select(text)
+        or _is_cooldown(text)
+        or is_steal_word(text)
+        or any(word in text for word in BARGAIN_WORDS)
+        or any(word in text for word in LEVEL_WORDS)
+    )
+
+
+def _column_select(column: list[Box]) -> tuple[float, float]:
+    """Where the column's 选择 is (read, else from its other words)."""
+    selects = [box for box in column if _is_select(box.text)]
+    if selects:
+        return selects[0].x, selects[0].y
+    for test, offset in (
+        (lambda text: is_steal_word(text) or any(word in text for word in BARGAIN_WORDS), SELECT_BELOW_LABEL),
+        (_is_cooldown, SELECT_BELOW_COOLDOWN),
+        (lambda text: any(word in text for word in LEVEL_WORDS), -SELECT_ABOVE_LEVEL),
+    ):
+        found = [box for box in column if test(box.text) and not _is_select(box.text)]
+        if found:
+            return found[0].x, found[0].y + offset
+    return column[0].x, column[0].y
+
+
 def _is_cooldown(text: str) -> bool:
-    return bool(COOLDOWN_RE.search(text)) or (
+    return bool(COOLDOWN_RE.search(text)) or text.strip() in BARE_UNITS or (
         len(text) <= 3 and any(unit in text for unit in COOLDOWN_UNITS) and any(ch.isdigit() for ch in text)
     )
 
@@ -226,7 +286,7 @@ def read_popup(boxes: list[Box]) -> Popup:
         # The buttons sit in the lower part of the window.
         if box.y < 600:
             continue
-        if STEAL_WORD in box.text and box.x > REF_W / 2 - 20:
+        if is_steal_word(box.text) and box.x > REF_W / 2 - 20:
             steal_button = (round(box.x), round(box.y))
         elif any(word in box.text for word in POPUP_CANCEL_WORDS):
             cancel_button = (round(box.x), round(box.y))

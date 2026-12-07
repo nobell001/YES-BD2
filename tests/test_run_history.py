@@ -307,6 +307,33 @@ class RunHistoryStoreTest(unittest.TestCase):
             self.store.is_completed_today("快速狩猎", now=_beijing_ts(2026, 8, 18, 9, 0))
         )
 
+    def _week_skip(self, name, info_skip, already):
+        class ChildCls:
+            pass
+
+        children = [_ChildSpec(name, ChildCls)]
+        executor = _ExecutorStub({ChildCls: _ChildTaskStub("每周偷窃")})
+        info = {"状态": "一键完成日常完成。", "完成": "-", "失败": "-", "跳过": info_skip}
+        batch = _TaskStub("一键完成日常", info=info, child_tasks=children, executor=executor)
+        finished = _beijing_ts(2026, 8, 18, 9, 0)
+        batch._child_started = {name: finished - 5}
+        batch._child_finished = {name: finished}
+        batch._week_done_already = already
+        self.store.record_task_done(batch, finished=finished + 60)
+        return _beijing_ts(2026, 8, 18, 10, 0)
+
+    def test_weekly_child_seen_done_already_counts_done_this_week(self):
+        # Leo 2026-12-07: 偷窃 skipped with 「跑图时已经顺便偷完」 was unticked
+        # but its card still said 本周未完成.
+        now = self._week_skip("偷窃", "偷窃", {"偷窃": "跑图时已经顺便偷完，这里不另外跑"})
+        self.assertTrue(self.store.is_completed_this_week("每周偷窃", now=now))
+        self.assertIn("跑图时已经顺便偷完", self.store.last_run("每周偷窃")["status"])
+
+    def test_child_merely_unticked_is_still_not_recorded(self):
+        now = self._week_skip("偷窃", "偷窃", {})
+        self.assertFalse(self.store.is_completed_this_week("每周偷窃", now=now))
+        self.assertIsNone(self.store.last_run("每周偷窃"))
+
     def test_corrupt_file_loads_empty(self):
         with open(self.path, "w", encoding="utf-8") as file:
             file.write("{not json")
