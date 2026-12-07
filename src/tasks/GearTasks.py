@@ -59,6 +59,20 @@ REFINE_LIGHTNING_TEMPLATE = (
     / "recognition-assets" / "template-assets" / "gear" / "refine_lightning_yellow.png"
 )
 REFINE_LIGHTNING_SCORE = 0.75
+# A refine number always sits on a four-pointed star (purple 18-20, green
+# 7-9, blue 10-17, four colours 21-24); an item not yet fully enhanced shows
+# 「+N」 in the same spot with no star.  The template is the star's edges
+# (gradient magnitude) averaged over the 48 stars of Leo's 4K bag, digits
+# left out, so the star's colour and the screen's brightness do not matter.
+# Measured 2026-12-07 on every bag fixture: stars 0.78-0.96, 「+7」 0.47,
+# 「+6」 0.48, blank cells 0.11-0.60 (also at 720p and 1440p).
+REFINE_STAR_TEMPLATE = (
+    Path(__file__).resolve().parents[2]
+    / "recognition-assets" / "template-assets" / "gear" / "refine_star_edges.png"
+)
+REFINE_STAR_CENTRE = (36, 16)  # from the cell centre, 1080 reference
+REFINE_STAR_SEARCH = 6
+REFINE_STAR_SCORE = 0.70
 REFINE_LIGHTNING_YELLOW_LOW = (12, 110, 140)
 REFINE_LIGHTNING_YELLOW_HIGH = (40, 255, 255)
 
@@ -90,7 +104,7 @@ REFINE_RESULT_SECONDS = 5.0
 REFINE_PAGE_ROI = (0, 110, 1920, 970)
 
 
-def badge_cells(boxes: list) -> list[tuple[int, int, int]]:
+def badge_cells(boxes: list, rows: tuple[int, ...] = GRID_ROWS) -> list[tuple[int, int, int]]:
     """Return (row, column, value) for every refine badge read in the grid.
 
     ``boxes`` must be in 1920x1080 reference coordinates.
@@ -98,7 +112,8 @@ def badge_cells(boxes: list) -> list[tuple[int, int, int]]:
     Only one- or two-digit numbers in the badge position count; the small
     stat icons at the bottom of each cell also OCR as digits and are ignored.
     A badge read as two boxes ("2" and "4", live 4K 2026-10-05) is joined
-    left to right.
+    left to right.  ``rows`` are the row centres on screen (the bag scrolled
+    shows them elsewhere); the row number returned indexes ``rows``.
     """
     parts: dict[tuple[int, int], list[tuple[float, str]]] = {}
     for box in boxes:
@@ -107,7 +122,7 @@ def badge_cells(boxes: list) -> list[tuple[int, int, int]]:
             continue
         x = float(box.x) + float(box.width) / 2
         y = float(box.y) + float(box.height) / 2
-        for row, cy in enumerate(GRID_ROWS):
+        for row, cy in enumerate(rows):
             for column, cx in enumerate(GRID_COLUMNS):
                 dx, dy = x - cx, y - cy
                 if (
@@ -124,7 +139,9 @@ def badge_cells(boxes: list) -> list[tuple[int, int, int]]:
 
 
 def refine_candidate(
-    cells: list[tuple[int, int, int]], purple: set[tuple[int, int]] | None = None
+    cells: list[tuple[int, int, int]],
+    purple: set[tuple[int, int]] | None = None,
+    stars: set[tuple[int, int]] | None = None,
 ) -> tuple[int, int, int] | None:
     """First cell (row-major) whose refine value is a real number below 24.
 
@@ -136,6 +153,10 @@ def refine_candidate(
     plus, so single digits come only when none is left.  A purple star
     (``purple``, see ``purple_badges``) puts an 18-20 read first, and makes a
     cut-off read (「8」 of 18) count before other numbers.
+
+    ``stars`` (see ``star_badges``): a lone digit counts only on a cell that
+    shows the refine star, so 「+4」 read as 「4」 is never chosen (a player's
+    2560x1440 run, 2026-12-07).  None (not checked) keeps the old order.
     """
     purple = purple or set()
     tiers = (
@@ -143,7 +164,7 @@ def refine_candidate(
         lambda cell: cell[2] in REFINE_PREFERRED_VALUES,
         lambda cell: 1 <= cell[2] < MAX_REFINE and cell[:2] in purple,
         lambda cell: 10 <= cell[2] < MAX_REFINE,
-        lambda cell: 1 <= cell[2] < 10,
+        lambda cell: 1 <= cell[2] < 10 and (stars is None or cell[:2] in stars),
     )
     for wanted in tiers:
         for cell in cells:
@@ -209,7 +230,53 @@ def refine_lightning_point(frame) -> tuple[float, float] | None:
     return ((x + bx + tw / 2) * sx, (y + by + th / 2) * sy)
 
 
-def purple_badges(frame) -> set[tuple[int, int]]:
+_STAR = None
+
+
+def star_badges(frame, rows: tuple[int, ...] = GRID_ROWS) -> set[tuple[int, int]] | None:
+    """Cells whose badge spot shows the refine star; None when not checked.
+
+    A player's 问题摘要 (v0.5.27, 2560x1440, 2026-12-07): the only number read
+    on the whole first screen was a lone 「4」, the 「+4」 of an item not yet
+    fully enhanced read without its plus; 每日精炼 opened it and found only
+    卸除/强化.  The star tells a real refine number from 「+N」.
+    """
+    global _STAR
+    if _STAR is None:
+        template = image_io.read(REFINE_STAR_TEMPLATE, cv2.IMREAD_GRAYSCALE)
+        if template is None:
+            return None
+        template = template.astype(np.float32)
+        _STAR = (template, template > 0, float(np.linalg.norm(template)))
+    if frame is None or getattr(frame, "ndim", 0) != 3:
+        return None
+    template, used, template_norm = _STAR
+    half = template.shape[0] // 2
+    small = cv2.resize(frame, (REFERENCE_WIDTH, REFERENCE_HEIGHT), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(np.ascontiguousarray(small[..., :3]), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    edges = cv2.magnitude(
+        cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    )
+    found = set()
+    for row, cy in enumerate(rows):
+        for column, cx in enumerate(GRID_COLUMNS):
+            x0, y0 = cx + REFINE_STAR_CENTRE[0], cy + REFINE_STAR_CENTRE[1]
+            best = 0.0
+            for oy in range(-REFINE_STAR_SEARCH, REFINE_STAR_SEARCH + 1):
+                for ox in range(-REFINE_STAR_SEARCH, REFINE_STAR_SEARCH + 1):
+                    top, left = y0 + oy - half, x0 + ox - half
+                    patch = edges[top : top + 2 * half, left : left + 2 * half]
+                    if top < 0 or left < 0 or patch.shape != template.shape:
+                        continue
+                    norm = float(np.linalg.norm(patch[used]))
+                    if norm > 0:
+                        best = max(best, float((patch * template).sum()) / (norm * template_norm))
+            if best >= REFINE_STAR_SCORE:
+                found.add((row, column))
+    return found
+
+
+def purple_badges(frame, rows: tuple[int, ...] = GRID_ROWS) -> set[tuple[int, int]]:
     """Cells whose refine badge is the purple star of 18-20.
 
     Leo 2026-10-11: 「18 19 20 底都是紫色」「數字加上優先認紫色」.  Measured on
@@ -223,7 +290,7 @@ def purple_badges(frame) -> set[tuple[int, int]]:
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, PURPLE_STAR_LOW, PURPLE_STAR_HIGH) > 0
     found = set()
-    for row, cy in enumerate(GRID_ROWS):
+    for row, cy in enumerate(rows):
         for column, cx in enumerate(GRID_COLUMNS):
             arms = np.concatenate([
                 mask[cy + 10 : cy + 19, cx + 18 : cx + 26].ravel(),
@@ -239,6 +306,10 @@ def purple_badges(frame) -> set[tuple[int, int]]:
 # The refine page's bottom bar when the item is already at the cap.
 MAXED_TEXT = "达到最大强化级别"
 REFINE_CANDIDATE_ATTEMPTS = 3
+# 一键日常 lists the run as 跳过 with this when nothing on the first screen
+# can be refined (before, it said 完成 or, after a 「+N」 pick, 失败 twice).
+NOTHING_TO_REFINE_NOTE = "背包第一页没有强化满、能精炼的装备"
+NOTHING_TO_REFINE_PAGES_NOTE = "背包前几页都没有强化满、能精炼的装备"
 # Items whose popup has no 精炼 (on Leo's PC: not yet fully enhanced, only
 # 穿戴/强化) are opened and closed again, which costs nothing, so they do not
 # use up the tries above; this many are looked at at most (YES-BD2 #12,
@@ -333,6 +404,73 @@ def plain_refine_box(boxes: list):
     return None
 
 
+# Leo 2026-12-07 (card: 往下滑再找，最多两页): when nothing on the first
+# screen can be refined, the bag is scrolled down and read again, up to this
+# many more screens.
+REFINE_EXTRA_PAGES = 2
+GRID_ROW_PITCH = GRID_ROWS[1] - GRID_ROWS[0]
+# A screen further = this many rows; the last row of the old screen shows
+# again on top, so no item is passed over.
+REFINE_PAGE_ROWS = 5
+# Row centres that count as on screen (1080 reference): the whole cell shows
+# between the bag's header and its bottom buttons.
+VISIBLE_ROW_RANGE = (195, 850)
+BAG_SCROLL_POINT = (0.64, 0.52)  # inside the grid, as 爛装's scroll to the top
+# One scroll step should move about this far, so the next screen still holds
+# the strip it is measured by (wheel notches move the same screen pixels at
+# any size, so the first step is one notch and the rest are sized from it).
+SCROLL_STEP_TARGET = 250
+SCROLL_STEPS = 8
+# The measuring strip: the middle of the grid, two rows tall.
+SCROLL_STRIP_Y = 435
+SCROLL_STRIP_HEIGHT = 250
+SCROLL_MATCH_SCORE = 0.6
+SCROLL_MATCH_MARGIN = 0.08
+SCROLL_MIN_MOVE = 8
+
+
+def _grid_gray(frame) -> np.ndarray:
+    small = cv2.resize(frame, (REFERENCE_WIDTH, REFERENCE_HEIGHT), interpolation=cv2.INTER_AREA)
+    x, y, w, h = GRID_ROI
+    return cv2.cvtColor(np.ascontiguousarray(small[y : y + h, x : x + w, :3]), cv2.COLOR_BGR2GRAY)
+
+
+def scroll_shift(before, after) -> float | None:
+    """How far the grid's content moved up between two frames (1080 px).
+
+    The middle strip of ``before`` is looked for in ``after``.  None when it
+    is not found clearly (moved too far, or two places match alike: rows of
+    the same items), so a page is never guessed.
+    """
+    if before is None or after is None:
+        return None
+    first, second = _grid_gray(before), _grid_gray(after)
+    top = SCROLL_STRIP_Y - GRID_ROI[1]
+    strip = first[top : top + SCROLL_STRIP_HEIGHT]
+    if float(strip.std()) < 3.0:
+        return None
+    scores = template_match_response(second, strip)[:, 0]
+    best_at = int(np.argmax(scores))
+    best = float(scores[best_at])
+    if best < SCROLL_MATCH_SCORE:
+        return None
+    others = np.concatenate([scores[: max(0, best_at - 40)], scores[best_at + 41 :]])
+    if others.size and float(others.max()) > best - SCROLL_MATCH_MARGIN:
+        return None
+    return float(top - best_at)
+
+
+def visible_rows(scrolled: float) -> list[tuple[int, int]]:
+    """(row in the list counted from the top, centre y) for the rows fully on
+    screen once the grid moved ``scrolled`` px up."""
+    rows = []
+    for row in range(int(scrolled // GRID_ROW_PITCH) + len(GRID_ROWS) + 2):
+        y = round(GRID_ROWS[0] + row * GRID_ROW_PITCH - scrolled)
+        if VISIBLE_ROW_RANGE[0] <= y <= VISIBLE_ROW_RANGE[1]:
+            rows.append((row, y))
+    return rows
+
+
 class DailyRefineTask(_ClaimTaskBase):
     claim_log_name = "refine"
     # Leo 2026-11-05 「精煉 製作 爛裝跑商 救贖之塔 這些你就重作沒關係 資源量微乎其微」:
@@ -353,11 +491,18 @@ class DailyRefineTask(_ClaimTaskBase):
         if not self._open_equipment_bag():
             return self._claim_fail("打开背包装备页")
         self._grid_frame = None
+        self._row_y = dict(enumerate(GRID_ROWS))
+        self._scrolled = 0.0
         cells = self._wait_for_grid_cells()
         purple = purple_badges(self._grid_frame)
+        stars = star_badges(self._grid_frame)
         self.info_set("精炼值", " ".join(f"{r},{c}={v}" for r, c, v in cells) or "-")
+        self._note_plus_reads(cells, purple, stars)
         tried: set[tuple[int, int]] = set()
         outcome = "none"
+        out_of_items = False
+        pages = 0
+        more_pages = True
         maxed = no_button = no_popup = 0
         while (
             maxed < REFINE_CANDIDATE_ATTEMPTS
@@ -365,9 +510,24 @@ class DailyRefineTask(_ClaimTaskBase):
             and no_popup < REFINE_NO_POPUP_PROBES
         ):
             candidate = refine_candidate(
-                [cell for cell in cells if cell[:2] not in tried], purple
+                [cell for cell in cells if cell[:2] not in tried], purple, stars
             )
+            if (
+                candidate is None
+                and outcome in ("none", "no_button")
+                and more_pages
+                and pages < REFINE_EXTRA_PAGES
+            ):
+                # Nothing (more) to refine here: the next screen down (Leo
+                # 2026-12-07 「就算選錯了 也應該要關掉重選吧」, 往下滑再找).
+                page = self._next_bag_page(pages + 1)
+                if page is not None:
+                    pages += 1
+                    cells, purple, stars = page
+                    continue
+                more_pages = False
             if candidate is None:
+                out_of_items = True
                 break
             row, column, value = candidate
             tried.add((row, column))
@@ -386,11 +546,23 @@ class DailyRefineTask(_ClaimTaskBase):
             if outcome != "maxed":
                 break
             maxed += 1
+            if self._scrolled:
+                # Back from the refine page the bag may sit elsewhere: no
+                # press on a scrolled screen that was not read again.
+                break
             # OCR can drop a digit ("24" read as "4", live 2026-09-27): the
             # item is already at the cap, so go back and try the next one.
             self.log_info(f"每日精炼：第{row + 1}行第{column + 1}列已达最大精炼，换下一件。")
-        if outcome == "none":
-            self.log_info("每日精炼：首屏没有可精炼的装备，跳过。")
+        if outcome == "none" or (outcome == "no_button" and out_of_items):
+            # Nothing on the screens looked at can be refined: a 跳过 with the
+            # reason, not a failure, so the run does not go home and open
+            # the same item again (a player's 2560x1440 run, 2026-12-07,
+            # tried it twice).
+            seen = "首屏" if not pages else f"首屏和往下 {pages} 屏"
+            tried_note = f"试了 {no_button} 件都没有精炼按钮，" if no_button else ""
+            self.log_info(f"每日精炼：{tried_note}{seen}没有可精炼的装备，跳过。")
+            self.done_already(NOTHING_TO_REFINE_NOTE if not pages else NOTHING_TO_REFINE_PAGES_NOTE)
+            outcome = "none"
         if outcome == "no_popup":
             outcome = "failed"
             if no_popup > 1:
@@ -404,6 +576,7 @@ class DailyRefineTask(_ClaimTaskBase):
                 )
         if outcome == "maxed" and not self._why:
             self._why = "试了几件都已达最大精炼"
+        self._back_to_bag_top()
         self._restore_bag_detail_view()
         home = self._leave_to_home("背包", EQUIPMENT_TITLE_KEYWORDS)
         if outcome in ("maxed", "failed"):
@@ -413,6 +586,92 @@ class DailyRefineTask(_ClaimTaskBase):
         if not home:
             return self._claim_fail("背包返回主页")
         return True
+
+    def _next_bag_page(self, page: int):
+        """Scroll the grid about one screen down and read it again.
+
+        (cells, purple, stars) with rows counted from the top of the list, or
+        None at the end of the list or when the move could not be measured.
+        """
+        target = REFINE_PAGE_ROWS * GRID_ROW_PITCH
+        before = self._still_bag_frame()
+        moved, notches, dropped = 0.0, 1, False
+        for _step in range(SCROLL_STEPS):
+            self.scroll_client(BAG_SCROLL_POINT, -notches, count=1, after_sleep=0.6)
+            after = self._still_bag_frame()
+            shift = scroll_shift(before, after)
+            if shift is None:
+                self.log_info(
+                    f"每日精炼：往下滑第 {page} 屏时认不出滑了多少，不再往下找。"
+                )
+                return None
+            if shift < SCROLL_MIN_MOVE:
+                if moved == 0 and not dropped:
+                    dropped = True  # a dropped wheel: once more
+                    continue
+                break  # the end of the list
+            moved += shift
+            before = after
+            if moved >= target:
+                break
+            notches = max(1, int(notches * SCROLL_STEP_TARGET / shift))
+        if moved < SCROLL_MIN_MOVE:
+            self.log_info("每日精炼：背包已经到底，没有更多装备。")
+            return None
+        self._scrolled += moved
+        rows = visible_rows(self._scrolled)
+        if not rows:
+            return None
+        self._row_y = dict(rows)
+        ys = tuple(y for _row, y in rows)
+        frame = self._grid_frame = before
+        list_row = [row for row, _y in rows]
+        cells = [
+            (list_row[r], c, v) for r, c, v in badge_cells(self._grid_boxes(frame), ys)
+        ]
+        purple = {(list_row[r], c) for r, c in purple_badges(frame, ys)}
+        stars = star_badges(frame, ys)
+        if stars is not None:
+            stars = {(list_row[r], c) for r, c in stars}
+        self.log_info(
+            f"每日精炼：往下滑到第 {page + 1} 屏（第{list_row[0] + 1}-{list_row[-1] + 1}行），"
+            f"精炼值：{' '.join(f'{r},{c}={v}' for r, c, v in cells) or '没有'}。"
+        )
+        self.info_set(f"精炼值（第{page + 1}屏）", " ".join(f"{r},{c}={v}" for r, c, v in cells) or "-")
+        self._note_plus_reads(cells, purple, stars)
+        return cells, purple, stars
+
+    def _still_bag_frame(self, timeout: float = 3.0):
+        """A frame once the grid stopped moving (the wheel scroll eases out)."""
+        previous = None
+        end_at = monotonic() + timeout  # 自己等：等滚动停下，停了或到时都用这一帧量
+        while True:
+            frame = self.capture_frame()
+            small = cv2.resize(_grid_gray(frame), (100, 83), interpolation=cv2.INTER_AREA)
+            small = small.astype(np.int16)
+            if previous is not None and float(np.abs(small - previous).mean()) < 2.0:
+                return frame
+            if monotonic() >= end_at:
+                return frame
+            previous = small
+            self.sleep(0.3)
+
+    def _back_to_bag_top(self) -> None:
+        """Leave the grid at its top again, as 爛装 and the others expect."""
+        if getattr(self, "_scrolled", 0):
+            self.scroll_client(BAG_SCROLL_POINT, 1, count=40, interval=0.03, after_sleep=1.0)
+            self._scrolled = 0.0
+
+    def _note_plus_reads(self, cells, purple, stars) -> None:
+        """Log every lone digit left out for having no refine star."""
+        if stars is None:
+            return
+        for row, column, value in cells:
+            if 1 <= value < 10 and (row, column) not in stars and (row, column) not in purple:
+                self.log_info(
+                    f"每日精炼：第{row + 1}行第{column + 1}列读到「{value}」，"
+                    "但没有精炼的星形底（像「+N」，还没强化满），不选。"
+                )
 
     def _refine_fail(self, stage: str) -> bool:
         """The failure with its reason, written after the bag was left.
@@ -615,7 +874,8 @@ class DailyRefineTask(_ClaimTaskBase):
                 self.log_info(
                     f"每日精炼：点了第{row + 1}行第{column + 1}列，装备详情没打开，补按一次。"
                 )
-            self._click_reference(GRID_COLUMNS[column], GRID_ROWS[row], after_sleep=1.0)
+            row_y = getattr(self, "_row_y", None) or dict(enumerate(GRID_ROWS))
+            self._click_reference(GRID_COLUMNS[column], row_y[row], after_sleep=1.0)
             detail = self._wait_boxes(
                 DETAIL_BUTTONS_ROI,
                 "装备详情按钮",

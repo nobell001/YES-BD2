@@ -152,7 +152,10 @@ class FailureReasonTest(unittest.TestCase):
     def _run(self, detail):
         from src.tasks import problem_report
 
-        task = _task(detail)
+        # The popup does not close again, so this stays a failure (an item
+        # that closes with nothing else to try is a 跳过 since 2026-12-07,
+        # see OnlyItemWithoutRefineTest).
+        task = _task(detail, popup_closes=False)
         task.name = "每日精炼一次"
         task.info, task.warnings = {}, []
         task.info_set = lambda key, value: task.info.__setitem__(key, value)
