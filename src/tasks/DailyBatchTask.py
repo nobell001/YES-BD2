@@ -34,6 +34,7 @@ from src.tasks.task_notifications import (
     suppress_task_completion_notifications,
 )
 from src.utils import game_process, game_size, keep_awake, scheduled_start
+from src.utils.stop_exc import reraise_if_stopping
 
 RUN_MODE_ALL = "all"
 RUN_MODE_INCOMPLETE = "incomplete"
@@ -1148,6 +1149,7 @@ class ChildBatchTask(BaseTask):
 
             og.app.start_controller.start(None)
         except Exception as exc:
+            reraise_if_stopping()
             self.log_error(f"{self.batch_label}：重新打开游戏失败。", exc)
 
     def _continue_after_failure(self, task, child: DailyBatchChild) -> bool:

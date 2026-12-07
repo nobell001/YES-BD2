@@ -68,6 +68,7 @@ from src.utils.press_confirm import press_and_confirm as _press_and_confirm
 from src.utils.template_resolution import offline_template_scale
 from src.utils.wait_limits import STUCK_SECONDS, scene, set_loading_reader, set_popup_closer
 from src.utils import ocr_size
+from src.utils.stop_exc import reraise_if_stopping
 
 logger = Logger.get_logger(__name__)
 PROBE_OUTPUT_DIR = Path("probe_outputs")
@@ -823,6 +824,7 @@ def _click_caption(target: int) -> bool:
             win32api.SetCursorPos(before)
         return True
     except Exception:
+        reraise_if_stopping()
         return False
 
 

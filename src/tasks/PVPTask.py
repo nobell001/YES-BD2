@@ -125,6 +125,7 @@ from src.utils.wait_limits import (
     scene_moved,
 )
 from src.utils import ocr_size
+from src.utils.stop_exc import reraise_if_stopping
 
 REFERENCE_WIDTH = FHD_1080.width
 REFERENCE_HEIGHT = FHD_1080.height
@@ -304,6 +305,7 @@ def clicks_moved_nothing(task) -> bool:
     try:
         return not scene_moved(before, scene(task.capture_frame()))
     except Exception:
+        reraise_if_stopping()
         return False
 
 

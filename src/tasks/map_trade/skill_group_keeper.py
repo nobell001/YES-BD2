@@ -12,8 +12,6 @@ presses nothing more: both only say so in the log.
 
 from __future__ import annotations
 
-import sys
-
 from src.tasks.map_trade.action_icons import read_skill_group_waiting, selected_skill_group
 from src.tasks.map_trade.collector_constants import (
     SKILL_GROUP_RELATIVE_POINTS,
@@ -23,10 +21,9 @@ from src.tasks.map_trade.collector_constants import (
 
 def stopping() -> bool:
     """A stop (or the player taking over) is unwinding the run right now."""
-    from ok.task.exceptions import FinishedException, TaskDisabledException
+    from src.utils.stop_exc import stopping as _stopping
 
-    error = sys.exc_info()[1]
-    return isinstance(error, (TaskDisabledException, FinishedException))
+    return _stopping()
 
 
 class SkillGroupKeeper:

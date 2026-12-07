@@ -44,6 +44,7 @@ from src.utils.image_utils import template_match_response
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS, wait_for
 from src.utils.wait_limits import LOADING_MAX_SECONDS, ProgressWait, StillTimer, is_loading_dark
+from src.utils.stop_exc import reraise_if_stopping
 
 # 1920x1080 reference coordinates / ROIs.
 HOME_BANNER_ROI = (1400, 480, 520, 420)
@@ -1885,6 +1886,7 @@ class EventBattleTask(_ClaimTaskBase):
                     after_sleep=0.8,
                 )
             except Exception as exc:  # no wheel on this input: nothing more to try
+                reraise_if_stopping()
                 self.log_info(f"活动每日战斗：滚动关卡列表失败（{exc}）。")
                 return False
             self._progressed()

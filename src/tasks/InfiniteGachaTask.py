@@ -43,6 +43,7 @@ from src.tasks.task_vision_mixin import TaskVisionMixin
 from src.utils import player_call
 from src.utils.ocr_utils import keyword_match_count
 from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, StillTimer
+from src.utils.stop_exc import reraise_if_stopping
 
 LABEL = "无限抽抽乐"
 WANTED_KEY = "想要的服装"
@@ -321,6 +322,7 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
         try:
             boxes = self.ocr(frame=part, threshold=0.2, log=False, name=name)
         except Exception as exc:
+            reraise_if_stopping()
             self.info_set("OCR 错误", str(exc))
             return []
         return [

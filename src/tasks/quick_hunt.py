@@ -22,6 +22,7 @@ from src.utils.home_confirmation import HOME_LEFT_COLUMN_REQUIRED_HITS
 from src.utils.ocr_numbers import pool_amount
 from src.utils.press_confirm import wait_for
 from src.utils.wait_limits import LOADING_MAX_SECONDS, is_loading_dark, load_wait, scene_at_press
+from src.utils.stop_exc import reraise_if_stopping
 
 # Where the free rice goes (all of it, MAX), one setting per double case
 # (Leo 2026-10-12: 「金幣雙倍時 / 史萊姆雙倍時 / 皆雙倍時: [金幣][史萊姆][狩獵場]
@@ -534,6 +535,7 @@ class QuickHuntFeatureMixin:
             self.start()
             self._status_set("快速狩猎测试状态", f"已加入队列：{label}")
         except Exception as exc:
+            reraise_if_stopping()
             self._quick_hunt_test_action = None
             self.log_error(f"无法启动快速狩猎测试：{label}", exc, notify=True)
 

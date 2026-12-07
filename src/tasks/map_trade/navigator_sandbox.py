@@ -200,6 +200,7 @@ from src.utils.press_confirm import press_and_confirm, wait_for
 from src.tasks.map_trade.field_circle import find_field_circle
 from src.utils.stage_walk import STAGE_PROGRESS_PIXELS, plan_step
 from src.utils.wait_limits import STUCK_SECONDS, MotionWatch, StillTimer
+from src.utils.stop_exc import reraise_if_stopping
 
 
 def _title_words(target: CollectionMapTarget) -> tuple[str, ...]:
@@ -1155,6 +1156,7 @@ class SandboxNavigationMixin:
                 self.vision.ocr_text(frame, "箱庭5号传送阵技能失败")
             )
         except Exception as exc:
+            reraise_if_stopping()
             self._status("箱庭5号传送阵技能失败 OCR错误", str(exc))
             return ""
         if not self._sandbox_teleport_skill_failure_matches(text):
@@ -1771,6 +1773,7 @@ class SandboxNavigationMixin:
         try:
             boxes = self.vision.ocr_boxes(frame, "箱庭徒步导航传送阵菜单")
         except Exception as exc:
+            reraise_if_stopping()
             self._status("箱庭徒步导航传送阵菜单 OCR错误", str(exc))
             return None
         for box in boxes:
@@ -2488,6 +2491,7 @@ class SandboxNavigationMixin:
             frame = self.vision.capture()
             again, _matched, _text = self._teleport_generation_boxes(frame)
         except Exception:
+            reraise_if_stopping()
             return
         if again is None:
             return
@@ -4595,6 +4599,7 @@ class SandboxNavigationMixin:
                 frame, "区域地图出口", relative_roi=AREA_MAP_EXIT_LABEL_RELATIVE_ROI
             )
         except Exception as exc:
+            reraise_if_stopping()
             self._status("区域地图出口 OCR错误", str(exc))
             return []
         wanted = _title_words(target)
