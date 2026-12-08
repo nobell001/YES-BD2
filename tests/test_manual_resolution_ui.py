@@ -17,6 +17,7 @@ from src.ui.manual_resolution import (
     format_resolution,
     resize_game_window,
     restore_game_window,
+    window_off_screen,
 )
 
 
@@ -394,6 +395,64 @@ class ManualResolutionTest(unittest.TestCase):
         self.assertEqual(101, result.hwnd)
         self.assertEqual(original_style, result.original_style)
         self.assertEqual(original_placement, result.original_placement)
+
+    def _framed_1080p_in_clone(self):
+        """桌面分身 (player 2026-12-05): a framed 1920x1080 game on the
+        1920x1080 clone screen, title bar off the top, bottom under the
+        clone's taskbar."""
+        return _FakeBackend(
+            style=win32con.WS_OVERLAPPEDWINDOW,
+            rect=(-8, -31, 1928, 1088),
+            monitor_area=(0, 0, 1920, 1040),
+            monitor_bounds=(0, 0, 1920, 1080),
+        )
+
+    def test_clone_window_off_the_screen_is_laid_over_it_and_given_back(self):
+        manager = _FakeDeviceManager()
+        backend = self._framed_1080p_in_clone()
+        self.assertEqual((1920, 1080), backend.client_size)
+        self.assertTrue(window_off_screen(manager, backend=backend))
+
+        result = resize_game_window(
+            manager, (1920, 1080), fit_screen=True, backend=backend,
+            monotonic=lambda: 0.0, sleep=lambda _seconds: None,
+        )
+
+        self.assertTrue(result.changed)
+        self.assertTrue(result.borderless)
+        self.assertEqual((0, 0, 1920, 1080), backend.rect)
+        self.assertFalse(backend.style & win32con.WS_CAPTION)
+        self.assertFalse(window_off_screen(manager, backend=backend))
+
+        self.assertEqual("", restore_game_window(manager, result, backend=backend))
+        self.assertTrue(backend.style & win32con.WS_CAPTION)
+        self.assertEqual((-8, -31, 1928, 1088), backend.rect)
+
+    def test_same_size_without_fit_screen_stays_untouched(self):
+        manager = _FakeDeviceManager()
+        backend = self._framed_1080p_in_clone()
+        result = resize_game_window(
+            manager, (1920, 1080), backend=backend,
+            monotonic=lambda: 0.0, sleep=lambda _seconds: None,
+        )
+        self.assertFalse(result.changed)
+        self.assertEqual([], backend.calls)
+
+    def test_window_that_fits_its_screen_is_not_off_screen(self):
+        manager = _FakeDeviceManager()
+        backend = _FakeBackend(
+            style=win32con.WS_OVERLAPPEDWINDOW,
+            rect=(100, 100, 2036, 1219),
+            monitor_area=(0, 0, 3840, 2100),
+            monitor_bounds=(0, 0, 3840, 2160),
+        )
+        self.assertFalse(window_off_screen(manager, backend=backend))
+        result = resize_game_window(
+            manager, (1920, 1080), fit_screen=True, backend=backend,
+            monotonic=lambda: 0.0, sleep=lambda _seconds: None,
+        )
+        self.assertFalse(result.changed)
+        self.assertEqual([], backend.calls)
 
     def test_restore_gives_back_the_maximised_framed_window(self):
         manager = _FakeDeviceManager()

@@ -136,34 +136,6 @@ class CaptionClickTest(unittest.TestCase):
         self.assertEqual([], self._mouse(win))
 
 
-class CloneFullscreenKeyTest(unittest.TestCase):
-    """Same class of bug: the clone's Alt+Enter went out without looking
-    whether the game had come to the front."""
-
-    def test_alt_enter_not_sent_to_another_window(self):
-        import win32con
-
-        from src.ui.shell import clone_flow
-
-        keys = []
-        gui = SimpleNamespace(
-            GetWindowLong=lambda h, i: 0xFFFFFFFF,
-            GetClientRect=lambda h: (0, 0, 1920, 1080),
-            GetForegroundWindow=lambda: OTHER,
-        )
-        with (
-            mock.patch.dict("sys.modules", {"win32gui": gui}),
-            mock.patch.object(clone_flow, "_game_window", lambda: GAME),
-            mock.patch.dict(clone_flow._fullscreen_tries, {}, clear=True),
-            mock.patch.object(base, "_set_foreground_attached", lambda h: ""),
-            mock.patch.object(clone_flow.time, "sleep", lambda s: None),
-            mock.patch("ctypes.windll", SimpleNamespace(user32=SimpleNamespace(keybd_event=lambda *a: keys.append(a)))),
-            mock.patch.object(win32con, "WS_CAPTION", 1, create=True),
-        ):
-            clone_flow._make_game_fullscreen()
-        self.assertEqual([], keys)
-
-
 class WhyInFrontTest(unittest.TestCase):
     def test_locked_pc_is_named(self):
         win = _Win("never")

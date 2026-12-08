@@ -332,10 +332,34 @@ def _restore_window(
     return True
 
 
+def _framed_off_screen(
+    backend: Win32WindowBackend, hwnd: int, style: int, rect: tuple[int, int, int, int]
+) -> bool:
+    """A window with a title bar that sticks out of its screen's work area:
+    the title bar off the top or the taskbar over the bottom of the game."""
+    if not style & win32con.WS_CAPTION:
+        return False
+    left, top, right, bottom = backend.get_monitor_area(hwnd)
+    return rect[0] < left or rect[1] < top or rect[2] > right or rect[3] > bottom
+
+
+def window_off_screen(device_manager: object, *, backend: Win32WindowBackend | None = None) -> bool:
+    """The connected game window has a title bar and does not fit on its screen."""
+    hwnd_window = getattr(device_manager, "hwnd_window", None)
+    hwnd = int(getattr(hwnd_window, "hwnd", 0) or 0)
+    backend = backend or Win32WindowBackend()
+    if not hwnd or not backend.is_window(hwnd) or backend.is_minimized(hwnd):
+        return False
+    if backend.is_maximized(hwnd):
+        return False
+    return _framed_off_screen(backend, hwnd, backend.get_style(hwnd), backend.get_window_rect(hwnd))
+
+
 def resize_game_window(
     device_manager: object,
     target: tuple[int, int],
     *,
+    fit_screen: bool = False,
     executor: object | None = None,
     backend: Win32WindowBackend | None = None,
     monotonic: Callable[[], float] = time.monotonic,
@@ -372,7 +396,14 @@ def resize_game_window(
         backend.get_window_placement(hwnd) if original_maximized else None
     )
     current_client_size = backend.get_client_size(hwnd)
-    if current_client_size == target:
+    # ``fit_screen``: a window already this size that sticks out of the
+    # screen is still placed (桌面分身, player 2026-12-05: the tool used to
+    # press Alt+Enter there, which changed the game's own 画面模式).
+    if current_client_size == target and not (
+        fit_screen
+        and not original_maximized
+        and _framed_off_screen(backend, hwnd, original_style, original_rect)
+    ):
         return WindowResizeResult(*target, changed=False)
 
     target_style, target_rect = _plan_resize(

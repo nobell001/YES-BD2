@@ -866,10 +866,6 @@ LIVE_WIDTH = 960
 LIVE_INTERVAL_MS = 250
 
 
-_fullscreen_tries: dict[int, list[float]] = {}
-FULLSCREEN_TRIES = 2
-
-
 def _game_window() -> int | None:
     import win32gui
 
@@ -900,48 +896,12 @@ def _is_game_process(hwnd) -> bool:
         return False
 
 
-def _make_game_fullscreen() -> None:
-    """In the clone, switch a windowed game to fullscreen (Alt+Enter), as Leo plays it.
-
-    Live 2026-10-03: windowed 1920x1080 on the 1920x1080 clone desktop put
-    the title bar off the top and the clone's taskbar over the bottom of the
-    game; fullscreen fills the clone exactly.  Twice per game window at most.
-    """
-    import ctypes
-
-    import win32con
-    import win32gui
-
-    hwnd = _game_window()
-    if hwnd is None:
-        return
-    if not win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE) & win32con.WS_CAPTION:
-        return  # already fullscreen
-    _left, _top, width, _height = win32gui.GetClientRect(hwnd)
-    if width < 1280:
-        return  # the small start-up splash
-    tries = _fullscreen_tries.setdefault(hwnd, [])
-    if len(tries) >= FULLSCREEN_TRIES or (tries and time.time() - tries[-1] < 8):
-        return
-    tries.append(time.time())
-    from src.tasks.BaseBD2Task import _set_foreground_attached
-
-    try:
-        _set_foreground_attached(hwnd)
-    except Exception as exc:
-        logger.debug(f"clone: bring game to front failed: {exc}")
-    time.sleep(0.3)
-    if win32gui.GetForegroundWindow() != hwnd:
-        # Keys go to whatever is in front: never Alt+Enter another window.
-        # The next look tries again (FULLSCREEN_TRIES).
-        logger.info("clone: game not in front, Alt+Enter not sent")
-        return
-    keybd_event = ctypes.windll.user32.keybd_event
-    keybd_event(win32con.VK_MENU, 0, 0, 0)
-    keybd_event(win32con.VK_RETURN, 0, 0, 0)
-    keybd_event(win32con.VK_RETURN, 0, win32con.KEYEVENTF_KEYUP, 0)
-    keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
-    logger.info("clone: game was windowed, sent Alt+Enter for fullscreen")
+# No Alt+Enter in the clone any more (player 2026-12-05: 「怎么会把我游戏搞全屏，
+# 怎么设置都换不回来窗口化」): it changed the game's own 画面模式, put it back
+# to fullscreen after the player chose 窗口模式, and the game most likely keeps
+# it on the normal desktop too (the clone signs in as the same Windows user).  A windowed game that does not fit the clone's screen is laid
+# over it only while a run goes, and given back after
+# (game_size.cover_clone_screen).
 
 
 _play_games_check = {"at": 0.0}
@@ -979,10 +939,6 @@ def _close_remote_tools() -> None:
 
 def _publish() -> None:
     """In the clone: write the run state and a small game picture for the tool outside."""
-    try:
-        _make_game_fullscreen()
-    except Exception as exc:
-        logger.debug(f"clone fullscreen check failed: {exc}")
     try:
         _close_play_games_error()
     except Exception as exc:
