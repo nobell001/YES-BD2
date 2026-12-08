@@ -479,6 +479,33 @@ FIELD_EXTRA_KEYCAP_TEMPLATES = (
     ),
 )
 FIELD_ALL_KEYCAP_TEMPLATES = FIELD_KEYCAP_TEMPLATES + FIELD_EXTRA_KEYCAP_TEMPLATES
+# An NPC talk (对话) over the field: top right 「F1 记录 / F2 跳过 / F3 自动」
+# caps over the scene, every field key cap hidden.  Esc does not close it,
+# F2 (跳过) does (2K 桌面分身 繁中 2026-12-08, diag/steal-ch5-1208 T3/T4b:
+# Esc ×2 left it up, F2 went back to the NPC's panel, Esc to the field).
+# The caps are opaque white boxes, cut 1:1 from that 1080p frame; the
+# F1/F2 of 丝路商团商人's 对话/商店 balloons sit bottom right, outside the
+# ROI.  Both F2 and F3 must pass.
+TALK_DIALOG_CAP_TEMPLATES = (
+    TemplateSpec(
+        "对话跳过F2",
+        "field/talk_dialog_F2.png",
+        0.80,
+        relative_roi=(1590 / 1920, 80 / 1080, 1690 / 1920, 132 / 1080),
+        min_pixel_score=0.75,
+        minimum_safe_threshold=0.80,
+    ),
+    TemplateSpec(
+        "对话自动F3",
+        "field/talk_dialog_F3.png",
+        0.80,
+        relative_roi=(1710 / 1920, 80 / 1080, 1810 / 1920, 132 / 1080),
+        min_pixel_score=0.75,
+        minimum_safe_threshold=0.80,
+    ),
+)
+TALK_DIALOG_SKIP_KEY = "f2"
+TALK_DIALOG_SKIP_PRESSES = 2
 FIELD_KEYCAP_H_NAME = "箱庭按键H"
 SANDBOX_MINIMAP_TEMPLATE_NAME = SANDBOX_TEMPLATES[0].name
 # How many of the four caps prove the field (C and H both, as before, or

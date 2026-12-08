@@ -1370,6 +1370,13 @@ class TradeNavigationMixin:
         吹风的青年's panel open (three grey 「6天」 cards); every later
         cartridge failed 「回不到主页…当前页面没有已确认的安全返回路径」 for
         four minutes (ch5-8 lost) while the panel sat there."""
+        # An NPC talk over the field goes first: Esc leaves it up, F2 跳过
+        # goes back to his panel (2K 桌面分身 2026-12-08 T4b: a talk left
+        # by 偷窃 at 丝路商团商人 made 第6章 「回不到主页」 too).
+        skip = getattr(self, "_skip_talk_dialog", None)
+        talk = skip("回主页") if callable(skip) else ""
+        if talk == "stuck":
+            return False
         close = getattr(self.task, "close_open_npc_panel", None)
         if not callable(close) or not close("回主页：NPC 的天赋技能面板还开着"):
             return False

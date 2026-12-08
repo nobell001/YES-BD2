@@ -697,8 +697,21 @@ def _recover_to_home(task, attempts: int) -> bool:
         task.log_warning(f"恢复主页：{task._recovery_why}。", notify=True)
         _keep_failure_picture(task, navigator)
         return False
-    if channel_seen:
-        task._recovery_why = "还在广场之类的场景里，画面上方的主页按钮没有出现，放开移动键、按 H 和 Esc 也没回到主页"
+    if channel_seen and house_presses:
+        # The house showed and was pressed, as were H and Esc: the game took
+        # none of them (player v0.5.33 2026-12-08, beside 洛兹 in the square:
+        # the stop line said the house had not shown, which sent the report
+        # the wrong way).  What Windows saw goes with it.
+        task._recovery_why = _with_windows_facts(
+            task,
+            f"还在广场之类的场景里，右上角主页按钮点了 {house_presses} 次、放开移动键、"
+            "按 H 和 Esc 都没回到主页，游戏对按键和点击都没反应",
+        )
+        task.log_warning(f"恢复主页：{task._recovery_why}。", notify=True)
+    elif channel_seen:
+        task._recovery_why = _with_windows_facts(
+            task, "还在广场之类的场景里，画面上方的主页按钮没有出现，放开移动键、按 H 和 Esc 也没回到主页"
+        )
         task.log_warning(f"恢复主页：{task._recovery_why}。", notify=True)
     elif navigator_gave_up or real_back_pressed:
         task._recovery_why = _with_windows_facts(

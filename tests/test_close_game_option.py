@@ -179,6 +179,26 @@ class CloseGameTest(unittest.TestCase):
         game.terminate.assert_not_called()
         game.kill.assert_not_called()
 
+    def test_sound_comes_back_before_the_game_is_closed(self):
+        # 跑的时候静音 (2026-12-08): a game closed while muted opens muted next
+        # time (Windows remembers), so its sound is given back first.
+        import psutil
+
+        from src.utils import game_sound
+
+        order = []
+        game = mock.Mock(pid=42)
+        with (
+            mock.patch.object(game_process, "_game_processes", return_value=[game]),
+            mock.patch.object(game_sound, "before_close", lambda pids: order.append(("sound", pids))),
+            mock.patch.object(
+                game_process, "_press_alt_f4", side_effect=lambda pids: order.append(("alt+f4", pids)) or 1
+            ),
+            mock.patch.object(psutil, "wait_procs", return_value=([game], [])),
+        ):
+            self.assertTrue(game_process.close_game(wait=0))
+        self.assertEqual(order, [("sound", {42}), ("alt+f4", {42})])
+
     def test_game_still_open_is_never_forced(self):
         import psutil
 

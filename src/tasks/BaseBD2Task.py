@@ -2952,6 +2952,24 @@ class BaseBD2Task(BaseTask):
         panel is left open."""
         return self.close_open_npc_panel("派遣：按 F 后打开了旁边 NPC 的天赋技能面板")
 
+    def npc_panel_open(self) -> bool:
+        """An NPC's 天赋技能 panel is read on screen now (one OCR of its
+        corner).  False when it is not, or the read failed."""
+        from src.utils import npc_panel
+
+        try:
+            frame = self.capture_frame()
+            if frame is None:
+                return False
+            boxes = self.ocr(frame=npc_panel.crop(frame), name="NPC天赋技能面板", reread=False)
+            return npc_panel.talent_panel_shown(npc_panel.texts_of(boxes))
+        except PlayerSteppedIn:
+            raise
+        except Exception as exc:  # 只是备案：读不到就当没开着
+            reraise_if_stopping()
+            self.log_info(f"看 NPC 天赋技能面板时出错（{exc}），当作没开着。")
+            return False
+
     def close_open_npc_panel(self, why: str = "NPC 的天赋技能面板还开着") -> bool:
         """An NPC's 天赋技能 panel left open on the field: close it with Esc.
         True when no panel is left open.

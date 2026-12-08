@@ -378,7 +378,7 @@ class ChannelButtonTest(unittest.TestCase):
     goddess wish.  Each 「左上角返回」 hit the channel button 「Ch.137」 and
     opened 选择频道; 取消 closed it; eight times, and H never got its turn."""
 
-    def _run(self, channel):
+    def _run(self, channel, click_client=None):
         from src.tasks.map_trade.models import ScreenState
 
         square = np.full((1080, 1920, 3), 120, np.uint8)
@@ -386,7 +386,7 @@ class ChannelButtonTest(unittest.TestCase):
 
         class FakeNavigator:
             def __init__(self, task, vision):
-                self.vision = SimpleNamespace(capture=lambda: square)
+                self.vision = SimpleNamespace(capture=lambda: square, click_client=click_client)
 
             def _home_confirmation_signals(self, frame):
                 return (False, 0, 0.0, "")
@@ -409,6 +409,7 @@ class ChannelButtonTest(unittest.TestCase):
             tap_key=lambda key, after_sleep=0.0: keys.append(key) or True,
             tap_escape=lambda after_sleep=0.0: escapes.append(1) or True,
             release_move_keys=lambda after_sleep=0.0: keys.append("移动键") or True,
+            game_input_facts_words=lambda: "前景是游戏",
         )
         with (
             mock.patch.object(recovery, "Navigator", FakeNavigator),
@@ -428,6 +429,31 @@ class ChannelButtonTest(unittest.TestCase):
         self.assertEqual(["移动键", "H"], keys)
         self.assertEqual(recovery.ESCAPE_STEPS_MAX, len(escapes))
         self.assertIn("主页按钮没有出现", task._recovery_why)
+        self.assertEqual(1, len(warnings))
+
+    def test_house_pressed_in_the_square_is_not_reported_as_missing(self):
+        """Player v0.5.33 2026-12-08 (beside 洛兹 in the square): the house
+        showed and was pressed, H and Esc too, and the game took none of
+        them; the stop line said the house had not shown."""
+        house = SimpleNamespace(center=(1801, 72), score=0.95, cue="H")
+        clicks = []
+
+        def run():
+            with (
+                mock.patch.object(recovery, "top_right_home_button", lambda *_a: house),
+                mock.patch.object(recovery, "_wait_after_back", lambda *_a, **_k: False),
+            ):
+                return self._run(channel=True, click_client=lambda *a, **k: clicks.append(a[0]))
+
+        reached, presses, keys, escapes, task, warnings = run()
+        self.assertFalse(reached)
+        self.assertEqual([], presses)  # never the channel button
+        self.assertEqual([(1801, 72)] * recovery.TOP_RIGHT_HOME_PRESSES_MAX, clicks)
+        self.assertEqual(["移动键", "H"], keys)
+        self.assertEqual(recovery.ESCAPE_STEPS_MAX, len(escapes))
+        self.assertNotIn("没有出现", task._recovery_why)
+        self.assertIn(f"右上角主页按钮点了 {recovery.TOP_RIGHT_HOME_PRESSES_MAX} 次", task._recovery_why)
+        self.assertIn("Windows 那边看到：前景是游戏", task._recovery_why)
         self.assertEqual(1, len(warnings))
 
     def test_a_real_back_arrow_is_still_pressed(self):

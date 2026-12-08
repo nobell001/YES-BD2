@@ -113,7 +113,15 @@ def close_game(wait: float = CLOSE_WAIT_SECONDS) -> bool:
         return found is not None
     import psutil
 
-    if not _press_alt_f4({process.pid for process in found}):
+    pids = {process.pid for process in found}
+    try:
+        # 跑的时候静音: Windows remembers a mute for the game's next start.
+        from src.utils import game_sound
+
+        game_sound.before_close(pids)
+    except Exception:
+        pass
+    if not _press_alt_f4(pids):
         return False
     _gone, alive = psutil.wait_procs(found, timeout=wait)
     return not alive

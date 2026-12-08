@@ -780,7 +780,11 @@ class StealRunner:
         if other is None:
             return True
         self.task.log_info(f"{LOG}：按 F 打开的是{other}的天赋技能，不是{target.name}，关掉继续。")
-        self.close_panel()
+        if not self.close_panel():
+            # The next ≡ press closes it once more before it gives up
+            # (navigator_sandbox._npc_panel_over_hud); said here so the log
+            # shows which panel was left over the map keys.
+            self.task.log_info(f"{LOG}：{other}的天赋技能没关掉，下一步按≡前会再关一次。")
         return False
 
     def _other_npc_on_header(self, target: StealTarget) -> str | None:
@@ -805,6 +809,14 @@ class StealRunner:
         changed (key caps or minimap still there): nothing to close.  Else
         Esc, with a look after each (two blind Esc on the field go to 主页),
         at most twice (Leo 「點下去不是想要的畫面 就關掉 繼續」)."""
+        # A talk (对话) first: Esc does not close it and its scene keeps a
+        # round shape where the minimap sits (第5章: the town circle by
+        # 丝路商团商人's stall, rim 0.62-0.71), so the look below took it for
+        # the field and pressed nothing (2K 桌面分身 2026-12-08 T4b: the next
+        # ≡ then failed as in the player's 第5章 report).
+        skip = getattr(self.nav, "_skip_talk_dialog", None)
+        if callable(skip) and skip(f"{LOG}：{why}") == "stuck":
+            return False
         for press in range(FIELD_BACK_ESC + 1):
             if self._in_field() or nav.find_minimap(self.vision.capture()) is not None:
                 return True

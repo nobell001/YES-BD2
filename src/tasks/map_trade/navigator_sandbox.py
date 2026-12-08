@@ -78,6 +78,9 @@ from src.tasks.map_trade.navigator_constants import (
     AREA_MAP_TELEPORT_BRIGHT_RADIUS_RATIO,
     AREA_MAP_TELEPORT_CLUSTER_RADIUS,
     FIELD_ALL_KEYCAP_TEMPLATES,
+    TALK_DIALOG_CAP_TEMPLATES,
+    TALK_DIALOG_SKIP_KEY,
+    TALK_DIALOG_SKIP_PRESSES,
     FIELD_KEYCAP_MIN_PASSES,
     HAND_TEMPLATE,
     MAP_PAGE_MODE_STABLE_HITS,
@@ -4205,15 +4208,24 @@ class SandboxNavigationMixin:
                 self._nav_button_miss = "区域地图按返回也关不掉，挡住了≡按钮"
                 return False
         frame = self.vision.capture()
-        # Two key caps, as the field check: on the same sand the C cap
-        # found nothing while H, M and Q passed.
-        in_field = (
-            sum(
-                self.vision.passes(self.vision.match(frame, spec), spec)
-                for spec in FIELD_ALL_KEYCAP_TEMPLATES
-            )
-            >= FIELD_KEYCAP_MIN_PASSES
-        ) or self.classify(frame) == ScreenState.SANDBOX
+        in_field = self._nav_button_field_seen(frame)
+        if not in_field:
+            # An NPC's 天赋技能 panel hides the ≡ button and every key cap.
+            # Player v0.5.31 2026-12-07 (4K 简中, twice): 每周偷窃's 第5章
+            # NPCs both ended 「没按到小地图的≡按钮：画面上看不到地图界面的按键
+            # 提示」 and the panel was never closed; return_home and 派遣
+            # already closed it (#758, 12-06), the ≡ press did not.
+            covered = self._clear_over_hud("按≡按钮")
+            if covered:
+                self._nav_button_miss = f"{covered}，挡住了≡按钮"
+                return False
+            if covered == "":
+                if self.vision.click_template(  # 不用确认：调用方接着读≡菜单，没开会再按一次
+                    MERCHANT_NAV_GUIDE_TEMPLATE, timeout=MERCHANT_NAV_GUIDE_TIMEOUT, after_sleep=0.8
+                ):
+                    return True
+                frame = self.vision.capture()
+                in_field = self._nav_button_field_seen(frame)
         if not in_field:
             self._nav_button_miss = (
                 "画面上看不到地图界面的按键提示（C、H、M、Q 至少要看到两个），"
@@ -4223,6 +4235,75 @@ class SandboxNavigationMixin:
         self._status("小地图导航", "模板未命中，已确认在箱庭，点击标定位置")
         self.vision.click_reference(*MERCHANT_NAV_GUIDE_REFERENCE_POINT, after_sleep=0.8)
         return True
+
+    def _nav_button_field_seen(self, frame) -> bool:
+        """The field shows: two key caps, as the field check (on the same
+        sand the C cap found nothing while H, M and Q passed), or the shared
+        classify."""
+        return (
+            sum(
+                self.vision.passes(self.vision.match(frame, spec), spec)
+                for spec in FIELD_ALL_KEYCAP_TEMPLATES
+            )
+            >= FIELD_KEYCAP_MIN_PASSES
+        ) or self.classify(frame) == ScreenState.SANDBOX
+
+    def _talk_dialog_shown(self, frame=None) -> bool:
+        """An NPC talk (or a story) plays over the field: its top-right
+        F2 跳过 and F3 自动 caps both show."""
+        match = getattr(self.vision, "match", None)
+        passes = getattr(self.vision, "passes", None)
+        if not callable(match) or not callable(passes):
+            return False
+        frame = self.vision.capture() if frame is None else frame
+        return all(passes(match(frame, spec), spec) for spec in TALK_DIALOG_CAP_TEMPLATES)
+
+    def _skip_talk_dialog(self, step: str) -> str:
+        """F2 (跳过) on a talk over the field, a look after each press:
+        "" when none shows, "skipped" once it is gone, "stuck" when it
+        stays.  Esc does not close a talk (2K 桌面分身 2026-12-08: Esc ×2,
+        still up); F2 is pressed only while its own cap is read, never on
+        the field, where F2 is a shop's key."""
+        if not self._talk_dialog_shown():
+            return ""
+        tap_key = getattr(self.task, "tap_key", None)
+        if not callable(tap_key):
+            return "stuck"
+        for press in range(TALK_DIALOG_SKIP_PRESSES):
+            self._status("小地图导航", "对话框挡住了地图按键，按 F2 跳过")
+            self.task.log_info(f"{step}：画面上是 NPC 对话，按 F2 跳过（第 {press + 1} 次）。")
+            if not tap_key(TALK_DIALOG_SKIP_KEY, after_sleep=1.0):  # 不用确认：下一行看对话框还在不在
+                return "stuck"
+            if not self._talk_dialog_shown():
+                return "skipped"
+        self.task.log_warning(f"{step}：NPC 对话按 F2 跳过 {TALK_DIALOG_SKIP_PRESSES} 次还在。")
+        return "stuck"
+
+    def _npc_panel_over_hud(self, step: str) -> str:
+        """An NPC's 天赋技能 panel over the field: "" when none is read,
+        "closed" once Esc (a look after each press) closed it, "stuck" when
+        it stayed open."""
+        shown = getattr(self.task, "npc_panel_open", None)
+        close = getattr(self.task, "close_open_npc_panel", None)
+        if not callable(shown) or not callable(close) or not shown():
+            return ""
+        self._status("小地图导航", "NPC 的天赋技能面板挡住了地图按键，先关掉")
+        if close(f"{step}：NPC 的天赋技能面板还开着，挡住了地图按键"):
+            return "closed"
+        return "stuck"
+
+    def _clear_over_hud(self, step: str) -> str | None:
+        """What an F left over the field's keys, closed in the game's own
+        order: a talk first (F2 跳过 goes back to the NPC's panel), then
+        the panel (Esc).  None: nothing of the kind was read; "": cleared;
+        else why it is still there, in the player's words."""
+        talk = self._skip_talk_dialog(step)
+        if talk == "stuck":
+            return "NPC 对话框开着，按 F2 跳过也没关掉"
+        panel = self._npc_panel_over_hud(step)
+        if panel == "stuck":
+            return "NPC 的天赋技能面板开着，按 Esc 也关不掉"
+        return "" if talk or panel else None
 
     def _travel_via_nav_menu(self, *entries: str) -> str | None:
         """The minimap's ≡ menu -> the first of ``entries`` it lists (狩猎场,
