@@ -112,6 +112,12 @@ LOCKED_WAIT_SECONDS = 30 * 60
 LOCKED_LOOK_SECONDS = 2.0
 # A key whose press lost the front half way is pressed once more.
 KEY_FRONT_ROUNDS = 2
+# How a key press (WASD walk, shortcut tap) runs: it never moves the cursor,
+# so the player's mouse is not held (BlockInput / mouse_guard) and the cursor
+# not put back.  Player 2026-12-08 (v0.5.31 每周偷窃, walks of 0.3 s steps):
+# 「人物在移动的时候 我的鼠标会卡住 没办法正常操控」.  Leo 2026-11-07
+# 「那最少滑鼠要可以」 (main_story/borrow.py, which never held it).
+KEY_PRESS_OPERATE = {"block": False, "restore_cursor": False, "cursor": False}
 # How often a press looks whether the player's mouse stood still (Leo 2026-12-04).
 MOUSE_LOOK_SECONDS = 0.1
 # A wait this long goes to the log (shorter ones only show on the task card).
@@ -1375,7 +1381,10 @@ class BaseBD2Task(BaseTask):
             raise WaitFailedException()
         return result
 
-    def operate(self, func: Callable, block: bool = True, restore_cursor: bool = True):
+    def operate(self, func: Callable, block: bool = True, restore_cursor: bool = True, cursor: bool = True):
+        """``cursor``: the press moves the real cursor (a click, drag, wheel).
+        A key press does not (cursor=False): the player's mouse moves on
+        meanwhile and counts as theirs (mouse_guard.note_player_mouse)."""
         self._wait_player_mouse()
         # What the screen was before this press: a load wait tells a press
         # that changed it (loading) from one that did nothing (wait_limits).
@@ -1405,13 +1414,15 @@ class BaseBD2Task(BaseTask):
         from src.utils import mouse_guard
 
         interaction = getattr(self.executor, "interaction", None)
-        mouse_guard.tool_pressing(True)
+        if cursor:
+            mouse_guard.tool_pressing(True)
         try:
             if interaction is not None and hasattr(interaction, "operate"):
                 return interaction.operate(func, block=block, restore_cursor=restore_cursor)
             return func()
         finally:
-            mouse_guard.tool_pressing(False)
+            if cursor:
+                mouse_guard.tool_pressing(False)
 
     def operate_click(
         self,
@@ -2270,6 +2281,8 @@ class BaseBD2Task(BaseTask):
             import win32con
 
             for _round in range(KEY_FRONT_ROUNDS):  # 不是重试点击：按键途中游戏被换下去才再按一次
+                if _round:
+                    self._wait_player_mouse()  # the player clicked their window meanwhile: never snatch it back
                 if not self._bring_game_to_foreground():
                     return
                 scans = {code: win32api.MapVirtualKey(code, 0) for code, _seconds in presses}
@@ -2294,7 +2307,10 @@ class BaseBD2Task(BaseTask):
                 self.log_info("按键途中游戏窗口被换到后面，这一下可能没收到，重新按一次。")
             sent.append(True)
 
-        self.operate(_front_given_back(self, action, pin=True), block=True, restore_cursor=True)
+        # Keys only: the player's mouse is never held and the cursor never
+        # put back (player 2026-12-08 v0.5.31 每周偷窃: 「人物在移动的时候
+        # 我的鼠标会卡住」, each 0.3 s walk step held it; 推剧情 keys never did).
+        self.operate(_front_given_back(self, action, pin=True), **KEY_PRESS_OPERATE)
         return bool(sent)
 
     def tap_key(self, key: str, after_sleep: float = 0.0) -> bool:
@@ -2407,6 +2423,8 @@ class BaseBD2Task(BaseTask):
             import win32con
 
             for _round in range(KEY_FRONT_ROUNDS):  # 不是重试点击：按键途中游戏被换下去才再按一次
+                if _round:
+                    self._wait_player_mouse()  # the player clicked their window meanwhile: never snatch it back
                 if not self._bring_game_to_foreground():
                     return
                 scan = win32api.MapVirtualKey(code, 0)
@@ -2423,7 +2441,10 @@ class BaseBD2Task(BaseTask):
                 self.log_info("按键途中游戏窗口被换到后面，这一下可能没收到，重新按一次。")
             sent.append(True)  # pressed twice with the game in front at key-down
 
-        self.operate(_front_given_back(self, action, pin=True), block=True, restore_cursor=True)
+        # Keys only: the player's mouse is never held and the cursor never
+        # put back (player 2026-12-08 v0.5.31 每周偷窃: 「人物在移动的时候
+        # 我的鼠标会卡住」, each 0.3 s walk step held it; 推剧情 keys never did).
+        self.operate(_front_given_back(self, action, pin=True), **KEY_PRESS_OPERATE)
         if not sent:
             why = getattr(self, "_foreground_why", "")
             if why and why != getattr(self, "_foreground_why_logged", ""):

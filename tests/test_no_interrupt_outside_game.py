@@ -356,7 +356,7 @@ class CoveredWheelTest(unittest.TestCase):
         task._executor = SimpleNamespace(interaction=interaction)
         task.capture_frame = lambda: np.zeros((1080, 1920, 3), dtype=np.uint8)
         task._game_in_foreground = lambda: front
-        task.operate = lambda func, block=True, restore_cursor=True: func()
+        task.operate = lambda func, **_kwargs: func()
         return task, interaction
 
     def test_covered_game_gets_the_wheel_without_coming_forward(self):

@@ -127,19 +127,34 @@ def _window_of_pid(pid: int, timeout: float = 10.0) -> int:
     return 0
 
 
+TEXT_TITLE = "sim_player test window (not saved)"
 TEXT_WINDOW = (
     "import tkinter as tk\n"
-    "root = tk.Tk(); root.title('sim_player test window (not saved)')\n"
+    f"root = tk.Tk(); root.title({TEXT_TITLE!r})\n"
     "root.geometry('900x600+80+80')\n"
     "box = tk.Text(root); box.pack(fill='both', expand=True)\n"
     "root.mainloop()\n"
 )
 
 
+def _window_titled(title: str, timeout: float = 5.0) -> int:
+    import win32gui
+
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        hwnd = win32gui.FindWindow(None, title)
+        if hwnd:
+            return hwnd
+        time.sleep(0.2)
+    return 0
+
+
 def _text_window():
-    """A throwaway text window of our own: nothing typed into it is saved."""
+    """A throwaway text window of our own: nothing typed into it is saved.
+    Found by its pid, else by its title: a venv's python.exe is a launcher
+    whose child owns the window (2K 2026-12-08: 「test window not found」)."""
     proc = subprocess.Popen([sys.executable, "-c", TEXT_WINDOW])
-    return proc, _window_of_pid(proc.pid)
+    return proc, _window_of_pid(proc.pid) or _window_titled(TEXT_TITLE)
 
 
 def run(minutes: float, out: Path, stop_file: Path | None, seed: int) -> dict:
@@ -158,9 +173,15 @@ def run(minutes: float, out: Path, stop_file: Path | None, seed: int) -> dict:
         "bursts": 0, "moves": 0, "clicks": 0, "keys": 0,
         "click_skipped_not_notepad": 0, "key_skipped_not_front": 0,
         "front_samples": 0, "front_not_notepad": 0, "front_windows": {},
+        # A move whose cursor did not get there: the tool held the mouse
+        # (player 2026-12-08 「人物在移动的时候 我的鼠标会卡住」).
+        "moves_held": 0, "move_steps": 0, "move_steps_held": 0,
+        # The cursor found away from where this stand-in left it.
+        "cursor_moved_by_other": 0,
         "started": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     end = time.monotonic() + minutes * 60
+    last_put = None
     try:
         while time.monotonic() < end:
             if stop_file is not None and stop_file.exists():
@@ -182,12 +203,23 @@ def run(minutes: float, out: Path, stop_file: Path | None, seed: int) -> dict:
                 if action < 0.5:
                     # A smooth move inside the test window, like a hand.
                     x0, y0 = _cursor()
+                    if last_put is not None and max(abs(x0 - last_put[0]), abs(y0 - last_put[1])) > 3:
+                        stats["cursor_moved_by_other"] += 1
                     x1 = rng.randint(left + 30, right - 30)
                     y1 = rng.randint(top + 60, bottom - 30)
+                    held = False
                     for step in range(1, 11):
-                        _move_to(round(x0 + (x1 - x0) * step / 10), round(y0 + (y1 - y0) * step / 10))
+                        x, y = round(x0 + (x1 - x0) * step / 10), round(y0 + (y1 - y0) * step / 10)
+                        _move_to(x, y)
                         time.sleep(0.015)
+                        stats["move_steps"] += 1
+                        now = _cursor()
+                        if max(abs(now[0] - x), abs(now[1] - y)) > 3:
+                            stats["move_steps_held"] += 1
+                            held = True
                     stats["moves"] += 1
+                    stats["moves_held"] += int(held)
+                    last_put = _cursor()
                 elif action < 0.75:
                     under = _root(win32gui.WindowFromPoint(_cursor()))
                     if under == pad:

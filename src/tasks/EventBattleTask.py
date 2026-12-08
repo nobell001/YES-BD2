@@ -435,9 +435,9 @@ class EventBattleTask(_ClaimTaskBase):
         # No picture to the still timer: only the loading screen resets it.
         return wait.over(None, monotonic(), loading=is_loading_dark(frame))
 
-    def operate(self, func, block: bool = True, restore_cursor: bool = True):
+    def operate(self, func, block: bool = True, restore_cursor: bool = True, cursor: bool = True):
         self._progressed()  # a press is a step too
-        return super().operate(func, block=block, restore_cursor=restore_cursor)
+        return super().operate(func, block=block, restore_cursor=restore_cursor, cursor=cursor)
 
     def _progressed(self) -> None:
         """A page, stage or battle was reached: the guard starts over."""

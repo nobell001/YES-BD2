@@ -4,6 +4,8 @@ Pictures used only by the new main window (`src/ui/shell`).
 
 - `icons/`: Lucide icons (ISC licence, see `icons/LICENSE`), stroke SVGs
   tinted at runtime.
+  `icons/bilibili.svg` is our own line drawing in the same style (a TV with
+  two antennae), used for Leo's B站 link on the 关于 page.
 - `cartridges/`: cartridge shells cut out of the recognition templates in
   `recognition-assets/template-assets/shop/cartridges` (S = story, R =
   character), background made transparent.

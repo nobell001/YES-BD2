@@ -47,7 +47,7 @@ REMOVED = {
 ADDED = {
     2: ["藏红花甜茶"],
     3: ["黑啤酒炖锅"],
-    8: ["土豆汤"],
+    11: ["土豆汤"],  # the sheet had it under 8号 until 2026-12-08 (game: 每月11日)
     17: ["凯洛养身汤", "水果冰沙"],
     22: ["三文鱼芥末寿司"],  # Leo's sheet of 2026-11-19
     25: ["巧克力面包"],
@@ -98,7 +98,7 @@ class TablePickedByDateTest(unittest.TestCase):
         want = {
             "藏红花甜茶": "S19",
             "黑啤酒炖锅": "R6",
-            "土豆汤": "S8",
+            "土豆汤": "S8",  # 剧情游戏卡 8, on the 11th
             "凯洛养身汤": "E1",
             "水果冰沙": "E1",
             "巧克力面包": "E1",
@@ -277,7 +277,7 @@ class SheetOfThe19thTest(unittest.TestCase):
 
     def test_the_first_and_second_tables_differ_only_there(self):
         first = sale_days._table_days(sale_days.FIRST_NEXT_TABLE)
-        second = sale_days._table_days(NEXT_TABLE)
+        second = sale_days._table_days(sale_days.SECOND_NEXT_TABLE)
         changed = {
             day for day in set(first) | set(second)
             if day_items(first.get(day, ())) != day_items(second.get(day, ()))
@@ -314,9 +314,89 @@ class SheetOfThe19thTest(unittest.TestCase):
         keep = trader._apply_day_checklist(22, list(bundled_sale_days(sale_date)[22]))
         self.assertEqual(["三文鱼芥末寿司", "料酒"], [entry.item for entry in keep])
 
+    def test_ticks_saved_for_the_first_table_reach_the_newest_one(self):
+        config = {SALE_TABLE_KEY: sale_days.FIRST_NEXT_TABLE, sale_day_key(11): ["牛奶", "铜块"]}
+        carry_checklists_over(config, AFTER)
+        # 虾 stays off; 土豆汤 is new on the 11th.
+        self.assertEqual(["牛奶", "铜块", "土豆汤"], config[sale_day_key(11)])
+        self.assertEqual(NEXT_TABLE, config[SALE_TABLE_KEY])
+
     def test_the_sushi_is_read_from_the_繁中_name(self):
         entry = next(e for e in bundled_sale_days(AFTER)[22] if e.item == "三文鱼芥末寿司")
         self.assertIn("鮭魚芥末壽司", entry.aliases)
+
+
+class PotatoSoupOnThe11thTest(unittest.TestCase):
+    """Leo 2026-12-08 「为啥8号买土豆汤 不应该是11号吗」: the game's 价目表 shows
+    土豆汤 「每月11日 ↑120% 剧情游戏卡 8」, the sheet had it under 8号 (the
+    card number) and now says 11号.  Everything else was checked against the
+    sheet cell by cell the same day."""
+
+    def test_土豆汤_sells_on_the_11th_in_card_8(self):
+        days = bundled_sale_days(date(2026, 12, 11))
+        self.assertNotIn("土豆汤", day_items(days[8]))
+        soup = [e for e in days[11] if e.item == "土豆汤"]
+        self.assertEqual(["S8"], [e.shop.split(":")[0] for e in soup])
+        # 繁中 game name
+        self.assertIn("馬鈴薯湯", soup[0].aliases)
+
+    def test_the_second_and_third_tables_differ_only_there(self):
+        second = sale_days._table_days(sale_days.SECOND_NEXT_TABLE)
+        third = sale_days._table_days(NEXT_TABLE)
+        changed = {
+            day for day in set(second) | set(third)
+            if list(second.get(day, ())) != list(third.get(day, ()))
+        }
+        self.assertEqual({8, 11}, changed)
+        self.assertEqual(
+            [e for e in second[8] if e.item != "土豆汤"], list(third[8])
+        )
+        self.assertEqual(
+            [*second[11], *[e for e in second[8] if e.item == "土豆汤"]], list(third[11])
+        )
+
+    def test_ticks_saved_for_the_11th_take_土豆汤_in(self):
+        # Saved by v0.5.x: 牛奶/铜块/虾 ticked on the 11th, 土豆汤 on the 8th.
+        config = {
+            SALE_TABLE_KEY: sale_days.SECOND_NEXT_TABLE,
+            sale_day_key(8): ["兽肉", "调味海苔", "辣椒素", "土豆汤"],
+            sale_day_key(11): ["牛奶", "铜块", "虾"],
+        }
+        changed = carry_checklists_over(config, date(2026, 12, 8))
+        self.assertEqual(["牛奶", "铜块", "虾", "土豆汤"], config[sale_day_key(11)])
+        self.assertEqual(["兽肉", "调味海苔", "辣椒素"], config[sale_day_key(8)])
+        self.assertEqual(NEXT_TABLE, config[SALE_TABLE_KEY])
+        self.assertIn(sale_day_key(11), changed)
+
+    def test_土豆汤_switched_off_on_the_8th_stays_off_on_the_11th(self):
+        config = {
+            SALE_TABLE_KEY: sale_days.SECOND_NEXT_TABLE,
+            sale_day_key(8): ["兽肉", "调味海苔", "辣椒素"],
+            sale_day_key(11): ["牛奶", "铜块", "虾"],
+        }
+        carry_checklists_over(config, date(2026, 12, 8))
+        self.assertEqual(["牛奶", "铜块", "虾"], config[sale_day_key(11)])
+
+    def test_switched_off_on_the_8th_and_the_11th_never_saved(self):
+        config = {
+            SALE_TABLE_KEY: sale_days.SECOND_NEXT_TABLE,
+            sale_day_key(8): ["兽肉"],
+        }
+        carry_checklists_over(config, date(2026, 12, 8))
+        self.assertEqual(["牛奶", "铜块", "虾"], config[sale_day_key(11)])
+
+    def test_the_run_on_the_11th_sells_it(self):
+        config = {
+            SALE_TABLE_KEY: sale_days.SECOND_NEXT_TABLE,
+            sale_day_key(11): ["牛奶", "铜块", "虾"],
+        }
+        sale_date = date(2026, 12, 11)
+        trader = object.__new__(SellFlowMixin)
+        trader.task = SimpleNamespace(config=config, log_info=lambda *_a: None)
+        trader._status = lambda *_a: None
+        trader._sale_calendar_date = sale_date
+        keep = trader._apply_day_checklist(11, list(bundled_sale_days(sale_date)[11]))
+        self.assertEqual(["牛奶", "铜块", "虾", "土豆汤"], [entry.item for entry in keep])
 
 
 if __name__ == "__main__":

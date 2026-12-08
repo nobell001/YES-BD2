@@ -4026,8 +4026,43 @@ class TradeMerchantNavigationTest(unittest.TestCase):
         navigator._click_merchant_interaction = lambda *_a, **_k: False
         navigator.vision.capture = lambda: "frame"
         navigator._merchant_menu_in_frame = lambda _frame: False  # on the field
+        navigator._ocr_keywords_in_frame = lambda *_a, **_k: (True, "砍价")  # F opened it
         self.assertTrue(navigator._enter_q_sp6_shop(1.0, log_timeout=True))
         self.assertEqual(["F"], keys)
+
+    def test_stale_talk_flag_needs_his_menu_or_walks_to_him_again(self):
+        # Leo's 4K 2026-12-07 18:00:55 (v0.5.29): the 买 retry kept the last
+        # round's 「改用 F」, pressed F a step off 洛兹 without walking, waited
+        # 10 s for a menu and failed 买 again.  Now no menu = flag dropped,
+        # False, and the buy flow walks to him first.
+        navigator = self._walk_navigator()
+        navigator._merchant_prompt_unread = True
+        keys = []
+        navigator.task.tap_key = lambda key, after_sleep=0.0: keys.append(key) or True
+        navigator._click_merchant_interaction = lambda *_a, **_k: False
+        navigator.vision.capture = lambda: "frame"
+        navigator._merchant_menu_in_frame = lambda _frame: False
+        navigator._ocr_keywords_in_frame = lambda *_a, **_k: (False, "")
+        with patch(
+            "src.tasks.map_trade.navigator_trade.wait_for",
+            side_effect=lambda check, *_a, **_k: check(),
+        ):
+            self.assertFalse(navigator._enter_q_sp6_shop(1.0, log_timeout=False))
+        self.assertEqual(["F"], keys)
+        self.assertFalse(navigator._merchant_prompt_unread)
+
+        walks = []
+        navigator._merchant_prompt_unread = True
+        navigator.go_to_trade_merchant = lambda: walks.append(1) or NavigationResult(
+            False, ScreenState.SANDBOX, "测试：走不到"
+        )
+        with patch(
+            "src.tasks.map_trade.navigator_trade.wait_for",
+            side_effect=lambda check, *_a, **_k: check(),
+        ):
+            result = navigator.enter_q_sp6_buy_flow(bargain=False)
+        self.assertFalse(result.success)
+        self.assertEqual([1], walks)
 
     def test_unread_prompt_never_sends_f_when_the_trip_was_not_made(self):
         navigator = self._walk_navigator()

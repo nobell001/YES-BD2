@@ -49,7 +49,7 @@ class CirclePressTest(unittest.TestCase):
         )
         navigator._status = lambda *_a: None
         navigator._walk_text = lambda _frame: next(texts, "")
-        navigator._click_sandbox_navigation_menu_teleport = lambda _frame: False
+        navigator._click_sandbox_navigation_menu_teleport = lambda _frame: None
 
         def press(_frame):
             presses.append("确认")

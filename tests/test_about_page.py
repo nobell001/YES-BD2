@@ -186,6 +186,66 @@ class AboutPageTest(unittest.TestCase):
         self.assertIn(about_page.PROJECT_URL, urls)
         self.assertNotIn("", urls)
 
+    def test_bilibili_icon_opens_leos_home_page(self):
+        # Leo 2026-12-08: a small B站 icon, nothing more, beside the tool's name.
+        from src.ui.shell import icons
+
+        self.assertTrue((icons.ICON_DIR / "bilibili.svg").is_file())
+        with mock.patch.object(about_page, "BILIBILI_URL", "https://space.bilibili.com/1"):
+            page = AboutPage(SimpleNamespace(about_tab=None))
+        icon = page.bilibili_icon
+        self.assertIsInstance(icon, about_page.LinkIcon)
+        self.assertEqual("https://space.bilibili.com/1", icon.url)
+        self.assertLessEqual(icon.width(), 32)
+        with mock.patch.object(about_page, "open_url") as opened:
+            from PySide6.QtCore import QPoint, Qt
+            from PySide6.QtTest import QTest
+
+            QTest.mouseClick(icon, Qt.LeftButton, Qt.NoModifier, QPoint(10, 10))
+        opened.assert_called_once_with("https://space.bilibili.com/1")
+        page.close()
+
+    def test_bilibili_url_is_leos_home_page(self):
+        self.assertEqual("https://space.bilibili.com/141516781", about_page.BILIBILI_URL)
+
+    def test_bilibili_icon_hidden_without_a_url(self):
+        with mock.patch.object(about_page, "BILIBILI_URL", ""):
+            page = AboutPage(SimpleNamespace(about_tab=None))
+        self.assertIsNone(page.bilibili_icon)
+        self.assertEqual([], page.findChildren(about_page.LinkIcon))
+        page.close()
+
+    def test_scam_notice_sits_right_under_the_version_cards(self):
+        # Leo 2026-12-08 「多一個備註在稍微顯眼處」: an amber box, second on the page.
+        page = AboutPage(SimpleNamespace(about_tab=None))
+        widgets = [
+            page.body.itemAt(i).widget() for i in range(page.body.count())
+        ]
+        widgets = [w for w in widgets if w is not None]
+        at = widgets.index(page.scam_box.parentWidget())
+        self.assertTrue(widgets[at - 1].isAncestorOf(page.check_button))  # the two cards
+        self.assertIs(page.notes_label, widgets[at + 1])  # 更新内容 comes after
+        self.assertEqual("warn", page.scam_box.property("alert"))
+        self.assertEqual(about_page.SCAM_NOTICE, page.scam_text.text())
+        for words in ("Github", "攻略网", "电商平台", "被骗", "中毒", "开源并永久免费"):
+            self.assertIn(words, page.scam_text.text())
+        page.close()
+
+    def test_scam_notice_keeps_leos_traditional_words(self):
+        catalog = gettext.translation("ok", CATALOG_ROOT, languages=["zh_TW"])
+        self.assertEqual(
+            "如果你是從Github以外之來源獲得此程式(軟件)，包含但不限於任何攻略網和電商平台"
+            "(如X魚，X多)，都是被騙，且您的電腦有可能會有中毒風險，請盡速刪除本程式(軟件)"
+            "並從Github下載，此軟件開源並永久免費",
+            catalog.gettext(about_page.SCAM_NOTICE),
+        )
+        for language in ("en_US", "ja_JP", "ko_KR"):
+            catalog = gettext.translation("ok", CATALOG_ROOT, languages=[language])
+            for text in (about_page.SCAM_NOTICE, "B站首页"):
+                shown = catalog.gettext(text)
+                self.assertNotEqual(shown, text, (language, text))
+            self.assertIn("GitHub", catalog.gettext(about_page.SCAM_NOTICE), language)
+
     def test_ok_update_controls_sit_in_the_update_card(self):
         # Leo 2026-10-14 (方案 B): status by the 检查更新 button, 切换版本 below,
         # no greyed 「目前版本」 button.

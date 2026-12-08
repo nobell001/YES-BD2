@@ -44,3 +44,23 @@ YES-BD2 #69 (v0.2.29, 1080p window, 2026-11-03): a player's FPS overlay
   from that frame and laid over `direct.png` (page `teleport_map`).
 - `hunting_ground_fps_overlay_composite.jpg`: the same overlay over
   `hunting_ground_map_player_fhd.jpg` (page `field_map`); it hides the 战斗 tag.
+
+2K clone frames (繁中 達雷普鎮, 2026-12-08, 2560x1440 game scaled to
+1920x1080; diag/circle-menu-1208 x1x2): the area map with the character's
+own marker over the circle icon (centre ~(513, 613)), standing one step
+beside the circle.
+
+- `circle_marker_south_tw_2k_as_1080.jpg`: one step south (no hand on the
+  field); the marker covers the icon's lower half.
+- `circle_marker_north_tw_2k_as_1080.jpg`: one step north; lower edge free.
+- `circle_marker_east_tw_2k_as_1080.jpg`: one step east; left half free.
+- `circle_marker_on_centre_tw_2k_as_1080.jpg`: on the circle; the icon is
+  covered whole.
+- `circle_marker_corner_south_tw_2k_as_1080.jpg`: a little further south
+  (live e5ae77b); the marker covers only the icon's bottom, the whole glyph
+  still passes (0.78).
+- `circle_marker_corner_southeast_tw_2k_as_1080.jpg`: diagonal south-east;
+  the marker covers the icon's lower right (glyph 0.73).
+- `circle_marker_touching_south_tw_2k_as_1080.jpg`: one step south (live
+  6def897); the marker only touches the icon's bottom-left (halves 0.06
+  apart), yet a press on the centre opened nothing.

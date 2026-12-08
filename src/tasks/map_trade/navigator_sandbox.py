@@ -117,7 +117,10 @@ from src.tasks.map_trade.navigator_constants import (
     AREA_MAP_LABELS_RELATIVE_ROI,
     SANDBOX_MAP_LABEL_ICON_REACH,
     SANDBOX_MAP_TELEPORT_GLYPH_RADIUS,
+    SANDBOX_MAP_TELEPORT_HALF_PRESS_SHIFT,
+    SANDBOX_MAP_TELEPORT_MARKER_ASYMMETRY,
     SANDBOX_MAP_TELEPORT_MIN_GLYPH,
+    SANDBOX_MAP_TELEPORT_MIN_HALF_GLYPH,
     SANDBOX_MAP_TELEPORT_MIN_PIXEL,
     SANDBOX_MAP_TELEPORT_TEMPLATE,
     SANDBOX_NAVIGATION_CONFIRM_TIMEOUT,
@@ -265,6 +268,16 @@ NAV_MENU_PRESSES = 2
 INTERACT_KEY = "F"
 # A press on the area map's circle that opened nothing is made once more.
 TELEPORT_ICON_PRESSES = 2
+# The circle icon's stacked menu (魔法阵 / 探索告示板 …) whose 魔法阵 press
+# the game ignored: the first such menu after a cartridge switch or field
+# entry takes the press (sparkle) but never walks, however often it is
+# pressed (2K 桌面分身 繁中 2026-12-08, 4 of 4, diag/circle-menu-1208).
+# Closing the area map and opening it again (or pressing the icon again)
+# gives a menu whose 魔法阵 walks.  Seconds the row must stay up after its
+# press, with no walk, to count as ignored.
+CIRCLE_MENU_IGNORED_SECONDS = 1.5
+# Times the map is closed and opened again for an ignored menu, per walk.
+CIRCLE_MENU_MAP_REOPENS = 1
 # Looks (0.5 s apart) for the large map to close by itself once a walk was
 # confirmed, before it is closed by its back button.
 MAP_SELF_CLOSE_LOOKS = 3
@@ -1373,7 +1386,12 @@ class SandboxNavigationMixin:
     def _sandbox_navigation_teleport(
         self,
         frame: np.ndarray,
+        *,
+        rim: bool = False,
     ) -> MatchResult | None:
+        """The area map's teleport circle to press.  ``rim``: the press on
+        it opened nothing, so this one goes to its rim on the better half's
+        side even when no half reads covered (``_press_off_marker``)."""
         passed = self._round_map_icons(frame)
         glyphs = [self._teleport_glyph_score(frame, result) for result in passed[:8]]
         best = passed[0].pixel_score if passed else -1.0
@@ -1390,15 +1408,98 @@ class SandboxNavigationMixin:
         # 2026-10-04: both 0.957): either one opens the teleport map.
         for result, glyph in zip(passed, glyphs):
             if glyph >= SANDBOX_MAP_TELEPORT_MIN_GLYPH:
-                return result
+                # The marker over a small part of it still lets the whole
+                # glyph pass; the press then goes off the marker too.
+                return self._press_off_marker(
+                    result, self._glyph_halves(frame, result), "盖住一角", rim=rim
+                )
+        half_covered = self._circle_half_under_marker(frame, passed[:8], rim=rim)
+        if half_covered is not None:
+            return half_covered
         if best >= SANDBOX_MAP_TELEPORT_MIN_PIXEL:
             self._status("箱庭徒步导航传送阵", "图案被盖住，按边框分数选最高的")
             return passed[0]
         return None
 
-    def _teleport_glyph_score(self, frame: np.ndarray, result: MatchResult) -> float:
+    _GLYPH_HALVES = {"top": (0, -1), "bottom": (0, 1), "left": (-1, 0), "right": (1, 0)}
+    _SIDE_WORDS = {"top": "上", "bottom": "下", "left": "左", "right": "右"}
+
+    def _glyph_halves(self, frame: np.ndarray, result: MatchResult) -> dict[str, float]:
+        return {side: self._teleport_glyph_score(frame, result, half=side) for side in self._GLYPH_HALVES}
+
+    def _circle_half_under_marker(
+        self, frame: np.ndarray, candidates: list[MatchResult], *, rim: bool = False
+    ) -> MatchResult | None:
+        """The circle whose glyph the character's own marker half covers
+        (standing one step beside it, outside its ring): one half of the
+        glyph still matches.  Returned moved to the rim on the uncovered
+        side (``_press_off_marker``).  None when no half matches."""
+        for result in candidates:
+            halves = self._glyph_halves(frame, result)
+            if max(halves.values()) >= SANDBOX_MAP_TELEPORT_MIN_HALF_GLYPH:
+                return self._press_off_marker(result, halves, "盖住一半", rim=rim)
+        return None
+
+    def _press_off_marker(
+        self,
+        result: MatchResult,
+        halves: dict[str, float],
+        how: str,
+        *,
+        rim: bool = False,
+    ) -> MatchResult:
+        """``result`` moved to the icon's rim on the side away from what
+        covers it, so the press does not land on the own marker (whose press
+        area reaches past its drawing: live e5ae77b, a marker over only the
+        icon's bottom, glyph 0.78, and the press on the centre opened
+        nothing twice).  Each axis whose two halves differ by
+        SANDBOX_MAP_TELEPORT_MARKER_ASYMMETRY or more points that way; an
+        uncovered circle (halves within 0.03) is returned as it is, unless
+        ``rim`` (a press on its centre opened nothing: live 6def897, the
+        marker just touching the icon's bottom, halves 0.05-0.11 apart,
+        the centre press failed 3/3 and the top rim opened 3/3): then the
+        rim on the better side, the top when no side is better."""
+        raw_dx = halves["right"] - halves["left"]
+        raw_dy = halves["bottom"] - halves["top"]
+        dx = raw_dx if abs(raw_dx) >= SANDBOX_MAP_TELEPORT_MARKER_ASYMMETRY else 0.0
+        dy = raw_dy if abs(raw_dy) >= SANDBOX_MAP_TELEPORT_MARKER_ASYMMETRY else 0.0
+        if dx == 0 and dy == 0:
+            if how == "盖住一半":
+                dx, dy = self._GLYPH_HALVES[max(halves, key=halves.get)]
+            elif rim:
+                how = "挡住（中心点了没反应）"
+                dx, dy = (raw_dx, raw_dy) if np.hypot(raw_dx, raw_dy) >= 0.01 else (0, -1)
+            else:
+                return result
+        length = float(np.hypot(dx, dy))
+        shift = result.size[0] * SANDBOX_MAP_TELEPORT_HALF_PRESS_SHIFT
+        moved = replace(
+            result,
+            position=(
+                result.position[0] + round(dx / length * shift),
+                result.position[1] + round(dy / length * shift),
+            ),
+        )
+        sides = [
+            side
+            for side, (ux, uy) in self._GLYPH_HALVES.items()
+            if (ux and ux * dx > 0) or (uy and uy * dy > 0)
+        ]
+        self._status(
+            "箱庭徒步导航传送阵",
+            f"传送阵图示被自己的头像{how}，点没盖住的"
+            + "".join(self._SIDE_WORDS[side] for side in sides)
+            + f"边外框 center={result.center} -> {moved.center}, "
+            + ",".join(f"{side}={score:.2f}" for side, score in halves.items()),
+        )
+        return moved
+
+    def _teleport_glyph_score(
+        self, frame: np.ndarray, result: MatchResult, half: str | None = None
+    ) -> float:
         """How well the glyph inside a candidate's round frame matches the
-        circle's: zero-mean correlation over the inner disc, best of a few
+        circle's: zero-mean correlation over the inner disc (only its
+        ``half`` "top"/"bottom"/"left"/"right" when given), best of a few
         pixels' shift (the peak can sit a pixel or two off).  -1 when it
         cannot be measured."""
 
@@ -1410,6 +1511,9 @@ class SandboxNavigationMixin:
         yy, xx = np.mgrid[:size, :size]
         centre = (size - 1) / 2
         inner = np.hypot(xx - centre, yy - centre) < size * SANDBOX_MAP_TELEPORT_GLYPH_RADIUS
+        if half is not None:
+            side_x, side_y = self._GLYPH_HALVES[half]
+            inner &= ((xx - centre) * side_x + (yy - centre) * side_y) > 0
         want = template[inner].astype(np.float32)
         want -= want.mean()
         gray = frame if frame.ndim == 2 else cv2.cvtColor(frame[..., :3], cv2.COLOR_BGR2GRAY)
@@ -1752,19 +1856,20 @@ class SandboxNavigationMixin:
             stopped = True
         return stopped
 
-    def _click_sandbox_navigation_menu_teleport(self, frame: np.ndarray) -> bool:
-        """Select a stacked navigation-map teleport submenu by OCR center."""
+    def _click_sandbox_navigation_menu_teleport(self, frame: np.ndarray) -> tuple[int, int] | None:
+        """Select a stacked navigation-map teleport submenu by OCR center;
+        the centre pressed, or None when the menu's 魔法阵 row is not seen."""
 
         center = self._sandbox_navigation_menu_teleport_option(frame)
         if center is None:
-            return False
+            return None
         self.vision.click_client(
             center,
             frame.shape,
             after_sleep=SANDBOX_NAVIGATION_OCR_INTERVAL,
         )
         self._status("箱庭徒步导航传送阵菜单", f"点击魔法阵中心={center}")
-        return True
+        return center
 
     def _sandbox_navigation_menu_teleport_option(
         self, frame: np.ndarray
@@ -1949,7 +2054,10 @@ class SandboxNavigationMixin:
                     map_page_mode=MapPageMode.SANDBOX_LARGE_MAP,
                 )
             destination_confirmed, caught_early = under
-        for press in range(1, TELEPORT_ICON_PRESSES + 1):
+        map_reopens = 0
+        press = 0
+        while press < TELEPORT_ICON_PRESSES:
+            press += 1
             if teleport is None:
                 break
             self.vision.click_client(
@@ -1958,7 +2066,24 @@ class SandboxNavigationMixin:
                 after_sleep=SANDBOX_NAVIGATION_TELEPORT_SETTLE_SECONDS,
             )
             destination_confirmed, caught_early = self._follow_teleport_icon_press()
-            if destination_confirmed or press == TELEPORT_ICON_PRESSES:
+            if destination_confirmed:
+                break
+            if getattr(self, "_circle_menu_ignored", False):
+                # The game ignored the menu's 魔法阵 (first menu after a
+                # cartridge switch): a closed and reopened map gives a menu
+                # that walks.  Not counted as one of the icon's presses.
+                if map_reopens >= CIRCLE_MENU_MAP_REOPENS:
+                    break
+                map_reopens += 1
+                press -= 1
+                teleport_frame = self._undo_map_icon_press()
+                teleport = (
+                    self._sandbox_navigation_teleport(teleport_frame)
+                    if teleport_frame is not None
+                    else None
+                )
+                continue
+            if press == TELEPORT_ICON_PRESSES:
                 break
             # Nothing the press opens showed (remedy 3,
             # docs/dev-notes/bug-prevention.md): the circle once more, only
@@ -1967,8 +2092,8 @@ class SandboxNavigationMixin:
             teleport = self._circle_press_left_nothing(teleport_frame)
             if teleport is None:
                 break
-            self._status("导航状态", "点了区域地图上的传送阵没反应，再点一次")
-            self.task.log_info("跑图：点了区域地图上的传送阵没反应，再点一次。")
+            self._status("导航状态", "点了区域地图上的传送阵没反应，改点图示外框再点一次")
+            self.task.log_info("跑图：点了区域地图上的传送阵没反应，改点图示外框再点一次（中心可能被自己的头像挡住）。")
         if not destination_confirmed:
             frame = self.vision.capture()
             if self._sandbox_navigation_page_has_keyword(frame):
@@ -2027,7 +2152,14 @@ class SandboxNavigationMixin:
     def _follow_teleport_icon_press(self) -> tuple[bool, bool]:
         """After the circle on the area map was pressed: its 魔法阵 menu, its
         确认, or the 自动移动 question, until the walk is confirmed.
-        (confirmed, caught before the banner was read)."""
+        (confirmed, caught before the banner was read).
+
+        A 魔法阵 press the game ignored (the row stays up and nothing walks
+        for CIRCLE_MENU_IGNORED_SECONDS: the first menu after a cartridge
+        switch) is not pressed over and over: ``self._circle_menu_ignored``
+        is set and (False, False) returned at once, so the caller closes the
+        map and opens it again (the next menu takes the press)."""
+        self._circle_menu_ignored = False
         menu_end_at = monotonic() + SANDBOX_NAVIGATION_CONFIRM_TIMEOUT
         motion = MotionWatch(looks=2)
         while monotonic() <= menu_end_at:
@@ -2051,7 +2183,16 @@ class SandboxNavigationMixin:
                 # One click on the map icon already started the walk: no
                 # menu and no confirm button follow.
                 return True, False
-            if self._click_sandbox_navigation_menu_teleport(menu_frame):  # 不用确认：循环里菜单还在再点
+            pressed_row = self._click_sandbox_navigation_menu_teleport(menu_frame)  # 不用确认：下一行看游戏有没有理这一下
+            if pressed_row is not None:
+                if self._circle_menu_press_ignored(pressed_row):
+                    self._circle_menu_ignored = True
+                    self._status("导航状态", "按了选单的「魔法阵」游戏没反应，关掉地图重开")
+                    self.task.log_info(
+                        "跑图：按了区域地图选单的「魔法阵」，游戏没反应（没开始走，换卡后第一次开的选单常这样），"
+                        "关掉地图重开再点一次。"
+                    )
+                    return False, False
                 self.task.sleep(SANDBOX_NAVIGATION_OCR_INTERVAL)
                 continue
             if self._click_sandbox_navigation_destination_confirmation(menu_frame):
@@ -2060,6 +2201,30 @@ class SandboxNavigationMixin:
                 return True, False
             self.task.sleep(SANDBOX_NAVIGATION_OCR_INTERVAL)
         return False, False
+
+    def _circle_menu_press_ignored(self, row: tuple[int, int]) -> bool:
+        """After a press on the menu's 魔法阵 ``row``: True when for
+        CIRCLE_MENU_IGNORED_SECONDS the same row stays where it was and no
+        walk (banner, caught) shows: the game took the press and did nothing.
+        False at once when the walk shows or the row went away or moved
+        (the caller's loop reads what came instead)."""
+        near = None
+        started = monotonic()
+        while True:
+            self.task.sleep(SANDBOX_NAVIGATION_OCR_INTERVAL)
+            frame = self.vision.capture()
+            if near is None:
+                near = max(8, round(frame.shape[0] * 0.01))
+            walk_text = self._walk_text(frame)
+            if "移动中" in walk_text or self._walk_caught(walk_text):
+                return False
+            if not self._sandbox_navigation_page_has_keyword(frame):
+                return False  # the map closed: the caller looks for the walk
+            again = self._sandbox_navigation_menu_teleport_option(frame)
+            if again is None or abs(again[0] - row[0]) > near or abs(again[1] - row[1]) > near:
+                return False
+            if monotonic() - started >= CIRCLE_MENU_IGNORED_SECONDS:
+                return True
 
     def _walk_began_unread(self, frame: np.ndarray, walk_text: str, motion: MotionWatch) -> bool:
         """The circle press started a walk although 「自动移动中」 never read:
@@ -2118,21 +2283,34 @@ class SandboxNavigationMixin:
             return None
         self._status("导航状态", f"传送阵被「{label}」盖住，点它的图示")
         self.task.log_info(f"跑图：区域地图上的传送阵被「{label}」的图示盖住，点那个图示。")
-        self.vision.click_client(
-            icon.center,
-            frame.shape,
-            after_sleep=SANDBOX_NAVIGATION_OCR_INTERVAL,
-        )
-        outcome = wait_for(
-            lambda: self._icon_press_outcome(label),
-            SANDBOX_NAVIGATION_CONFIRM_TIMEOUT,
-            sleep=self.task.sleep,
-            poll=SANDBOX_NAVIGATION_OCR_INTERVAL,
-        )
-        if outcome == "menu":
-            return self._follow_teleport_icon_press()
-        if outcome == "walk":
-            return True, False
+        for attempt in range(1 + CIRCLE_MENU_MAP_REOPENS):
+            self.vision.click_client(
+                icon.center,
+                frame.shape,
+                after_sleep=SANDBOX_NAVIGATION_OCR_INTERVAL,
+            )
+            outcome = wait_for(
+                lambda: self._icon_press_outcome(label),
+                SANDBOX_NAVIGATION_CONFIRM_TIMEOUT,
+                sleep=self.task.sleep,
+                poll=SANDBOX_NAVIGATION_OCR_INTERVAL,
+            )
+            if outcome == "walk":
+                return True, False
+            if outcome != "menu":
+                break
+            followed = self._follow_teleport_icon_press()
+            if followed[0] or not getattr(self, "_circle_menu_ignored", False):
+                return followed
+            # The game ignored the menu's 魔法阵 (first menu after a
+            # cartridge switch): close the map, open it again, press again.
+            if attempt == CIRCLE_MENU_MAP_REOPENS:
+                return followed
+            reopened = self._undo_map_icon_press()
+            icon = self._icon_under_label(reopened, label) if reopened is not None else None
+            if icon is None:
+                return None
+            frame = reopened
         self._undo_map_icon_press()
         return None
 
@@ -2310,7 +2488,9 @@ class SandboxNavigationMixin:
             return None
         if self._sandbox_navigation_menu_teleport_option(frame) is not None:
             return None
-        return self._sandbox_navigation_teleport(frame)
+        # Not the same spot again: the own marker's press area can reach a
+        # centre that looks uncovered (live 6def897, 3/3 nothing twice).
+        return self._sandbox_navigation_teleport(frame, rim=True)
 
     def _press_interact_key_on_circle(self) -> bool:
         """The game's interact key F, sent only on a confirmed field (on 主页

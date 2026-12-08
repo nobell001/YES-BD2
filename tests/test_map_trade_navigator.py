@@ -1115,9 +1115,10 @@ class NavigatorTest(unittest.TestCase):
 
         def click_menu(_frame):
             menu_calls.append(True)
-            return len(menu_calls) == 1
+            return (385, 505) if len(menu_calls) == 1 else None
 
         navigator._click_sandbox_navigation_menu_teleport = click_menu
+        navigator._circle_menu_press_ignored = lambda _row: False
         navigator._click_sandbox_navigation_destination_confirmation = lambda _frame: True
         navigator._wait_for_sandbox_map_open = lambda *_args, **_kwargs: NavigationResult(
             True,
@@ -2269,7 +2270,7 @@ class PatrolCatchTest(unittest.TestCase):
         navigator = Navigator(SimpleNamespace(sleep=lambda *_a: None, config={}), vision)
         navigator._status = lambda *_args: None
         navigator._open_field_map = lambda: "战斗Ⅱ剑之神殿左侧回廊"
-        navigator._sandbox_navigation_teleport = lambda _frame: teleport
+        navigator._sandbox_navigation_teleport = lambda _frame, **_k: teleport
         navigator._walk_text = lambda _frame: walk_text
         navigator.walks = []
         navigator._click_sandbox_teleport_interaction = lambda **_k: True
@@ -2475,8 +2476,8 @@ class LostPressTest(unittest.TestCase):
         teleport = MatchResult(0.96, (500, 300), (40, 40), pixel_score=0.90, zncc_score=0.88)
         navigator._open_field_map = lambda: "安全 测试镇"
         navigator._sandbox_navigation_page_has_keyword = lambda _frame: True
-        navigator._sandbox_navigation_teleport = lambda _frame: teleport
-        navigator._click_sandbox_navigation_menu_teleport = lambda _frame: False
+        navigator._sandbox_navigation_teleport = lambda _frame, **_k: teleport
+        navigator._click_sandbox_navigation_menu_teleport = lambda _frame: None
         closed = []
         navigator._close_confirmed_map_page = lambda *a, **k: closed.append(True)
         navigator._wait_auto_move_finished = lambda _timeout: self.fail("waited for a walk")

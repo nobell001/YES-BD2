@@ -45,7 +45,7 @@ class UnreadWalkAfterCirclePressTest(unittest.TestCase):
         navigator._walk_text = lambda _frame: next(texts, "")
         navigator._sandbox_navigation_page_has_keyword = lambda _frame: map_open
         navigator._loading_black = lambda _frame: False
-        navigator._click_sandbox_navigation_menu_teleport = lambda _frame: False
+        navigator._click_sandbox_navigation_menu_teleport = lambda _frame: None
         navigator._click_sandbox_navigation_destination_confirmation = lambda _frame: False
         with patch(f"{MODULE}.SANDBOX_NAVIGATION_CONFIRM_TIMEOUT", 0.3):
             return navigator._follow_teleport_icon_press()

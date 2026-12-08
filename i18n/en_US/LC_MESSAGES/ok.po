@@ -4811,3 +4811,9 @@ msgstr "\"{task}\" did not start: the game is on the \"Agree to the Brown Dust 2
 
 msgid "跑图前，游戏里先设好这两样（{n}/2）"
 msgstr "Set these two in the game before farming ({n}/2)"
+
+msgid "如果你是从Github以外之来源获得此程序(软件)，包含但不限于任何攻略网和电商平台(如X鱼，X多)，都是被骗，且您的电脑有可能会有中毒风险，请尽速删除本程序(软件)并从Github下载，此软件开源并永久免费"
+msgstr "If you got this program (software) from anywhere other than GitHub, including but not limited to any guide site or online shop or resale app, you have been scammed, and your PC may be at risk of a virus. Please delete this program (software) right away and download it from GitHub. This software is open source and free forever."
+
+msgid "B站首页"
+msgstr "Bilibili home page"

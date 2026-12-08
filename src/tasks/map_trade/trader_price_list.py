@@ -111,12 +111,61 @@ def owned_rates(boxes) -> list[tuple[str, bool | None]]:
     return rows
 
 
+# Each row's second line: 「每月11日 72 ↑120% 剧情游戏卡 8」, the date of the
+# month the game pays ↑120% for it (Leo's 土豆汤 picture 2026-12-08; on the
+# 1080 reference it sits about 52 px under 当前, frame
+# tests/fixtures/map_trade/trade_shop/price_list_owned_only_leo_2k_as_1080.jpg).
+PEAK_DAY_COLUMN = (1040, 1230)  # also when OCR joins the date and price
+PEAK_DAY_BELOW = (20, 80)
+PEAK_DAY_PATTERN = re.compile(r"每月(\d{1,2})[日号號]")
+
+
+def peak_days(boxes) -> dict[str, int]:
+    """{item name: the 每月N日 date shown under its 当前 row} on one page.
+
+    A row whose date went unread is left out: nothing is said about it.
+    ``boxes`` are OCR boxes in 1080-reference coordinates.
+    """
+
+    currents = sorted(
+        (_center(box)[1] for box in boxes if CURRENT_LABEL in normalize_text(box.name)),
+    )
+    found: dict[str, int] = {}
+    for y in currents:
+        names = [
+            box
+            for box in boxes
+            if NAME_COLUMN[0] <= _center(box)[0] <= NAME_COLUMN[1]
+            and abs(_center(box)[1] - y) <= ROW_TOLERANCE
+            and not re.fullmatch(r"[\d,.]+", normalize_text(box.name))
+        ]
+        if not names:
+            continue
+        name = str(min(names, key=lambda box: abs(_center(box)[1] - y)).name)
+        days = []
+        for box in boxes:
+            cx, cy = _center(box)
+            if not (PEAK_DAY_COLUMN[0] <= cx <= PEAK_DAY_COLUMN[1]):
+                continue
+            if not (PEAK_DAY_BELOW[0] <= cy - y <= PEAK_DAY_BELOW[1]):
+                continue
+            match = PEAK_DAY_PATTERN.search(normalize_text(box.name))
+            if match and 1 <= int(match.group(1)) <= 31:
+                days.append(int(match.group(1)))
+        if len(set(days)) == 1:
+            found[name] = days[0]
+    return found
+
+
 def _shares_row(rows: list[tuple[str, bool | None]], seen: list[str]) -> bool:
     known = {normalize_text(name) for name in seen}
     return any(normalize_text(name) in known for name, _max in rows)
 
 
 class PriceListMixin:
+    # Set fresh by owned_items_at_max_rate for each read of the list.
+    _price_list_peak_days: dict[str, int] | None = None
+
     def _ref_point(self, x: float, y: float) -> tuple[float, float]:
         return x / REF_W, y / REF_H
 
@@ -283,10 +332,13 @@ class PriceListMixin:
         rows: list[tuple[str, bool | None]] = []
         end_at = monotonic() + PRICE_LIST_READ_SECONDS
         while True:
-            rows = owned_rates(
-                self._ref_boxes(self.vision.capture(), PRICE_LIST_ROWS_REGION, "价目表内容")
-            )
+            boxes = self._ref_boxes(self.vision.capture(), PRICE_LIST_ROWS_REGION, "价目表内容")
+            rows = owned_rates(boxes)
             if (rows and rows == previous) or monotonic() >= end_at:
+                # Only noted (checked against the sale calendar), never used
+                # to decide what is sold.
+                if self._price_list_peak_days is not None:
+                    self._price_list_peak_days.update(peak_days(boxes))
                 return rows
             previous = rows
             self.task.sleep(0.4)
@@ -301,6 +353,7 @@ class PriceListMixin:
 
         self._price_list_left_open = False
         self._price_list_rates = {}
+        self._price_list_peak_days = {}
         if not self._open_price_list():
             self.task.log_warning("卖：价目表没有打开，改为逐个商店查找。")
             return None

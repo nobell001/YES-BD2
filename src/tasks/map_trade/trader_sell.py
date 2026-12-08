@@ -312,7 +312,53 @@ class SellFlowMixin:
         )
         if extra:
             self.task.log_info(f"卖：价目表另有120%但不在今日清单的：{'、'.join(extra)}（不卖）。")
+        self._say_calendar_day_mismatch(goods, exact_only)
         return [*keep, *assets]
+
+    def _say_calendar_day_mismatch(
+        self,
+        goods: dict[str, tuple[str, ...]],
+        exact_only: frozenset[str],
+    ) -> None:
+        """Report a good whose 每月N日 in the game's 价目表 is not its date in
+        the bundled sale calendar.
+
+        The sheet the calendar was copied from had 土豆汤 under 8号 while the
+        game pays ↑120% on the 11th (Leo 2026-12-08 「为啥8号买土豆汤 不应该是11号吗」
+        「不要再犯這種錯誤」): the game's own date shows such a slip on the
+        first run that reads the row.  Only said, never used to sell.
+        """
+
+        peaks = getattr(self, "_price_list_peak_days", None) or {}
+        if not peaks or not bool(self.task.config.get("使用程序默认价表", True)):
+            return
+        day = getattr(self, "_sale_calendar_date", None)
+        try:
+            table = bundled_sale_days(day)
+        except Exception:  # never let a report line stop the sale
+            return
+        calendar_days: dict[str, set[int]] = {}
+        shown: dict[str, str] = {}
+        for date_of_month, entries in table.items():
+            for entry in entries:
+                good = self._normal(entry.item)
+                calendar_days.setdefault(good, set()).add(int(date_of_month))
+                shown.setdefault(good, entry.item)
+        said = set()
+        for name, game_day in peaks.items():
+            owner = owned_name_owner(self._normal(name), goods, exact_only)
+            if owner is None or owner in said or owner not in calendar_days:
+                continue
+            if game_day in calendar_days[owner]:
+                continue
+            said.add(owner)
+            ours = "、".join(f"{d}号" for d in sorted(calendar_days[owner]))
+            text = (
+                f"出售日历和游戏不一致：游戏价目表写{shown[owner]}每月{game_day}日↑120%，"
+                f"程序的出售日历写{ours}，请回报给作者"
+            )
+            self.task.log_warning(f"卖：{text}。")
+            run_report.add_current_note(f"卖：{text}")
 
     def _say_why_price_list_dropped(
         self,

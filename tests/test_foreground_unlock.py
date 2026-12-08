@@ -159,8 +159,9 @@ class KeyLostFrontTest(unittest.TestCase):
             _wait_unlocked=lambda: True,
             _bring_game_to_foreground=lambda: True,
             _game_in_foreground=lambda: next(fronts),
-            operate=lambda action, block=True, restore_cursor=True: action(),
+            operate=lambda action, **_kwargs: action(),
             log_info=lambda text, **_k: logs.append(text),
+            _wait_player_mouse=lambda: 0.0,
         )
         api = SimpleNamespace(
             MapVirtualKey=lambda code, kind: 35,
@@ -229,7 +230,7 @@ class KeyNotSentLogTest(unittest.TestCase):
         task = SimpleNamespace(
             _wait_unlocked=lambda: True,
             _bring_game_to_foreground=lambda: (setattr(task, "_foreground_why", "电脑锁屏了") or False),
-            operate=lambda action, block=True, restore_cursor=True: action(),
+            operate=lambda action, **_kwargs: action(),
             log_info=lambda text, **_k: logs.append(text),
         )
         for _ in range(3):

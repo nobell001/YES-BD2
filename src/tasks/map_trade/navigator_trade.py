@@ -299,12 +299,18 @@ class TradeNavigationMixin:
                 # would not open it.
                 self._status("商店进入", "商人菜单已经开着")
                 return True
-            if getattr(self, "_merchant_prompt_unread", False) and self.task.tap_key(
-                MERCHANT_TALK_KEY, after_sleep=0.0
-            ):
-                # 砍价 read next (_confirm_merchant_menu) proves the menu opened.
-                self._status("商店进入", f"商人互动按钮读不到，已按 {MERCHANT_TALK_KEY} 键")
-                return True
+            if getattr(self, "_merchant_prompt_unread", False):
+                # An earlier trip ended with his name unread.  F counts only
+                # when his menu shows: Leo's 4K 2026-12-07 18:00:55, the retry
+                # after a failed 买 kept the last round's flag, pressed F a
+                # step away from 洛兹 without walking, waited 10 s on a menu
+                # that never came and failed 买 again.  No menu: the flag is
+                # dropped and the caller walks to him (go_to_trade_merchant).
+                if self._talk_key_reaches_roz("商人名字读不到（上次是按 F 和他说话的）"):
+                    self._status("商店进入", f"商人互动按钮读不到，按 {MERCHANT_TALK_KEY} 键打开了菜单")
+                    return True
+                self._merchant_prompt_unread = False
+                self.task.log_info(f"跑商：按 {MERCHANT_TALK_KEY} 键没打开商人菜单，重新去找商人。")
             if log_timeout:
                 self.task.log_warning(f"跑商：{MERCHANT_PROMPT_FAILURE_MESSAGE}。")
             return False

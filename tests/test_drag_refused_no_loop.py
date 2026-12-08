@@ -36,7 +36,7 @@ def _task(interaction, *, front=False, on_game=True, foreground_why=""):
             return SimpleNamespace(interaction=interaction)
 
     task = object.__new__(Task)
-    task.operate = lambda func, block=True, restore_cursor=True: func()
+    task.operate = lambda func, **_kwargs: func()
     task.sleep = lambda _seconds: None
     task.info = {}
     task.info_set = lambda key, value: task.info.__setitem__(key, value)

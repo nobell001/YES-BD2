@@ -1,5 +1,9 @@
 """关于: version and app update, a short notice, and the projects we thank.
 
+Leo 2026-12-08: a small B站 icon beside the tool's name opens his B站 home
+page, and an amber 防骗 note under the version cards tells players that a
+copy from anywhere but GitHub (guide sites, resale shops) is a scam.
+
 Replaces ok's old About page (Leo, 2026-10-05): its links all pointed to
 the upstream ok-bd2 and its "other projects" grid listed unrelated games.
 The update controls are ok's own ``UpdateCard``, moved here from the old
@@ -22,6 +26,7 @@ from src.ui.shell import update_notes
 from src.ui.shell.page import Page, pill, set_pill
 from src.ui.shell.progress_button import ProgressButton
 from src.ui.shell.widgets import (
+    Alert,
     Button,
     Card,
     IconLabel,
@@ -29,6 +34,7 @@ from src.ui.shell.widgets import (
     Picture,
     Separator,
     Text,
+    attach_hint,
     clear_layout,
     hbox,
     set_prop,
@@ -43,6 +49,19 @@ ICON_FILE = Path(__file__).resolve().parents[3] / "icons" / "icon.png"
 
 # The public repository (YES-BD2, Leo 2026-10-08); empty hides the GitHub row.
 PROJECT_URL = "https://github.com/nobell001/YES-BD2"
+
+# Leo's B站 home page (2026-12-08 「放我的B站首頁 用一個B站ICON小圖示就好」);
+# empty hides the icon.
+BILIBILI_URL = "https://space.bilibili.com/141516781"
+
+# Leo's own words (2026-12-08), written in 繁中; the zh_TW catalog shows them
+# exactly as he typed them, the other languages translate them.  Leo asked
+# for it 「在稍微顯眼處」: an amber box right under the version cards.
+SCAM_NOTICE = (
+    "如果你是从Github以外之来源获得此程序(软件)，包含但不限于任何攻略网和电商平台"
+    "(如X鱼，X多)，都是被骗，且您的电脑有可能会有中毒风险，请尽速删除本程序(软件)"
+    "并从Github下载，此软件开源并永久免费"
+)
 
 NOTICE = (
     "这个工具免费、开源，不收任何费用。",
@@ -156,6 +175,22 @@ class LinkRow(QWidget):
         super().mouseReleaseEvent(event)
 
 
+class LinkIcon(IconTile):
+    """A small round icon that opens ``url`` (Leo's B站 home page)."""
+
+    def __init__(self, icon_name: str, hint: str, url: str, parent=None):
+        super().__init__(icon_name, 30, 17, parent)
+        self.url = url
+        self.follow_hover(self)
+        self.setCursor(Qt.PointingHandCursor)
+        attach_hint(self, t(hint), below=True)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            open_url(self.url)
+        super().mouseReleaseEvent(event)
+
+
 class NotesBox(Card):
     """A version title over note lines that scroll inside a fixed height."""
 
@@ -219,6 +254,7 @@ class AboutPage(Page):
         self._sidebar = sidebar
         self.update_card = None
         self._build_version()
+        self._build_scam_notice()
         self._build_version_change()
         self._build_notice()
         self._build_credits()
@@ -261,6 +297,10 @@ class AboutPage(Page):
         names.addWidget(Text(str(config.get("gui_title") or "YES-BD2"), "h1"))
         names.addWidget(Text("BD2 自动日常", "muted"))
         top.addLayout(names, 1)
+        self.bilibili_icon = None
+        if BILIBILI_URL:
+            self.bilibili_icon = LinkIcon("bilibili", "B站首页", BILIBILI_URL)
+            top.addWidget(self.bilibili_icon, 0, Qt.AlignTop)
         left.addLayout(top)
         left.addStretch(1)
         if PROJECT_URL:
@@ -342,6 +382,23 @@ class AboutPage(Page):
         except Exception as exc:
             logger.warning(f"about page: no update signal ({exc})")
         self._sync_controls()
+
+    def _build_scam_notice(self) -> None:
+        """Leo's 防骗 note in a soft amber box with the alert icon."""
+        from src.ui.shell.fps_notice import WarnIcon
+
+        box = Alert("warn")
+        row = hbox(box, (14, 12, 16, 12), 10)
+        row.addWidget(WarnIcon(26), 0, Qt.AlignTop)
+        self.scam_text = Text(SCAM_NOTICE, "warn", wrap=True)
+        self.scam_text.setStyleSheet("font-size: 14px;")
+        row.addWidget(self.scam_text, 1)
+        self.scam_box = box
+        # A plain holder: the page moves it in to the cards' edges (its
+        # margins), so the amber box lines up with the cards above it.
+        holder = QWidget()
+        hbox(holder).addWidget(box)
+        self.body.addWidget(holder)
 
     def _hook_update_card(self, card) -> None:
         """Mirror the card's state in the new controls after each of its steps."""

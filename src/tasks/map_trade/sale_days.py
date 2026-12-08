@@ -37,12 +37,22 @@ BUNDLED_CALENDAR_FILE = CALENDAR_DIR / "price_calendar.v1.json"
 # Leo's sheet changed again on 2026-11-19 (「跑商又改了」: 14号 芥末 gone,
 # 22号 三文鱼芥末寿司 added): that is a table of its own, so ticks saved for
 # the first 11-19 table are carried over once and the new dish is sold.
-NEXT_CALENDAR_FILE = CALENDAR_DIR / "price_calendar.20261119b.v1.json"
+# The sheet had 土豆汤 under 8号 until 2026-12-08; the game's 价目表 says
+# 「每月11日 ↑120% 剧情游戏卡 8」 (Leo 2026-12-08 「为啥8号买土豆汤 不应该是11号吗」):
+# a table of its own again, so the ticks saved for 11号 take 土豆汤 in.
+NEXT_CALENDAR_FILE = CALENDAR_DIR / "price_calendar.20261119c.v1.json"
 FIRST_NEXT_CALENDAR_FILE = CALENDAR_DIR / "price_calendar.20261119.v1.json"
+SECOND_NEXT_CALENDAR_FILE = CALENDAR_DIR / "price_calendar.20261119b.v1.json"
 NEXT_CALENDAR_FROM = date(2026, 11, 19)
 OLD_TABLE = "v1"
 FIRST_NEXT_TABLE = "20261119"
-NEXT_TABLE = "20261119b"
+SECOND_NEXT_TABLE = "20261119b"
+NEXT_TABLE = "20261119c"
+# Older revisions of the 11-19 table: only read to carry ticks saved for them.
+_EARLIER_NEXT_FILES = {
+    FIRST_NEXT_TABLE: FIRST_NEXT_CALENDAR_FILE,
+    SECOND_NEXT_TABLE: SECOND_NEXT_CALENDAR_FILE,
+}
 # Hidden setting (ok-script hides "_" keys): the table the saved ticks fit.
 SALE_TABLE_KEY = "_出售价表"
 
@@ -65,9 +75,9 @@ def table_for(sale_date: date | None = None) -> str:
 def table_file(table: str) -> Path:
     if table == NEXT_TABLE:
         return NEXT_CALENDAR_FILE
-    if table == FIRST_NEXT_TABLE:
+    if table in _EARLIER_NEXT_FILES:
         # Only read to carry ticks saved for it over to NEXT_TABLE.
-        return FIRST_NEXT_CALENDAR_FILE
+        return _EARLIER_NEXT_FILES[table]
     return BUNDLED_CALENDAR_FILE
 
 
@@ -124,11 +134,12 @@ def carry_checklists_over(
     if not after:
         return []  # unreadable now: nothing changed, tried again next time
     before = _table_days(saved)
+    unticked = _unticked_items(config, before)
     changed = []
     for day, entries in after.items():
         key = sale_day_key(day)
         ticked = config.get(key)
-        carried = _carried(ticked, entries, before, day)
+        carried = _carried(ticked, entries, before, day, unticked)
         if ticked != carried:
             config[key] = carried
             changed.append(key)
@@ -136,16 +147,38 @@ def carry_checklists_over(
     return changed
 
 
-def _carried(ticked, entries, before: Mapping, day: int) -> list[str]:
-    """``ticked`` (saved for the table ``before``) as it reads for ``entries``."""
+def _unticked_items(config: Mapping, before: Mapping) -> set[str]:
+    """Items the player switched off on some date of the table ``before``."""
+
+    unticked: set[str] = set()
+    for day, entries in before.items():
+        ticked = config.get(sale_day_key(day))
+        if isinstance(ticked, list):
+            unticked.update(item for item in day_items(entries) if item not in ticked)
+    return unticked
+
+
+def _carried(
+    ticked, entries, before: Mapping, day: int, unticked: set[str] = frozenset()
+) -> list[str]:
+    """``ticked`` (saved for the table ``before``) as it reads for ``entries``.
+
+    ``unticked``: items switched off on any date of ``before``.  An item the
+    new table moves to another date (土豆汤 8号→11号, 2026-12-08) stays off
+    there too, and a new one is ticked.
+    """
 
     items = day_items(entries)
     if not isinstance(ticked, list):
-        return items
+        return [item for item in items if item not in unticked]
     # Without the old table nobody can tell new from unticked: only what was
     # ticked stays ticked (never sell what was switched off).
     known = set(day_items(before.get(day, ()))) if before else set(items)
-    return [item for item in items if item in ticked or item not in known]
+    return [
+        item
+        for item in items
+        if item in ticked or (item not in known and item not in unticked)
+    ]
 
 
 def month_sale_days(
@@ -185,7 +218,10 @@ def ticks_after_change(config: Mapping, day: int) -> list[str]:
         return day_items(entries) if not isinstance(ticked, list) else [
             item for item in day_items(entries) if item in ticked
         ]
-    return _carried(config.get(sale_day_key(day)), entries, _table_days(saved), day)
+    before = _table_days(saved)
+    return _carried(
+        config.get(sale_day_key(day)), entries, before, day, _unticked_items(config, before)
+    )
 
 
 def day_items(entries: Iterable[CalendarEntry]) -> list[str]:
