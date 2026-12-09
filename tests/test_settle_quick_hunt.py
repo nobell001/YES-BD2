@@ -38,6 +38,15 @@ def read(rows, traditional=False):
     ]
 
 
+def slime_up_frame():
+    """settle_1203_cn_before with the ↑ ribbon moved from 哥布林遗迹 to 史莱姆王国."""
+    page = sqh.reference_frame(frame("settle_1203_cn_before")).copy()
+    goblin = page[210:250, 236:268].copy()
+    page[329:369, 236:268] = goblin  # 史莱姆王国 title 119 px lower
+    page[210:250, 236:268] = page[90:130, 236:268]  # 狩猎场's plain corner
+    return page
+
+
 # 每日结算 at the top, before 一键进行 (settle_1203_cn_before), list ROI.
 BEFORE_CN = [
     ("风狩猎场", 257, 116, 148, 34),
@@ -111,17 +120,62 @@ class PageReadTest(unittest.TestCase):
             self.assertLessEqual(abs(titles[label] + sqh.MENU_BELOW_TITLE - menu_y), 3, label)
             self.assertLessEqual(abs(titles[label] + sqh.MAX_BELOW_TITLE - menu_y - 1), 3, label)
 
-    def test_double_pills(self):
+    def test_double_is_the_up_ribbon_not_the_difficulty_pill(self):
+        # Player via Leo 12-09: 「史莱姆up好像也是打金币」.  12-03 was a 金币UP
+        # day: only 哥布林遗迹 has the ↑ ribbon, but 哥布林/史莱姆/圣石 (all
+        # 极难) have the 「+100%」 难度 pill, which was read as 「都双倍」.
         image = frame("settle_1203_cn_before")
         titles = sqh.hunt_row_titles(read(BEFORE_CN))
-        doubled = {label: sqh.badge_doubled(image, y) for label, y in titles.items()}
+        doubled = sqh.rows_doubled(image, titles)
         self.assertEqual(
-            doubled, {"狩猎场": False, "哥布林遗迹": True, "史莱姆王国": True, "圣石洞穴": True}
+            doubled, {"狩猎场": False, "哥布林遗迹": True, "史莱姆王国": False, "圣石洞穴": False}
         )
-        self.assertEqual(sqh.double_case(doubled), "都")
-        self.assertEqual(sqh.double_case({"哥布林遗迹": True}), "金币")
+        self.assertEqual(sqh.double_case(doubled), "金币")
+        self.assertEqual(sqh.double_case({"哥布林遗迹": True, "史莱姆王国": True}), "都")
         self.assertEqual(sqh.double_case({"史莱姆王国": True}), "史莱姆")
         self.assertIsNone(sqh.double_case({"圣石洞穴": True}))
+
+    def test_slime_up_day_reads_slime_only(self):
+        # The same page with the ribbon on 史莱姆王国 instead (a 史莱姆UP day;
+        # made from the 12-03 frame: the ribbon moved down one row).
+        image = slime_up_frame()
+        titles = sqh.hunt_row_titles(read(BEFORE_CN))
+        doubled = sqh.rows_doubled(image, titles)
+        self.assertEqual(
+            doubled, {"狩猎场": False, "哥布林遗迹": False, "史莱姆王国": True, "圣石洞穴": False}
+        )
+        self.assertEqual(sqh.double_case(doubled), "史莱姆")
+
+    def test_up_ribbon_through_brightness_and_row_shift(self):
+        page = sqh.reference_frame(frame("settle_1203_cn_before")).astype(float)
+        titles = sqh.hunt_row_titles(read(BEFORE_CN))
+        variants = {
+            "dark 80%": page * 0.8,
+            "bright 120%": page * 1.2,
+            "gamma 1.5": 255 * (page / 255) ** 1.5,
+            "gamma 0.7": 255 * (page / 255) ** 0.7,
+            "-20": page - 20,
+            "+20": page + 20,
+            "HDR grey": page * 0.6 + 0.4 * page.mean(axis=2, keepdims=True),
+        }
+        for name, picture in variants.items():
+            picture = np.clip(picture, 0, 255).astype(np.uint8)
+            self.assertEqual(sqh.double_case(sqh.rows_doubled(picture, titles)), "金币", name)
+        image = frame("settle_1203_cn_before")
+        for moved in (-11, -6, 6, 11):  # the OCR title box drifting
+            shifted = {label: y + moved for label, y in titles.items()}
+            self.assertEqual(sqh.double_case(sqh.rows_doubled(image, shifted)), "金币", moved)
+
+    def test_no_ribbon_on_rows_hunted_or_under_a_window(self):
+        titles = sqh.hunt_row_titles(read(BEFORE_CN))
+        for name in (
+            "settle_1203_cn_after",
+            "settle_1203_cn_menu_hunt",
+            "settle_1203_cn_menu_crystal_end",
+            "settle_1203_cn_menu_goblin_player",
+            "settle_1205_cn_menu_crystal_scrolled_player",
+        ):
+            self.assertFalse(any(sqh.rows_doubled(frame(name), titles).values()), name)
 
     def test_one_click_lit_before_grey_after(self):
         self.assertTrue(sqh.one_click_lit(frame("settle_1203_cn_before")))
@@ -413,7 +467,7 @@ class ClearedTodayTest(unittest.TestCase):
 
 
 class ClearedFlow(sqh.SettleQuickHuntMixin):
-    """The real page reads (done rows, pills) on one frame; presses scripted."""
+    """The real page reads (done rows, ribbons) on one frame; presses scripted."""
 
     def __init__(self, page, rows):
         self.config = {}
@@ -459,29 +513,38 @@ class ClearedFlow(sqh.SettleQuickHuntMixin):
         return True
 
 
-class PillWordsTest(unittest.TestCase):
-    def test_pill_read_by_its_words(self):
-        boxes = read(BEFORE_CN)
-        titles = sqh.hunt_row_titles(boxes)
-        read_only = sqh.rows_doubled(None, titles, boxes)
-        self.assertEqual(
-            {"狩猎场": False, "哥布林遗迹": True, "史莱姆王国": True, "圣石洞穴": True}, read_only
-        )
-        # The words alone, or the colour alone: either one is enough.
-        before = frame("settle_1203_cn_before")
-        self.assertEqual(read_only, sqh.rows_doubled(before, titles, []))
-        self.assertEqual(read_only, sqh.rows_doubled(before, titles, boxes))
-        self.assertFalse(any(sqh.rows_doubled(frame("settle_1203_cn_after"), titles, read(AFTER_CN)).values()))
-
-    def test_pill_looked_at_again_while_none_is_seen(self):
+class RibbonLookTest(unittest.TestCase):
+    def test_ribbon_looked_at_again_while_none_is_seen(self):
         flow = ClearedFlow(None, BEFORE_CN)
-        flow._hunt_boxes = []  # first look: nothing read yet
-        looks = []
-        flow._reference_boxes = lambda *_a: looks.append(1) or read(BEFORE_CN)
+        pictures = [frame("settle_1203_cn_menu_hunt"), frame("settle_1203_cn_before")]
+        flow.capture_frame = lambda: pictures.pop(0)
         titles = sqh.hunt_row_titles(read(BEFORE_CN))
         doubled = flow._settle_doubled_now({k: titles[k] for k in ("哥布林遗迹", "史莱姆王国")})
-        self.assertEqual({"哥布林遗迹": True, "史莱姆王国": True}, doubled)
-        self.assertEqual(1, len(looks))
+        self.assertEqual({"哥布林遗迹": True, "史莱姆王国": False}, doubled)
+        self.assertEqual([], pictures)
+
+    def test_slime_up_page_sends_rice_to_the_players_slime_choice(self):
+        # The player's settings: 金币UP → 金币, 史莱姆UP → 狩猎场 (都双倍时 left 金币).
+        for traditional in (False, True):
+            flow = ClearedFlow(slime_up_frame(), BEFORE_CN)
+            if traditional:
+                flow._hunt_boxes = read(BEFORE_TW, True)
+            flow.config = {"金币双倍时": "金币", "史莱姆双倍时": "狩猎场", "都双倍时": "金币"}
+            flow._counts = {"狩猎场": 18, "圣石洞穴": 6}
+            self.assertTrue(flow._settle_quick_hunt_on_page(), traditional)
+            self.assertIn(("setup", "狩猎场"), flow.calls, traditional)
+            self.assertNotIn(("setup", "哥布林遗迹"), flow.calls, traditional)
+            self.assertIn(("one_click", ("狩猎场", "圣石洞穴")), flow.calls, traditional)
+
+    def test_gold_up_page_sends_rice_to_gold(self):
+        for traditional in (False, True):
+            flow = ClearedFlow(frame("settle_1203_cn_before"), BEFORE_CN)
+            if traditional:
+                flow._hunt_boxes = read(BEFORE_TW, True)
+            flow.config = {"金币双倍时": "金币", "史莱姆双倍时": "狩猎场", "都双倍时": "狩猎场"}
+            flow._counts = {"哥布林遗迹": 18, "圣石洞穴": 6}
+            self.assertTrue(flow._settle_quick_hunt_on_page(), traditional)
+            self.assertIn(("one_click", ("哥布林遗迹", "圣石洞穴")), flow.calls, traditional)
 
 
 class OldRouteNotWalkedTest(unittest.TestCase):

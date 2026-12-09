@@ -11,8 +11,13 @@ rows are the hunts, each with its own ☰ settings window:
 
 ☰ opens 「XX 设置」 over the page: 难度 tabs 中游 / 困难 / 极难, then the
 stage list (狩猎场) or the five caves (圣石洞穴, the five stone counts at the
-top right), 取消 / 确认.  A doubled row has an orange 「+100%」 pill above its
-狩猎 button.  MAX sets the row to all the rice (shared by the first three
+top right), 取消 / 确认.  Today's doubled route (金币UP / 史莱姆UP) carries the
+orange ↑ ribbon at its row's top left, the same mark the old 冒险航线 menu
+had (Double.png).  The orange 「+100%」 pill above a 狩猎 button is NOT the
+double: it is the 难度 bonus (the ☰ window shows it beside 难度, the old map
+said 「难度加成+100%」 beside 极难), so every 极难 row has it (12-03 frame:
+哥布林/史莱姆/圣石 at 极难 all show it, 狩猎场 at 中游 does not, and only
+哥布林遗迹 has the ribbon).  MAX sets the row to all the rice (shared by the first three
 rows: Leo's run 12-03 put all 180 on 狩猎场) or all the torches; the bottom
 一键进行 then runs every row at once: free, no confirm dialog, about 20 s of
 「正在进行每日结算。进行中（n/5）」, then 「REWARD 获得N种」 closed by a tap
@@ -78,22 +83,23 @@ MENU_ICON_CONTRAST = 45
 MAX_X, MAX_BELOW_TITLE = 1611, 60
 COUNT_LEFT, COUNT_WIDTH = 1040, 620  # 「0次」 at x≈1350, on the title's line
 COUNT_ABOVE_TITLE, COUNT_HEIGHT = 14, 54
-# The 「+100%」 pill: x 1722-1806, y ≈ title - 16 … title + 7.
-BADGE_LEFT, BADGE_RIGHT = 1724, 1804
-BADGE_ABOVE_TITLE, BADGE_BELOW_TOP = 12, 16
-BADGE_MIN_RATIO = 0.3  # live doubled 0.75, plain 0.0
-# The pill's words too (OCR reads 「+100%」 / 「++100%」 over x 1718-1806, its
-# centre 4-5 px over the title box top): a second way to see it, either one
-# counts (player v0.5.6 12-04, 1080p 桌面分身: neither pill seen by colour).
-BADGE_WORDS = re.compile(r"100\s*[%％]")
-BADGE_WORDS_LEFT = 1650
-BADGE_WORDS_ABOVE_TITLE, BADGE_WORDS_BELOW_TITLE = 35, 15
-# No pill seen: looked at again on fresh frames (a page still fading in).
+# Today's double: the orange ↑ ribbon at the row's top left (x 243-260,
+# y 220-240 on 哥布林遗迹 whose title box top is 238; 12-03 4K and player
+# 1280x720 frames).  Read as an orange patch of the ribbon's size with a
+# brighter, paler ↑ inside it.  NOT the 「+100%」 pill (the 难度 bonus, on
+# every 极难 row: a 史莱姆UP day read as 「都双倍」 and the rice went to
+# 都双倍时's 金币, player via Leo 12-09).
+UP_LEFT, UP_RIGHT = 228, 280
+UP_ABOVE_TITLE, UP_BELOW_TITLE = 36, 14
+UP_MIN_AREA = 110  # live ribbon ≈ 290 px at 1080p, the ↑ cut out of it
+UP_SIZE = ((10, 30), (12, 34))  # (width, height) ranges, live 18 × 21
+UP_ARROW_MIN = 8  # pale pixels inside the ribbon (live ≈ 40)
+# No ribbon seen: looked at again on fresh frames (a page still fading in).
 DOUBLE_LOOKS = 3
 DOUBLE_LOOK_SECONDS = 0.5
 # A row already hunted today (by hand, or an earlier run's 一键进行): its
 # button reads 「完成」, the row is greyed (MAX words p95 ≈ 82, lit ≈ 206),
-# its ☰ is dim and its 「+100%」 pill is gone (12-03 4K frame after 一键进行;
+# its ☰ is dim, its 「+100%」 pill is gone and its ribbon dim (12-03 4K frame after 一键进行;
 # player v0.5.6 12-04 cleared it by hand, then 一键日常 stopped at 「没认出
 # +100%」 and 「按了☰，没看到「圣石洞穴 设置」」).  Either way of seeing it
 # counts: the word, or the dim MAX with no lit ☰.
@@ -210,41 +216,36 @@ def difficulty_index(value: object) -> int:
     return DIFFICULTIES.index(text) if text in DIFFICULTIES else DIFFICULTIES.index(DIFFICULTY_DEFAULT)
 
 
-def badge_doubled(frame, title_y: float) -> bool:
-    """The row's orange 「+100%」 pill is there."""
+def up_ribbon(frame, title_y: float) -> bool:
+    """The row carries today's orange ↑ ribbon (金币UP / 史莱姆UP) at its top left."""
     ref = reference_frame(frame)
-    top = max(0, round(title_y - BADGE_ABOVE_TITLE))
-    hsv = cv2.cvtColor(ref[top : top + BADGE_BELOW_TOP, BADGE_LEFT:BADGE_RIGHT], cv2.COLOR_BGR2HSV)
-    if hsv.size == 0:
+    top = max(0, round(title_y - UP_ABOVE_TITLE))
+    patch = ref[top : max(top, round(title_y + UP_BELOW_TITLE)), UP_LEFT:UP_RIGHT]
+    if patch.size == 0:
         return False
-    hue, sat, val = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    orange = ((hue <= 15) | (hue >= 170)) & (sat > 140) & (val > 140)
-    return float(orange.mean()) >= BADGE_MIN_RATIO
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+    hue, sat, val = hsv[..., 0].astype(int), hsv[..., 1].astype(int), hsv[..., 2].astype(int)
+    orange = ((hue >= 6) & (hue <= 30) & (sat >= 100) & (val >= 100)).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(orange, connectivity=8)
+    if count < 2:
+        return False
+    best = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    x, y, w, h, area = (int(v) for v in stats[best])
+    (w_low, w_high), (h_low, h_high) = UP_SIZE
+    if area < UP_MIN_AREA or not (w_low <= w <= w_high and h_low <= h <= h_high):
+        return False
+    # The ↑: paler and brighter than the ribbon around it, inside its box.
+    inside = labels[y : y + h, x : x + w] == best
+    ribbon_sat = float(np.median(sat[y : y + h, x : x + w][inside]))
+    ribbon_val = float(np.median(val[y : y + h, x : x + w][inside]))
+    box_sat, box_val = sat[y : y + h, x : x + w], val[y : y + h, x : x + w]
+    arrow = (~inside) & (box_sat <= ribbon_sat - 50) & (box_val >= min(250.0, ribbon_val + 20))
+    return int(arrow.sum()) >= UP_ARROW_MIN
 
 
-def badge_read(boxes: list, title_y: float) -> bool:
-    """The row's 「+100%」 read by OCR above its title, right of x 1650."""
-    for box in boxes or ():
-        text = normalize_ocr_text(getattr(box, "name", ""))
-        if not BADGE_WORDS.search(text):
-            continue
-        if float(getattr(box, "x", 0)) < BADGE_WORDS_LEFT:
-            continue
-        centre = box_centre_y(box)
-        if title_y - BADGE_WORDS_ABOVE_TITLE <= centre <= title_y + BADGE_WORDS_BELOW_TITLE:
-            return True
-    return False
-
-
-def rows_doubled(frame, titles: dict[str, float], boxes: list = ()) -> dict[str, bool]:
-    """Each row's 「+100%」: the orange pill or its words, either one."""
-    doubled = {}
-    for label, title_y in titles.items():
-        seen = badge_read(boxes, title_y)
-        if not seen and frame is not None:
-            seen = badge_doubled(frame, title_y)
-        doubled[label] = seen
-    return doubled
+def rows_doubled(frame, titles: dict[str, float]) -> dict[str, bool]:
+    """Each row's ↑ ribbon (today's double)."""
+    return {label: frame is not None and up_ribbon(frame, title_y) for label, title_y in titles.items()}
 
 
 @dataclass(frozen=True)
@@ -517,7 +518,7 @@ def cave_rows(boxes: list) -> dict[str, float]:
 
 
 def double_case(doubled: dict[str, bool]) -> str | None:
-    """"金币" / "史莱姆" / "都" from the 哥布林 / 史莱姆 pills; None: neither read."""
+    """"金币" / "史莱姆" / "都" from the 哥布林 / 史莱姆 ribbons; None: neither read."""
     gold, slime = doubled.get(GOBLIN.label, False), doubled.get(SLIME.label, False)
     if gold and slime:
         return "都"
@@ -674,33 +675,29 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         return hunt_rows_done(frame, getattr(self, "_hunt_boxes", None) or [], titles)
 
     @staticmethod
-    def _settle_doubled(frame, titles: dict[str, float], boxes: list = ()) -> dict[str, bool]:
-        return rows_doubled(frame, titles, boxes)
+    def _settle_doubled(frame, titles: dict[str, float]) -> dict[str, bool]:
+        return rows_doubled(frame, titles)
 
     def _settle_doubled_now(self, titles: dict[str, float]) -> dict[str, bool]:
-        """The 「+100%」 of ``titles``, looked at again on fresh frames (and
-        fresh words) while none is seen: a page still fading in."""
-        boxes = getattr(self, "_hunt_boxes", None) or []
+        """The ↑ ribbon of ``titles``, looked at again on fresh frames while
+        none is seen: a page still fading in."""
         doubled = {}
         for look in range(DOUBLE_LOOKS):
             if look:
                 self.sleep(DOUBLE_LOOK_SECONDS)
-            frame = self.capture_frame()
-            if look:
-                boxes = self._reference_boxes(frame, daily_settle.LIST_ROI, "每日结算双倍")
-            doubled = self._settle_doubled(frame, titles, boxes)
+            doubled = self._settle_doubled(self.capture_frame(), titles)
             if any(doubled.values()):
                 break
             if look + 1 < DOUBLE_LOOKS:
-                self.log_info("快速狩猎：这次没看到 +100%，再看一次。")
+                self.log_info("快速狩猎：这次没看到双倍的↑标记，再看一次。")
         return doubled
 
     def _settle_rice_target(self, doubled: dict[str, bool]) -> str | None:
         case = double_case(doubled)
         if case is None:
             # One of the two is always doubled (Leo 2026-10-12 「不會沒有雙倍」).
-            self.log_info("快速狩猎：哥布林遗迹和史莱姆王国都没认出 +100%，米饭先不打。")
-            self._note_why("每日结算上没认出哥布林遗迹/史莱姆王国的 +100%")
+            self.log_info("快速狩猎：哥布林遗迹和史莱姆王国左上角都没认出双倍的↑标记，米饭先不打。")
+            self._note_why("每日结算上没认出哥布林遗迹/史莱姆王国左上角双倍的↑标记")
             self._save_flow_diagnostic("settle_quick_hunt_no_double")
             return None
         key = QUICK_HUNT_TARGET_KEYS[case]
@@ -937,7 +934,6 @@ __all__ = [
     "SLIME",
     "SettingsWindow",
     "SettleQuickHuntMixin",
-    "badge_doubled",
     "count_value",
     "difficulty_index",
     "double_case",
@@ -948,5 +944,6 @@ __all__ = [
     "settings_title",
     "settings_window",
     "stage_rows",
+    "up_ribbon",
     "window_edges",
 ]
