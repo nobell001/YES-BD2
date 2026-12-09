@@ -55,7 +55,7 @@ from src.tasks.BaseBD2Task import KEY_TAP_SECONDS, _set_foreground_attached
 from src.tasks.main_story import borrow, screen
 from src.tasks.main_story.screen import Kind
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
-from src.utils import player_call
+from src.utils import letterbox, player_call
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.wait_limits import HeldFor, is_loading_dark
 
@@ -350,6 +350,8 @@ class MainStoryTask(_ClaimTaskBase):
     # Leo 2026-11-07 「頂部欄不用顯示那麼多資訊 不要重複資訊 不要顯示參數」: the bar
     # says only which screen it is on; scores and points stay in the log.
     status_bar_plain = True
+    # (rect, window size) of the game's picture inside black bars; None: no bars.
+    _bars = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -422,9 +424,37 @@ class MainStoryTask(_ClaimTaskBase):
     def _click_reference(self, x: int, y: int, after_sleep: float = 0.0) -> None:
         """A click is posted to the game's window, so it needs no front and
         can land nowhere else; only the cursor moves for a moment, so the
-        player's mouse is waited for and the cursor put back."""
+        player's mouse is waited for and the cursor put back.
+
+        Every point here is on the game's own picture (``_game_part``); a
+        window with black bars gets it moved inside them."""
         self._mouse_quiet()
+        bars = self._bars
+        if bars is not None:
+            rect, size = bars
+            fx, fy = letterbox.to_frame(x, y, rect, size)
+            x, y = int(round(fx)), int(round(fy))
         super()._click_reference(x, y, after_sleep=after_sleep)  # 不用确认：helper 本身，调用处检查
+
+    def _game_part(self, frame):
+        """The game's 16:9 picture: a window of another shape has black bars
+        around it (player 2026-12-09 「点的地方太高了，点不到自动战斗」, the
+        auto toggle point landed in the top bar).  Read and pressed on the
+        picture alone; ``_click_reference`` moves the points back."""
+        rect = letterbox.content_rect(frame)
+        height, width = frame.shape[:2] if hasattr(frame, "shape") else (0, 0)
+        bars = (rect, (width, height)) if rect is not None else None
+        if bars != self._bars:
+            if rect is not None:
+                x, y, inner_w, inner_h = rect
+                self.log_info(
+                    f"{LABEL}：游戏窗口 {width}x{height} 不是 16:9，画面"
+                    f"{'上下' if y else '左右'}有黑边，按黑边里面的 {inner_w}x{inner_h} 画面来认和点。"
+                )
+            elif self._bars is not None:
+                self.log_info(f"{LABEL}：游戏窗口 {width}x{height} 没有黑边了，按整个画面来认和点。")
+            self._bars = bars
+        return letterbox.crop(frame, rect)
 
     def _key(self, code: int, label: str) -> bool:
         if not self._send_game_key(code, KEY_TAP_SECONDS):
@@ -485,7 +515,7 @@ class MainStoryTask(_ClaimTaskBase):
         progress = ProgressWatch()
         try:
             while True:
-                frame = self.capture_frame()
+                frame = self._game_part(self.capture_frame())
                 small = screen.to_1080(frame)
                 # Pictures first (cheap, Leo 「最好是連 圖像的一起要可以辨識」),
                 # the whole-screen OCR only when they do not tell.

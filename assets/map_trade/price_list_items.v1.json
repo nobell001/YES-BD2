@@ -1,0 +1,832 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-09T00:00:00+08:00",
+  "source_note": "Every item the game's 价目表 (出售 page) lists, 简中 and 繁中, as BD2DB 市场数据 (browndust2-db.souseha.com/cn/market-data and /tw/market-data, data by Synae) showed it on 2026-12-09.  Used only to tell a whole 价目表 name of another item (橄榄油, 香草, 蘑菇, 铁块, 煤炭...) from a cut read of a good on the sale calendar (橄榄油意面, 香草牛排, 能量蘑菇, 钢铁块, 煤炭饼干): src/tasks/map_trade/trader_sell.py other_price_list_names.  Never used to choose what to sell.",
+  "source_url": "https://browndust2-db.souseha.com/cn/market-data",
+  "items": [
+    {
+      "item": "兽肉",
+      "aliases": [
+        "獸肉"
+      ]
+    },
+    {
+      "item": "三文鱼",
+      "aliases": [
+        "鮭魚"
+      ]
+    },
+    {
+      "item": "虾",
+      "aliases": [
+        "淡水蝦"
+      ]
+    },
+    {
+      "item": "小麦",
+      "aliases": [
+        "小麥"
+      ]
+    },
+    {
+      "item": "香草",
+      "aliases": [
+        "草藥"
+      ]
+    },
+    {
+      "item": "玉米",
+      "aliases": []
+    },
+    {
+      "item": "豆子",
+      "aliases": []
+    },
+    {
+      "item": "大麦",
+      "aliases": [
+        "大麥"
+      ]
+    },
+    {
+      "item": "啤酒花",
+      "aliases": []
+    },
+    {
+      "item": "米",
+      "aliases": []
+    },
+    {
+      "item": "苹果",
+      "aliases": [
+        "蘋果"
+      ]
+    },
+    {
+      "item": "葡萄",
+      "aliases": []
+    },
+    {
+      "item": "蘑菇",
+      "aliases": []
+    },
+    {
+      "item": "胡萝卜",
+      "aliases": [
+        "紅蘿蔔"
+      ]
+    },
+    {
+      "item": "土豆",
+      "aliases": [
+        "馬鈴薯"
+      ]
+    },
+    {
+      "item": "洋葱",
+      "aliases": [
+        "洋蔥"
+      ]
+    },
+    {
+      "item": "甜椒",
+      "aliases": []
+    },
+    {
+      "item": "萝卜缨",
+      "aliases": [
+        "蘿蔔嬰"
+      ]
+    },
+    {
+      "item": "西蓝花",
+      "aliases": [
+        "花椰菜"
+      ]
+    },
+    {
+      "item": "番茄",
+      "aliases": []
+    },
+    {
+      "item": "咖啡豆",
+      "aliases": []
+    },
+    {
+      "item": "白糖",
+      "aliases": [
+        "糖"
+      ]
+    },
+    {
+      "item": "奶酪",
+      "aliases": [
+        "起司"
+      ]
+    },
+    {
+      "item": "鸡蛋",
+      "aliases": [
+        "雞蛋"
+      ]
+    },
+    {
+      "item": "黄油",
+      "aliases": [
+        "奶油"
+      ]
+    },
+    {
+      "item": "牛奶",
+      "aliases": []
+    },
+    {
+      "item": "金枪鱼罐头",
+      "aliases": [
+        "鮪魚罐頭"
+      ]
+    },
+    {
+      "item": "袋装鸡胸肉",
+      "aliases": [
+        "雞胸肉袋"
+      ]
+    },
+    {
+      "item": "巧克力",
+      "aliases": []
+    },
+    {
+      "item": "吐司",
+      "aliases": []
+    },
+    {
+      "item": "橄榄油",
+      "aliases": [
+        "橄欖油"
+      ]
+    },
+    {
+      "item": "甜辣酱",
+      "aliases": [
+        "辣醬"
+      ]
+    },
+    {
+      "item": "蜂蜜",
+      "aliases": []
+    },
+    {
+      "item": "盐",
+      "aliases": [
+        "鹽"
+      ]
+    },
+    {
+      "item": "哈密瓜",
+      "aliases": []
+    },
+    {
+      "item": "辣椒",
+      "aliases": []
+    },
+    {
+      "item": "藏红花",
+      "aliases": [
+        "番紅花"
+      ]
+    },
+    {
+      "item": "杏仁",
+      "aliases": []
+    },
+    {
+      "item": "水果罐头",
+      "aliases": [
+        "水果罐頭"
+      ]
+    },
+    {
+      "item": "鱼子酱罐头",
+      "aliases": [
+        "魚子醬罐頭"
+      ]
+    },
+    {
+      "item": "调味海苔",
+      "aliases": [
+        "包裝好的海苔"
+      ]
+    },
+    {
+      "item": "凯洛药材",
+      "aliases": [
+        "凱洛藥材"
+      ]
+    },
+    {
+      "item": "姜黄",
+      "aliases": [
+        "薑黃"
+      ]
+    },
+    {
+      "item": "永恒之爱",
+      "aliases": [
+        "永恆龍舌蘭酒"
+      ]
+    },
+    {
+      "item": "芥末",
+      "aliases": []
+    },
+    {
+      "item": "料酒",
+      "aliases": []
+    },
+    {
+      "item": "雷瓦汀火腿",
+      "aliases": []
+    },
+    {
+      "item": "辣椒素",
+      "aliases": []
+    },
+    {
+      "item": "松露油",
+      "aliases": []
+    },
+    {
+      "item": "蛋黄酱",
+      "aliases": [
+        "美乃滋"
+      ]
+    },
+    {
+      "item": "樱桃",
+      "aliases": [
+        "櫻桃"
+      ]
+    },
+    {
+      "item": "大蒜",
+      "aliases": []
+    },
+    {
+      "item": "生蚝",
+      "aliases": [
+        "生蠔"
+      ]
+    },
+    {
+      "item": "胡椒",
+      "aliases": []
+    },
+    {
+      "item": "肉桂",
+      "aliases": []
+    },
+    {
+      "item": "卢戈山参",
+      "aliases": [
+        "盧戈山蔘"
+      ]
+    },
+    {
+      "item": "生命木炭",
+      "aliases": [
+        "生命的木炭"
+      ]
+    },
+    {
+      "item": "闪光粉末",
+      "aliases": [
+        "閃爍的粉末"
+      ]
+    },
+    {
+      "item": "透明蘑菇",
+      "aliases": [
+        "透明的蘑菇"
+      ]
+    },
+    {
+      "item": "穿山甲鳞片",
+      "aliases": [
+        "穿山甲的鱗片"
+      ]
+    },
+    {
+      "item": "能量蘑菇",
+      "aliases": []
+    },
+    {
+      "item": "秃鹫羽毛",
+      "aliases": [
+        "禿鷲的羽毛"
+      ]
+    },
+    {
+      "item": "魅惑粉末",
+      "aliases": []
+    },
+    {
+      "item": "黄金罗勒",
+      "aliases": [
+        "黃金羅勒"
+      ]
+    },
+    {
+      "item": "能量药水",
+      "aliases": [
+        "能量藥水"
+      ]
+    },
+    {
+      "item": "灵魂鲜奶油",
+      "aliases": [
+        "靈魂鮮奶油"
+      ]
+    },
+    {
+      "item": "维生素B浓缩液",
+      "aliases": [
+        "維生素B濃縮溶液"
+      ]
+    },
+    {
+      "item": "能量粉末",
+      "aliases": []
+    },
+    {
+      "item": "地狱火辣酱",
+      "aliases": [
+        "地獄火醬汁"
+      ]
+    },
+    {
+      "item": "蘑菇汤",
+      "aliases": [
+        "蘑菇湯"
+      ]
+    },
+    {
+      "item": "炒蘑菇",
+      "aliases": []
+    },
+    {
+      "item": "烤菇串",
+      "aliases": []
+    },
+    {
+      "item": "蘑菇烤肉火锅",
+      "aliases": [
+        "蘑菇烤牛肉火鍋"
+      ]
+    },
+    {
+      "item": "土豆汤",
+      "aliases": [
+        "馬鈴薯湯"
+      ]
+    },
+    {
+      "item": "达雷普黑啤酒",
+      "aliases": [
+        "達雷普黑啤酒"
+      ]
+    },
+    {
+      "item": "黑啤酒炖锅",
+      "aliases": [
+        "黑啤酒燉鍋"
+      ]
+    },
+    {
+      "item": "烤蜂蜜苹果",
+      "aliases": [
+        "烤蜂蜜蘋果"
+      ]
+    },
+    {
+      "item": "桑格利亚酒",
+      "aliases": [
+        "桑格利亞酒"
+      ]
+    },
+    {
+      "item": "流浪美食家烤肉",
+      "aliases": [
+        "流浪美食家的烤肉"
+      ]
+    },
+    {
+      "item": "喵拿铁",
+      "aliases": [
+        "喵拿鐵"
+      ]
+    },
+    {
+      "item": "炸三文鱼便当",
+      "aliases": [
+        "炸鮭魚便當"
+      ]
+    },
+    {
+      "item": "草药三明治",
+      "aliases": [
+        "草藥三明治"
+      ]
+    },
+    {
+      "item": "哈密瓜雪酪",
+      "aliases": []
+    },
+    {
+      "item": "藏红花甜茶",
+      "aliases": [
+        "番紅花甜茶"
+      ]
+    },
+    {
+      "item": "甜椒意式烘蛋",
+      "aliases": [
+        "甜椒義式烘蛋"
+      ]
+    },
+    {
+      "item": "三分熟鲜血布丁",
+      "aliases": [
+        "鮮血布丁"
+      ]
+    },
+    {
+      "item": "蔬菜三明治",
+      "aliases": []
+    },
+    {
+      "item": "三文鱼芥末寿司",
+      "aliases": [
+        "鮭魚芥末壽司"
+      ]
+    },
+    {
+      "item": "玉米奶酪",
+      "aliases": [
+        "玉米起司"
+      ]
+    },
+    {
+      "item": "豆奶酱意大利面",
+      "aliases": [
+        "豆奶醬義大利麵"
+      ]
+    },
+    {
+      "item": "炒土豆",
+      "aliases": [
+        "炒馬鈴薯"
+      ]
+    },
+    {
+      "item": "酱炒牛排",
+      "aliases": [
+        "醬炒牛排"
+      ]
+    },
+    {
+      "item": "甜辣鲜虾",
+      "aliases": [
+        "甜辣鮮蝦"
+      ]
+    },
+    {
+      "item": "蜂蜜黄油杏仁",
+      "aliases": [
+        "蜂蜜奶油杏仁"
+      ]
+    },
+    {
+      "item": "凯洛养身汤",
+      "aliases": [
+        "凱洛養身湯"
+      ]
+    },
+    {
+      "item": "巧克力面包",
+      "aliases": [
+        "巧克力麵包"
+      ]
+    },
+    {
+      "item": "金枪鱼鸡胸肉三明治",
+      "aliases": [
+        "鮪魚雞胸肉三明治"
+      ]
+    },
+    {
+      "item": "水果冰沙",
+      "aliases": []
+    },
+    {
+      "item": "火烤鱼板棒",
+      "aliases": [
+        "火烤魚板棒"
+      ]
+    },
+    {
+      "item": "巧克力鸡尾酒",
+      "aliases": [
+        "巧克力雞尾酒"
+      ]
+    },
+    {
+      "item": "鱼子酱蛋包饭",
+      "aliases": [
+        "魚子醬蛋包飯"
+      ]
+    },
+    {
+      "item": "三角美乃滋饭团",
+      "aliases": [
+        "三角美乃滋飯糰"
+      ]
+    },
+    {
+      "item": "鸡肉卷",
+      "aliases": [
+        "雞肉捲"
+      ]
+    },
+    {
+      "item": "卢戈山参烤串",
+      "aliases": [
+        "盧戈烤山蔘串"
+      ]
+    },
+    {
+      "item": "煤炭饼干",
+      "aliases": [
+        "煤炭餅乾"
+      ]
+    },
+    {
+      "item": "闪闪铁板虾",
+      "aliases": [
+        "閃耀西班牙蒜味蝦"
+      ]
+    },
+    {
+      "item": "透明沙拉",
+      "aliases": [
+        "透明化沙拉"
+      ]
+    },
+    {
+      "item": "地狱火紫菜包饭",
+      "aliases": [
+        "地獄火海苔飯捲"
+      ]
+    },
+    {
+      "item": "洛克菲勒生蚝",
+      "aliases": [
+        "洛克菲勒生蠔"
+      ]
+    },
+    {
+      "item": "泰瑞丝派",
+      "aliases": [
+        "泰瑞絲派"
+      ]
+    },
+    {
+      "item": "三明治便当",
+      "aliases": [
+        "三明治便當"
+      ]
+    },
+    {
+      "item": "手工蛋糕",
+      "aliases": [
+        "手作蛋糕"
+      ]
+    },
+    {
+      "item": "香甜马卡龙",
+      "aliases": [
+        "甜蜜馬卡龍"
+      ]
+    },
+    {
+      "item": "街头烤鸡肉串",
+      "aliases": [
+        "街頭烤雞串"
+      ]
+    },
+    {
+      "item": "香草牛排",
+      "aliases": []
+    },
+    {
+      "item": "冰镇甜点",
+      "aliases": [
+        "冰品甜點"
+      ]
+    },
+    {
+      "item": "炸猪排盖饭",
+      "aliases": [
+        "豬排蓋飯"
+      ]
+    },
+    {
+      "item": "橄榄油意面",
+      "aliases": [
+        "橄欖油義大利麵"
+      ]
+    },
+    {
+      "item": "汉堡排便当",
+      "aliases": [
+        "漢堡肉便當"
+      ]
+    },
+    {
+      "item": "铁矿石",
+      "aliases": [
+        "鐵礦石"
+      ]
+    },
+    {
+      "item": "铜矿石",
+      "aliases": [
+        "銅礦石"
+      ]
+    },
+    {
+      "item": "金矿石",
+      "aliases": [
+        "金礦石"
+      ]
+    },
+    {
+      "item": "泥炭",
+      "aliases": []
+    },
+    {
+      "item": "铁块",
+      "aliases": [
+        "鐵塊"
+      ]
+    },
+    {
+      "item": "铜块",
+      "aliases": [
+        "銅塊"
+      ]
+    },
+    {
+      "item": "金块",
+      "aliases": [
+        "金塊"
+      ]
+    },
+    {
+      "item": "煤炭",
+      "aliases": [
+        "煤"
+      ]
+    },
+    {
+      "item": "钢铁块",
+      "aliases": [
+        "鋼鐵塊"
+      ]
+    },
+    {
+      "item": "黄铜块",
+      "aliases": [
+        "黃銅塊"
+      ]
+    },
+    {
+      "item": "白金块",
+      "aliases": [
+        "白金塊"
+      ]
+    },
+    {
+      "item": "无烟煤",
+      "aliases": [
+        "無煙煤"
+      ]
+    },
+    {
+      "item": "普通皮革",
+      "aliases": [
+        "一般皮革"
+      ]
+    },
+    {
+      "item": "高级皮革",
+      "aliases": [
+        "高級皮革"
+      ]
+    },
+    {
+      "item": "顶级皮革",
+      "aliases": [
+        "頂級皮革"
+      ]
+    },
+    {
+      "item": "普通布料",
+      "aliases": [
+        "一般布料"
+      ]
+    },
+    {
+      "item": "高级布料",
+      "aliases": [
+        "高級布料"
+      ]
+    },
+    {
+      "item": "顶级布料",
+      "aliases": [
+        "頂級布料"
+      ]
+    },
+    {
+      "item": "原木",
+      "aliases": []
+    },
+    {
+      "item": "胶合板",
+      "aliases": [
+        "夾板"
+      ]
+    },
+    {
+      "item": "强化胶合板",
+      "aliases": [
+        "強化夾板"
+      ]
+    },
+    {
+      "item": "火圣石",
+      "aliases": [
+        "火的聖石"
+      ]
+    },
+    {
+      "item": "水圣石",
+      "aliases": [
+        "水的聖石"
+      ]
+    },
+    {
+      "item": "风圣石",
+      "aliases": [
+        "風的聖石"
+      ]
+    },
+    {
+      "item": "光圣石",
+      "aliases": [
+        "光的聖石"
+      ]
+    },
+    {
+      "item": "暗圣石",
+      "aliases": [
+        "暗的聖石"
+      ]
+    },
+    {
+      "item": "一般契約書",
+      "aliases": []
+    },
+    {
+      "item": "高級契約書",
+      "aliases": []
+    },
+    {
+      "item": "最高級契約書",
+      "aliases": []
+    },
+    {
+      "item": "黃色史萊姆",
+      "aliases": []
+    },
+    {
+      "item": "藍色史萊姆",
+      "aliases": []
+    },
+    {
+      "item": "紅色史萊姆",
+      "aliases": []
+    }
+  ]
+}

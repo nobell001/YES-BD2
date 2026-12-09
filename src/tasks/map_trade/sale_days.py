@@ -18,8 +18,10 @@ adds is sold while an item the player unticked stays unticked.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping, MutableMapping
 from datetime import date, datetime
+from functools import lru_cache
 from pathlib import Path
 
 from src.tasks.map_trade.calendar import (
@@ -114,6 +116,34 @@ def every_bundled_entry() -> list[CalendarEntry]:
         for entries in _table_days(table).values()
         for entry in entries
     ]
+
+
+# Every item the game's 价目表 lists (简中 + 繁中), most of them never on the
+# sale calendar: 橄榄油 next to 橄榄油意面, 香草 next to 香草牛排...
+PRICE_LIST_ITEMS_FILE = CALENDAR_DIR / "price_list_items.v1.json"
+
+
+@lru_cache(maxsize=1)
+def price_list_items() -> tuple[CalendarEntry, ...]:
+    """The game's 价目表 items as entries (no shop): names only.
+
+    A player's 价目表 showed 橄榄油 (olive oil) 「每月9日 ↑120%」 and the run
+    took it for 橄榄油意面, a 3号 good whose name starts the same (2026-12-09
+    「游戏价目表写橄榄油意面每月9日↑120%，程序的出售日历写3号」).  Knowing the
+    other items' whole names keeps such a row from being read as a cut name.
+    """
+
+    try:
+        payload = json.loads(PRICE_LIST_ITEMS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    entries = []
+    for row in payload.get("items", ()):
+        name = str(row.get("item") or "").strip()
+        if name:
+            aliases = tuple(str(alias) for alias in row.get("aliases", ()) if alias)
+            entries.append(CalendarEntry(name, "", aliases))
+    return tuple(entries)
 
 
 def carry_checklists_over(

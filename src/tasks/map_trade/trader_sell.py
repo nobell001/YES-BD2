@@ -44,6 +44,7 @@ from src.tasks.map_trade.sale_days import (
     carry_checklists_over,
     describe_entry,
     every_bundled_entry,
+    price_list_items,
 )
 from src.tasks.map_trade.sold_today import SoldToday
 from src.tasks.map_trade.trader_constants import (
@@ -184,19 +185,25 @@ def owned_name_owner(
     owned_name: str,
     goods: dict[str, tuple[str, ...]],
     exact_only: frozenset[str] = frozenset(),
+    others: frozenset[str] = frozenset(),
 ) -> str | None:
     """The one known good a 价目表 name stands for, or None.  An exact name
     always wins.  A loose read (OCR slip or cut name) counts only for its
     single closest good, and never when it also fits a confusable good:
     dropping it leaves a 120% item unsold, a wrong keep costs one shop visit
     that sells nothing (the shop still checks the name, the ↑120% mark and
-    the sale dialog title)."""
+    the sale dialog title).
+
+    ``others`` are the whole names of the game's other 价目表 items: such a
+    read is that item, never a cut name of a good (橄榄油 is not 橄榄油意面)."""
 
     if not owned_name:
         return None
     for good, names in goods.items():
         if owned_name in names:
             return good
+    if owned_name in others:
+        return None
     scores = sorted(
         (
             (score, good)
@@ -292,7 +299,10 @@ class SellFlowMixin:
         owned_names = {self._normal(name) for name in owned}
         goods = self._known_goods(entries)
         exact_only = confusable_goods(goods)
-        owners = {name: owned_name_owner(name, goods, exact_only) for name in owned_names}
+        others = self._other_price_list_names(goods)
+        owners = {
+            name: owned_name_owner(name, goods, exact_only, others) for name in owned_names
+        }
         planned = {self._normal(entry.item) for entry in entries}
         keep, missing = [], []
         for entry in entries:
@@ -303,7 +313,7 @@ class SellFlowMixin:
         if missing:
             self._status("价目表未见", "、".join(missing))
             self.task.log_info(f"卖：背包里没有今天120%的{'、'.join(missing)}，不去它们的商店。")
-            self._say_why_price_list_dropped(missing, goods, exact_only)
+            self._say_why_price_list_dropped(missing, goods, exact_only, others)
         # The assets are on today's list too (live 4K 2026-11-10: the three
         # slimes were logged as 「不卖」 and then sold).
         listed = planned | {self._normal(entry.item) for entry in all_assets}
@@ -312,14 +322,22 @@ class SellFlowMixin:
         )
         if extra:
             self.task.log_info(f"卖：价目表另有120%但不在今日清单的：{'、'.join(extra)}（不卖）。")
-        self._say_calendar_day_mismatch(goods, exact_only)
+        self._say_calendar_day_mismatch(goods)
         return [*keep, *assets]
 
-    def _say_calendar_day_mismatch(
-        self,
-        goods: dict[str, tuple[str, ...]],
-        exact_only: frozenset[str],
-    ) -> None:
+    def _other_price_list_names(self, goods: dict[str, tuple[str, ...]]) -> frozenset[str]:
+        """Whole names of the game's 价目表 items that are none of ``goods``."""
+
+        known = {name for names in goods.values() for name in names}
+        others = set()
+        for entry in price_list_items():
+            names = {self._normal(name) for name in (entry.item, *entry.aliases)} - {""}
+            if names & known:
+                continue  # one of our goods under its own name
+            others.update(names)
+        return frozenset(others)
+
+    def _say_calendar_day_mismatch(self, goods: dict[str, tuple[str, ...]]) -> None:
         """Report a good whose 每月N日 in the game's 价目表 is not its date in
         the bundled sale calendar.
 
@@ -327,6 +345,11 @@ class SellFlowMixin:
         game pays ↑120% on the 11th (Leo 2026-12-08 「为啥8号买土豆汤 不应该是11号吗」
         「不要再犯這種錯誤」): the game's own date shows such a slip on the
         first run that reads the row.  Only said, never used to sell.
+
+        Only a row whose name reads as a good's whole name is compared: a
+        player's 橄榄油 row (每月9日) was taken for 橄榄油意面 (3号) and the
+        report asked them to tell the author of a slip that was not there
+        (2026-12-09).  A name read loosely is a guess, too weak for that line.
         """
 
         peaks = getattr(self, "_price_list_peak_days", None) or {}
@@ -346,7 +369,8 @@ class SellFlowMixin:
                 shown.setdefault(good, entry.item)
         said = set()
         for name, game_day in peaks.items():
-            owner = owned_name_owner(self._normal(name), goods, exact_only)
+            normal = self._normal(name)
+            owner = next((good for good, names in goods.items() if normal in names), None)
             if owner is None or owner in said or owner not in calendar_days:
                 continue
             if game_day in calendar_days[owner]:
@@ -365,6 +389,7 @@ class SellFlowMixin:
         missing: list[str],
         goods: dict[str, tuple[str, ...]],
         exact_only: frozenset[str],
+        others: frozenset[str] = frozenset(),
     ) -> None:
         """Put on the report why a planned item was not sold.
 
@@ -376,7 +401,7 @@ class SellFlowMixin:
         rates = getattr(self, "_price_list_rates", None) or {}
         shown: dict[str, str] = {}
         for name, at_max in rates.items():
-            owner = owned_name_owner(self._normal(name), goods, exact_only)
+            owner = owned_name_owner(self._normal(name), goods, exact_only, others)
             if owner is not None:
                 shown.setdefault(owner, str(name))
         day = getattr(self, "_sale_calendar_date", None)

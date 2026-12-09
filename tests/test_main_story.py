@@ -1025,3 +1025,96 @@ class MovedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+LETTERBOX = Path(__file__).resolve().parent / "fixtures" / "letterbox"
+
+
+class LetterboxTest(unittest.TestCase):
+    """Player 2026-12-09 「它点的地方太高了，点不到自动战斗那个按钮」: on a window
+    that is not 16:9 the game draws its picture between black bars, and the
+    auto toggle point (measured on a 16:9 picture) landed in the top bar."""
+
+    BATTLE = FIXTURES / "full" / "battle_auto_live.jpg"  # Leo's 4K battle, 1080p
+
+    def battle_in(self, top=0, side=0):
+        frame = cv2.imread(str(self.BATTLE))
+        return cv2.copyMakeBorder(frame, top, top, side, side, cv2.BORDER_CONSTANT, value=0)
+
+    @staticmethod
+    def spot(frame, x, y):
+        """The window pixel a 1920x1080 reference click lands on (operate_click is relative)."""
+        height, width = frame.shape[:2]
+        return frame[int(y / screen.REF_H * height), int(x / screen.REF_W * width)]
+
+    def auto_lands_on(self, frame):
+        """Run the state on a TURN-1 battle until it presses auto; where the click went."""
+        task = story.MainStoryTask.__new__(story.MainStoryTask)
+        clock = {"t": 0.0}
+        clicks, read_sizes = [], []
+
+        class Stop(Exception):
+            pass
+
+        def capture():
+            clock["t"] += 0.5
+            if clock["t"] > story.AUTO_AFTER + 2:
+                raise Stop
+            return frame
+
+        def read(small, _boxes):
+            read_sizes.append(small.shape[:2])
+            return screen.Reading(Kind.BATTLE, None, "")
+
+        for name, value in {
+            "capture_frame": capture, "sleep": lambda s: None, "_reference_boxes": lambda f, *a: read_sizes.append(f.shape[:2]) or [],
+            "info_set": lambda *a: None, "log_info": lambda *a, **k: None, "log_warning": lambda *a, **k: None,
+            "_test_shot": lambda *a: None, "_home_confirmation_ok": lambda *a: False, "_mouse_quiet": lambda: None,
+            "_call_player": lambda *a: None, "_in_clone": lambda: False,
+        }.items():
+            setattr(task, name, value)
+        with mock.patch.object(screen, "read_pictures", return_value=None), mock.patch.object(screen, "read", read), \
+                mock.patch.object(screen, "turn_one", return_value=True), mock.patch.object(screen, "sp_text", return_value=""), \
+                mock.patch.object(story.time, "monotonic", lambda: clock["t"]), \
+                mock.patch("src.tasks.task_vision_mixin.TaskVisionMixin._click_reference",
+                           lambda self, x, y, after_sleep=0.0: clicks.append((x, y))):
+            with self.assertRaises(Stop):
+                task.run_state()
+        return clicks, read_sizes
+
+    def test_player_pictures_have_the_bars_found(self):
+        jpg = cv2.imread(str(LETTERBOX / "home_2538x1544_bars_player.jpg"))
+        self.assertEqual((0, 58, 2538, 1428), story.letterbox.content_rect(jpg))
+        png = cv2.imread(str(LETTERBOX / "home_16x10_bars_player_preview.png"))
+        self.assertEqual((0, 23, 727, 409), story.letterbox.content_rect(png))
+
+    def test_16x9_and_a_filled_window_are_left_alone(self):
+        self.assertIsNone(story.letterbox.content_rect(cv2.imread(str(self.BATTLE))))
+        grey_pad = cv2.copyMakeBorder(cv2.imread(str(self.BATTLE)), 60, 60, 0, 0, cv2.BORDER_CONSTANT, value=(90, 90, 90))
+        self.assertIsNone(story.letterbox.content_rect(grey_pad))
+        self.assertIsNone(story.letterbox.content_rect(np.zeros((1081, 1920, 3), np.uint8)))  # a seam
+
+    def test_the_old_point_lands_in_the_top_bar(self):
+        frame = self.battle_in(top=60)  # 1920x1200, 16:10
+        self.assertLess(int(self.spot(frame, *screen.AUTO_POINT).max()), 5)
+
+    def test_auto_lands_on_the_toggle_with_bars_above_and_below(self):
+        frame = self.battle_in(top=60)
+        clicks, sizes = self.auto_lands_on(frame)
+        self.assertEqual(1, len(clicks))
+        self.assertTrue(all(size == (1080, 1920) for size in sizes), sizes)  # read without the bars
+        x, y = clicks[0]
+        self.assertAlmostEqual(52 + 60, y / screen.REF_H * 1200, delta=1)
+        self.assertAlmostEqual(1488, x, delta=1)
+        self.assertGreater(int(self.spot(frame, x, y).max()), 200)  # the toggle's white play mark
+
+    def test_auto_lands_on_the_toggle_with_bars_at_the_sides(self):
+        frame = self.battle_in(side=100)  # 2120x1080
+        clicks, _sizes = self.auto_lands_on(frame)
+        x, y = clicks[0]
+        self.assertAlmostEqual(100 + 1488, x / screen.REF_W * 2120, delta=1)
+        self.assertGreater(int(self.spot(frame, x, y).max()), 200)
+
+    def test_16x9_clicks_are_unchanged(self):
+        clicks, _sizes = self.auto_lands_on(self.battle_in())
+        self.assertEqual([screen.AUTO_POINT], clicks)
