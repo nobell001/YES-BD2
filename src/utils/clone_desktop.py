@@ -459,6 +459,17 @@ def clone_open() -> bool:
     return _in_clone_session(_tool_names() | GAME_NAMES)
 
 
+def _remove_tray_icons(pid) -> int:
+    if not pid:
+        return 0
+    try:
+        from src.compat.tray_ghost import remove_tray_icons
+
+        return remove_tray_icons(pid)
+    except Exception:
+        return 0
+
+
 def end_clone(timeout: float = LOGOFF_WAIT_SECONDS) -> bool:
     """From outside: close the viewer and sign out the 桌面分身, as its X does.
 
@@ -476,6 +487,8 @@ def end_clone(timeout: float = LOGOFF_WAIT_SECONDS) -> bool:
     for process in psutil.process_iter(["name"]):
         if (process.info.get("name") or "").lower() != "clonedesktop.exe":
             continue
+        # 强制结束前先拿掉它右下角的「桌面分身」图示，不留殘影（2K 2026-12-09）。
+        _remove_tray_icons(getattr(process, "pid", None))
         try:
             process.terminate()
             process.wait(5)

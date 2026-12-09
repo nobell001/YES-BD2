@@ -329,6 +329,12 @@ if __name__ == "__main__":
             from src.compat.launcher_shortcut import install_launcher_shortcut_fix
 
             install_launcher_shortcut_fix(os.path.dirname(os.path.abspath(sys.argv[0])))
+
+            # 关启动器前先拿掉它右下角的图示：强制结束会留下「殘影」，开几次
+            # 就一排 YES-BD2（Leo 2026-12-07）。
+            from src.compat.launcher_tray import install as install_launcher_tray_fix
+
+            install_launcher_tray_fix(script_dir=os.path.dirname(os.path.abspath(sys.argv[0])))
             _opening = False
             ok_instance.start()
     except Exception:

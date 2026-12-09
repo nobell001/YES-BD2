@@ -62,6 +62,7 @@ class TrayMinimize(QObject):
         self.recheck.timeout.connect(guarded("tray recheck", self.follow))
         window.installEventFilter(self)
         self._hook_tray()
+        self._hide_icon_on_quit()
 
     # ---------------------------------------------------------------- icon
 
@@ -79,6 +80,24 @@ class TrayMinimize(QObject):
             menu.insertAction(first, self.show_action)
             if first is not None:
                 menu.insertSeparator(first)
+
+    def _hide_icon_on_quit(self) -> None:
+        """Take the icon off as the tool quits.
+
+        ok-script's exit watchdog ends a slow shutdown with os._exit; the
+        icon was then left behind as a ghost (2K 2026-12-09: os._exit without
+        hiding leaves one, hiding on aboutToQuit first leaves none).
+        """
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(guarded("tray hide on quit", self.hide_icon))
+
+    def hide_icon(self, *_signal_args) -> None:
+        tray = getattr(self.window, "tray", None)
+        if tray is not None:
+            tray.hide()
 
     def _clicked(self, reason) -> None:
         # ok opens the window on a double-click itself.

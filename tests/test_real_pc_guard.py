@@ -72,6 +72,7 @@ KNOWN_SAFE = {
     "GetWindowTextLengthW",
     "GetWindowThreadProcessId",
     "GetClassName",
+    "GetClassNameW",
     "GetMenu",
     "GetForegroundWindow",
     "GetWindowPlacement",

@@ -818,6 +818,70 @@ static class Program
         }
         Type type = Type.GetTypeFromProgID("Schedule.Service");
         if (type == null) return "failed 這台電腦沒有工作排程器";
+        // 「started」 only says Task Scheduler took the task, not that the tool
+        // is there.  4K 2026-12-08 (v0.5.33, installed tool, elevated viewer):
+        // two presses logged 「started」 and no pythonw ever showed in the
+        // clone, no log, no crash, no UAC; the same installed pythonw sent the
+        // same way without Administrator ran at once (probe A/B, session 3).
+        // So look for it, and when it is not there try the next way:
+        //   1. as before (Administrator when this viewer has it)
+        //   2. Administrator through cmd.exe /c (the way every 12-07 dev run
+        //      came up in the clone)
+        //   3. without Administrator (the tool there opens the game at its
+        //      own level, #723; live 4K 12-06 run B)
+        bool elevated = IsElevated();
+        string name = Path.GetFileNameWithoutExtension(exe);
+        if (StartInSession(type, exe, arguments, directory, id, elevated, name))
+            return "started";
+        if (elevated)
+        {
+            Log("launch: " + name + " not in the clone after " + ToolAppearSeconds + " s, trying through cmd.exe");
+            string cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+            if (StartInSession(type, cmd, "/c \"\"" + exe + "\" " + (arguments ?? "") + "\"", directory, id, true, name))
+                return "started";
+            Log("launch: still not in the clone, starting it without Administrator");
+            if (StartInSession(type, exe, arguments, directory, id, false, name))
+                return "started";
+        }
+        Log("launch: " + name + " never showed in the clone");
+        return "failed 分身裡的工具沒有起來";
+    }
+
+    // How long a start may take to show up as a process in the clone (Task
+    // Scheduler starts it in well under a second when it works).
+    const int ToolAppearSeconds = 15;
+
+    // A process named NAME in session ID that started after SINCE.
+    static bool ToolAppeared(string name, uint id, DateTime since, int seconds)
+    {
+        DateTime until = DateTime.Now.AddSeconds(seconds);
+        while (true)
+        {
+            foreach (var process in System.Diagnostics.Process.GetProcessesByName(name))
+            {
+                using (process)
+                {
+                    try
+                    {
+                        if (process.SessionId != (int)id) continue;
+                        if (process.StartTime < since) continue;
+                        Log("launch: up in the clone, pid " + process.Id);
+                        return true;
+                    }
+                    catch { }
+                }
+            }
+            if (DateTime.Now >= until) return false;
+            System.Threading.Thread.Sleep(250);
+        }
+    }
+
+    // One start of EXE in session ID through a one-off Task Scheduler task;
+    // true when a process named TOOL showed there.  The task is kept until
+    // then (or the wait is over) and deleted after; when nothing showed, its
+    // state and last result go to viewer.log.
+    static bool StartInSession(Type type, string exe, string arguments, string directory, uint id, bool elevated, string tool)
+    {
         string taskName = "bd2-auto-clone-desktop-launch-" + Guid.NewGuid().ToString("N");
         string user;
         using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent())
@@ -840,29 +904,33 @@ static class Program
         task.Principal.LogonType = 3;  // TASK_LOGON_INTERACTIVE_TOKEN
         // The tool needs Administrator to start the game, and "Run as
         // administrator" does not work inside the clone, so an elevated viewer
-        // starts it elevated (TASK_RUNLEVEL_HIGHEST).
-        task.Principal.RunLevel = IsElevated() ? 1 : 0;
+        // starts it elevated (TASK_RUNLEVEL_HIGHEST) first.
+        task.Principal.RunLevel = elevated ? 1 : 0;
         // The tool also says in its own log whether it got Administrator (#110).
-        Log("launch: run level " + (IsElevated() ? "highest" : "limited") + ", args " + (arguments ?? ""));
+        Log("launch: run level " + (elevated ? "highest" : "limited") + ", " + Path.GetFileName(exe) + ", args " + (arguments ?? ""));
         dynamic action = task.Actions.Create(0);  // TASK_ACTION_EXEC
         action.Path = exe;
         action.Arguments = arguments ?? "";
         if (!string.IsNullOrEmpty(directory)) action.WorkingDirectory = directory;
-        bool registered = false;
+        dynamic registeredTask = folder.RegisterTaskDefinition(taskName, task, 2, user, null, 3, null);  // TASK_CREATE
         try
         {
-            dynamic registeredTask = folder.RegisterTaskDefinition(taskName, task, 2, user, null, 3, null);  // TASK_CREATE
-            registered = true;
+            DateTime since = DateTime.Now.AddSeconds(-1);
             registeredTask.RunEx(null, 4, (int)id, null);  // TASK_RUN_USE_SESSION_ID
-            return "started";
+            // Not deleted at once: kept until the start showed (or not).
+            if (ToolAppeared(tool, id, since, ToolAppearSeconds)) return true;
+            try
+            {
+                Log("launch task: state " + registeredTask.State + ", last result 0x" +
+                    ((int)registeredTask.LastTaskResult).ToString("X"));
+            }
+            catch { }
+            return false;
         }
         finally
         {
-            if (registered)
-            {
-                try { folder.DeleteTask(taskName, 0); }
-                catch (Exception ex) { Log("launch task not deleted: " + ex.Message); }
-            }
+            try { folder.DeleteTask(taskName, 0); }
+            catch (Exception ex) { Log("launch task not deleted: " + ex.Message); }
         }
     }
 

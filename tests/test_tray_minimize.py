@@ -178,6 +178,13 @@ class WindowTest(unittest.TestCase):
         self.tray._clicked(QSystemTrayIcon.ActivationReason.Context)
         self.assertEqual(1, self.window.fronted)
 
+    def test_icon_taken_off_when_the_tool_quits(self):
+        """ok-script's exit watchdog can end with os._exit; a shown icon was then
+        left as a ghost (2K 2026-12-09)."""
+        self.window.tray.hide = mock.Mock()
+        self.app.aboutToQuit.emit()
+        self.window.tray.hide.assert_called()
+
     def test_menu_starts_with_show(self):
         actions = self.window.tray.contextMenu().actions()
         self.assertEqual(t("显示"), actions[0].text())

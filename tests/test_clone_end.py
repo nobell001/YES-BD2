@@ -35,6 +35,7 @@ class _Clock:
 class _Viewer:
     def __init__(self, steps: list):
         self.info = {"name": "CloneDesktop.exe"}
+        self.pid = 4321
         self.steps = steps
 
     def terminate(self) -> None:
@@ -79,6 +80,17 @@ class EndCloneTest(unittest.TestCase):
     def test_the_viewer_closes_before_the_clone_is_signed_out(self):
         _ended, _waited, steps = self._end(1.0)
         self.assertEqual(steps, ["viewer closed", ["logoff", str(CHILD)]])
+
+    def test_the_viewer_tray_icon_is_removed_before_it_is_closed(self):
+        """Terminated without this, its 「桌面分身」 icon stayed as a ghost (2K 2026-12-09)."""
+        order: list = []
+        with mock.patch(
+            "src.compat.tray_ghost.remove_tray_icons",
+            side_effect=lambda pid: order.append(("icons", pid)) or 1,
+        ):
+            _ended, _waited, steps = self._end(1.0)
+        self.assertEqual(order, [("icons", 4321)])
+        self.assertEqual(steps[0], "viewer closed")
 
     def test_a_clone_that_never_signs_out_is_given_up_at_the_loading_cap(self):
         ended, waited, _steps = self._end(None)
