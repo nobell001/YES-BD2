@@ -207,6 +207,39 @@ def _light_floor(image: np.ndarray) -> np.ndarray:
     return (grey & (hsv[:, :, 2] >= cut)).astype(np.uint8)
 
 
+# Two looks of the minimap ~0.5 s apart with the character standing still
+# match at least this well (zero-mean, so the world showing through the
+# minimap may get lighter or darker): 2K 桌面分身 2026-12-09 beside 丝路商团
+# 商人, 0.9996 under drifting cloud shadows; walking 0.57-0.95 a look apart.
+MINIMAP_STILL_ZNCC = 0.97
+_SIGNATURE_SIDE = 96
+
+
+def minimap_signature(frame: np.ndarray, hint: Circle | None = None):
+    """(the minimap's grey square at a fixed size, its circle), or None:
+    to tell whether the character moved between two looks without knowing
+    the town (the minimap moves with him, clouds and passers-by do not)."""
+    circle = find_minimap(frame, hint)
+    if circle is None:
+        return None
+    crop = crop_minimap(frame, circle)
+    if crop is None:
+        return None
+    grey = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    side = _SIGNATURE_SIDE
+    return cv2.resize(grey, (side, side), interpolation=cv2.INTER_AREA).astype(np.float32), circle
+
+
+def minimap_same_place(a: np.ndarray, b: np.ndarray) -> float:
+    """How alike two minimap signatures are (zero-mean correlation, the
+    character's own marker left out): near 1 when he has not moved."""
+    ring = ring_mask(_SIGNATURE_SIDE, inner=12) > 0
+    x = a[ring] - a[ring].mean()
+    y = b[ring] - b[ring].mean()
+    den = float(np.sqrt((x * x).sum() * (y * y).sum()))
+    return float((x * y).sum() / den) if den > 1e-6 else 0.0
+
+
 @dataclass(frozen=True)
 class Fix:
     """One located position on a base map (its pixels), with the match score."""
@@ -625,6 +658,32 @@ def _nearest_free(free: np.ndarray, point: tuple[float, float]) -> tuple[int, in
     return None
 
 
+# How far (base px) the start may move to reach floor that joins the goal.
+JOIN_RADIUS = 12
+
+
+def _nearest_joined(free: np.ndarray, s: tuple[int, int], g: tuple[int, int]) -> tuple[int, int] | None:
+    """``s`` itself when it joins ``g`` over ``free``; else the nearest point
+    within JOIN_RADIUS that does; None when none does."""
+    count, labels = cv2.connectedComponents(free.astype(np.uint8), connectivity=8)
+    if count <= 1:
+        return None
+    want = labels[g[1], g[0]]
+    if want == 0 or labels[s[1], s[0]] == want:
+        return None
+    h, w = free.shape
+    x0, x1 = max(0, s[0] - JOIN_RADIUS), min(w, s[0] + JOIN_RADIUS + 1)
+    y0, y1 = max(0, s[1] - JOIN_RADIUS), min(h, s[1] + JOIN_RADIUS + 1)
+    ys, xs = np.nonzero(labels[y0:y1, x0:x1] == want)
+    if xs.size == 0:
+        return None
+    d = (xs + x0 - s[0]) ** 2 + (ys + y0 - s[1]) ** 2
+    i = int(np.argmin(d))
+    if d[i] > JOIN_RADIUS**2:
+        return None
+    return int(xs[i] + x0), int(ys[i] + y0)
+
+
 def _sees(free: np.ndarray, a: tuple[int, int], b: tuple[int, int]) -> bool:
     steps = int(max(abs(b[0] - a[0]), abs(b[1] - a[1]))) + 1
     for i in range(steps + 1):
@@ -660,6 +719,14 @@ def plan_path(
     g = _nearest_free(free, goal) or _nearest_free(walkable > 0, goal)
     if s is None or g is None:
         return None
+    # The nearest free point can sit in a pocket cut off by the wall margin
+    # or a door's keep-off circle (2K 桌面分身 2026-12-09: in 布伦's guild,
+    # arrivals at (234,281) found no way 2 of 9 times while (236,276) did,
+    # and the whole walk was made again, +66 s).  Then start from the
+    # nearest free point that joins the goal, when it is close.
+    joined = _nearest_joined(free, s, g)
+    if joined is not None:
+        s = joined
     free = free.copy()
     free[s[1], s[0]] = free[g[1], g[0]] = True
     h, w = free.shape
@@ -704,4 +771,7 @@ def plan_path(
         anchor = reach
     path = [(float(x), float(y)) for x, y in points]
     path[-1] = (float(goal[0]), float(goal[1]))
+    if joined is not None:
+        # First the step onto the floor that joins the goal.
+        path.insert(0, (float(joined[0]), float(joined[1])))
     return path

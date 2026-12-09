@@ -8,7 +8,9 @@ pressed without reading (the answer no longer matters); below LV20 the
 answer comes from the souseha bank (affinity/data/counseling.json).
 The plan is in affinity/plan.py, the page reading in affinity/screen.py.
 A panel opened whose 故事 polaroid carries the red ◆「!」 has its new
-episode watched (skipped through) first (Leo 2026-12-03, affinity/story.py).
+episode watched (skipped through) first (Leo 2026-12-03, affinity/story.py),
+and the panel is looked at again after each talk: a level up opens the next
+episode (Leo 2026-12-08).
 
 Keyboard first (Leo 2026-10-21 「鍵盤操作為優先… 可以點快捷鍵 就用快捷鍵」,
 a keyboard stability test): back is Esc, the talk lines F2 (skip) or
@@ -553,6 +555,23 @@ class AffinityTalkTask(_ClaimTaskBase):
             return None
         return self._settled_detail(card.key, f"{card.costume}详情") or detail
 
+    def _story_after_talk(self, card, level_before: int, after) -> screen.Detail | None:
+        """The panel again after a talk: the talk's level up opens the next
+        episode (「达成亲密度等级N即开放」) and its red ◆「!」 shows right then,
+        on the panel the talk is on anyway (Leo's 4K clone 2026-12-08: 印鉴掠夺者
+        LV9→10 and 奇迹圣诞 LV6→7 talked, the badge left for the next day,
+        「談心完後沒有點畫面右上方的故事」).  Looked at once on every panel
+        after a talk; after a level up the badge gets a moment to come."""
+        if after is None:
+            # The panel's numbers were not read twice the same: the badge is
+            # still looked at, on the panel the talk left.
+            after = self._read_detail(card.key)
+            if after is None:
+                return None
+        if after.level > level_before:
+            self._poll(lambda: story.card_badge(self.capture_frame()), story.AFTER_LEVEL_UP_SECONDS)
+        return self._read_new_story(card, after)
+
     def _watch_one_story(self, card) -> str:
         """Open the 故事 popup, play the badged episode, skip it, back on the
         popup and Esc to the panel.  "" when done, else why not."""
@@ -781,6 +800,8 @@ class AffinityTalkTask(_ClaimTaskBase):
                 if stalls >= 2:
                     self._back_to_list()
                     return f"谈了两次，谈心记录还是 {detail.record[0]}/15"
+        if talks:
+            detail = self._story_after_talk(card, detail.level, detail) or detail
         if detail.level >= screen.MAX_LEVEL and detail.record[0] >= screen.RECORD_FULL:
             self._record.done.add(card.key)
             record.save(self._record)
@@ -828,6 +849,7 @@ class AffinityTalkTask(_ClaimTaskBase):
             self._record.records[card.key] = after.record[0]
         if after and after.record[0] <= before and after.daily != 0:
             self.log_info(f"{LABEL}：「{card.costume}」谈完记录没变。")
+        self._story_after_talk(card, detail.level, after)
         self.info_add("谈心次数", 1)
         self._back_to_list()
         return "talked"

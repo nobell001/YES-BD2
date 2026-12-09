@@ -457,7 +457,9 @@ class ShopNameUnreadTest(unittest.TestCase):
     def test_someone_else_then_the_area_map(self):
         runner = _ShopRunner(panel_is_his=False)
         runner._reach_shop(_target("丝路商团商人"))
-        self.assertEqual(1, runner.talks)
+        # One more ≡商店 first (2K stress 2026-12-09: a step off the spot,
+        # the second trip got him), then the area map.
+        self.assertEqual(2, runner.talks)
         self.assertEqual(1, runner.nav.area_map)
 
 

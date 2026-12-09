@@ -307,6 +307,42 @@ TELEPORT_LOADING_AFTER_PAGE_SECONDS = 5.0
 # What reopens a circle's 传送页 that did not open after its hand.
 CIRCLE_PAGE_AGAIN = ("hand", "key")
 
+class _MinimapStill:
+    """Whether the minimap has stayed put for MINIMAP_STILL_LOOKS looks in a
+    row (the character stands still), whatever the field around does."""
+
+    def __init__(self) -> None:
+        self.last = None
+        self.circle = None
+        self.count = 0
+
+    def standing(self, frame) -> bool:
+        from src.utils import minimap_nav
+
+        try:
+            found = minimap_nav.minimap_signature(frame, self.circle)
+        except Exception:  # 只是辅助：读不到小地图就照画面动没动判断
+            reraise_if_stopping()
+            found = None
+        if found is None:
+            self.last, self.count = None, 0
+            return False
+        signature, self.circle = found
+        if self.last is not None and minimap_nav.minimap_same_place(self.last, signature) >= (
+            minimap_nav.MINIMAP_STILL_ZNCC
+        ):
+            self.count += 1
+        else:
+            self.count = 0
+        self.last = signature
+        return self.count >= MINIMAP_STILL_LOOKS
+
+
+# Looks in a row (one each ~0.5 s) with the minimap unchanged before a
+# moving field counts as him standing still.
+MINIMAP_STILL_LOOKS = 2
+
+
 class SandboxNavigationMixin:
     @staticmethod
     def _format_sandbox_matches(
@@ -1661,9 +1697,11 @@ class SandboxNavigationMixin:
         # An unread banner over a panning field is still the walk (YES-BD2 #62);
         # one change holds the wait, it presses nothing.
         motion = MotionWatch(looks=1)
+        minimap = _MinimapStill()
         while monotonic() <= end_at:
             frame = self.vision.capture()
             state = self._walk_state(frame)
+            standing = minimap.standing(frame) if state == "idle" else False
             if state == "caught":
                 self._status("导航状态", "被巡逻发现，等游戏自己继续走")
                 return self._wait_resuming_walk(RESUMING_WALK_TIMEOUT)
@@ -1676,7 +1714,12 @@ class SandboxNavigationMixin:
                 met = self._battle_on_the_way(frame)
                 if met is not None:
                     return met
-            if state == "idle" and motion.moving(frame):
+            if state == "idle" and motion.moving(frame) and not standing:
+                # The field moves but the minimap does not: clouds' shadows
+                # and passers-by, not him (2K 桌面分身 2026-12-09: beside
+                # 丝路商团商人 after ≡商店, every look 「in motion」, 45 s
+                # waited 6 of 6 rounds).  No banner and a still minimap for
+                # a few looks = there.
                 state = "moving"
             if state == "moving" and still.still_for(frame, monotonic()) >= STUCK_SECONDS:
                 # The banner is up but nothing moves: the walk stopped.
@@ -4241,12 +4284,15 @@ class SandboxNavigationMixin:
         sand the C cap found nothing while H, M and Q passed), or the shared
         classify."""
         return (
-            sum(
-                self.vision.passes(self.vision.match(frame, spec), spec)
-                for spec in FIELD_ALL_KEYCAP_TEMPLATES
-            )
-            >= FIELD_KEYCAP_MIN_PASSES
-        ) or self.classify(frame) == ScreenState.SANDBOX
+            self._field_keycap_count(frame) >= FIELD_KEYCAP_MIN_PASSES
+            or self.classify(frame) == ScreenState.SANDBOX
+        )
+
+    def _field_keycap_count(self, frame) -> int:
+        """How many of the HUD's C/H/M/Q key caps show on ``frame``."""
+        return sum(
+            bool(self.vision.passes(self.vision.match(frame, spec), spec)) for spec in FIELD_ALL_KEYCAP_TEMPLATES
+        )
 
     def _talk_dialog_shown(self, frame=None) -> bool:
         """An NPC talk (or a story) plays over the field: its top-right
@@ -4316,6 +4362,10 @@ class SandboxNavigationMixin:
         # the report could not say why).
         self._nav_failure = ""
         self._already_in_hunting_ground = False
+        # The game answered 「现在无法移动的区域」 (he stands in that place
+        # already, maybe a step off the NPC): callers that need to stand by
+        # the NPC step out and go again.
+        self._nav_refused = False
         if HUNTING_GROUND_NAV_ENTRY in entries and self._in_hunting_ground():
             # Already in the hunting ground: no ≡ to press, its circle is
             # here (Leo's rule 「不在三張圖 → 狩獵場 → 按傳送陣」, 2026-10-23).
@@ -4370,9 +4420,27 @@ class SandboxNavigationMixin:
             self._nav_failure = f"点了≡菜单的{entry}没有反应"
             self.task.log_warning(f"跑图：点了导航菜单的{entry}没有反应。")
             return None
-        if self._confirm_travel() == "stuck":
+        outcome = self._confirm_travel()
+        if outcome == "stuck":
             self._nav_failure = "前往确认窗的「确认」读不到"
             return None
+        if outcome == "unreachable":
+            self._nav_refused = True
+            # 「现在无法移动的区域」: he already stands in that place, nothing
+            # moves.  The auto-move wait below used to take the stall's own
+            # motion (丝路商团商人's tent, his talk bubble) for the walk and
+            # wait out its whole 45 s (2K 桌面分身 2026-12-08: 9 of 13 ≡商店
+            # in 第5章); the field check is enough.
+            self._status("导航状态", f"游戏说现在无法移动的区域：人已在{entry}旁，不等自动移动")
+            self.task.log_info(f"跑图：≡菜单前往{entry}时游戏说「现在无法移动的区域」，人已经在那里，接着走。")
+            here = self._wait_for_field_hud(
+                timeout=3.0,
+                interval=0.5,
+                success_message=entry,
+                failure_message=f"前往{entry}（已在那里）后未确认箱庭",
+            ).success
+            if here:
+                return entry
         arrived = self._wait_for_field_hud(
             timeout=self._loading_timeout(),
             interval=0.5,

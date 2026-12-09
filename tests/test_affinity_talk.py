@@ -379,6 +379,7 @@ class LockedOrderRunTest(unittest.TestCase):
         task._talk_once = talk_once
         task._settled_detail = lambda key, label: detail(screen.Card(key.split("/")[0], "某人", 1, (0, 0)))
         task._back_to_list = lambda: True
+        task.capture_frame = lambda: None  # no 故事 badge after the talks
         task._report_keys = lambda: None
         task._go_home = lambda: True
         task._note_why = task.whys.append

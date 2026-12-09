@@ -18,10 +18,13 @@ import cv2
 import numpy as np
 
 from src.tasks.affinity import screen, story
+from src.tasks.claim_page import find_red_badges
 from tests.test_affinity_talk import box, real_reference_boxes
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "affinity"
 BADGED = ("story_panel_badge_tw_1080p", "story_panel_badge_red_dress_tw_1080p")
+# 印鑑掠奪者 (2K clone 繁中 2026-12-09): the photo's red coat touches the badge.
+ON_RED_ART = "story_panel_badge_on_red_art_tw_1080p"
 # 海洋先鋒 6/6 watched; 沙漠之刺 with red art near the polaroid.
 CLEAN = ("story_panel_watched_tw_1080p", "story_panel_red_art_tw_1080p")
 
@@ -67,6 +70,24 @@ class PanelBadgeTest(unittest.TestCase):
             table = np.array([((i / 255.0) ** gamma) * 255 for i in range(256)], np.uint8)
             self.assertTrue(story.card_badge(cv2.LUT(frame(BADGED[1]), table)), gamma)
             self.assertFalse(story.card_badge(cv2.LUT(frame(CLEAN[1]), table)), gamma)
+
+    def test_badge_touching_red_photo_art(self):
+        # The coat and the badge made one red patch of 520 (badges are 80-400):
+        # dropped as card art, the story left unwatched (#779 live test).
+        image = frame(ON_RED_ART)
+        self.assertFalse(find_red_badges(image, story.STORY_BADGE_ROI))  # the wide look alone misses it
+        self.assertTrue(story.card_badge(image))
+        for size in ((1280, 720), (2560, 1440), (3840, 2160)):
+            self.assertTrue(story.card_badge(frame(ON_RED_ART, size)), size)
+        for gamma in (0.8, 1.25):
+            table = np.array([((i / 255.0) ** gamma) * 255 for i in range(256)], np.uint8)
+            self.assertTrue(story.card_badge(cv2.LUT(image, table)), gamma)
+
+    def test_badge_square_alone_finds_the_known_badges_and_no_art(self):
+        for name in BADGED + (ON_RED_ART,):
+            self.assertTrue(find_red_badges(frame(name), story.STORY_BADGE_BOX), name)
+        for name in CLEAN:
+            self.assertFalse(find_red_badges(frame(name), story.STORY_BADGE_BOX), name)
 
     def test_no_frame(self):
         self.assertFalse(story.card_badge(None))
@@ -281,6 +302,85 @@ class WatchFlowTest(unittest.TestCase):
         with unittest.mock.patch.object(type(task), "_read_new_story", return_value=detail) as read:
             self.assertIs(task._open_card(card), detail)
         read.assert_called_once_with(card, detail)
+
+
+class AfterTalkTest(unittest.TestCase):
+    """Leo's 4K clone 2026-12-08 (简中, v0.5.33): 印鉴掠夺者 LV9→10 and 奇迹圣诞
+    LV6→7 talked, the level up opened the next episode, its badge stayed on
+    the panel (「談心完後沒有點畫面右上方的故事」).  The panel is looked at
+    again after each talk."""
+
+    setUp = WatchFlowTest.setUp
+    flow_task = WatchFlowTest.flow_task
+
+    def talk_task(self, level_before=9, level_after=10, badge_after=True, settled=True):
+        from src.tasks.affinity import record
+
+        task, _detail = self.flow_task()
+        self.badge["panel"] = False  # none when the panel opens
+        before = screen.Detail("印鉴掠夺者", "卢班希亚", level_before, (4, 15), 1, False)
+        after = screen.Detail("印鉴掠夺者", "卢班希亚", level_after, (5, 15), 0, False)
+        task._record = record.TalkRecord()
+        task._today = "2026-12-08"
+        task.waits, task.back = [], []
+        task._open_card = lambda card: before
+
+        def talk_once(card, first_answer):
+            self.badge["panel"] = badge_after
+            self.badge["popup"] = [414] if badge_after else []
+            return True
+
+        poll = task._poll
+        task._poll = lambda check, seconds: task.waits.append(seconds) or poll(check, seconds)
+        task._talk_once = talk_once
+        task._settled_detail = lambda key, label: after if settled else None
+        task._read_detail = lambda key=None, frame=None: after if task.screens["now"] == "panel" else None
+        task._back_to_list = lambda: task.back.append(task.screens["now"]) or True
+        patch = unittest.mock.patch.object(record, "save", return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return task
+
+    card = screen.Card("印鉴掠夺者", "卢班希亚", 9, (572, 690))
+
+    def test_level_up_badge_is_watched_before_leaving(self):
+        task = self.talk_task()
+        self.assertEqual(task._daily_talk(self.card), "talked")
+        self.assertEqual(task.clicks, [story.STORY_CARD_POINT, (1185, 433)])
+        self.assertEqual(task.sent, [0x71, 0x0D, 0x1B])  # F2, Enter, Esc
+        self.assertEqual(task.back, ["panel"])  # back to the list from the panel
+        self.assertTrue(any("故事有红色惊叹号" in line for line in task.logs))
+
+    def test_badge_without_a_level_up_is_watched_too(self):
+        task = self.talk_task(level_before=9, level_after=9)
+        self.assertEqual(task._daily_talk(self.card), "talked")
+        self.assertIn(story.STORY_CARD_POINT, task.clicks)
+        self.assertNotIn(story.AFTER_LEVEL_UP_SECONDS, task.waits)  # no wait without a level up
+
+    def test_no_badge_no_press_and_no_wait(self):
+        task = self.talk_task(level_after=9, badge_after=False)
+        self.assertEqual(task._daily_talk(self.card), "talked")
+        self.assertEqual((task.clicks, task.sent, task.waits), ([], [], []))  # 0 s extra
+
+    def test_level_up_without_a_badge_waits_a_moment_only(self):
+        task = self.talk_task(badge_after=False)
+        self.assertEqual(task._daily_talk(self.card), "talked")
+        self.assertEqual(task.waits, [story.AFTER_LEVEL_UP_SECONDS])
+        self.assertEqual((task.clicks, task.sent), ([], []))
+
+    def test_unsettled_numbers_still_look_at_the_panel(self):
+        task = self.talk_task(settled=False)
+        self.assertEqual(task._daily_talk(self.card), "talked")
+        self.assertIn(story.STORY_CARD_POINT, task.clicks)
+
+    def test_lv20_finish_looks_after_its_talks(self):
+        task = self.talk_task(level_before=20, level_after=20)
+        full = screen.Detail("印鉴掠夺者", "卢班希亚", 20, (15, 15), None, False)
+        task._open_card = lambda card: screen.Detail("印鉴掠夺者", "卢班希亚", 20, (14, 15), None, False)
+        task._settled_detail = lambda key, label: full
+        self.assertEqual(task._finish_costume(self.card), "")
+        self.assertIn(story.STORY_CARD_POINT, task.clicks)
+        self.assertIn("印鉴掠夺者/卢班希亚", task._record.done)
 
 
 if __name__ == "__main__":

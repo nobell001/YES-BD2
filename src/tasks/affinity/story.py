@@ -36,6 +36,12 @@ STORY_CARD_POINT = (1735, 110)  # the polaroid's picture
 # Around the badge at (1812,187): the photo's own red (奇迹圣诞's red dress,
 # the LV heart) never makes a ◆「!」 there (31 panels, 4K clone 2026-12-03).
 STORY_BADGE_ROI = (1760, 140, 110, 100)
+# Only the badge's own square, (1812,188) ± 13: when the photo's red runs
+# into the badge (印鉴掠夺者's red coat, 2K clone 2026-12-09) the two make one
+# red patch of 520, too big for a badge, and the wide look above drops it.
+# Cut down to this square the badge stands alone again; the photo only
+# reaches its top two rows (no frame of 75 here or in the fixtures lights).
+STORY_BADGE_BOX = (1798, 177, 28, 26)
 # -- popup --------------------------------------------------------------------
 STORY_TITLE_ROI = (680, 220, 260, 60)
 STORY_WORDS = ("故事", "剧情")
@@ -64,15 +70,19 @@ REWARD_LINE_POINT = (960, 988)
 STORY_START_SECONDS = 8.0
 SKIP_DIALOG_SECONDS = 3.0
 STORY_END_SECONDS = 30.0
+# Seconds for the badge after a talk's level up (the level-up reward is
+# closed before the panel is read; the badge itself was not timed live).
+AFTER_LEVEL_UP_SECONDS = 1.0
 # At most the six episodes of one costume in one look.
 MAX_EPISODES = 6
 
 
 def card_badge(frame) -> bool:
-    """The red ◆「!」 on the panel's 故事 polaroid."""
+    """The red ◆「!」 on the panel's 故事 polaroid: the wide look, or the
+    badge's own square (red photo art touching the badge)."""
     if frame is None:
         return False
-    return bool(find_red_badges(frame, STORY_BADGE_ROI))
+    return bool(find_red_badges(frame, STORY_BADGE_ROI) or find_red_badges(frame, STORY_BADGE_BOX))
 
 
 def popup_badges(frame) -> list[int]:
