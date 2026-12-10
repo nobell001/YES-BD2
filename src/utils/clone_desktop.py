@@ -1422,19 +1422,58 @@ REMOTE_TOOL_FOLDERS = (
 
 def remote_tool(exe: str) -> bool:
     """The program is a remote-control program's (its name or its folder)."""
+    return bool(remote_tool_maker(exe))
+
+
+def remote_tool_maker(exe: str) -> str:
+    """Which remote-control program ``exe`` belongs to ("" when none): the
+    vendor folder or name prefix it matched, else its own file name.  All
+    programs of one remote tool (UU远程's GameViewer, GameViewerServer,
+    GameViewerHealthd...) share it."""
     path = os.path.normcase(exe or "").lower().replace("/", "\\")
     parts = [part for part in path.split("\\") if part]
     if not parts:
-        return False
-    if parts[-1] in REMOTE_TOOL_NAMES or parts[-1].startswith(REMOTE_TOOL_PREFIXES):
-        return True
-    return any(word in part for part in parts[:-1] for word in REMOTE_TOOL_FOLDERS)
+        return ""
+    name = parts[-1]
+    for prefix in REMOTE_TOOL_PREFIXES:
+        if name.startswith(prefix):
+            return prefix
+    for word in REMOTE_TOOL_FOLDERS:
+        if any(word in part for part in parts[:-1]):
+            return word
+    return name if name in REMOTE_TOOL_NAMES else ""
 
 
-def close_remote_tools() -> list[str]:
+# YES-BD2 #116 (2026-12-08, UU远程 4.48, v0.5.31): UU's service starts its
+# GameViewerServer.exe again in the clone each time it is closed there (the
+# player saw it 「反复在分身会话中启动，随后被YES-BD2的远控程序清理逻辑结束」,
+# also after restarting UU's service), and while the clone is open it never
+# starts one on the real desktop: the PC shows 离线 to every other device.
+# Closing such a program only takes the remote tool offline.  A remote tool
+# whose programs come back in the clone REMOTE_RESPAWN_TIMES times within
+# REMOTE_RESPAWN_SECONDS is its service's choice: it is left alone for as
+# long as this tool runs in the clone (the remote view then shows the
+# clone, but the PC stays online), and the player is told once.
+REMOTE_RESPAWN_TIMES = 2
+REMOTE_RESPAWN_SECONDS = 180.0
+_remote_closed_at: dict[str, list[float]] = {}
+remote_tools_left_open: set[str] = set()
+
+
+def _remote_respawned(maker: str, now: float) -> bool:
+    """``maker`` was closed REMOTE_RESPAWN_TIMES times lately and is back."""
+    recent = [at for at in _remote_closed_at.get(maker, []) if now - at <= REMOTE_RESPAWN_SECONDS]
+    _remote_closed_at[maker] = recent
+    return len(recent) >= REMOTE_RESPAWN_TIMES
+
+
+def close_remote_tools(left_now: list[str] | None = None) -> list[str]:
     """In the clone, close the remote-control programs running in this clone
     session; names of the ones closed.  Programs in any other session (the
-    real desktop) and the tool, the game and Windows' own are never closed."""
+    real desktop) and the tool, the game and Windows' own are never closed.
+    A remote tool its service keeps starting again in the clone is left
+    open from then on (see REMOTE_RESPAWN_TIMES); its name goes into
+    ``left_now`` the first time."""
     if not in_clone():
         return []
     try:
@@ -1446,6 +1485,7 @@ def close_remote_tools() -> list[str]:
     if own is None:
         return []
     closed = []
+    closed_makers: set[str] = set()
     for process in psutil.process_iter(["pid", "name", "exe"]):
         try:
             exe = process.info.get("exe")
@@ -1453,10 +1493,22 @@ def close_remote_tools() -> list[str]:
             if not exe or name in KEEP_NAMES:
                 continue
             normal = os.path.normcase(exe)
-            if normal.startswith(windows_dir) or not remote_tool(normal):
+            maker = "" if normal.startswith(windows_dir) else remote_tool_maker(normal)
+            if not maker or maker in remote_tools_left_open:
                 continue
             if _session_of(process.info["pid"]) != own:
                 continue
+            now = time.time()
+            if maker in closed_makers:
+                pass  # one more program of a tool closed on this same look
+            elif _remote_respawned(maker, now):
+                remote_tools_left_open.add(maker)
+                if left_now is not None:
+                    left_now.append(name or os.path.basename(normal))
+                continue
+            else:
+                closed_makers.add(maker)
+                _remote_closed_at.setdefault(maker, []).append(now)
             process.terminate()
             closed.append(name or os.path.basename(normal))
         except Exception:

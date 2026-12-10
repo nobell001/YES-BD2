@@ -73,8 +73,17 @@ class RemoteToolNameTest(unittest.TestCase):
                 self.assertFalse(clone_desktop.remote_tool(exe))
 
 
-class CloseRemoteToolsTest(unittest.TestCase):
-    def _close(self, processes, sessions, in_clone=True):
+def _forget_remote_tools():
+    clone_desktop._remote_closed_at.clear()
+    clone_desktop.remote_tools_left_open.clear()
+
+
+class _CloseBase(unittest.TestCase):
+    def setUp(self):
+        _forget_remote_tools()
+        self.addCleanup(_forget_remote_tools)
+
+    def _close(self, processes, sessions, in_clone=True, left=None, now=None):
         psutil = types.SimpleNamespace(process_iter=lambda attrs: list(processes))
         own_pid = 1000
         sessions = dict(sessions)
@@ -85,9 +94,12 @@ class CloseRemoteToolsTest(unittest.TestCase):
             mock.patch.object(clone_desktop.os, "getpid", lambda: own_pid),
             mock.patch.dict(sys.modules, {"psutil": psutil}),
             mock.patch.dict(clone_desktop.os.environ, {"SystemRoot": r"C:\Windows"}),
+            mock.patch.object(clone_desktop.time, "time", lambda: 1000.0 if now is None else now),
         ):
-            return clone_desktop.close_remote_tools()
+            return clone_desktop.close_remote_tools(left)
 
+
+class CloseRemoteToolsTest(_CloseBase):
     def test_remote_tool_in_the_clone_is_closed(self):
         todesk = _Process(10, "ToDesk.exe", r"C:\Program Files\ToDesk\ToDesk.exe")
         uu = _Process(12, "GameViewerServer.exe", r"C:\Program Files\Netease\GameViewer\bin\GameViewerServer.exe")
@@ -127,6 +139,78 @@ class CloseRemoteToolsTest(unittest.TestCase):
         todesk = _Process(50, "ToDesk.exe", r"C:\Program Files\ToDesk\ToDesk.exe")
         self.assertEqual([], self._close([todesk], {}))
         self.assertFalse(todesk.terminated)
+
+
+UU_SERVER = r"C:\Program Files\Netease\GameViewer\bin\GameViewerServer.exe"
+
+
+class RemoteToolServiceRestartsItTest(_CloseBase):
+    """YES-BD2 #116 (UU远程 4.48, 2026-12-08): UU's service started
+    GameViewerServer.exe in the clone again each time the tool closed it, so
+    the PC showed 离线 on every other device while the clone was open."""
+
+    def _look(self, at, pid, **kwargs):
+        server = _Process(pid, "GameViewerServer.exe", UU_SERVER)
+        return server, self._close([server], {pid: CLONE}, now=at, **kwargs)
+
+    def test_brought_back_twice_it_is_left_open(self):
+        left = []
+        first, closed = self._look(1000.0, 60, left=left)
+        self.assertTrue(first.terminated)
+        second, closed = self._look(1005.0, 61, left=left)
+        self.assertTrue(second.terminated)
+        self.assertEqual([], left)
+        third, closed = self._look(1010.0, 62, left=left)
+        self.assertFalse(third.terminated)  # before: closed again, the PC stayed 离线
+        self.assertEqual([], closed)
+        self.assertEqual(["gameviewerserver.exe"], left)
+        # Later looks leave it alone and say nothing more.
+        again = []
+        fourth, closed = self._look(1015.0, 63, left=again)
+        self.assertFalse(fourth.terminated)
+        self.assertEqual([], again)
+
+    def test_every_program_of_that_tool_is_left_open(self):
+        for at, pid in ((1000.0, 70), (1005.0, 71), (1010.0, 72)):
+            self._look(at, pid)
+        ui = _Process(73, "GameViewer.exe", r"C:\Program Files\Netease\GameViewer\bin\GameViewer.exe")
+        todesk = _Process(74, "ToDesk.exe", r"C:\Program Files\ToDesk\ToDesk.exe")
+        closed = self._close([ui, todesk], {73: CLONE, 74: CLONE}, now=1020.0)
+        self.assertFalse(ui.terminated)
+        self.assertTrue(todesk.terminated)  # another tool is still closed
+        self.assertEqual(["todesk.exe"], closed)
+
+    def test_closed_once_by_the_sign_in_stays_closed(self):
+        """The 12-04 case: started once by the clone's own sign-in, closed,
+        not back.  Coming back long after is a new start, closed again."""
+        first, _ = self._look(1000.0, 80)
+        later, _ = self._look(1000.0 + clone_desktop.REMOTE_RESPAWN_SECONDS + 10, 81)
+        last, _ = self._look(1000.0 + 2 * clone_desktop.REMOTE_RESPAWN_SECONDS + 20, 82)
+        self.assertTrue(first.terminated and later.terminated and last.terminated)
+
+    def test_two_programs_on_one_look_count_once(self):
+        server = _Process(90, "GameViewerServer.exe", UU_SERVER)
+        health = _Process(91, "GameViewerHealthd.exe", r"C:\Program Files\Netease\GameViewer\bin\GameViewerHealthd.exe")
+        closed = self._close([server, health], {90: CLONE, 91: CLONE}, now=1000.0)
+        self.assertEqual(["gameviewerserver.exe", "gameviewerhealthd.exe"], closed)
+        self.assertEqual([1000.0], clone_desktop._remote_closed_at["gameviewer"])
+
+    def test_player_is_told_once(self):
+        from src.ui.shell import clone_flow
+
+        told = []
+        clone_flow._remote_tool_check["at"] = 0.0
+        with (
+            mock.patch.object(clone_flow.clone_desktop, "close_remote_tools", lambda left: left.append("gameviewerserver.exe") or []),
+            mock.patch.object(clone_flow, "remember_notice", lambda *args: told.append(args)),
+        ):
+            clone_flow._close_remote_tools()
+        self.assertEqual(1, len(told))
+        message, _title, error, tray = told[0]
+        self.assertIn("gameviewerserver.exe", message)
+        self.assertIn("离线", message)
+        self.assertTrue(tray)
+        self.assertFalse(error)
 
 
 class CloneLooksForRemoteToolsTest(unittest.TestCase):

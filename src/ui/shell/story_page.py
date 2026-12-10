@@ -27,6 +27,7 @@ from src.ui.shell.floating import Floating, Panel
 from src.ui.shell.page import Page, pill, set_pill
 from src.ui.shell.run_confirm import HeroIcon
 from src.ui.shell.widgets import Button, Card, IconLabel, Slider, Text, Toggle, card_body, hbox, t, tf, vbox
+from src.tasks.main_story import options as story_options
 from src.utils import game_status_bar, player_call
 
 TASK = "MainStoryTask"
@@ -354,6 +355,60 @@ class CallCardCard(OutlinedCard):
         )
 
 
+class ChoiceCard(OutlinedCard):
+    """YES-BD2 #119, Leo 2026-12-10 「可以改 但要讓用戶選擇」: a 推剧情 choice
+    with its switch (src/tasks/main_story/options.py)."""
+
+    def __init__(self, icon_name: str, title: str, on_line: str, off_line: str, read, write):
+        super().__init__()
+        self._read, self._write = read, write
+        self._lines = (on_line, off_line)
+        row = hbox(self, (16, 14, 16, 14), 12)
+        row.addWidget(Tile(icon_name, 30), 0, Qt.AlignVCenter)
+        texts = vbox(None, (0, 0, 0, 0), 2)
+        texts.addStretch(1)
+        texts.addWidget(Text(title, "h3"))
+        self.line = Text("", "card_desc", wrap=True)
+        texts.addWidget(self.line)
+        texts.addStretch(1)
+        row.addLayout(texts, 1)
+        self.toggle = Toggle(read())
+        self.toggle.toggled.connect(self._toggled)
+        row.addWidget(self.toggle, 0, Qt.AlignVCenter)
+        self.refresh()
+
+    def _toggled(self, on: bool) -> None:
+        self._write(on)
+        self.refresh()
+
+    def refresh(self) -> None:
+        on = self._read()
+        self.toggle.set_checked_quietly(on)
+        self.line.set_text(t(self._lines[0] if on else self._lines[1]))
+
+
+def stay_card() -> ChoiceCard:
+    return ChoiceCard(
+        "book-open",
+        "打完一个难度按「继续进行」",
+        "指南有「继续进行」时按它，留在这张卡带",
+        "按「前往游戏卡珍藏集」，再进游戏中的卡带",
+        story_options.book_stay,
+        story_options.set_book_stay,
+    )
+
+
+def next_card() -> ChoiceCard:
+    return ChoiceCard(
+        "skip-forward",
+        "三个难度打完推下一张卡带",
+        "打过的难度不重打，从还没完成的开始",
+        "这张卡带打完就停",
+        story_options.next_cartridge,
+        story_options.set_next_cartridge,
+    )
+
+
 def _grid(cards, columns: int) -> QWidget:
     host = QWidget()
     grid = QGridLayout(host)
@@ -467,7 +522,14 @@ class StoryPage(Page):
         self.call_card = CallCardCard()
         self.stall_card = StallCard()
         self.sound_card = CallSoundCard()
-        self.body.addWidget(_grid([self.bar_card, self.call_card, self.stall_card, self.sound_card], 2))
+        self.stay_card = stay_card()
+        self.next_card = next_card()
+        self.body.addWidget(
+            _grid(
+                [self.bar_card, self.call_card, self.stall_card, self.sound_card, self.stay_card, self.next_card],
+                2,
+            )
+        )
         self.body.addStretch(1)
 
     def _starts(self):
@@ -573,6 +635,8 @@ class StoryPage(Page):
         self.stall_card.refresh()
         self.sound_card.refresh()
         self.call_card.refresh()
+        self.stay_card.refresh()
+        self.next_card.refresh()
         lit = lit_card(status) if on and not paused else None
         for index, card in enumerate(self.features):
             card.set_on(index == lit)

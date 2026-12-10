@@ -52,7 +52,7 @@ from pathlib import Path
 from qfluentwidgets import FluentIcon
 
 from src.tasks.BaseBD2Task import KEY_TAP_SECONDS, _set_foreground_attached
-from src.tasks.main_story import borrow, screen
+from src.tasks.main_story import borrow, options, screen
 from src.tasks.main_story.screen import Kind
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.utils import letterbox, player_call
@@ -144,6 +144,23 @@ PLAYER_STEP_KINDS = {
     Kind.GUIDE, Kind.QUICK, Kind.MANUAL, Kind.PROMPT, Kind.WALKING, Kind.FIELD, Kind.OTHER, Kind.LOADING,
     Kind.EXIT_MENU,  # the step may be a talent, used from that very menu (「使用莎拉的炼金术」)
 }
+
+
+# YES-BD2 #119, the player's choice (options.book_stay): a two-button book's
+# 「继续进行」, its ESC cap first, then the button itself.
+BOOK_STAY_LADDER = (("key", ESC), ("click",))
+# 「三个难度打完推下一张卡带」: a row that goes on past the right edge is scrolled
+# this many times at most while looking for the next cartridge.
+# 故事 has 20 cartridges, about two more come in per drag.
+SHELF_SCROLLS = 10
+# 1080p, about two cartridges, slowly: a fast drag (960 px in 0.5 s, 2K
+# 12-10) flings the row on by five or six cartridges.
+SHELF_DRAG_FROM_X, SHELF_DRAG_TO_X = 1500, 900
+SHELF_DRAG_SECONDS = 1.0
+SHELF_STILL = 20  # px: a drag that moved the row less moved nothing
+SHELF_STILL_DRAGS = 2  # that many such drags in a row: the row's end
+SHELF_STEADY = 2  # px between two looks: the row stands still
+SHELF_SETTLE_LOOKS = 6  # looks waited for it, then it is read as it is
 
 
 def new_quest(quest: str, at_start: str) -> bool:
@@ -436,6 +453,24 @@ class MainStoryTask(_ClaimTaskBase):
             x, y = int(round(fx)), int(round(fy))
         super()._click_reference(x, y, after_sleep=after_sleep)  # 不用确认：helper 本身，调用处检查
 
+    def _scroll_shelf_row(self, y: int, frame_size) -> None:
+        """Drag one shelf row to the left (shows the cartridges right of the
+        edge); ``y`` is the row's cartridge point on the 1080p picture,
+        ``frame_size`` the window picture's (height, width)."""
+        self._mouse_quiet()
+        height, width = frame_size
+        if self._bars is not None:
+            width, height = self._bars[1]  # the whole window, bars and all
+        points = []
+        for x in (SHELF_DRAG_FROM_X, SHELF_DRAG_TO_X):
+            if self._bars is not None:
+                rect, size = self._bars
+                x, y_ref = letterbox.to_frame(x, y, rect, size)
+            else:
+                y_ref = y
+            points.append((int(round(x / screen.REF_W * width)), int(round(y_ref / screen.REF_H * height))))
+        self.drag_client(points[0], points[1], duration=SHELF_DRAG_SECONDS, after_sleep=0.8)  # 不用确认：下一次看收藏集就是确认
+
     def _game_part(self, frame):
         """The game's 16:9 picture: a window of another shape has black bars
         around it (player 2026-12-09 「点的地方太高了，点不到自动战斗」, the
@@ -513,6 +548,14 @@ class MainStoryTask(_ClaimTaskBase):
         esc_at: float | None = None  # the last-remedy Esc on this screen
         loading_at = -BATTLE_HOLD
         progress = ProgressWatch()
+        seeking_next = False  # the book said all three done; the shelf is next (options.next_cartridge)
+        picked_at: tuple[int, int] | None = None
+        shelf_scrolls = 0
+        shelf_anchor: tuple[int, int] | None = None  # 遊戲中 (done) on the shelf, maybe scrolled out of sight
+        shelf_scrolled = None  # (picture before the drag, row y, anchor x) after a drag
+        shelf_still_drags = 0  # drags in a row that moved nothing
+        shelf_prev = None  # the shelf at the last look (does the row still slide?)
+        shelf_settle = 0  # looks waited for the row to stand still
         try:
             while True:
                 frame = self._game_part(self.capture_frame())
@@ -599,9 +642,81 @@ class MainStoryTask(_ClaimTaskBase):
                     self.log_info(f"{LABEL}：这一章打完了（{reading.why}），推剧情结束。", notify=True)
                     return True
                 if kind == Kind.BOOK and reading.why == screen.ALL_DONE:
-                    self.info_set("状态", "三个难度都完成了")
-                    self.log_info(f"{LABEL}：这张卡带的三个难度都完成了，推剧情结束。", notify=True)
+                    if not options.next_cartridge():
+                        self.info_set("状态", "三个难度都完成了")
+                        self.log_info(f"{LABEL}：这张卡带的三个难度都完成了，推剧情结束。", notify=True)
+                        return True
+                    if not seeking_next:
+                        seeking_next = True
+                        self.log_info(f"{LABEL}：这张卡带的三个难度都完成了，去收藏集推下一张卡带（设定）。")
+                if kind in (Kind.GUIDE, Kind.FIELD, Kind.PROMPT) and options.next_cartridge() and screen.replay_quest(boxes):
+                    # E here plays the done cartridge again from 普通: never (Leo 「不要重打」).
+                    self.info_set("状态", "这张卡带已经打完了")
+                    self.log_info(
+                        f"{LABEL}：这张卡带三个难度都打完了（任务写着「重新进行主线任务」），不重打，推剧情结束。",
+                        notify=True,
+                    )
                     return True
+                if kind == Kind.SHELF and options.next_cartridge():
+                    playing = reading.point
+                    row_y = shelf_anchor[1] if shelf_anchor is not None else (playing[1] if playing else None)
+                    # The shelf slides after it opens and after each drag (it glides on
+                    # for a moment): nothing is measured or pressed until the row stands
+                    # still from one look to the next (2K 12-10: a drag's glide read as
+                    # the next drag's -19 px and ended the row seven cartridges early).
+                    if row_y is not None and shelf_settle < SHELF_SETTLE_LOOKS:
+                        moved = screen.row_shift(shelf_prev, small, row_y) if shelf_prev is not None else None
+                        shelf_prev = small
+                        if moved is None or abs(moved) > SHELF_STEADY:
+                            shelf_settle += 1
+                            self.info_set("状态", "等收藏集停稳")
+                            self.sleep(LOOK_GAP)
+                            continue
+                    shelf_prev, shelf_settle = small, 0
+                    if shelf_scrolled is not None:
+                        # The row was dragged: 遊戲中 may be out of sight now.
+                        before_drag, drag_y, anchor_x = shelf_scrolled
+                        shift = screen.row_shift(before_drag, small, drag_y)
+                        shelf_scrolled = None
+                        shelf_anchor = (anchor_x + shift, drag_y) if shift is not None else None
+                        self.log_info(f"{LABEL}：这一排移动了 {shift if shift is not None else '?'} 像素。")
+                        # Dragged twice and nothing moved: the row's last cartridge is in
+                        # sight (故事 20 stands at the right edge).  Once is not enough:
+                        # the game let one drag of three pass by (2K 12-10).
+                        shelf_still_drags = shelf_still_drags + 1 if shift is not None and abs(shift) < SHELF_STILL else 0
+                        if shift is None and playing is None:
+                            # Which cartridges came in is unknown now: none is pressed by guess.
+                            self.info_set("状态", "认不出下一张卡带")
+                            self.log_info(f"{LABEL}：收藏集这一排捲动后对不上原来的位置，不乱点卡带，推剧情结束。", notify=True)
+                            return True
+                    if playing is not None and (shelf_anchor is None or abs(playing[1] - shelf_anchor[1]) > 40):
+                        done, score = screen.cartridge_done(small, playing)
+                        shelf_anchor = playing if done else None
+                    elif shelf_anchor is not None:
+                        score = 1.0  # 遊戲中 was done before the drag
+                    if shelf_anchor is not None:
+                        pick = screen.next_cartridge(small, shelf_anchor)
+                        if pick.point is None and pick.past_edge and shelf_still_drags >= SHELF_STILL_DRAGS:
+                            pick = screen.NextCartridge(None, f"已经捲到这一排最后，后面没有没打完的卡带（跳过 {pick.skipped} 张打完的）")
+                        if pick.point is None and pick.past_edge and shelf_scrolls < SHELF_SCROLLS:
+                            shelf_scrolls += 1
+                            shelf_scrolled = (small, shelf_anchor[1], shelf_anchor[0])
+                            self._scroll_shelf_row(shelf_anchor[1], frame.shape[:2])
+                            self.log_info(f"{LABEL}：遊戲中的卡带打完了，{pick.why}，往右捲这一排（第 {shelf_scrolls} 次）。")
+                            last_small, step = None, 0
+                            self.sleep(LOOK_GAP)
+                            continue
+                        if pick.point is None:
+                            self.info_set("状态", "没有下一张卡带")
+                            self.log_info(f"{LABEL}：遊戲中的卡带三个难度都完成了，{pick.why}，推剧情结束。", notify=True)
+                            return True
+                        if pick.point != picked_at:
+                            picked_at = pick.point
+                            self.log_info(f"{LABEL}：遊戲中的卡带打完了（Ⅲ {score:.2f}），推下一张：{pick.why}。")
+                        reading = screen.Reading(kind, pick.point, f"下一张卡带（{pick.why}）")
+                elif kind != Kind.SHELF:
+                    shelf_anchor = shelf_scrolled = shelf_prev = None
+                    shelf_scrolls = shelf_still_drags = shelf_settle = 0
                 if kind == Kind.SHELF and reading.point is None:
                     note = "收藏集上没认出「遊戲中」的卡带，不按别的卡带，等画面变化"
                     if note != idle_noted:
@@ -676,6 +791,9 @@ class MainStoryTask(_ClaimTaskBase):
                         self.sleep(LOOK_GAP)
                         continue
                 ladder = LADDERS.get(kind, ())
+                if kind == Kind.BOOK and reading.stay is not None and reading.why != screen.ALL_DONE and options.book_stay():
+                    ladder = BOOK_STAY_LADDER
+                    reading = screen.Reading(kind, reading.stay, f"继续进行（设定）{reading.why}", reading.stay)
                 if now - last_press_at < (DIALOG_GAP if kind == Kind.DIALOG else PRESS_GAP) and step:
                     self.sleep(LOOK_GAP)
                     continue

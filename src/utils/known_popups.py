@@ -28,6 +28,10 @@ does it once for every task; this module is that one place (Leo 2026-10-12,
   nothing (src/utils/field_battle);
 - 「点击继续」 (繁中 「繼續」) on the battle's 暂停 menu, never its 「关闭」,
   which is the 技能过场动画 (繁中 技能詮釋動畫) setting;
+- 「取消」 on the 镜中之战 「重复战斗中断」 dialog (it asks whether to stop
+  the background battles; 取消 keeps them going), and a tap beside its
+  「重复战斗结果」 popup, which has no text button (2K 桌面分身 2026-12-10,
+  src/utils/pvp_repeat);
 - 「确认」 on a server notice that carries an error code and has no other
   button (「当前并非赛季。，error:100019」 over a 镜中之战 battle when the
   season settles, player report 2026-11-01 23:00; 「与伺服器连接中断。重新开始
@@ -43,7 +47,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from src.utils import field_battle
+from src.utils import field_battle, pvp_repeat
 from src.utils.ocr_utils import normalize_ocr_text
 
 OVERLAY_DISMISS_KEYWORDS = (
@@ -285,11 +289,48 @@ def pass_signin_spot(boxes):
     return _Spot(PASS_SIGNIN_LABEL, x, y)
 
 
+REPEAT_INTERRUPT_LABEL = "取消（不中止后台的镜中之战）"
+REPEAT_RESULT_LABEL = "镜中之战重复战斗结果旁边的空白处"
+# The blank tap beside the result: this share of the popup text's left x, at
+# the popup's middle (the backdrop; 2K 桌面分身 2026-12-10 a tap at 1080p
+# (169, 615) closed it and opened nothing).
+REPEAT_RESULT_TAP_X_SHARE = 0.2
+
+
+def repeat_result_spot(boxes):
+    """The backdrop left of the 「重复战斗结果」 popup, or None when it is not up."""
+    if not pvp_repeat.result_popup_shown(boxes):  # 有备案：标题或两行结果字任一读到都算（result_popup_read）
+        return None
+    # Only the popup's own lines: the rest of 主页 reads through its backdrop.
+    placed = [
+        box
+        for box in boxes or ()
+        if getattr(box, "x", None) is not None and pvp_repeat.result_popup_line(getattr(box, "name", ""))
+    ]
+    if not placed:
+        return None
+    left = min(float(getattr(box, "x", 0) or 0) for box in placed)
+    x = left * REPEAT_RESULT_TAP_X_SHARE
+    if x <= 0:
+        return None
+    middles = [
+        float(getattr(box, "y", 0) or 0) + float(getattr(box, "height", 0) or 0) / 2 for box in placed
+    ]
+    return _Spot(REPEAT_RESULT_LABEL, x, sum(middles) / len(middles))
+
+
 def pick(boxes, *, allow_cancel: bool = False) -> PopupPress | None:
     """The harmless press that closes the popup on screen, or None."""
     named = _named(boxes)
     if not named:
         return None
+    box = pvp_repeat.interrupt_cancel_box(boxes)
+    if box is not None:
+        # Never 确认 (it stops the battles); 取消 changes nothing, mid-task too.
+        return PopupPress(REPEAT_INTERRUPT_LABEL, box, stray=True)
+    spot = repeat_result_spot(boxes)
+    if spot is not None:
+        return PopupPress(REPEAT_RESULT_LABEL, spot)
     if is_quit_dialog(boxes):
         # Never 确认 here; 取消 keeps the game open (allowed even mid-task).
         return PopupPress(CANCEL_TEXT, _exact(named, CANCEL_TEXT))

@@ -125,6 +125,12 @@
   "title/terms_dialog_cn_4k_clone_1206.jpg": "terms_dialog",
   "title/no_picture_flat_4k_clone_1120.jpg": "no_picture",
   "main_story/full/story_black_narration_tw.jpg": "story_narration",
-  "main_story/full/story_black_narration_cn.jpg": "story_scene"
+  "main_story/full/story_black_narration_cn.jpg": "story_scene",
+  "home_repeat/interrupt_tw_2k.jpg": "pvp_repeat_interrupt",
+  "home_repeat/result_tw_2k.jpg": "pvp_repeat_result",
+  "home_repeat/fishing_dock_tw_2k.jpg": "fishing_dock",
+  "home_repeat/fiend_lobby_tw_2k.jpg": "fiend_lobby",
+  "home_repeat/interrupt_cn_player_117.jpg": "pvp_repeat_interrupt_cn",
+  "main_story/full/book_two_buttons_cn.jpg": "story_book"
  }
 }

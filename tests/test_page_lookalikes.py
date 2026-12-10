@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - CI without OCR
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.vision import Vision
-from src.utils import field_battle, known_popups, terms_dialog, title_screen
+from src.utils import field_battle, known_popups, pvp_repeat, terms_dialog, title_screen
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MANIFEST = FIXTURES / "pages.json"
@@ -137,7 +137,13 @@ CHECKS = {
     # The 3.5周年 「成长支援30日」 notice over 主页 (YES-BD2 #111, v0.5.7
     # 2026-12-04): the player's name 「生活老师」 read in the title box but is
     # dimmed with 主页, so it is no title and the notice is tapped away.
-    "主页上的公告": (lambda nav, frame: _notice_over_home(nav, frame), {"home_notice_dimmed"}),
+    # The 简中 「停止自动战斗」 dialog over 主页 (YES-BD2 #117) reads as one
+    # too (the 主页 signs read through the dimming): recovery's dialog look
+    # (_handle_dialog) comes first and presses its 取消.
+    "主页上的公告": (
+        lambda nav, frame: _notice_over_home(nav, frame),
+        {"home_notice_dimmed", "pvp_repeat_interrupt_cn"},
+    ),
     "抽卡结果页": (
         lambda nav, frame: _gacha_result(nav, frame),
         {"gacha_result"},
@@ -170,6 +176,17 @@ CHECKS = {
     "剧情黑底旁白": (
         lambda nav, frame: _story_narration(nav, frame),
         {"story_narration"},
+    ),
+    # 主页's recent card under a 镜中之战 重复战斗 (背景模式) opens these two
+    # (2K 桌面分身 2026-12-10): 「重复战斗中断」 gets only its 取消 (确认 would
+    # stop the battles), 「重复战斗结果」 the blank spot beside it.
+    "镜中之战重复战斗中断": (
+        lambda nav, frame: pvp_repeat.interrupt_cancel_box(nav.task.ocr(frame=frame)) is not None,
+        {"pvp_repeat_interrupt", "pvp_repeat_interrupt_cn"},
+    ),
+    "镜中之战重复战斗结果": (
+        lambda nav, frame: known_popups.repeat_result_spot(nav.task.ocr(frame=frame)) is not None,
+        {"pvp_repeat_result"},
     ),
     # 快速狩猎 presses ☰ once more only while no 「XX 设置」 title reads, over
     # both window heights (player 1080p v0.5.0 2026-12-03: the short

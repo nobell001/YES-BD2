@@ -235,6 +235,18 @@ ALL_DONE = "三个难度都完成"
 SHELF_WORDS = ("收藏集", "珍藏集")
 BOOK_GO_BOX = (1400, 920, 1920, 1080)
 BOOK_GO_POINT = (1650, 991)
+# The book of a cartridge with NPC探索 too (YES-BD2 #119, 简中 2560x1440,
+# 2026-12-09): its tab reads 「指南」 alone and it has two buttons, the
+# shelf one moved up to y≈866 (「前往游戏卡珍藏集」, SPACE OR ENTER) and
+# 「继续进行」 (ESC) under it with 「进行其他探索」 between.  Nothing of the
+# one-button book was seen there, and 「SPACE OR ENTER」 made it 场地.
+# Any one of these is the book too: the shelf button anywhere on the right
+# side, 「继续进行」 over its ESC cap, or the 「指南」 tab over the page.
+BOOK_BUTTONS_BOX = (1400, 760, 1920, 1080)
+BOOK_TAB_WORDS = ("指南",)
+BOOK_TAB_BOX = (600, 150, 1000, 260)
+BOOK_STAY_WORDS = ("繼續進行", "继续进行")
+ESC_WORD = "esc"
 # The shelf: its title top left; only the cartridge marked 遊戲中 is ever
 # pressed (「不要自己進下一章」), never the shelf's cursor or any other one.
 SHELF_TITLE_BOX = (150, 0, 800, 100)
@@ -303,6 +315,7 @@ class Reading:
     kind: Kind
     point: tuple[int, int] | None = None  # 1080p point to click, when there is one
     why: str = ""  # the cue that told it, for the log
+    stay: tuple[int, int] | None = None  # BOOK: its 「继续进行」 button, when it has one
 
 
 def to_1080(frame: np.ndarray) -> np.ndarray:
@@ -481,6 +494,113 @@ def playing_point(frame_1080: np.ndarray, boxes) -> tuple[int, int] | None:
     if centre is not None:
         return centre[0] + CARTRIDGE_FROM_BAR[0], centre[1] + CARTRIDGE_FROM_BAR[1]
     return None
+
+
+# YES-BD2 #119, the player's choice 「三个难度打完推下一张卡带」 (options.next_cartridge).
+# Each cartridge of 店长/故事/角色 has a number and an icon top left: Ⅱ on 店长 3
+# with 困难 done (4K 11-07, shelf_live.jpg), Ⅲ on every cartridge with all
+# three done (2K 12-10, Leo's account, 店长 3/3, 故事 20/20, 角色 19/19).  The
+# inside of the Ⅲ (its three bars) scores 0.94-1.00 on every Ⅲ of both PCs,
+# 0.59 on the Ⅱ and under 0.31 anywhere else.  Cartridges sit 280 px apart
+# (1080p) in a row; the 「+」 button top right says one is there (0.85-1.00;
+# an empty end of a row under 0.36).  Offsets from the cartridge's press point
+# (playing_point): the icon (-50, -59), the 「+」 (78, -55); each looked for
+# within SLOT_LOOK of there.
+DONE_PICTURE = "cartridge_three.png"
+DONE_MIN = 0.85
+CARTRIDGE_PLUS_PICTURE = "cartridge_plus.png"
+CARTRIDGE_PLUS_MIN = 0.7
+SHELF_PITCH = 280
+ICON_FROM_CARTRIDGE = (-50, -59)
+PLUS_FROM_CARTRIDGE = (78, -55)
+SLOT_LOOK = 24
+# A cartridge pressed must show whole: its picture right of here is cut off,
+# left of SHELF_LEFT it has been scrolled out.
+SHELF_RIGHT = 1790
+SHELF_LEFT = 130
+# A row dragged sideways: a piece of it (x1, dy1, x2, dy2 around the
+# cartridge point) found again in the new picture says how far it moved.
+ROW_PIECE = (1300, -110, 1800, 70)
+ROW_SHIFT_MIN = 0.8
+# Entering a cartridge whose three difficulties are done: the quest line is
+# 「重新進行主線任務」 (2K 12-10, 故事 20) and E there plays it again from 普通.
+REPLAY_QUEST_WORDS = ("重新進行主線", "重新进行主线")
+
+
+def _near(frame_1080: np.ndarray, name: str, x: int, y: int) -> float:
+    """The best score of picture ``name`` centred within SLOT_LOOK of (x, y)."""
+    template = _picture(name, False)
+    if template is None:
+        return 0.0
+    height, width = template.shape[:2]
+    x1, y1 = max(0, x - width // 2 - SLOT_LOOK), max(0, y - height // 2 - SLOT_LOOK)
+    x2 = min(frame_1080.shape[1], x + width // 2 + SLOT_LOOK + 1)
+    y2 = min(frame_1080.shape[0], y + height // 2 + SLOT_LOOK + 1)
+    part = frame_1080[y1:y2, x1:x2]
+    if part.shape[0] < height or part.shape[1] < width:
+        return 0.0
+    part = cv2.cvtColor(part, cv2.COLOR_BGR2GRAY)
+    if part.std() == 0:
+        return 0.0
+    return float(cv2.minMaxLoc(template_match_response(part, template))[1])
+
+
+def cartridge_done(frame_1080: np.ndarray, point: tuple[int, int]) -> tuple[bool, float]:
+    """(all three difficulties done, Ⅲ score) for the cartridge pressed at ``point``."""
+    score = _near(frame_1080, DONE_PICTURE, point[0] + ICON_FROM_CARTRIDGE[0], point[1] + ICON_FROM_CARTRIDGE[1])
+    return score >= DONE_MIN, score
+
+
+def cartridge_there(frame_1080: np.ndarray, point: tuple[int, int]) -> bool:
+    plus = _near(frame_1080, CARTRIDGE_PLUS_PICTURE, point[0] + PLUS_FROM_CARTRIDGE[0], point[1] + PLUS_FROM_CARTRIDGE[1])
+    return plus >= CARTRIDGE_PLUS_MIN
+
+
+@dataclass
+class NextCartridge:
+    point: tuple[int, int] | None  # the cartridge to press, None when none is seen
+    why: str
+    past_edge: bool = False  # the row goes on past the right edge: scroll it
+    skipped: int = 0  # done cartridges passed on this picture
+
+
+def next_cartridge(frame_1080: np.ndarray, playing: tuple[int, int]) -> NextCartridge:
+    """The first cartridge right of ``playing`` in its row whose three
+    difficulties are not all done (Ⅰ, Ⅱ or none: 「已經通關低難度 就不要重打
+    直接用快速通關」, the game's 快速進行任務 takes those)."""
+    x, y = playing
+    skipped = 0
+    while True:
+        x += SHELF_PITCH
+        if x < SHELF_LEFT:
+            skipped += 1  # scrolled out on the left: passed already, done
+            continue
+        if x > SHELF_RIGHT:
+            return NextCartridge(None, f"右边还有卡带看不到（跳过 {skipped} 张打完的）", past_edge=True, skipped=skipped)
+        if not cartridge_there(frame_1080, (x, y)):
+            return NextCartridge(None, f"这一排后面没有卡带了（跳过 {skipped} 张打完的）", skipped=skipped)
+        done, score = cartridge_done(frame_1080, (x, y))
+        if not done:
+            return NextCartridge((x, y), f"右边第 {skipped + 1} 张，Ⅲ {score:.2f}", skipped=skipped)
+        skipped += 1
+
+
+def row_shift(before: np.ndarray, after: np.ndarray, y: int) -> int | None:
+    """How far a shelf row moved sideways between two 1080p pictures (its
+    cartridges' art), None when it is not found again."""
+    top, bottom = max(0, y + ROW_PIECE[1]), min(before.shape[0], y + ROW_PIECE[3])
+    piece = cv2.cvtColor(before[top:bottom, ROW_PIECE[0] : ROW_PIECE[2]], cv2.COLOR_BGR2GRAY)
+    row = cv2.cvtColor(after[top:bottom, :], cv2.COLOR_BGR2GRAY)
+    if piece.size == 0 or piece.std() == 0 or row.shape[0] < piece.shape[0]:
+        return None
+    _low, score, _at, (x, _y) = cv2.minMaxLoc(template_match_response(row, piece))
+    return x - ROW_PIECE[0] if score >= ROW_SHIFT_MIN else None
+
+
+def replay_quest(boxes) -> bool:
+    """The field of a cartridge already done: 「重新進行主線任務」 (not
+    quest_text: that leaves out every box with 主 in it)."""
+    return _find(boxes or (), REPLAY_QUEST_WORDS, QUEST_BOX) is not None
 
 
 def _gold_centre(frame_1080: np.ndarray, name: str, least: float) -> tuple[int, int] | None:
@@ -675,19 +795,36 @@ def sp_text(boxes) -> str:
     return ""
 
 
-def _read_book(frame_1080: np.ndarray, boxes, text: str) -> Reading | None:
-    go = _find(boxes, SHELF_WORDS, BOOK_GO_BOX)
-    seen, point, score = picture_seen(frame_1080, Kind.BOOK)
-    title = _find(boxes, BOOK_WORDS)
-    if go is None and not seen and title is None:
+def _book_stay_button(boxes):
+    """「继续进行」 with its 「ESC」 cap under it, bottom right of the book."""
+    stay = _find(boxes, BOOK_STAY_WORDS, BOOK_BUTTONS_BOX)
+    if stay is None:
         return None
-    where = _centre(go) if go is not None else point or BOOK_GO_POINT
+    _x, y = _centre(stay)
+    for box in boxes:
+        if _inside(box, BOOK_BUTTONS_BOX) and _name(box) == ESC_WORD and 0 < _centre(box)[1] - y < 90:
+            return stay
+    return None
+
+
+def _read_book(frame_1080: np.ndarray, boxes, text: str) -> Reading | None:
+    go = _find(boxes, SHELF_WORDS, BOOK_BUTTONS_BOX)
+    seen, point, score = picture_seen(frame_1080, Kind.BOOK)
+    title = _find(boxes, BOOK_WORDS) or _find(boxes, BOOK_TAB_WORDS, BOOK_TAB_BOX)
+    stay = _book_stay_button(boxes)
+    if go is None and not seen and title is None and stay is None:
+        return None
+    # The two-button book: the old fixed spot is 「继续进行」 there, never
+    # clicked by guess (Enter and Space still take the shelf button).
+    fallback = None if stay is not None else BOOK_GO_POINT
+    where = _centre(go) if go is not None else (point if seen else None) or fallback
     # All three 完成 and nothing 可進行: the cartridge is finished.  Anything
     # short of that reads as "go on": the shelf only ever returns to this cartridge.
     finished = text.count(BOOK_DONE_WORD) >= DIFFICULTIES and not any(
         normalize_ocr_text(word) in text for word in BOOK_NEXT_WORDS
     )
-    return Reading(Kind.BOOK, where, ALL_DONE if finished else (go.name if go else f"冒险指南 {score:.2f}"))
+    cue = go.name if go else (title.name if title else (stay.name if stay else f"冒险指南 {score:.2f}"))
+    return Reading(Kind.BOOK, where, ALL_DONE if finished else cue, _centre(stay) if stay is not None else None)
 
 
 def _read_shelf(frame_1080: np.ndarray, boxes) -> Reading | None:

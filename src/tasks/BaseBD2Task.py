@@ -135,6 +135,16 @@ MOVE_KEY_CODES = (0x57, 0x41, 0x53, 0x44, 0x25, 0x26, 0x27, 0x28)
 # 2026-10-11), so P is never sent while 主页 shows.
 HOME_KEY = "H"
 RECENT_CARTRIDGE_KEY = "F"
+# _recent_cartridge_guard: a 镜中之战 重复战斗 runs; the recent card is not pressed.
+RECENT_CARTRIDGE_BUSY = "running"
+
+
+def _recent_card_busy(task, label: str) -> bool:
+    """A 镜中之战 重复战斗 runs on 主页: the recent card (and F) is not pressed."""
+    guard = getattr(task, "_recent_cartridge_guard", None)
+    return callable(guard) and guard(label) == RECENT_CARTRIDGE_BUSY
+
+
 # The field F button that sends the "!" followers away.  Since the
 # 2026-12-03 game update 派遣 is handed out by 每日结算 (一键进行), so no field
 # waits for the crowd any more (Leo 12-04 「現在都不需要派遣了 已經包含在一鍵
@@ -2619,22 +2629,34 @@ class BaseBD2Task(BaseTask):
         if not ensure_home():
             return False
 
-        try:
-            recent_cartridge_is_pvp = self._recent_cartridge_is_pvp()
-        except RuntimeError as exc:
-            self.info_set("最近卡带 PVP 模板错误", str(exc))
-            self.log_warning(str(exc), notify=True)
-            return False
+        # 主页's 镜中之战 重复战斗 (背景模式) covers the recent card: finished,
+        # its result is closed first; running, the card is not pressed at all
+        # (it asks to stop the battles) and 梦幻广场 is entered through 游戏卡
+        # 珍藏集 (2K 桌面分身 2026-12-10, diag/home-stuck-1210).
+        by_collection = False
+        if _recent_card_busy(self, "进卡带"):
+            if not self._square_by_collection("进卡带", home_shown or ensure_home):
+                self._save_flow_diagnostic("cartridge_quick_switch_failed")
+                return False
+            by_collection = True
+            recent_cartridge_is_pvp = False
+        else:
+            try:
+                recent_cartridge_is_pvp = self._recent_cartridge_is_pvp()
+            except RuntimeError as exc:
+                self.info_set("最近卡带 PVP 模板错误", str(exc))
+                self.log_warning(str(exc), notify=True)
+                return False
 
-        self._sleep_after_recognition()
-        self.info_set("当前阶段", "点击最近卡带")
-        self.operate_click(*CARTRIDGE_RECENT_ENTRY_POINT, after_sleep=0.0)
-        special_pages = self._handle_recent_cartridge_special_pages(
-            allow_pvp_pages=recent_cartridge_is_pvp,
-        )
-        if special_pages is CartridgeSpecialPageResult.BLOCKED:
-            self._save_flow_diagnostic("cartridge_quick_switch_failed")
-            return False
+            self._sleep_after_recognition()
+            self.info_set("当前阶段", "点击最近卡带")
+            self.operate_click(*CARTRIDGE_RECENT_ENTRY_POINT, after_sleep=0.0)
+            special_pages = self._handle_recent_cartridge_special_pages(
+                allow_pvp_pages=recent_cartridge_is_pvp,
+            )
+            if special_pages is CartridgeSpecialPageResult.BLOCKED:
+                self._save_flow_diagnostic("cartridge_quick_switch_failed")
+                return False
         self.info_set("当前阶段", "寻找快速切换按钮")
         quick_switch_opened = click_quick_switch()
         if not quick_switch_opened and self._press_field_quick_switch_by_keycaps():  # 不用确认：本身就是补救（按键打开快速切换）
@@ -2649,10 +2671,11 @@ class BaseBD2Task(BaseTask):
             if special_pages is CartridgeSpecialPageResult.HANDLED:
                 self.info_set("当前阶段", "特殊页面后重试快速切换按钮")
                 quick_switch_opened = click_quick_switch()
-            elif not recent_cartridge_is_pvp:
+            elif not recent_cartridge_is_pvp and not by_collection:
                 quick_switch_opened = self._retry_recent_cartridge_entry(
                     ensure_home=ensure_home,
                     click_quick_switch=click_quick_switch,
+                    home_shown=home_shown,
                 )
         if (
             quick_switch_opened
@@ -2681,6 +2704,20 @@ class BaseBD2Task(BaseTask):
             self.info_set("当前阶段", "关掉卡带里的弹窗后重试快速切换按钮")
             if click_quick_switch() and confirm_quick_switch_page():
                 return True
+        if (
+            home_shown is not None
+            and not by_collection
+            and callable(getattr(self, "_recent_cartridge_left_no_field", None))
+            and self._recent_cartridge_left_no_field(home_shown)
+        ):
+            # The recent card opened a page with no field and no quick switch
+            # (FISHING VOYAGE → 码头, 2K 2026-12-10; 魔兽 lobby likely the
+            # same): its keys would only go round there.  Home the generic
+            # way, then 梦幻广场 through 游戏卡珍藏集; after that the recent
+            # card is the square.
+            return self._quick_switch_from_collection(
+                "进卡带", home_shown, click_quick_switch, confirm_quick_switch_page
+            )
         return self._quick_switch_by_key(
             ensure_home,
             confirm_quick_switch_page,
@@ -2703,10 +2740,17 @@ class BaseBD2Task(BaseTask):
         popup takes the key and the page never opens)."""
         home_now = home_shown or ensure_home
         if home_now():
-            self.log_info(f"还在主页，改按快捷键 {RECENT_CARTRIDGE_KEY} 进最近的卡带。")
-            if not self.tap_key(RECENT_CARTRIDGE_KEY, after_sleep=2.0) or home_now():
-                self._save_flow_diagnostic("cartridge_quick_switch_failed")
-                return False
+            if _recent_card_busy(self, "快捷键进卡带"):
+                # F is the recent card too: it would ask to stop the battles.
+                if not self._square_by_collection("快捷键进卡带", home_now):
+                    self._save_flow_diagnostic("cartridge_quick_switch_failed")
+                    return False
+                home_now = lambda: False  # 梦幻广场: P below opens its quick switch
+            else:
+                self.log_info(f"还在主页，改按快捷键 {RECENT_CARTRIDGE_KEY} 进最近的卡带。")
+                if not self.tap_key(RECENT_CARTRIDGE_KEY, after_sleep=2.0) or home_now():
+                    self._save_flow_diagnostic("cartridge_quick_switch_failed")
+                    return False
         for press in (1, 2):
             if press > 1 and home_now():
                 break
@@ -3011,6 +3055,7 @@ class BaseBD2Task(BaseTask):
         self,
         ensure_home: Callable[[], bool],
         click_quick_switch: Callable[[], bool],
+        home_shown: Callable[[], bool] | None = None,
     ) -> bool:
         """Re-click the recent cartridge once after a lost confirmed-home click.
 
@@ -3022,6 +3067,11 @@ class BaseBD2Task(BaseTask):
         self.info_set("当前阶段", "重试点击最近卡带")
         if not ensure_home():
             return False
+        if _recent_card_busy(self, "重试进卡带"):
+            # Read late (the icon came after the first look): not pressed.
+            if not self._square_by_collection("重试进卡带", home_shown or ensure_home):
+                return False
+            return click_quick_switch()
         # The first verdict may have been read through a panel over 主页 (live
         # 4K 2026-12-05: 镜中之战 「反复战斗结果」 over it, p95 57, 「非 PVP」
         # m=0.800; 0.989 PVP once it was gone): judged again on this 主页.
@@ -3037,6 +3087,83 @@ class BaseBD2Task(BaseTask):
         ) is CartridgeSpecialPageResult.BLOCKED:
             return False
         return click_quick_switch()
+
+    def _recent_cartridge_guard(self, label: str) -> str:
+        """Before a press on 主页's recent card (or F): RECENT_CARTRIDGE_BUSY
+        while a 镜中之战 重复战斗 runs in the background, else free (a
+        finished one's result is opened and closed first).  See
+        src/tasks/home_cartridge_guard.py."""
+        from src.tasks import home_cartridge_guard
+
+        try:
+            return home_cartridge_guard.before_recent_cartridge(self, label)
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:  # 只是先看一眼：出错照原流程点最近卡带
+            reraise_if_stopping()
+            self.log_info(f"{label}：看主页的镜中之战重复战斗时出错（{exc!r}），照原流程。")
+            return home_cartridge_guard.FREE
+
+    def _square_by_collection(self, label: str, home_shown: Callable[[], bool]) -> bool:
+        """From 主页 into 梦幻广场 through 游戏卡珍藏集 (no recent card)."""
+        from src.tasks import home_cartridge_guard
+
+        return home_cartridge_guard.enter_square_by_collection(self, label, home_shown)
+
+    def _recent_cartridge_left_no_field(self, home_shown: Callable[[], bool]) -> bool:
+        """After the recent card, no quick switch: True when the screen is a
+        settled page that is neither 主页 nor a field (码头, 魔兽 lobby...),
+        two looks a second apart.  A loading or dark screen is not one."""
+        from src.tasks.recovery import field_shown
+        from src.utils.wait_limits import is_loading_dark
+
+        try:
+            for look in range(2):
+                if look:
+                    self.sleep(1.0)
+                frame = self.capture_frame()
+                if frame is None or is_loading_dark(frame):
+                    return False
+                if home_shown() or field_shown(self):
+                    return False
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:  # 只是备案：看不出来就照原流程按快捷键
+            reraise_if_stopping()
+            self.log_info(f"看最近卡带进了哪里时出错（{exc!r}），照原流程按快捷键。")
+            return False
+        return True
+
+    def _quick_switch_from_collection(
+        self,
+        label: str,
+        home_shown: Callable[[], bool],
+        click_quick_switch: Callable[[], bool],
+        confirm_quick_switch_page: Callable[[], bool],
+    ) -> bool:
+        """The recent card led off the fields: the generic way home, then
+        梦幻广场 through 游戏卡珍藏集, then its quick switch."""
+        from src.tasks.recovery import recover_to_home
+
+        self.log_info(
+            f"{label}：最近卡带进了一个没有快速切换的页面（不是箱庭，例如钓鱼的码头），"
+            "回主页后改从游戏卡珍藏集进梦幻广场。"
+        )
+        self.info_set("当前阶段", "最近卡带不是箱庭，回主页改走游戏卡珍藏集")
+        if not recover_to_home(self):
+            self._save_flow_diagnostic("cartridge_quick_switch_failed")
+            return False
+        if not self._square_by_collection(label, home_shown):
+            self._save_flow_diagnostic("cartridge_quick_switch_failed")
+            return False
+        self.info_set("当前阶段", "梦幻广场里找快速切换按钮")
+        if click_quick_switch() and confirm_quick_switch_page():
+            return True
+        self.log_info(f"{label}：梦幻广场里没认出快速切换按钮，改按快捷键 {QUICK_SWITCH_KEY}。")
+        if self.tap_key(QUICK_SWITCH_KEY, after_sleep=1.5) and confirm_quick_switch_page():
+            return True
+        self._save_flow_diagnostic("cartridge_quick_switch_failed")
+        return False
 
     def _save_flow_diagnostic(self, name: str) -> None:
         """Persist a failure frame; report bundles pick up *_failed/_error stems.

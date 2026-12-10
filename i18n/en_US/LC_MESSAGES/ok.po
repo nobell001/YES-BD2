@@ -4817,3 +4817,36 @@ msgstr "If you got this program (software) from anywhere other than GitHub, incl
 
 msgid "B站首页"
 msgstr "Bilibili home page"
+
+msgid "{item}：今天不卖，点一下改成卖"
+msgstr "{item}: not sold today, click to sell"
+
+msgid "{item}：今天会卖，点一下改成不卖"
+msgstr "{item}: sold today, click to keep it"
+
+msgid "点图示决定卖不卖，和出售日历同步"
+msgstr "Click an icon to sell it or not; same as the sell calendar"
+
+msgid "只卖当天勾选的商品：点上面的图示或下面出售日历的勾都可以改"
+msgstr "Sells only the items ticked for the day: click the icons above or the ticks in the sell calendar below"
+
+msgid "远控软件（{program}）的服务一直把它开在分身里，关掉它这台电脑就会显示离线，所以分身开着时不再关它，这期间远控看到的会是分身画面。想远控主桌面：先关掉桌面分身，再重新打开远控软件（或重启它的服务）"
+msgstr "The remote-control app ({program}) keeps being started on the Clone Desktop by its own service, and closing it makes this PC show as offline, so it is no longer closed while the Clone Desktop is open. Until then, remote control shows the Clone Desktop. To control the main desktop remotely: close the Clone Desktop first, then reopen the remote-control app (or restart its service)"
+
+msgid "打完一个难度按「继续进行」"
+msgstr "Press 'Continue' after each difficulty"
+
+msgid "指南有「继续进行」时按它，留在这张卡带"
+msgstr "When the guide has 'Continue', press it and stay in this cartridge"
+
+msgid "按「前往游戏卡珍藏集」，再进游戏中的卡带"
+msgstr "Press 'Go to Game Cartridge Collection', then enter the cartridge in play"
+
+msgid "三个难度打完推下一张卡带"
+msgstr "After all three difficulties, go on to the next cartridge"
+
+msgid "打过的难度不重打，从还没完成的开始"
+msgstr "Cleared difficulties are not replayed; it starts from the first one not done"
+
+msgid "这张卡带打完就停"
+msgstr "Stops when this cartridge is done"

@@ -5,7 +5,11 @@ from time import monotonic
 
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
-from src.tasks.BaseBD2Task import CARTRIDGE_RECENT_ENTRY_POINT
+from src.tasks.BaseBD2Task import (
+    CARTRIDGE_RECENT_ENTRY_POINT,
+    QUICK_SWITCH_HOME_LOOK_SECONDS,
+    RECENT_CARTRIDGE_BUSY,
+)
 from src.tasks.map_trade.models import (
     MAP_TRADE_REFERENCE,
     MERCHANT_CARD_ID,
@@ -591,6 +595,11 @@ class TradeNavigationMixin:
         returned = self.return_home()
         if not returned.success:
             return returned
+        guard = getattr(self.task, "_recent_cartridge_guard", None)
+        if callable(guard) and guard("跑商") == RECENT_CARTRIDGE_BUSY:
+            # A 镜中之战 重复战斗 runs in the background: the recent card would
+            # ask to stop it (2K 桌面分身 2026-12-10, player 「一直卡在主页」).
+            return self._square_by_collection("后台镜中之战还在打")
         try:
             recent_is_pvp = self.task._recent_cartridge_is_pvp()
         except (AttributeError, RuntimeError):
@@ -603,6 +612,14 @@ class TradeNavigationMixin:
             if landed == SQUARE_ARRIVED:
                 return NavigationResult(True, ScreenState.SANDBOX, "梦幻广场（最近卡带）")
             returned = self.return_home()
+            if landed is None:
+                # Not a field at all (FISHING VOYAGE → 码头, 2K 2026-12-10):
+                # the quick switch below would press the same card again.
+                # The trade's own way home presses nothing on a page it does
+                # not know; the generic one does (its top-right 主页 there).
+                if not returned.success and not self._generic_home("最近卡带进的页面跑商不认识"):
+                    return returned
+                return self._square_by_collection("最近卡带进的不是箱庭")
             if not returned.success:
                 return returned
         menu = self._open_story_quick_switcher("life")
@@ -624,6 +641,30 @@ class TradeNavigationMixin:
         if self._wait_for_field_or_square() == SQUARE_ARRIVED:
             return NavigationResult(True, ScreenState.SANDBOX, "梦幻广场")
         return NavigationResult(False, self.classify(), "点广场卡带后没认出梦幻广场")
+
+    def _generic_home(self, why: str) -> bool:
+        """The generic way home (recovery: popups, the top-right 主页, back,
+        H, Esc) from a page the trade does not know."""
+        from src.tasks.recovery import recover_to_home
+
+        self.task.log_info(f"跑商：{why}，改用通用返回回主页。")
+        return bool(recover_to_home(self.task))
+
+    def _square_by_collection(self, why: str) -> NavigationResult:
+        """梦幻广场 through 游戏卡珍藏集 from 主页, without the recent card."""
+        enter = getattr(self.task, "_square_by_collection", None)
+        if not callable(enter):
+            return NavigationResult(False, self.classify(), f"{why}，没有别的路进梦幻广场")
+        self._status("导航状态", "从游戏卡珍藏集进梦幻广场")
+        self.task.log_info(f"跑商：{why}，不点最近卡带，改从游戏卡珍藏集进梦幻广场。")
+        if enter(
+            "跑商",
+            lambda: self._wait_for_cartridge_home(timeout=QUICK_SWITCH_HOME_LOOK_SECONDS),
+        ):
+            return NavigationResult(True, ScreenState.SANDBOX, "梦幻广场（游戏卡珍藏集）")
+        return NavigationResult(
+            False, self.classify(), f"{why}，从游戏卡珍藏集也没进到梦幻广场"
+        )
 
     def _square_card_slot(self):
         """The square card where its picture is in the 生活玩法 row (a

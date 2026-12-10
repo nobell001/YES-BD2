@@ -584,12 +584,13 @@ class EventBattleTask(_ClaimTaskBase):
         """A lost battle ends today's event battles (Leo 2026-10-14 「挑戰失敗的話
         就直接回主畫面每日五場就不打了且要在報表跟玩家說明」)."""
         where = f"{mode}第{self._lost_stage}关" if self._lost_stage else mode
+        unused = "" if self._battles_done else "，活动AP没有用掉"
         note = (
-            f"{where}打输了，今天的活动战斗不再继续，已回主页。"
+            f"{where}打输了{unused}，今天的活动战斗不再继续，已回主页。"
             "可以把「挑战战斗最高关卡」设成打得过的关卡，或打开「只刷普通难度」"
         )
         run_report.add_current_note(note)
-        return self._finish(f"{where}打输了，今天不再打")
+        return self._finish(f"{where}打输了{unused}，今天不再打")
 
     def _modes(self) -> tuple[str, ...]:
         if bool(self.config.get(NORMAL_ONLY_KEY, False)):
@@ -1255,14 +1256,14 @@ class EventBattleTask(_ClaimTaskBase):
                 self._battles_done += fought
                 return self._failed(f"打完后 {AFTER_BATTLE_PAGE_SECONDS:g} 秒没回到{mode}的关卡页")
             after = self._stable_stage_state(mode)
-            # Counted from the dialog (fought >= its 战斗 N), never from the top
-            # bar alone: Windows read Leo's 5/5 as "8,400 25/5" (the AP icon as
-            # a 2, 4K PC 2026-10-10), and 25 - 0 counted 25 battles.
-            fought = self._battles_really_fought(fought, state, after)
-            self._battles_done += fought
             lost = getattr(self, "_defeated", False) or (
                 after["auto"] and after["stage"] is not None and after["stage"] == state["stage"]
             )
+            # Counted from the dialog (fought >= its 战斗 N), never from the top
+            # bar alone: Windows read Leo's 5/5 as "8,400 25/5" (the AP icon as
+            # a 2, 4K PC 2026-10-10), and 25 - 0 counted 25 battles.
+            fought = self._battles_really_fought(fought, state, after, lost)
+            self._battles_done += fought
             if lost:
                 self._lost_stage = after["stage"] if after["stage"] is not None else state["stage"]
                 self.log_warning(
@@ -1275,7 +1276,7 @@ class EventBattleTask(_ClaimTaskBase):
                 return "progressed"
         return "progressed"
 
-    def _battles_really_fought(self, counted: int, before: dict, after: dict) -> int:
+    def _battles_really_fought(self, counted: int, before: dict, after: dict, lost: bool = False) -> int:
         """Fewer battles than counted when the chain stopped early.
 
         The watch counts at least the planned battles (see
@@ -1287,6 +1288,8 @@ class EventBattleTask(_ClaimTaskBase):
         the count.  A misread top bar (25/5, 20/5) never gives more battles
         to fight than the old count, because MAX decides the next round.
         """
+        if lost:
+            return self._battles_won_before_loss(counted, before, after)
         if before.get("free_ap") is None or after.get("free_ap") is None:
             return counted
         spent = self._usable_ap(before) - self._usable_ap(after)
@@ -1298,6 +1301,30 @@ class EventBattleTask(_ClaimTaskBase):
             f"→{self._usable_ap(after)}），按 {spent} 场记，还有AP就接着打。"
         )
         return spent
+
+    def _battles_won_before_loss(self, counted: int, before: dict, after: dict) -> int:
+        """A chain that ended on DEFEAT: only the battles won count.
+
+        YES-BD2 #118 (2K live 2026-12-10, Honest Clause 挑战13): the chain of
+        3 lost its first battle, the 活动AP stayed 5/5 and the stage stayed
+        13, yet the run said 「本次战斗 3 场」 and the card showed done: the
+        player saw 「显示打了活动但是实际上并没有打」.  A lost battle costs no
+        AP and clears no stage, so the AP spent (or, unread, the stages
+        cleared) is what was won; with neither read, nothing is claimed.
+        """
+        if before.get("free_ap") is not None and after.get("free_ap") is not None:
+            won = self._usable_ap(before) - self._usable_ap(after)
+        elif before.get("stage") is not None and after.get("stage") is not None:
+            won = after["stage"] - before["stage"]
+        else:
+            won = 0
+        won = max(0, min(counted, won))
+        if won != counted:
+            self.log_info(
+                f"活动每日战斗：连战打输了，打赢 {won} 场（活动AP {before.get('free_ap')}→{after.get('free_ap')}，"
+                f"关卡 {before.get('stage')}→{after.get('stage')}），按 {won} 场记。"
+            )
+        return won
 
     def _auto_battle(self, mode: str, wanted: int, state: dict) -> int | None:
         """Open the auto dialog, start ``wanted`` battles, return how many ran."""

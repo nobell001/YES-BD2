@@ -1118,3 +1118,276 @@ class LetterboxTest(unittest.TestCase):
     def test_16x9_clicks_are_unchanged(self):
         clicks, _sizes = self.auto_lands_on(self.battle_in())
         self.assertEqual([screen.AUTO_POINT], clicks)
+
+
+class TwoButtonBookTest(unittest.TestCase):
+    """YES-BD2 #119 (简中 2560x1440, 2026-12-09): after 困难 the book of a
+    cartridge with NPC探索 has a 「指南」 tab and two buttons, 「前往游戏卡珍藏集」
+    moved up over 「继续进行 / ESC」.  The tool read it as 场地 (from 「SPACE OR
+    ENTER」) and waited for the player.  Boxes as the real OCR read the
+    player's frame (the tool's own window over the middle masked)."""
+
+    FRAME = "full/book_two_buttons_cn.jpg"
+    TAB = box("指南", 766, 204, 50, 30)
+    GO = box("前往游戏卡珍藏集", 1548, 850, 200, 33)
+    KEYS = box("SPACE OR ENTER", 1596, 893, 108, 26)
+    OTHER = box("进行其他探索", 1596, 927, 108, 20)
+    STAY = box("继续进行", 1596, 973, 106, 36)
+    ESC = box("ESC", 1630, 1020, 38, 24)
+
+    def boxes(self, *leave_out):
+        every = [self.TAB, box("苍蓝魔女", 752, 276, 108, 28), self.GO, self.KEYS, self.OTHER, self.STAY, self.ESC]
+        return [b for b in every if b not in leave_out]
+
+    def test_player_frame_is_the_book_not_the_field(self):
+        reading = screen.read(live(self.FRAME), self.boxes())
+        self.assertEqual(Kind.BOOK, reading.kind)
+        x, y = reading.point
+        self.assertLess(abs(x - 1648), 20)
+        self.assertLess(abs(y - 866), 20)  # the shelf button, not 继续进行
+
+    def test_each_cue_alone_tells_the_book(self):
+        frame = live(self.FRAME)
+        for cue, leave in (
+            ("tab", (self.GO, self.STAY)),
+            ("shelf button", (self.TAB, self.STAY)),
+            ("继续进行 over ESC", (self.TAB, self.GO)),
+        ):
+            self.assertEqual(Kind.BOOK, screen.read(frame, self.boxes(*leave)).kind, cue)
+
+    def test_never_clicks_the_old_spot_when_it_is_stay(self):
+        """Without the shelf button read, (1650,991) is 继续进行 here: Enter /
+        Space (the shelf button's keys) are the only presses."""
+        reading = screen.read(BLACK, [self.STAY, self.ESC])
+        self.assertEqual(Kind.BOOK, reading.kind)
+        self.assertIsNone(reading.point)
+        self.assertEqual(("key", story.ENTER), story.LADDERS[Kind.BOOK][0])
+
+    def test_stay_without_esc_is_no_book(self):
+        self.assertNotEqual(Kind.BOOK, screen.read(BLACK, [self.STAY]).kind)
+
+    def test_one_button_book_unchanged(self):
+        reading = screen.read(live("book_live.jpg"), [box("前往遊戲卡帶收藏集", 1540, 975, 260, 30)])
+        self.assertEqual(Kind.BOOK, reading.kind)
+        self.assertLess(abs(reading.point[1] - 990), 20)
+
+
+SHELF_LIVE = "shelf_live.jpg"  # 4K 11-07: 店长 3 at Ⅱ marked 遊戲中, everything else Ⅲ
+SHELF_ALL_DONE = "full/shelf_all_done_tw.jpg"  # 2K 12-10: every cartridge Ⅲ, 故事 scrolled to 14-20
+PLAYING_SHELF = (828, 270)  # 店长 3 on SHELF_LIVE (playing_point)
+STORY_ROW_Y = 554  # 故事 row's cartridge points on SHELF_LIVE: x = 271 + 280k
+
+
+def icon_from(frame, x, y):
+    """The Ⅰ/Ⅱ/Ⅲ icon of the cartridge pressed at (x, y), 36 px square."""
+    cx, cy = x + screen.ICON_FROM_CARTRIDGE[0], y + screen.ICON_FROM_CARTRIDGE[1]
+    return frame[cy - 18 : cy + 18, cx - 18 : cx + 18].copy()
+
+
+def put_icon(frame, icon, x, y):
+    cx, cy = x + screen.ICON_FROM_CARTRIDGE[0], y + screen.ICON_FROM_CARTRIDGE[1]
+    frame[cy - 18 : cy + 18, cx - 18 : cx + 18] = icon
+
+
+def shelf(name=SHELF_LIVE):
+    return live(name).copy()
+
+
+class NextCartridgeScreenTest(unittest.TestCase):
+    """YES-BD2 #119, 「三个难度打完推下一张卡带」: which cartridge is next."""
+
+    def setUp(self):
+        self.frame = shelf()
+        self.two = icon_from(self.frame, *PLAYING_SHELF)  # 店长 3's Ⅱ
+        self.three = icon_from(self.frame, 271, 270)  # 店长 1's Ⅲ
+
+    def test_the_two_is_not_done_the_three_is(self):
+        done, score = screen.cartridge_done(self.frame, PLAYING_SHELF)
+        self.assertFalse(done)
+        self.assertLess(score, 0.75)
+        self.assertTrue(screen.cartridge_done(self.frame, (271, 270))[0])
+        every = live(SHELF_ALL_DONE)
+        for x in range(271, 1800, 280):
+            self.assertTrue(screen.cartridge_done(every, (x, 822))[0], x)  # 角色 1-6, 2K
+        for x in range(111, 1800, 280):
+            self.assertTrue(screen.cartridge_done(every, (x, 554))[0], x)  # 故事 14-19, 2K
+
+    def test_end_of_the_row_has_no_next(self):
+        put_icon(self.frame, self.three, *PLAYING_SHELF)
+        pick = screen.next_cartridge(self.frame, PLAYING_SHELF)
+        self.assertIsNone(pick.point)
+        self.assertFalse(pick.past_edge)
+
+    def test_done_ones_are_skipped_up_to_the_first_not_done(self):
+        put_icon(self.frame, self.two, 1111, STORY_ROW_Y)  # 故事 4 at Ⅱ
+        pick = screen.next_cartridge(self.frame, (271, STORY_ROW_Y))
+        self.assertEqual((1111, STORY_ROW_Y), pick.point)
+
+    def test_no_icon_at_all_is_not_done(self):
+        """A cartridge with no difficulty done yet (推測: no icon)."""
+        cx, cy = 831 + screen.ICON_FROM_CARTRIDGE[0], STORY_ROW_Y + screen.ICON_FROM_CARTRIDGE[1]
+        self.frame[cy - 18 : cy + 18, cx - 18 : cx + 18] = 60
+        self.assertEqual((831, STORY_ROW_Y), screen.next_cartridge(self.frame, (271, STORY_ROW_Y)).point)
+
+    def test_all_done_up_to_the_edge_asks_for_a_scroll(self):
+        pick = screen.next_cartridge(self.frame, (271, STORY_ROW_Y))
+        self.assertIsNone(pick.point)
+        self.assertTrue(pick.past_edge)
+
+    def test_row_shift(self):
+        moved = np.roll(self.frame, -560, axis=1)
+        self.assertEqual(-560, screen.row_shift(self.frame, moved, STORY_ROW_Y))
+        self.assertIsNone(screen.row_shift(self.frame, BLACK, STORY_ROW_Y))
+
+    def test_replay_quest_both_languages(self):
+        for words in ("重新進行主線任務", "重新进行主线任务"):
+            self.assertTrue(screen.replay_quest([box(words, 1580, 152, 160, 26)]), words)
+        self.assertFalse(screen.replay_quest([box("開始超困難難度", 1580, 152, 160, 26)]))
+        self.assertFalse(screen.replay_quest([box("重新進行主線任務", 300, 600, 160, 26)]))  # not the quest line
+
+
+class NextCartridgeLoopTest(unittest.TestCase):
+    """The state with the two #119 choices, screen after screen."""
+
+    def run_on(self, looks, next_on=True, stay_on=False):
+        """``looks``: (frame, Reading, boxes) per look; returns (presses, logs, ended)."""
+        task = story.MainStoryTask.__new__(story.MainStoryTask)
+        clock = {"t": 0.0}
+        seen = {"n": 0}
+        pressed, logs = [], []
+
+        def capture():
+            if seen["n"] >= len(looks):
+                raise Stop
+            seen["n"] += 1
+            clock["t"] += 5.0
+            return looks[seen["n"] - 1][0]
+
+        for name, value in {
+            "capture_frame": capture, "sleep": lambda s: None,
+            "_reference_boxes": lambda *a: looks[seen["n"] - 1][2], "info_set": lambda *a: None,
+            "log_info": lambda message, **k: logs.append(message), "log_warning": lambda *a, **k: None,
+            "_test_shot": lambda *a: None, "_home_confirmation_ok": lambda *a: False, "_mouse_quiet": lambda: None,
+            "_call_player": lambda *a: None, "_in_clone": lambda: False,
+            "tap_key": lambda key, *a: pressed.append(key) or True,
+            "_key": lambda code, label: pressed.append(label) or True,
+            "_click_reference": lambda x, y, after_sleep=0.0: pressed.append((x, y)),
+            "drag_client": lambda start, end, **k: pressed.append(("drag", start, end)) or True,
+        }.items():
+            setattr(task, name, value)
+        task._bars = None
+        with mock.patch.object(screen, "read_pictures", return_value=None), \
+                mock.patch.object(screen, "read", lambda small, boxes: looks[seen["n"] - 1][1]), \
+                mock.patch.object(story.time, "monotonic", lambda: clock["t"]), \
+                mock.patch.object(story.options, "next_cartridge", return_value=next_on), \
+                mock.patch.object(story.options, "book_stay", return_value=stay_on):
+            try:
+                ended = task.run_state()
+            except Stop:
+                ended = None
+        return pressed, logs, ended
+
+    BOOK_DONE = screen.Reading(Kind.BOOK, (1648, 866), screen.ALL_DONE, (1649, 991))
+
+    def test_all_done_book_ends_without_the_choice(self):
+        pressed, _logs, ended = self.run_on([(BLACK, self.BOOK_DONE, [])], next_on=False)
+        self.assertTrue(ended)
+        self.assertEqual([], pressed)
+
+    def test_all_done_book_goes_to_the_shelf_with_the_choice(self):
+        for stay_on in (False, True):
+            pressed, logs, ended = self.run_on([(BLACK, self.BOOK_DONE, [])], stay_on=stay_on)
+            self.assertIsNone(ended)
+            self.assertEqual(["Enter"], pressed, stay_on)  # the shelf button's key, never 继续进行's Esc
+            self.assertTrue(any("下一张卡带" in line for line in logs))
+
+    def test_stay_choice_on_a_book_not_done(self):
+        book = screen.Reading(Kind.BOOK, (1648, 866), "前往游戏卡珍藏集", (1649, 991))
+        pressed, _logs, _ended = self.run_on([(BLACK, book, [])], stay_on=True)
+        self.assertEqual(["Esc"], pressed)
+
+    def test_shelf_with_the_playing_cartridge_not_done_presses_it(self):
+        reading = screen.Reading(Kind.SHELF, PLAYING_SHELF, "")
+        pressed, _logs, _ended = self.run_on([(shelf(), reading, [])] * 2)  # one look to see it stand still
+        self.assertEqual([PLAYING_SHELF], pressed)
+
+    def test_shelf_without_the_choice_presses_the_playing_one_even_done(self):
+        frame = shelf()
+        put_icon(frame, icon_from(frame, 271, 270), *PLAYING_SHELF)
+        pressed, _logs, _ended = self.run_on([(frame, screen.Reading(Kind.SHELF, PLAYING_SHELF, ""), [])], next_on=False)
+        self.assertEqual([PLAYING_SHELF], pressed)
+
+    def test_shelf_presses_the_next_not_done(self):
+        frame = shelf()
+        put_icon(frame, icon_from(frame, *PLAYING_SHELF), 1391, STORY_ROW_Y)  # 故事 5 at Ⅱ
+        reading = screen.Reading(Kind.SHELF, (551, STORY_ROW_Y), "")  # 遊戲中 on 故事 2, Ⅲ
+        pressed, logs, _ended = self.run_on([(frame, reading, [])] * 2)
+        self.assertEqual([(1391, STORY_ROW_Y)], pressed)
+        self.assertTrue(any("推下一张" in line for line in logs))
+
+    def test_shelf_row_done_to_its_end_stops(self):
+        frame = shelf()
+        put_icon(frame, icon_from(frame, 271, 270), *PLAYING_SHELF)
+        pressed, logs, ended = self.run_on([(frame, screen.Reading(Kind.SHELF, PLAYING_SHELF, ""), [])] * 2)
+        self.assertTrue(ended)
+        self.assertEqual([], pressed)
+        self.assertTrue(any("后面没有卡带" in line for line in logs))
+
+    def test_shelf_scrolls_then_finds_the_next_out_of_sight(self):
+        before = shelf()
+        after = np.roll(before, -560, axis=1)  # the row dragged left by two cartridges
+        # What came in from the right: a cartridge at Ⅱ where 故事 7 was cut off.
+        after[400:700, 1251:1531] = before[400:700, 1531:1811]
+        put_icon(after, icon_from(before, *PLAYING_SHELF), 1391, STORY_ROW_Y)
+        playing = screen.Reading(Kind.SHELF, (551, STORY_ROW_Y), "")
+        gone = screen.Reading(Kind.SHELF, None, "")  # 遊戲中 scrolled out of sight
+        glide = np.roll(after, 60, axis=1)  # still sliding the first look after the drag
+        pressed, logs, _ended = self.run_on([(before, playing, [])] * 2 + [(glide, gone, []), (after, gone, []), (after, gone, [])])
+        self.assertEqual("drag", pressed[0][0])
+        self.assertGreater(pressed[0][1][0], pressed[0][2][0])  # right to left
+        self.assertEqual((1391, STORY_ROW_Y), pressed[1] if len(pressed) > 1 else logs)
+
+    def test_replay_field_stops_with_the_choice_only(self):
+        quest = [box("重新進行主線任務", 1580, 152, 160, 26)]
+        guide = screen.Reading(Kind.GUIDE, (1600, 165), "E")
+        pressed, logs, ended = self.run_on([(BLACK, guide, quest)])
+        self.assertTrue(ended)
+        self.assertEqual([], pressed)
+        self.assertTrue(any("不重打" in line for line in logs))
+        pressed, _logs, ended = self.run_on([(BLACK, guide, quest)] * 3, next_on=False)
+        self.assertIn("E", pressed)  # unchanged without the choice
+
+    def test_a_row_not_found_again_after_the_drag_stops_without_a_press(self):
+        playing = screen.Reading(Kind.SHELF, (551, STORY_ROW_Y), "")
+        gone = screen.Reading(Kind.SHELF, None, "")
+        pressed, logs, ended = self.run_on([(shelf(), playing, [])] * 2 + [(BLACK, gone, [])] * (story.SHELF_SETTLE_LOOKS + 1))
+        self.assertTrue(ended)
+        self.assertEqual(["drag"], [each[0] for each in pressed])
+        self.assertTrue(any("不乱点" in line for line in logs))
+
+    def test_a_drag_that_moves_nothing_is_the_end_of_the_row(self):
+        """2K 12-10: 故事 20 at the right edge; five more drags moved 0 px and
+        the run ended saying more cartridges were out of sight."""
+        frame = shelf()
+        playing = screen.Reading(Kind.SHELF, (551, STORY_ROW_Y), "")
+        pressed, logs, ended = self.run_on([(frame, playing, [])] * 4)
+        self.assertTrue(ended)
+        self.assertEqual(["drag", "drag"], [each[0] for each in pressed])  # one drag the game let pass is no end
+        self.assertTrue(any("捲到这一排最后" in line for line in logs), logs)
+
+    def test_done_ones_scrolled_out_count_as_passed(self):
+        pick = screen.next_cartridge(shelf(), (271 - 560, STORY_ROW_Y))
+        self.assertTrue(pick.past_edge)
+        self.assertEqual(7, pick.skipped)  # 1 scrolled out on the left, 6 in sight
+
+    def test_one_drag_the_game_let_pass_is_tried_again(self):
+        """2K 12-10 r4: one drag of three did not move the row; it must not end it."""
+        before = shelf()
+        after = np.roll(before, -560, axis=1)
+        after[400:700, 1251:1531] = before[400:700, 1531:1811]
+        put_icon(after, icon_from(before, *PLAYING_SHELF), 1391, STORY_ROW_Y)
+        playing = screen.Reading(Kind.SHELF, (551, STORY_ROW_Y), "")
+        gone = screen.Reading(Kind.SHELF, None, "")
+        pressed, logs, _ended = self.run_on([(before, playing, [])] * 3 + [(after, gone, [])] * 2)
+        self.assertEqual(["drag", "drag"], [each[0] for each in pressed[:2]])
+        self.assertEqual((1391, STORY_ROW_Y), pressed[2] if len(pressed) > 2 else logs)

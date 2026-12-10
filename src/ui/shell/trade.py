@@ -5,7 +5,7 @@ from __future__ import annotations
 import calendar as month_calendar
 from datetime import date
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -251,6 +251,58 @@ class ItemIcon(QWidget):
         if not self._pixmap.isNull():
             inner = QRectF(self.rect().adjusted(2, 2, -2, -2))
             draw_fitted(painter, inner, self._pixmap, self.devicePixelRatioF())
+
+
+class SaleIcon(ItemIcon):
+    """One of today's calendar goods on the 卖 card: a click switches it
+    between sold and not sold, the same tick as the calendar's (a player,
+    2026-12-10: the card showed what sells but could not change it, so 铜矿石
+    stayed ticked in the calendar and was sold)."""
+
+    clicked = Signal()
+
+    def __init__(self, name: str, size: int = 30, parent=None):
+        super().__init__(name, size, parent)
+        self.name = name
+        self.off = False
+        self.setCursor(Qt.PointingHandCursor)
+        self._tip()
+
+    def set_off(self, off: bool) -> None:
+        if off != self.off:
+            self.off = off
+            self._tip()
+            self.update()
+
+    def _tip(self) -> None:
+        self.setToolTip(
+            tf("{item}：今天不卖，点一下改成卖", item=t(self.name))
+            if self.off
+            else tf("{item}：今天会卖，点一下改成不卖", item=t(self.name))
+        )
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(theme.color("inset"))
+        rect = QRectF(self.rect())
+        painter.drawRoundedRect(rect, theme.corner(5), theme.corner(5))
+        if not self._pixmap.isNull():
+            # Not sold: faint, with a slash across it.
+            painter.setOpacity(0.3 if self.off else 1.0)
+            inner = QRectF(self.rect().adjusted(2, 2, -2, -2))
+            draw_fitted(painter, inner, self._pixmap, self.devicePixelRatioF())
+            painter.setOpacity(1.0)
+        if self.off:
+            painter.setPen(QPen(theme.color("warn"), 2))
+            painter.drawLine(rect.topRight() + QPointF(-6, 6), rect.bottomLeft() + QPointF(6, -6))
 
 
 class DayCell(QWidget):
@@ -667,12 +719,13 @@ class TradePage(Page):
         column.addWidget(
             self._tip(
                 (
-                    "只卖出售日历里当天勾选的商品",
+                    "只卖当天勾选的商品：点上面的图示或下面出售日历的勾都可以改",
                     "招募书、史莱姆要打开并填数量才卖，没填就不卖，填 0 是全卖",
                 )
             )
         )
         self._today_items_key = None
+        self._sale_icons: dict[str, SaleIcon] = {}
 
     def _wire_keep(self, box: KeepBox, key: str) -> None:
         box.changed.connect(lambda text, k=key, b=box: self._keep_typed(k, b, text))
@@ -1170,20 +1223,42 @@ class TradePage(Page):
 
         entries = days.get(today.day, ())
         ticked = self._ticked(config, today.day, entries, change)
-        selling = [entry.item for entry in entries if entry.item in ticked]
-        selling += [line.item for line in assets.get(today.day, ())]
-        items_key = tuple(selling)
+        goods = day_items(entries)
+        asset_items = [line.item for line in assets.get(today.day, ())]
+        # Every calendar good of today, ticked or not, with the same tick as
+        # the calendar: a click here changes both (a player, 2026-12-10:
+        # 「日历和跑商第三步不统一」).  招募书 / 史莱姆 follow their switches.
+        shown = goods + asset_items
+        can_tick = not (change is not None and today.day >= change.day)
+        items_key = (today.day, tuple(shown), can_tick)
         if items_key != self._today_items_key:
             self._today_items_key = items_key
             clear_layout(self.today_items)
-            room = 4 if len(selling) <= 4 else 3
-            for name in selling[:room]:
-                self.today_items.addWidget(ItemIcon(name, 40))
-            if len(selling) > room:
-                self.today_items.addWidget(Text(f"+{len(selling) - room}", "muted"))
-        self.today_items_box.setVisible(bool(selling))
+            self._sale_icons = {}
+            room = 5 if len(shown) <= 5 else 4
+            for name in shown[:room]:
+                if name in goods and can_tick:
+                    icon = SaleIcon(name, 40)
+                    icon.clicked.connect(
+                        lambda d=today.day, i=icon: self._tick_item(d, i.name, i.off)
+                    )
+                    self._sale_icons[name] = icon
+                else:
+                    icon = ItemIcon(name, 40)
+                self.today_items.addWidget(icon)
+            if len(shown) > room:
+                more = Text(f"+{len(shown) - room}", "muted")
+                more.setToolTip(t("、").join(t(name) for name in shown[room:]))
+                self.today_items.addWidget(more)
+        for name, icon in self._sale_icons.items():
+            icon.set_off(name not in ticked)
+        selling = [item for item in goods if item in ticked] + asset_items
+        self.today_items_box.setVisible(bool(shown))
         self.sell_title.set_text(
             tf("今天卖 {n} 件", n=len(selling)) if selling else "今天没有要卖的"
+        )
+        self.sell_sub.set_text(
+            "点图示决定卖不卖，和出售日历同步" if goods and can_tick else "照下面的出售日历"
         )
         picked_day = self._picked_day or today.day
         lines = tuple(assets.get(picked_day, ()))
