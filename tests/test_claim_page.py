@@ -250,7 +250,7 @@ class SettleSlowPcTest(unittest.TestCase):
             _box_with=lambda boxes, keywords: next(
                 (b for b in boxes if any(k in b.name for k in keywords)), None
             ),
-            _save_reward_picture=lambda *a: None,
+            _save_reward_picture=lambda *a, **k: None,
             _click_box=click_box,
             _frame_brightness=lambda frame: 20.0 if covered() else 80.0,
             _title_visible=lambda *a: not covered(),

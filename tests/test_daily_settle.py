@@ -494,6 +494,7 @@ class SettleRowTest(unittest.TestCase):
         task._note_why = mock.Mock()
         task._sleep_after_recognition = lambda: None
         task.capture_frame = mock.Mock(side_effect=frames)
+        task.sleep = mock.Mock()
         task._settle_reward_seen = reward
         order = []
 
@@ -578,7 +579,7 @@ class SettleRowTest(unittest.TestCase):
         # 40 kinds here so the row's own end (not the count) stops the drags.
         pages = [self._row(40), self._row(90), self._row(90)]
         task, order = self._reward_task(
-            [pages[0]] + pages + [pages[2]] * 3, reward=lambda: (True, False, "REWARD 获得40种")
+            [pages[0], pages[0]] + pages + [pages[2]] * 3, reward=lambda: (True, False, "REWARD 获得40种")
         )
         self.assertTrue(self._run_reward(task, order))
         saved = [item for item in order if isinstance(item, tuple) and item[0] == "settle"]
@@ -662,6 +663,77 @@ class SettleRowTest(unittest.TestCase):
         task, order = self._reward_task([frame, RuntimeError("no window")] + [frame] * 5)
         self.assertTrue(self._run_reward(task, order))
         self.assertEqual(["任务奖励·一键进行", "任务奖励·一键进行：关掉奖励"], order)
+
+    @staticmethod
+    def _fixture(name):
+        import cv2
+
+        frame = cv2.imread(f"tests/fixtures/daily_settle/{name}")
+        assert frame is not None, name
+        return frame
+
+    def test_flashing_reveal_tiles_are_told_from_a_revealed_row(self):
+        # Leo 12-10 简中 「获得33种」: tiles 11-14 still flashing white.
+        flash = daily_settle.reward_row(self._fixture("reward_1210_cn_reveal_flash.jpg"))
+        self.assertTrue(daily_settle.reward_flashing(flash))
+        for name in ("reward_1210_cn_dragged.jpg", "reward_1210_cn_mail.jpg"):
+            self.assertFalse(daily_settle.reward_flashing(daily_settle.reward_row(self._fixture(name))), name)
+        for frame in (self._row(40), self._chevron_row(37), np.zeros((1080, 1920, 3), np.uint8)):
+            self.assertFalse(daily_settle.reward_flashing(daily_settle.reward_row(frame)))
+
+    def test_the_first_reward_picture_waits_for_the_reveal_effect(self):
+        # Leo 12-10 「可能要等個一秒 在截圖 因為太快 他特效還沒跑完」: the old
+        # code saved the first frame that showed REWARD (white tiles in it).
+        flash = self._fixture("reward_1210_cn_reveal_flash.jpg")
+        done = self._fixture("reward_1210_cn_dragged.jpg")
+        for words in ("REWARD 获得3种", "REWARD 獲得3種"):  # 简中 / 繁中: the wait reads no words
+            task, order = self._reward_task(
+                [done, flash, flash, done, done, done], reward=lambda w=words: (True, False, w)
+            )
+            saved = []
+            with mock.patch("src.tasks.run_report.save_picture", side_effect=lambda f, kind: saved.append(f)):
+                with mock.patch.object(daily_settle, "one_click_lit", lambda _f: True):
+                    self.assertTrue(task._settle_one_click([], who="任务奖励"))
+            self.assertEqual(1, len(saved), words)
+            self.assertFalse(daily_settle.reward_flashing(daily_settle.reward_row(saved[0])), words)
+            self.assertEqual(daily_settle.REWARD_REVEAL_MIN_SECONDS, task.sleep.call_args_list[0].args[0])
+            # lit check, 2 flashing, 2 still (+1 after a drag when 「獲得N種」 is not converted here)
+            self.assertGreaterEqual(task.capture_frame.call_count, 5, words)
+
+    def test_a_reveal_that_never_settles_is_saved_at_the_cap(self):
+        flash = self._fixture("reward_1210_cn_reveal_flash.jpg")
+        task = SimpleNamespace(capture_frame=mock.Mock(return_value=flash), log_info=mock.Mock())
+        clock = Clock()
+        task.sleep = clock.sleep
+        with mock.patch.object(daily_settle, "monotonic", clock):
+            frame = daily_settle.wait_reward_revealed(task, "任务奖励·一键进行")
+        self.assertIs(flash, frame)
+        self.assertLessEqual(clock.now, daily_settle.REWARD_REVEAL_MAX_SECONDS + daily_settle.REWARD_REVEAL_LOOK_SECONDS)
+        self.assertIn("闪白光", task.log_info.call_args.args[0])
+
+    def test_mail_reward_picture_waits_for_the_reveal_too(self):
+        # The mail's REWARD is the same row (12-10 4K 简中 「获得11种」).
+        from src.tasks import claim_page
+
+        flash = self._fixture("reward_1210_cn_reveal_flash.jpg")
+        done = self._fixture("reward_1210_cn_mail.jpg")
+        task = object.__new__(claim_page.ClaimPageMixin)
+        task.report_picture_kind = "mail"
+        task.capture_frame = mock.Mock(side_effect=[flash, done, done])
+        task.sleep = mock.Mock()
+        task.log_info = mock.Mock()
+        saved = []
+        with mock.patch("src.tasks.run_report.save_picture", side_effect=lambda f, kind: saved.append((f, kind))):
+            task._save_reward_picture(flash, reveal_label="领取邮件")
+            self.assertIs(done, saved[-1][0])
+            # Other reward pictures (no REWARD row) are saved as they are.
+            task._save_reward_picture(flash)
+            self.assertIs(flash, saved[-1][0])
+            # Tasks that keep no picture do not wait at all.
+            task.report_picture_kind = None
+            task._save_reward_picture(flash, reveal_label="领取任务奖励")
+        self.assertEqual(2, len(saved))
+        self.assertEqual(3, task.capture_frame.call_count)
 
     def test_a_page_that_never_opens_presses_nothing(self):
         page = FakePage(PAGE_ROWS, lit={635})

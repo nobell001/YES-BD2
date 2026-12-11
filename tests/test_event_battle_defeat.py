@@ -375,7 +375,7 @@ class QuickStageBackupTest(unittest.TestCase):
 
         task._select_stage = select
 
-        def scroll(point, amount, count=1, after_sleep=0):
+        def scroll(point, amount, count=1, interval=0.1, after_sleep=0):
             task.scrolls += 1
 
         task.scroll_client = scroll

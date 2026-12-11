@@ -252,6 +252,23 @@ def circles_not_open_message(title: str) -> str:
     )
 
 
+# The ≡ menu was read (its rows: 旅馆 商店 …) and lists no 艾琳: she shows
+# there only once the chapter's story is cleared (Leo 2026-12-06 第18章, and
+# 2026-12-11 for a player's 第12章: 「改成只要沒有讀到艾琳就提示用戶要通關」).
+# Chapters 11-20 have no 狩猎场 at all (souseha pack data), so 艾琳 is the
+# only ≡ way back there.  These words lead the card's skip reason, the
+# 问题摘要 and the run's 状态, like CIRCLES_NOT_OPEN.
+STORY_NOT_CLEARED = "疑似这章主线剧情还没通关"
+
+
+def story_not_cleared_failure(seen: str) -> str:
+    return (
+        f"{STORY_NOT_CLEARED}（≡菜单里没有艾琳，主线通关后才会出现"
+        + (f"；读到：{seen}" if seen else "")
+        + "）"
+    )
+
+
 # ≡-menu entries also found by a part of the name when one character is
 # misread (「狩猎扬」), on a box no longer than the name.
 NAV_ENTRY_NAMES = {"狩猎场": ("狩猎场", "狩猎", "猎场")}
@@ -4029,12 +4046,16 @@ class SandboxNavigationMixin:
         if entry is None:
             # Name the last step that failed, not only the first (player
             # report 2026-10-17 showed just 「不在传送阵旁」).
-            return NavigationResult(
-                False,
-                walked.state,
+            why = getattr(self, "_nav_failure", "")
+            tried = (
                 f"{opened.message}；走去地图传送门失败（{walked.message}）；"
                 "小地图导航也没能去狩猎场或艾琳"
-                + (f"（{why}）" if (why := getattr(self, "_nav_failure", "")) else ""),
+            )
+            if why.startswith(STORY_NOT_CLEARED):
+                # What the player can do comes first (Leo 2026-12-11).
+                return NavigationResult(False, walked.state, f"{why}；{tried}")
+            return NavigationResult(
+                False, walked.state, tried + (f"（{why}）" if why else "")
             )
         if entry == HUNTING_GROUND_NAV_ENTRY:
             return self._open_teleport_map_at_hunting_ground(card)
@@ -4404,6 +4425,12 @@ class SandboxNavigationMixin:
         if choice is None:
             seen = getattr(self, "_nav_menu_seen", "")
             self._nav_failure = f"≡菜单里没读到{wanted}" + (f"，读到：{seen}" if seen else "，什么字都没读到")
+            if TOWN_NPC_NAV_ENTRY in entries and self._nav_menu_listed(
+                getattr(self, "_nav_menu_texts", ())
+            ):
+                # The menu itself was read (its own rows), only 艾琳 is not
+                # there: the player's part, not a misread (Leo 2026-12-11).
+                self._nav_failure = story_not_cleared_failure(seen)
             self.task.log_warning(f"跑图：导航菜单里没有{wanted}（读到：{seen or '-'}）。")
             return None
         entry, point, shape = choice
@@ -5066,6 +5093,10 @@ class SandboxNavigationMixin:
         that trip is the usual way, so its failure is the cause to read."""
         if result.success or not npc_why:
             return result
+        at = npc_why.find(STORY_NOT_CLEARED)
+        if at >= 0 and not result.message.startswith(STORY_NOT_CLEARED):
+            # 艾琳 missing from a menu that was read leads (Leo 2026-12-11).
+            return replace(result, message=f"{npc_why[at:]}；{result.message}")
         return replace(result, message=f"{result.message}（之前{npc_why}）")
 
     def prepare_collection_main_area(

@@ -183,11 +183,25 @@ PROGRESS_ROI = (0, 880, 760, 190)
 STAGE_LIST_ROI = (220, 120, 140, 960)
 # Read numbers off the line through the others by more than this: a misread.
 STAGE_LIST_ROW_TOLERANCE = 24
-# Scrolling the list when a stage is not on it (centre of STAGE_LIST_ROI as a
-# share of the client; one wheel notch is 120).  Not seen live yet.
-STAGE_LIST_SCROLL_POINT = ((220 + 70) / 1920, (120 + 480) / 1080)
-STAGE_LIST_SCROLL_AMOUNT = 120
+# The list as measured live (4K main desktop, 1920x1080 window, 简中,
+# 2026-12-11): 10 rows show, 99 px apart, the top one's centre at y 147; one
+# wheel notch moves it one row (positive = up, the smaller stages), the
+# rows snap.  The wheel only takes on a row (within ~25 px of its centre):
+# the old point y 600 sat between two rows and worked now and then.  More
+# notches than the list can move left it ignoring the wheel until dragged.
+STAGE_LIST_PITCH = 99.0
+STAGE_LIST_FIRST_ROW_Y = 147.0
+STAGE_LIST_VISIBLE_ROWS = 10
+STAGE_LIST_SCROLL_POINT = (290 / 1920, (STAGE_LIST_FIRST_ROW_Y + 5 * STAGE_LIST_PITCH) / 1080)
+STAGE_LIST_SCROLL_INTERVAL = 0.25
+STAGE_LIST_MAX_NOTCHES = 15 - STAGE_LIST_VISIBLE_ROWS
 STAGE_LIST_SCROLLS = 2
+# A wheel the list ignored: drag it instead (reference points along the
+# numbers; measured live: one drag moves the list to its end, 5 rows, and
+# selects nothing; down shows the stages above).
+STAGE_LIST_DRAG_TOP = (290, 260)
+STAGE_LIST_DRAG_BOTTOM = (290, 900)
+STAGE_LIST_DRAG_SECONDS = 0.8
 # The page can draw its title and stage before the top bar's AP (a player's
 # 1080p run, 2026-10-10): the AP is read for up to this long.
 AP_READ_SECONDS = 5.0
@@ -205,6 +219,9 @@ STATE_KEYS = ("stage", "free_ap", "auto", "quick")
 PAGE_STUCK_SECONDS = MAX_WAIT_SECONDS
 # A step's own wait ends first and says why; the guard only after it.
 GUARD_MARGIN_SECONDS = 2.0
+# Each look of look_again holds the guard this long (+ the margin): one slow
+# read, and the popup check after the last look.
+LOOK_GUARD_HOLD_SECONDS = 4.0
 
 NORMAL_MODE = "普通战斗"
 CHALLENGE_MODE = "挑战战斗"
@@ -462,6 +479,24 @@ class EventBattleTask(_ClaimTaskBase):
         note = getattr(self, "note_progress", None)
         if callable(note):
             note()
+
+    def look_again(self, look, label: str = "", grace: float = SLOW_PC_GRACE_SECONDS, popups: bool = True):
+        """BaseBD2Task.look_again with the page guard held while it looks.
+
+        Its ``grace`` counts only the sleeps between looks (0.25 s each), not
+        the OCR of each look, so a 5 s look that finds nothing makes 21 reads
+        and runs well past the guard's 10 s: the guard ended it 「10 秒没走到
+        下一步」 before it could say what was missing or try its remedy (player
+        v0.5.39 2026-12-11, the stage list never scrolled).  A look that is
+        running is the step's own wait (as ``_page_wait``); it stays bounded
+        by its grace, and the guard starts again after it.
+        """
+
+        def held():
+            self._hold_guard(LOOK_GUARD_HOLD_SECONDS)
+            return look()
+
+        return super().look_again(held, label, grace, popups)
 
     def _hold_guard(self, seconds: float) -> None:
         """A step's own wait of ``seconds`` is running: the guard does not end it."""
@@ -1055,25 +1090,45 @@ class EventBattleTask(_ClaimTaskBase):
         )
         return parse_stage_number(panel, mode)
 
-    def _stage_list_point(self, target: int) -> tuple[int, int] | None:
-        """Where stage ``target`` sits in the left list (reference coordinates).
+    def _stage_list_rows(self) -> dict[int, tuple[float, float]]:
+        """The stage numbers read in the left list: {number: centre} in
+        reference coordinates.
 
-        The numbers' art reads about half the time (Leo's frames: 5, 6, 8, 10
-        and 11 read, 2-4, 7 and 9 not), so a number not read is placed on the
-        line through the read ones; rows are evenly spaced.  None when fewer
-        than two read, or the read ones do not lie on one line (a misread).
-        """
+        A number read twice on one row keeps its longest reading: 「10」 was
+        also read as 「1」 at the same height (4K live 2026-12-11), which put
+        the read numbers off one line."""
         boxes = self._reference_boxes(self.capture_frame(), STAGE_LIST_ROI, "关卡列表")
-        rows: dict[int, tuple[float, float]] = {}
+        found_numbers = []
         for found in boxes:
             match = re.match(r"\s*(\d{1,2})", normalize_ocr_text(getattr(found, "name", "")))
-            if match:
+            if match and 1 <= int(match.group(1)) <= LAST_STAGE:
+                text = match.group(1)
                 centre = (found.x + found.width / 2, found.y + found.height / 2)
-                rows.setdefault(int(match.group(1)), centre)
+                found_numbers.append((len(text), int(text), centre))
+        rows: dict[int, tuple[float, float]] = {}
+        for _digits, number, centre in sorted(found_numbers, key=lambda item: -item[0]):
+            same_row = any(abs(centre[1] - kept[1]) <= STAGE_LIST_ROW_TOLERANCE for kept in rows.values())
+            if number not in rows and not same_row:
+                rows[number] = centre
         self.info_set("关卡列表", " ".join(str(number) for number in sorted(rows)) or "-")
-        if target in rows:
-            x, y = rows[target]
-            return round(x), round(y)
+        self._list_rows = rows
+        if self._list_pitch(rows) is not None:
+            # The stage list is being read: the page is not stuck (player
+            # v0.5.39 2026-12-11, see _select_stage_scrolling).
+            self._recognised()
+        return rows
+
+    @staticmethod
+    def _list_pitch(rows: dict) -> float | None:
+        """Row spacing of the read numbers; None when they do not lie on one
+        line (a misread) or too little was read.
+
+        One number alone places the others only when it has two digits
+        (10-15): the thin one-digit numbers on the moving art read seldom
+        and wrongly (4K live 2026-12-11: with 1-10 shown only 「10」 read),
+        and the rows are a fixed 99 px apart."""
+        if len(rows) == 1:
+            return STAGE_LIST_PITCH if next(iter(rows)) >= 10 else None
         if len(rows) < 2:
             return None
         numbers = sorted(rows)
@@ -1085,12 +1140,54 @@ class EventBattleTask(_ClaimTaskBase):
             expected = rows[first][1] + (number - first) * pitch
             if abs(rows[number][1] - expected) > STAGE_LIST_ROW_TOLERANCE:
                 return None
+        return pitch
+
+    def _rows_to_show(self, target: int, side: str, rows: dict) -> int:
+        """Wheel notches (one row each) that bring ``target`` into the list,
+        at most what the list can move (more left it stuck, live 12-11)."""
+        pitch = self._list_pitch(rows)
+        if pitch is None:
+            return STAGE_LIST_MAX_NOTCHES
+        last = max(rows)
+        y = rows[last][1] + (target - last) * pitch
+        first_y = STAGE_LIST_FIRST_ROW_Y
+        last_y = first_y + (STAGE_LIST_VISIBLE_ROWS - 1) * STAGE_LIST_PITCH
+        away = (first_y - y) if side == "above" else (y - last_y)
+        return max(1, min(STAGE_LIST_MAX_NOTCHES, round(away / pitch)))
+
+    def _find_stage_in_list(self, target: int):
+        """("at", (x, y)) where stage ``target`` sits in the left list,
+        ("above", None) / ("below", None) when the read numbers place it
+        outside the list (scrolled away), None when the list did not read."""
+        rows = self._stage_list_rows()
+        if target in rows:
+            x, y = rows[target]
+            return "at", (round(x), round(y))
+        pitch = self._list_pitch(rows)
+        if pitch is None:
+            return None
+        numbers = sorted(rows)
+        last = numbers[-1]
         y = rows[last][1] + (target - last) * pitch
         top, height = STAGE_LIST_ROI[1], STAGE_LIST_ROI[3]
-        if not top <= y <= top + height:
-            return None
+        if y < top:
+            return "above", None
+        if y > top + height:
+            return "below", None
         x = sum(rows[number][0] for number in numbers) / len(numbers)
-        return round(x), round(y)
+        return "at", (round(x), round(y))
+
+    def _stage_list_point(self, target: int) -> tuple[int, int] | None:
+        """Where stage ``target`` sits in the left list (reference coordinates).
+
+        The numbers' art reads about half the time (Leo's frames: 5, 6, 8, 10
+        and 11 read, 2-4, 7 and 9 not), so a number not read is placed on the
+        line through the read ones; rows are evenly spaced.  None when fewer
+        than two read, the read ones do not lie on one line (a misread), or
+        the stage is scrolled out of the list.
+        """
+        found = self._find_stage_in_list(target)
+        return found[1] if found and found[0] == "at" else None
 
     def _select_unfinished_stage(self, mode: str, state: dict) -> dict:
         """With a cleared stage selected, select the next one until 自动战斗 shows.
@@ -1103,7 +1200,7 @@ class EventBattleTask(_ClaimTaskBase):
         limit = self._stage_cap(mode)
         while state["stage"] is not None and state["stage"] < limit and not state["auto"]:
             current, target = state["stage"], state["stage"] + 1
-            if not self._select_stage(mode, current, target):
+            if not self._select_stage_scrolling(mode, current, target):
                 return state
             state = self._stable_stage_state(mode)
         return state
@@ -1111,17 +1208,32 @@ class EventBattleTask(_ClaimTaskBase):
     def _select_stage(
         self, mode: str, current: int, target: int, grace: float = SLOW_PC_GRACE_SECONDS
     ) -> bool:
-        """Select stage ``target`` in the left list; True once the panel shows it."""
-        point = self.look_again(
-            lambda: self._stage_list_point(target),
+        """Select stage ``target`` in the left list; True once the panel shows it.
+
+        A list that reads but places ``target`` outside it (scrolled away)
+        returns at once, without the slow-PC grace: looking longer cannot
+        show it (``_stage_off_list`` says which way it is).
+        """
+        self._stage_off_list = None
+        found = self.look_again(
+            lambda: self._find_stage_in_list(target),
             f"活动每日战斗：{mode}左边列表找第{target}关",
             grace=grace,
         )
-        if point is None:
+        if found and found[0] != "at":
+            self._stage_off_list = found[0]
+            side = "上面" if found[0] == "above" else "下面"
+            self.log_info(
+                f"活动每日战斗：{mode}左边列表读到第{self._list_numbers()}关，"
+                f"第{target}关在列表{side}，要滚动列表。"
+            )
+            return False
+        if not found:
             self.log_info(
                 f"活动每日战斗：{mode}选在第{current}关，左边列表里没认出第{target}关。"
             )
             return False
+        point = found[1]
         self.info_set("当前阶段", f"{mode}：从第{current}关改选第{target}关")
         self._sleep_after_recognition()
         outcome = self.press_and_confirm(
@@ -1132,6 +1244,7 @@ class EventBattleTask(_ClaimTaskBase):
         )
         if not outcome:
             self.log_info(f"活动每日战斗：{mode}点了第{target}关，右边没换成第{target}关。")
+            self._stage_off_list = "pressed"  # on the list: scrolling cannot help
             return False
         self._progressed()
         return True
@@ -1979,29 +2092,119 @@ class EventBattleTask(_ClaimTaskBase):
         self.log_info(f"活动每日战斗：{mode}选中第{state['stage']}关，没能改选第{stage}关。")
         return None
 
+    def _list_numbers(self) -> str:
+        rows = getattr(self, "_list_rows", None) or {}
+        return "、".join(str(number) for number in sorted(rows)) or "-"
+
     def _select_stage_scrolling(self, mode: str, current, target: int) -> bool:
         """``_select_stage``; when the list does not show ``target``, scroll it
-        toward that end (harmless mouse wheel) and look again."""
+        toward that end (harmless mouse wheel; a drag when the wheel did not
+        move it) and look again.
+
+        Player v0.5.39 2026-12-11 (1920x1080 window, 125%, 挑战战斗最高关卡 5):
+        挑战战斗6 was selected and the game had scrolled the list to show
+        6-15, so 5 was above it.  The list read 「12 13 15」, which placed 5
+        above the list, yet the run looked for it 5 s more (grace, counted
+        without the OCR time) and then for popups, never pressing anything;
+        the page guard ended it 「10 秒没走到下一步」 before the first scroll,
+        went home and the second try stopped the same way (Leo 「设置在第五
+        关，不会往上拖无限循环了」).  Now the read list says where the stage
+        is, the list is scrolled at once, and reading it counts as progress.
+        """
         if self._select_stage(mode, current, target):
             return True
-        down = current is None or target > current
+        side = getattr(self, "_stage_off_list", None)
+        if side == "pressed":
+            return False  # shown and pressed, the panel did not change (locked)
+        if side is None:
+            side = "below" if current is None or target > current else "above"
         for _ in range(STAGE_LIST_SCROLLS):
             self.info_set("当前阶段", f"{mode}：滚动左边列表找第{target}关")
-            try:
-                self.scroll_client(
-                    STAGE_LIST_SCROLL_POINT,
-                    -STAGE_LIST_SCROLL_AMOUNT if down else STAGE_LIST_SCROLL_AMOUNT,
-                    count=3,
-                    after_sleep=0.8,
-                )
-            except Exception as exc:  # no wheel on this input: nothing more to try
-                reraise_if_stopping()
-                self.log_info(f"活动每日战斗：滚动关卡列表失败（{exc}）。")
+            before = dict(getattr(self, "_list_rows", None) or {})
+            if not self._scroll_stage_list(side, before, target):
                 return False
-            self._progressed()
             if self._select_stage(mode, current, target, grace=2.0):
                 return True
+            side = getattr(self, "_stage_off_list", None) or side
+            if side == "pressed":
+                return False
+        self.log_info(
+            f"活动每日战斗：{mode}滚动左边列表 {STAGE_LIST_SCROLLS} 次后，"
+            f"列表读到第{self._list_numbers()}关，还是没选到第{target}关。"
+        )
         return False
+
+    @staticmethod
+    def _list_moved(before: dict, after: dict) -> bool:
+        """Whether the list moved between two reads: a number read in both
+        moved by more than a misread's slack, or none read in both.  Not
+        known (a read empty) counts as moved: the next look decides."""
+        if not before or not after:
+            return True
+        common = set(before) & set(after)
+        if not common:
+            return True
+        return any(
+            abs(after[number][1] - before[number][1]) > STAGE_LIST_ROW_TOLERANCE
+            for number in common
+        )
+
+    def _scroll_stage_list(self, side: str, before: dict, target: int | None = None) -> bool:
+        """Wheel the list toward ``side`` by as many rows as ``target`` needs
+        (one notch a row, on a row); when the numbers read the same after it
+        (the wheel did nothing), drag it instead.  False when neither could
+        be made."""
+        down = side == "below"
+        notches = (
+            self._rows_to_show(target, side, before) if target is not None else STAGE_LIST_MAX_NOTCHES
+        )
+        try:
+            self.scroll_client(
+                STAGE_LIST_SCROLL_POINT,
+                -1 if down else 1,  # notches: the input multiplies by 120
+                count=notches,
+                interval=STAGE_LIST_SCROLL_INTERVAL,
+                after_sleep=0.8,
+            )
+        except Exception as exc:  # no wheel on this input: the drag is tried
+            reraise_if_stopping()
+            if isinstance(exc, _StuckOnEventPage):
+                raise
+            self.log_info(f"活动每日战斗：滚轮滚动关卡列表失败（{exc}），改用拖动。")
+        else:
+            self._progressed()
+            if not before or self._list_moved(before, self._stage_list_rows()):
+                return True  # nothing read before: the next look decides
+            self.log_info("活动每日战斗：滚轮后关卡列表没动，改用拖动。")
+        start, end = (
+            (STAGE_LIST_DRAG_BOTTOM, STAGE_LIST_DRAG_TOP)
+            if down
+            else (STAGE_LIST_DRAG_TOP, STAGE_LIST_DRAG_BOTTOM)
+        )
+        try:
+            frame = self.capture_frame()
+            height, width = frame.shape[:2]
+
+            def client(point):
+                return (
+                    round(point[0] / REFERENCE_WIDTH * width),
+                    round(point[1] / REFERENCE_HEIGHT * height),
+                )
+
+            dragged = self.drag_client(  # 不用确认：下一次读列表就是确认
+                client(start), client(end), duration=STAGE_LIST_DRAG_SECONDS, after_sleep=0.8
+            )
+            why = "" if dragged else (getattr(self, "drag_refused_why", "") or "拖动没能执行")
+        except Exception as exc:  # no drag on this input either
+            reraise_if_stopping()
+            if isinstance(exc, _StuckOnEventPage):
+                raise
+            why = str(exc)
+        if why:
+            self.log_info(f"活动每日战斗：拖动关卡列表失败（{why}）。")
+            return False
+        self._progressed()
+        return True
 
     def _quick_dialog_open(self, boxes=None) -> bool:
         if boxes is None:

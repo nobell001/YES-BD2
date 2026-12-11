@@ -39,7 +39,7 @@ from src.tasks.map_trade.navigator_constants import (
     CARD_MENU_HOME_FAILED_PREFIX,
     QUICK_SWITCH_OPEN_FAILED_MESSAGE,
 )
-from src.tasks.map_trade.navigator_sandbox import CIRCLES_NOT_OPEN
+from src.tasks.map_trade.navigator_sandbox import CIRCLES_NOT_OPEN, STORY_NOT_CLEARED
 from src.tasks.map_trade.progress import ProgressStore
 from src.tasks.map_trade.skill_group_keeper import SkillGroupKeeper, stopping
 from src.tasks.map_trade.skill_layout import SkillLayoutWrong
@@ -879,6 +879,12 @@ class Collector(SkillExecutionMixin):
             return True
         if card not in self._skipped_cards:
             return False
+        if STORY_NOT_CLEARED in self._skip_reasons.get(card.card_id, ""):
+            # The ≡ menu had no 艾琳: a retry reads the same menu (Leo
+            # 2026-12-11 「沒有讀到艾琳就提示用戶要通關」).
+            self._status("采集进度", f"{card.card_id} ≡菜单里没有艾琳，不再重跑")
+            self.task.log_warning(f"地图采集：{card.label}{STORY_NOT_CLEARED}，不再重跑，先跑下一张。")
+            return False
         if card.card_id in getattr(self, "_no_retry_cards", ()):
             if CIRCLES_NOT_OPEN in self._skip_reasons.get(card.card_id, ""):
                 why = "传送页上没有可用的传送阵"
@@ -1093,6 +1099,14 @@ class Collector(SkillExecutionMixin):
         if not_open:
             notes.insert(0, _circles_not_open_note(not_open, reasons))
             missing = [card for card in missing if card not in not_open]
+        # The same for a ≡ menu without 艾琳 (Leo 2026-12-11): the story
+        # not cleared is the player's to fix, so it is said first.
+        not_cleared = [
+            card for card in missing if STORY_NOT_CLEARED in str(reasons.get(card.card_id, ""))
+        ]
+        if not_cleared:
+            notes.insert(0, _story_not_cleared_note(not_cleared))
+            missing = [card for card in missing if card not in not_cleared]
         if missing:
             names = _card_names(missing)
             # Cards that stopped for the same reason share one entry, so a
@@ -1120,7 +1134,14 @@ class Collector(SkillExecutionMixin):
         info_set = getattr(self.task, "info_set", None)
         if callable(info_set):
             skipped = _card_names(cards)
-            lead = f"{CIRCLES_NOT_OPEN}，" if not_open else ""
+            lead = "".join(
+                f"{word}，"
+                for word, cards_with in (
+                    (STORY_NOT_CLEARED, not_cleared),
+                    (CIRCLES_NOT_OPEN, not_open),
+                )
+                if cards_with
+            )
             info_set("当前阶段", f"地图采集：{lead}{skipped}跳过，没有完成")
         # Only presses that surely did not happen fail the run; one that
         # most likely took (icon greyed) is reported, not failed.
@@ -1230,6 +1251,15 @@ def _circles_not_open_note(cards, reasons: dict) -> str:
     return (
         f"{CIRCLES_NOT_OPEN}：{'、'.join(places)}的传送页上没有可用的传送阵，"
         "请先在游戏里走到那张图开启传送阵；这些卡带这次跳过，没有完成"
+    )
+
+
+def _story_not_cleared_note(cards) -> str:
+    """「疑似这章主线剧情还没通关：第12章的≡菜单里没有艾琳…」."""
+    return (
+        f"{STORY_NOT_CLEARED}：{_card_names(cards)}的≡菜单里没有艾琳（主线通关后才会出现），"
+        "人不在传送阵旁时工具没路回主城，请先在游戏里通关这章主线；"
+        "这些卡带这次跳过，没有完成"
     )
 
 

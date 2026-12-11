@@ -36,6 +36,7 @@ from src.utils.known_popups import (  # noqa: F401 - re-exported for the tasks
 )
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS
+from src.utils.stop_exc import reraise_if_stopping
 from src.utils.wait_limits import (
     LOADING_MAX_SECONDS,
     POPUP_LOOK_SECONDS,
@@ -615,13 +616,25 @@ class ClaimPageMixin(TaskVisionMixin):
             return False
         return self._settle_after_claim(label, title_keywords, baseline)
 
-    def _save_reward_picture(self, frame) -> None:
-        """Keep the reward popup for the 跑完的结算 page (mail only so far)."""
+    def _save_reward_picture(self, frame, reveal_label: str = "") -> None:
+        """Keep the reward popup for the 跑完的结算 page (mail only so far).
+
+        ``reveal_label``: the popup is the REWARD item row, which opens with a
+        reveal effect (tiles flash white, Leo 12-10 「特效還沒跑完」): wait for it
+        to finish first, as 每日结算 does."""
         kind = getattr(self, "report_picture_kind", None)
         if not kind:
             return
         from src.tasks import run_report
 
+        if reveal_label:
+            from src.tasks.daily_settle import wait_reward_revealed
+
+            try:
+                frame = wait_reward_revealed(self, reveal_label)
+            except Exception as exc:
+                reraise_if_stopping()
+                self.log_info(f"{reveal_label}：等奖励特效时截图失败（{exc}），用刚才那张。")
         run_report.save_picture(frame, kind)
 
     def _settle_after_claim(
@@ -665,7 +678,7 @@ class ClaimPageMixin(TaskVisionMixin):
             dismiss = self._box_with(boxes, OVERLAY_DISMISS_KEYWORDS)
             if dismiss is not None:
                 last_seen = "奖励弹窗还在"
-                self._save_reward_picture(frame)
+                self._save_reward_picture(frame, reveal_label=label)
                 self.log_info(f"{label}：关闭奖励弹窗（{getattr(dismiss, 'name', '')}）。")
                 self._click_box(dismiss, after_sleep=0.8)  # 不用确认：循环里弹窗还在下一轮再关
                 stable_frames = unknown_frames = 0

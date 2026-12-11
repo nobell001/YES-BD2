@@ -137,6 +137,17 @@ REWARD_MAX_PAGES = 5
 # missed.  No N read: only the item check above stops the drags.
 REWARD_KINDS_ONE_SCREEN = 14
 REWARD_KINDS_PER_DRAG = 10
+# The REWARD row opens with a reveal effect: tiles flash pure white one after
+# another (Leo 12-10 简中 「获得33种」 picture: tiles 11-14 still white, 「可能要等個
+# 一秒 在截圖 因為太快 他特效還沒跑完」).  Wait at least REVEAL_MIN, then until
+# two looks REVEAL_LOOK apart show the items still and no white tiles; at
+# REVEAL_MAX the picture is saved anyway.  White share of the row band: 0.16
+# with 4 flashing tiles, at most 0.008 on revealed rows (12-10 4K pictures).
+REWARD_REVEAL_MIN_SECONDS = 1.0
+REWARD_REVEAL_LOOK_SECONDS = 0.3
+REWARD_REVEAL_MAX_SECONDS = 4.0
+REWARD_FLASH_WHITE_MIN = 235  # every channel at or above this: a flashing tile
+REWARD_FLASH_SHARE = 0.03  # white share of the row band at or above this: still revealing
 ONE_CLICK_KEY = "一键进行"
 
 
@@ -169,6 +180,36 @@ def reward_row_moved(before: np.ndarray, after: np.ndarray) -> bool:
         return False
     grey = np.abs(np.mean(before, axis=2) - np.mean(after, axis=2))
     return float(np.mean(grey[items])) >= REWARD_ROW_END_DIFF
+
+
+def reward_flashing(row: np.ndarray) -> bool:
+    """Are tiles of ``reward_row`` still flashing white (the reveal effect)?"""
+    white = np.min(row, axis=2) >= REWARD_FLASH_WHITE_MIN
+    return float(np.mean(white)) >= REWARD_FLASH_SHARE
+
+
+def wait_reward_revealed(task, label: str):
+    """Let the REWARD reveal effect finish; returns the frame to save.
+
+    ``task`` needs ``capture_frame``, ``sleep`` and ``log_info``.  Done when
+    two looks in a row show the item row still and no flashing tile, after
+    at least REWARD_REVEAL_MIN_SECONDS; at REWARD_REVEAL_MAX_SECONDS the last
+    frame is used (a picture mid-effect beats no picture)."""
+    started = monotonic()
+    task.sleep(REWARD_REVEAL_MIN_SECONDS)
+    frame = task.capture_frame()
+    before = reward_row(frame)
+    while True:
+        if monotonic() - started >= REWARD_REVEAL_MAX_SECONDS:  # 自己等：特效最多等这么久，到了照样截图
+            why = "还有物品在闪白光" if reward_flashing(before) else "物品还在动"
+            task.log_info(f"{label}：奖励特效等了{REWARD_REVEAL_MAX_SECONDS:g}秒还没停（{why}），照样截图。")
+            return frame
+        task.sleep(REWARD_REVEAL_LOOK_SECONDS)
+        frame = task.capture_frame()
+        row = reward_row(frame)
+        if not reward_flashing(row) and not reward_flashing(before) and not reward_row_moved(before, row):
+            return frame
+        before = row
 
 
 def reward_kinds(text: str) -> int | None:
@@ -468,8 +509,7 @@ class DailySettleMixin(ClaimPageMixin):
                 self._save_flow_diagnostic("settle_quick_hunt_no_reward")
                 return False
             self.sleep(1.0)
-        self._sleep_after_recognition()
-        self._save_settle_pictures(label, text)
+        self._save_settle_pictures(label, text)  # waits for the reveal effect itself
         # A drag the game took as a tap already closed it: nothing to press.
         closed = not self._settle_reward_seen()[0] or self.press_and_confirm(
             f"{label}：关掉奖励",
@@ -513,7 +553,9 @@ class DailySettleMixin(ClaimPageMixin):
                     self.log_info(f"{label}：奖励列往右拉没拉成，只存了{page}张。")
                     return
             try:
-                frame = self.capture_frame()
+                # The first page opens with the reveal effect (Leo 12-10
+                # 「特效還沒跑完」); a dragged page is only waited on by the drag.
+                frame = self.capture_frame() if page else wait_reward_revealed(self, label)
             except Exception as exc:
                 reraise_if_stopping()
                 self.log_info(f"{label}：奖励画面截图失败（{exc}），不影响领取。")
