@@ -322,6 +322,7 @@ class BargainPaidGuardTest(unittest.TestCase):
         navigator._wait_for_bargain_tip = tip
         navigator._wait_for_bargain_shop_confirmation = lambda: True
         navigator._bargain_card_is_legend = lambda: False
+        navigator._bargain_card_settled = lambda: True
         return navigator, clicks
 
     def test_live_popup_text_is_pressed(self):
@@ -614,6 +615,7 @@ class PopupStayedMessageTest(unittest.TestCase):
         )
         navigator = Navigator(task, SimpleNamespace(simplify=str))
         navigator._bargain_card_is_legend = lambda: False
+        navigator._bargain_card_settled = lambda: True
         navigator._wait_for_bargain_tip = lambda _tip: "tip"
         navigator.bargain_popup_text = ""
         navigator.classify = lambda: ScreenState.UNKNOWN

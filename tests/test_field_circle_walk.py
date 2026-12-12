@@ -82,6 +82,10 @@ class FindFieldCircleTest(unittest.TestCase):
                 continue
             if "field_circle_" in path.name or "beside_circle" in path.name:
                 continue
+            if path.parent.name == "home_recent":
+                # 主页 pictures (the recent-card tests): the walk only looks
+                # on a field, never on 主页 (story card 10's art reads as one).
+                continue
             if path.name.startswith("teleport_loading_circle_"):
                 # The teleport's loading screen draws the circle itself; the
                 # walk never looks there (no field HUD, see the walk tests).

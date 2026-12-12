@@ -2572,6 +2572,7 @@ class BuyEntryTest(unittest.TestCase):
             ),
         )
         navigator = Navigator(task, SimpleNamespace())
+        navigator._bargain_card_settled = lambda: True
         navigator.ensure_small_minimap = lambda: True
         shop_entry_results = iter((False, True))
         navigator._enter_q_sp6_shop = lambda timeout, *, log_timeout: (
@@ -2619,7 +2620,8 @@ class BuyEntryTest(unittest.TestCase):
             keyword_checks,
         )
         self.assertEqual(
-            [Q_SP6_BARGAIN_RECHECK_DELAY, Q_SP6_BARGAIN_CLICK_DELAY],
+            # The 1.5 s before the 砍价 card is a settled look now.
+            [Q_SP6_BARGAIN_RECHECK_DELAY],
             sleeps,
         )
 
@@ -2639,6 +2641,7 @@ class BuyEntryTest(unittest.TestCase):
             ),
         )
         navigator = Navigator(task, SimpleNamespace())
+        navigator._bargain_card_settled = lambda: True
         navigator.ensure_small_minimap = lambda: True
         navigator.go_to_trade_merchant = lambda: self.fail(
             "initial merchant prompt hit must not navigate to the merchant"
@@ -2680,7 +2683,8 @@ class BuyEntryTest(unittest.TestCase):
             keyword_checks,
         )
         self.assertEqual(
-            [Q_SP6_BARGAIN_RECHECK_DELAY, Q_SP6_BARGAIN_CLICK_DELAY],
+            # The 1.5 s before the 砍价 card is a settled look now.
+            [Q_SP6_BARGAIN_RECHECK_DELAY],
             sleeps,
         )
 
@@ -2716,6 +2720,7 @@ class BuyEntryTest(unittest.TestCase):
             log_warning=lambda *_args, **_kwargs: None,
         )
         navigator = Navigator(task, SimpleNamespace())
+        navigator._bargain_card_settled = lambda: True
         navigator.ensure_small_minimap = lambda: True
         navigator._enter_q_sp6_shop = lambda *_args, **_kwargs: True
         navigator._wait_for_ocr_keywords = lambda *_args, **_kwargs: True
@@ -3494,14 +3499,19 @@ class TradeMerchantNavigationTest(unittest.TestCase):
             _recent_cartridge_is_pvp=lambda: recent_is_pvp,
         )
         del navigator._enter_square
+        # The recent card is pressed only when it shows the square's logo.
+        navigator._recent_card_is_square = lambda: not recent_is_pvp
         navigator.return_home = lambda: (
             events.append("home") or NavigationResult(True, ScreenState.HOME, "")
         )
-        navigator._open_story_quick_switcher = lambda category: (
+        def open_switcher(category, settle=False):
+            # 跑商 opens it without the fixed 1 s (settled look instead).
+            self.assertTrue(settle)
             events.append(("switch", category))
-            or NavigationResult(menu_ok, ScreenState.CARD_MENU, "")
-        )
-        navigator._wait_for_ocr_keywords = lambda *_a, **_k: not page_left
+            return NavigationResult(menu_ok, ScreenState.CARD_MENU, "")
+
+        navigator._open_story_quick_switcher = open_switcher
+        navigator._ocr_keywords_in_frame = lambda *_a, **_k: (not page_left, "")
         landings = list(landings)
         navigator._wait_for_field_or_square = lambda: landings.pop(0)
         navigator.classify = lambda *_a: ScreenState.UNKNOWN
@@ -3561,9 +3571,10 @@ class TradeMerchantNavigationTest(unittest.TestCase):
         navigator, events = self._square_navigator([None], recent_is_pvp=True, page_left=False)
         result = navigator._enter_square()
         self.assertFalse(result.success)
-        self.assertEqual(["home", ("switch", "life")], events[:2])
+        # Not the square: 珍藏集 first (none here), home again, then the quick switch.
+        self.assertEqual(["home", "home", ("switch", "life")], events[:3])
         self.assertEqual(
-            [("click", SQUARE_CARTRIDGE_SLOT_POINT)] * (1 + SQUARE_CARD_REPRESSES), events[2:]
+            [("click", SQUARE_CARTRIDGE_SLOT_POINT)] * (1 + SQUARE_CARD_REPRESSES), events[3:]
         )
 
     def test_wait_for_merchant_prompt_polls_until_prompt_or_timeout(self):

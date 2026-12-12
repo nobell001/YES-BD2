@@ -57,7 +57,37 @@ SQUARE_CARD_TEMPLATE = TemplateSpec(
     scale_ratios=(0.95, 1.0, 1.05),
 )
 
+# 主页's recent-cartridge card (F, bottom right) with 梦幻广场 as the recent
+# cartridge: its 「FANTASIA SQUARE」 logo, cut from Leo's 4K clone 简中 home
+# (2026-12-12, tests/fixtures/home_recent).  The logo is the same in both
+# clients; on Leo's real homes the square scores 0.95-1.0 at 720p-4K and every
+# other recent card ≤ 0.62 (FANTASIA TERRITORY, sharing the first word).
+# Leo 2026-12-12 「不能點廣場卡帶 直接傳送到商人嗎」: 跑商 presses the recent
+# card only when it is the square; any other goes straight to the square card.
+HOME_RECENT_SQUARE_TEMPLATE = TemplateSpec(
+    name="home_recent_square_logo",
+    file_name="HomeRecentSquareLogo.png",
+    default_threshold=0.8,
+    roi=(1380, 880, 280, 160),
+    scale_ratios=(0.95, 1.0, 1.05),
+)
+
 TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "recognition-assets" / "template-assets"
+
+
+def recent_card_is_square(frame, config, cache: dict) -> tuple[bool, float]:
+    """主页's recent cartridge is 梦幻广场 (its logo on the F card), and the
+    score.  No frame: (False, -1.0)."""
+    from src.utils import task_vision
+
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return False, -1.0
+    config = config or {}
+    result = task_vision.match_template(
+        frame, HOME_RECENT_SQUARE_TEMPLATE, config, TEMPLATE_DIR, cache, min_size=5,
+        template_threshold=0.0,
+    )
+    return task_vision.passes_match(result, HOME_RECENT_SQUARE_TEMPLATE, config), result.score
 
 
 def square_shown(frame, config, cache: dict) -> bool:

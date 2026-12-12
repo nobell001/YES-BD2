@@ -385,7 +385,7 @@ class QuickSwitcherTest(unittest.TestCase):
 
 
 class TradeSquareTest(unittest.TestCase):
-    def _navigator(self, verdict, landings, events):
+    def _navigator(self, verdict, landings, events, recent_square=True):
         task = SimpleNamespace(
             config={},
             sleep=lambda *_a: None,
@@ -399,6 +399,9 @@ class TradeSquareTest(unittest.TestCase):
         )
         navigator = Navigator(task, SimpleNamespace(capture=lambda: None))
         navigator._status = lambda *_a: None
+        # These cover a recent card that showed the square's logo but led
+        # elsewhere; any other recent card is never pressed (test below).
+        navigator._recent_card_is_square = lambda: recent_square
         navigator.return_home = lambda: (
             events.append("home") or NavigationResult(True, ScreenState.HOME, "")
         )
@@ -435,6 +438,13 @@ class TradeSquareTest(unittest.TestCase):
             ["home", ("click", CARTRIDGE_RECENT_ENTRY_POINT), "home", "generic", "collection"],
             events,
         )
+
+    def test_recent_card_that_is_not_the_square_is_never_pressed(self):
+        # Leo 2026-12-12: 钓鱼的码头 as the recent card cost 22 s.
+        events = []
+        result = self._navigator(guard.FREE, [], events, recent_square=False)._enter_square()
+        self.assertTrue(result.success, result.message)
+        self.assertEqual(["home", "collection"], events)
 
     def test_recent_card_with_no_field_is_not_pressed_again(self):
         from src.tasks.BaseBD2Task import CARTRIDGE_RECENT_ENTRY_POINT

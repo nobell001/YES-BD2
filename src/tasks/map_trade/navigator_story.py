@@ -129,6 +129,7 @@ from src.utils.cartridge_quick_switch import (
 from src.utils.colour_rules import switch_knob_side, switch_yellow_ratio
 from src.utils.ocr_utils import keyword_read
 from src.utils.press_confirm import RETRY_AFTER_SECONDS, press_and_confirm
+from src.utils.settle import wait_settled
 from src.utils.wait_limits import STUCK_SECONDS
 from src.utils import ocr_size
 
@@ -241,6 +242,29 @@ class StoryCardNavigationMixin:
             timeout,
             "卡带选择页",
         )
+
+    def _quick_switch_page_in(self, frame) -> bool:
+        return self._ocr_keywords_in_frame(frame, QUICK_SWITCH_PAGE_KEYWORDS, "卡带选择页")[0]
+
+    def _quick_switch_page_settled(self, timeout: float, *, quiet: bool = False) -> bool:
+        """The selection page stood still on two looks (then 0.1-0.3 s)."""
+        if wait_settled(
+            self.vision.capture,
+            self._quick_switch_page_in,
+            timeout,
+            sleep=self.task.sleep,
+            clock=monotonic,
+        ):
+            return True
+        if not quiet:
+            self.task.log_warning("跑商：卡带选择页 OCR确认超时（等画面停稳）。")
+        return False
+
+    def _quick_switch_page_confirmed(self, timeout: float = 10.0) -> bool:
+        """One look when the page just settled, else a settled wait."""
+        if self._quick_switch_page_in(self.vision.capture()):
+            return True
+        return self._quick_switch_page_settled(timeout)
 
     def _badge_specs(self):
         """Number-badge templates of the tab being searched (set per card by
@@ -357,14 +381,29 @@ class StoryCardNavigationMixin:
             ),
         }
 
-    def _open_story_quick_switcher(self, category: str = "story") -> NavigationResult:
+    def _open_story_quick_switcher(
+        self, category: str = "story", *, settle: bool = False
+    ) -> NavigationResult:
+        """Open the quick-switch page and light ``category``'s tab.
+
+        ``settle`` (跑商, Leo 2026-12-12 「看到下一個畫面後 在等待0.1~0.3秒
+        再走」): no fixed 1 s after the button; the page is looked for until it
+        stood still on two looks, 1 s longer than before, then 0.1-0.3 s."""
+        after_sleep = 0.0 if settle else QUICK_SWITCH_CLICK_AFTER_SLEEP
+        hooks = self._quick_switch_repress_hooks()
+        confirm = self._wait_for_quick_switch_page
+        if settle:
+            hooks["quick_switch_page_shown"] = lambda seconds: self._quick_switch_page_settled(
+                seconds + QUICK_SWITCH_CLICK_AFTER_SLEEP, quiet=True
+            )
+            confirm = self._quick_switch_page_confirmed
         opened = self.task.open_cartridge_quick_switcher(
             ensure_home=self._wait_for_cartridge_home,
             click_quick_switch=lambda: self._click_quick_switch(  # 不用确认：open_cartridge_quick_switcher 页面没出来会用 repress 钩子重按
-                QUICK_SWITCH_CLICK_TIMEOUT, QUICK_SWITCH_CLICK_AFTER_SLEEP
+                QUICK_SWITCH_CLICK_TIMEOUT, after_sleep
             ),
-            confirm_quick_switch_page=self._wait_for_quick_switch_page,
-            **self._quick_switch_repress_hooks(),
+            confirm_quick_switch_page=confirm,
+            **hooks,
         )
         if not opened:
             return NavigationResult(
