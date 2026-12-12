@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import re
 from time import monotonic
 
 import numpy as np
@@ -110,6 +112,7 @@ from src.tasks.map_trade.navigator_constants import (
     TELEPORT_MAP_RETURN_RELATIVE_POINT,
     TELEPORT_MAP_TITLE_OCR_RELATIVE_ROI,
     TRADE_MERCHANT_OPTIONS_REGION,
+    TRADE_MERCHANT_KEYCAPS_REGION,
     TRADE_MERCHANT_TALENTS_REGION,
     TRADE_STORY_NUMBER,
     LocatedStoryCard,
@@ -222,6 +225,13 @@ __all__ = [
 
 # Bottom label of a teleport-map page ("战斗Ⅰ 华特波尔雪山"), 1920x1080 fractions.
 TELEPORT_MAP_PAGE_LABEL_RELATIVE_ROI = (640 / 1920, 950 / 1080, 1280 / 1920, 1030 / 1080)
+
+
+def _vision_scope(vision, name: str):
+    """``vision.<name>()`` (Vision.presence_reads / full_reads); nothing for a
+    stand-in vision without it."""
+    scope = getattr(vision, name, None)
+    return scope() if callable(scope) else contextlib.nullcontext()
 
 
 class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigationMixin):
@@ -459,6 +469,12 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
 
     def _classify_frame(self, frame) -> ScreenState:
         frame = self.vision.capture() if frame is None else frame
+        # Every read here asks whether a page's words are there; an empty box
+        # is the usual answer, not one to read three more times (優化 1).
+        with _vision_scope(self.vision, "presence_reads"):
+            return self._classify_read(frame)
+
+    def _classify_read(self, frame) -> ScreenState:
         if self._home_confirmation_signals(frame)[0]:
             return ScreenState.HOME
         if self.vision.match(frame, LOADING_TEMPLATE).score >= self.vision.threshold_for(
@@ -469,15 +485,18 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
         if sandbox_confirmed:
             return ScreenState.SANDBOX
 
-        loading_text = normalize_text(
-            self.vision.simplify(
-                self.vision.ocr_text(
-                    frame,
-                    "界面分类加载",
-                    relative_roi=CLASSIFY_LOADING_RELATIVE_ROI,
+        # Read again when empty, as before: the map name read here lets
+        # arrival skip the map page (last_loading_title).
+        with _vision_scope(self.vision, "full_reads"):
+            loading_text = normalize_text(
+                self.vision.simplify(
+                    self.vision.ocr_text(
+                        frame,
+                        "界面分类加载",
+                        relative_roi=CLASSIFY_LOADING_RELATIVE_ROI,
+                    )
                 )
             )
-        )
         if "browndust" in loading_text:
             return ScreenState.LOADING
         # The game has more than one loading screen (Leo 2026-11-05 「還有轉圈圈
@@ -578,7 +597,12 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
         return self.classify(frame)
 
     def _merchant_menu_in_frame(self, frame) -> bool:
-        """The merchant's 对话/商店 menu: its option bubbles and talent cards."""
+        """The merchant's 对话/商店 menu: its option bubbles, then its talent
+        cards or its F1/F2 keycaps (either one).
+
+        An account with no talent character (no 席比雅) gets the menu with no
+        天赋技能 cards (player v0.5.39 2026-12-12): read as no menu, 买 went
+        home and back for nearly an hour."""
         options_passed, _ = self._ocr_keywords_in_frame(
             frame,
             ("对话", "商店"),
@@ -593,7 +617,19 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
             "跑商商人天赋技能",
             relative_roi=TRADE_MERCHANT_TALENTS_REGION,
         )
-        return bool(talents_passed)
+        return bool(talents_passed) or self._merchant_keycaps_in_frame(frame)
+
+    def _merchant_keycaps_in_frame(self, frame) -> bool:
+        """The menu's F1 and F2 keycaps (OCR reads 1 as I/l, 2 as a/z)."""
+        text = self.vision.ocr_text(
+            frame, "跑商商人菜单F1F2", relative_roi=TRADE_MERCHANT_KEYCAPS_REGION
+        )
+        words = [normalize_text(word) for word in str(text or "").split()]
+        shown = any(re.fullmatch(r"f[1il|]", word) for word in words) and any(
+            re.fullmatch(r"f[2az]", word) for word in words
+        )
+        self._status("商人菜单F1F2", "读到" if shown else "没读到")
+        return shown
 
     @staticmethod
     def _card_menu_text(text: str) -> bool:

@@ -372,3 +372,93 @@ class CoveredWheelTest(unittest.TestCase):
         task.scroll_client((0.5, 0.5), -3)
         self.assertEqual([True], interaction.activated)
         self.assertEqual([(960, 540, -3)], interaction.scrolled)
+
+
+class _Clock:
+    """time.monotonic for the wait loop: each sleep moves it on."""
+
+    def __init__(self, task, step):
+        self.now = 1000.0
+        self.step = step
+        task.sleep = self.sleep
+        task.slept = []
+        self.task = task
+
+    def sleep(self, seconds):
+        self.task.slept.append(seconds)
+        self.now += self.step
+
+    def monotonic(self):
+        return self.now
+
+
+class MouseWaitHasAnEndTest(unittest.TestCase):
+    """Leo 2026-12-12 「1234可以改」 (優化 2): the wait for the player's mouse
+    had no end.  A button left reported held with a still cursor stops
+    counting; a long wait is told once; a 定时启动 run stops waiting."""
+
+    def setUp(self):
+        _reset()
+        self.addCleanup(_reset)
+        mouse_guard.set_hooked(True)
+
+    def _wait(self, task, step, quiet, scheduled=False):
+        clock = _Clock(task, step)
+        with (
+            mock.patch.object(base_module.time, "monotonic", clock.monotonic),
+            mock.patch.object(mouse_guard, "mouse_quiet", side_effect=quiet),
+            mock.patch.object(BaseBD2Task, "_scheduled_run_now", staticmethod(lambda: scheduled)),
+        ):
+            task._wait_player_mouse()
+        return clock
+
+    def _logged(self, task):
+        return [(call.args[0], call.kwargs) for call in task.log_info.call_args_list]
+
+    def test_a_long_wait_is_told_once_and_still_waited(self):
+        task = _task()
+        answers = iter([False] * 200 + [True])
+        self._wait(task, 1.0, lambda *_a, **_k: next(answers))
+        told = [(text, kw) for text, kw in self._logged(task) if "已经等鼠标停下" in text]
+        self.assertEqual(1, len(told))
+        self.assertTrue(told[0][1].get("notify"))
+        self.assertGreaterEqual(len(task.slept), 199)  # a manual run keeps waiting: the player uses the PC
+
+    def test_a_scheduled_run_stops_waiting(self):
+        task = _task()
+        clock = self._wait(task, 1.0, lambda *_a, **_k: False, scheduled=True)
+        self.assertLessEqual(clock.now - 1000.0, base_module.MOUSE_WAIT_SCHEDULED_MAX_SECONDS + 2)
+        self.assertTrue(any("不再等" in text for text, _kw in self._logged(task)))
+
+    def test_a_manual_run_is_not_cut_short(self):
+        task = _task()
+        answers = iter([False] * 400 + [True])
+        clock = self._wait(task, 1.0, lambda *_a, **_k: next(answers))
+        self.assertGreater(clock.now - 1000.0, base_module.MOUSE_WAIT_SCHEDULED_MAX_SECONDS)
+
+    def test_a_button_held_with_a_still_cursor_is_not_waited_for(self):
+        task = _task()
+        task._mouse_button_held = lambda: True
+        with mock.patch.object(mouse_guard, "player_still_for", return_value=base_module.MOUSE_HELD_STILL_IGNORE_SECONDS):
+            self.assertFalse(task._mouse_button_held_by_player())
+            self.assertFalse(task._mouse_button_held_by_player())
+        logged = [text for text, _kw in self._logged(task) if "按键卡住" in text]
+        self.assertEqual(1, len(logged))  # told once
+
+    def test_a_button_held_while_the_mouse_moves_is_the_players(self):
+        task = _task()
+        task._mouse_button_held = lambda: True
+        with mock.patch.object(mouse_guard, "player_still_for", return_value=2.0):
+            self.assertTrue(task._mouse_button_held_by_player())
+
+    def test_still_for_counts_from_the_last_player_mouse(self):
+        mouse_guard.note_player_mouse(now=500.0)
+        self.assertAlmostEqual(7.5, mouse_guard.player_still_for(now=507.5))
+
+    def test_the_run_report_says_when_it_was_scheduled(self):
+        from src.tasks import run_report
+
+        with mock.patch.object(run_report, "active", return_value={"scheduled": True}):
+            self.assertTrue(BaseBD2Task._scheduled_run_now())
+        with mock.patch.object(run_report, "active", return_value=None):
+            self.assertFalse(BaseBD2Task._scheduled_run_now())

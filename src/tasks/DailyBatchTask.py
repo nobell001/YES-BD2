@@ -168,6 +168,22 @@ class DailyBatchChild:
     weekly: bool = False
 
 
+# Leo 2026-12-12 (優化 3): an 一键日常 item that runs past this many minutes
+# (running time: pauses and the player's mouse waits do not count) ends as
+# failed and the batch goes on with the next one.  Several times what a slow
+# PC takes: only a run going round in circles reaches it.
+ITEM_LIMIT_MINUTES = 45
+ITEM_LIMIT_MINUTES_BY_KEY = {
+    "跑商": 90,
+    "每周跑图": 150,  # 7 character cards + event cards, also steals on its way
+    "偷窃": 120,
+}
+
+
+def item_limit_seconds(config_key: str) -> float:
+    return 60.0 * ITEM_LIMIT_MINUTES_BY_KEY.get(config_key, ITEM_LIMIT_MINUTES)
+
+
 # The item whose 一键进行 does the free 抽抽乐 (Leo 12-03 「我用了新帳號測試了
 # 點一鍵進行 也會抽抽樂 所以抽抽樂也可以移除了」): 爛装 after it looks at the
 # new 「!」 gear first.
@@ -853,6 +869,7 @@ class ChildBatchTask(BaseTask):
                     overlay["执行公会签到"] = True
                     overlay.update({key: False for key in GUILD_SETTLE_STEPS})
                 task.config = ChainMap(overlay, original_config or {})
+                task._item_limit_seconds = item_limit_seconds(child.config_key)
                 task.info_clear()
                 task.done_already_note = ""
                 with suppress_task_completion_notifications(task):
@@ -919,6 +936,7 @@ class ChildBatchTask(BaseTask):
                 stop_remaining = self._after_child_failed(task, child, schedule_store, crashed)
             finally:
                 task.config = original_config
+                task._item_limit_seconds = 0  # the same task run on its own has no limit
                 self.executor.reset_scene(check_enabled=False)
 
         self.info_set("当前子任务", "-")

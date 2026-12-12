@@ -30,7 +30,7 @@ from src.ui.shell.widgets import (
     tf,
     vbox,
 )
-from src.utils import game_sound, game_status_bar, run_notify, tray_mode, wait_settings
+from src.utils import click_jitter, game_sound, game_status_bar, run_notify, tray_mode, wait_settings
 
 # Each language in its own words.  The project's texts are written in
 # Simplified Chinese (Traditional is converted); English, Japanese and Korean
@@ -332,6 +332,19 @@ class SettingsPage(Page):
             )
         )
         game.addWidget(Separator(indent=ROW_INDENT))
+        # Leo 2026-12-11: the player chooses; off unless turned on here
+        # (src/utils/click_jitter.py).
+        self.jitter_toggle = Toggle(click_jitter.enabled())
+        self.jitter_toggle.toggled.connect(click_jitter.set_enabled)
+        game.addWidget(
+            HubRow(
+                "crosshair",
+                "点击随机偏移和延迟",
+                "每次点击在按钮范围内随机偏 3~5 像素、早晚差 10~30 毫秒；没点到就改点原位置",
+                control=self.jitter_toggle,
+            )
+        )
+        game.addWidget(Separator(indent=ROW_INDENT))
         # YES-BD2 #60 (Leo 2026-10-28): off unless the player turns it on;
         # read every half second, so turning it off mid-run hides it at once.
         self.status_bar_toggle = Toggle(game_status_bar.enabled())
@@ -613,6 +626,7 @@ class SettingsPage(Page):
         self._show_language()
         self.notify_toggle.set_checked_quietly(system_notification_on())
         self.mute_toggle.set_checked_quietly(game_sound.enabled())
+        self.jitter_toggle.set_checked_quietly(click_jitter.enabled())
         self.tray_toggle.set_checked_quietly(tray_mode.enabled())
         self.status_bar_toggle.set_checked_quietly(game_status_bar.enabled())
         self.move_switch.set_value(move_mode(), quiet=True)

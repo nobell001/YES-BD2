@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
+from src.utils import click_jitter
 from src.tasks import run_report
 from src.tasks.map_trade import trade_detail
 from src.tasks.map_trade.asset_keep import (
@@ -2915,7 +2916,9 @@ class SellFlowMixin:
         if selected_now is not None and stepped_into_range(selected_now):
             return True
         for attempt in range(1, SALE_RESERVE_ADJUST_ATTEMPTS + 1):
-            self.task.operate_click(x, y, after_sleep=0.4)
+            # Where on the slider is how many: never offset (click_jitter).
+            with click_jitter.exact(self.task):
+                self.task.operate_click(x, y, after_sleep=0.4)
             selected = self._read_selected_quantity()
             if selected is None:
                 self.task.log_warning(f"卖：{entry.item}滑条点击后读不到已选数量，不出售。")
@@ -2941,7 +2944,8 @@ class SellFlowMixin:
         safe = [(x_, s_) for x_, s_ in observed[1:] if owned - s_ >= low]
         if safe:
             best_x, _best = max(safe, key=lambda point: point[1])
-            self.task.operate_click(best_x, y, after_sleep=0.4)
+            with click_jitter.exact(self.task):
+                self.task.operate_click(best_x, y, after_sleep=0.4)
             selected = self._read_selected_quantity()
             if selected is not None and owned - selected >= low:
                 self.task.log_info(

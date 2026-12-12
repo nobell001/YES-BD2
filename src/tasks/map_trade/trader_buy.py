@@ -12,7 +12,11 @@ from src.tasks.map_trade.calendar import (
 from src.tasks.map_trade.models import (
     ScreenState,
 )
-from src.tasks.map_trade.navigator_trade import BARGAIN_PAID_MESSAGE, BARGAIN_UPGRADE_MESSAGE
+from src.tasks.map_trade.navigator_trade import (
+    BARGAIN_PAID_MESSAGE,
+    BARGAIN_UPGRADE_MESSAGE,
+    NO_BARGAIN_TALENT_MESSAGE,
+)
 from src.tasks.map_trade.data import SHOP_FAVORITE_POINTS
 from src.tasks.map_trade.phase_ledger import PhaseDeferred
 from src.tasks.map_trade.trader_constants import (
@@ -73,7 +77,13 @@ class BuyFlowMixin:
         if not entered.success and entered.message == BARGAIN_PAID_MESSAGE:
             self.task.log_warning(f"买：{entered.message}", notify=True)
             return False
-        if not entered.success and entered.message == BARGAIN_UPGRADE_MESSAGE:
+        if not entered.success and entered.message in (
+            BARGAIN_UPGRADE_MESSAGE,
+            NO_BARGAIN_TALENT_MESSAGE,
+        ):
+            # Fixed by the player in the game (star-up / get 席比雅): 买 is
+            # skipped with the reason, no trip home to try again (player
+            # v0.5.39 2026-12-12, no 席比雅: home and back for nearly an hour).
             self.task.log_warning(f"买：{entered.message}", notify=True)
             return PhaseDeferred(entered.message, skipped=True)
         if not entered.success:

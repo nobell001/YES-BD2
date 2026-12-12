@@ -34,6 +34,7 @@ import json
 import re
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -465,8 +466,30 @@ def fetch_page_in_browser() -> list:
     return json.loads(content) if isinstance(content, str) else content
 
 
+# GameKee's server now and then answers one request with 502/503/504 or not
+# at all (2026-12-11 18:47Z: 第 13 关 图表 2327 got 502 while the other 14
+# charts read fine, and the whole run failed): ask once more after a pause.
+# Not 567: that is the CDN turning GitHub away, fetch_page opens a browser then.
+RETRY_CODES = (500, 502, 503, 504)
+RETRY_WAIT = 10.0
+
+
+def _get_retry(url: str, wait: float = RETRY_WAIT) -> dict:
+    try:
+        return _get(url)
+    except urllib.error.HTTPError as error:
+        if error.code not in RETRY_CODES:
+            raise
+        why = f"HTTP {error.code}"
+    except (urllib.error.URLError, TimeoutError) as error:
+        why = str(getattr(error, "reason", error))
+    print(f"（{url} 这次没读到：{why}，{wait:.0f} 秒后再读一次）", file=sys.stderr)
+    time.sleep(wait)
+    return _get(url)
+
+
 def fetch_chart(chart_id: int) -> dict:
-    answer = _get(CHART_URL.format(chart_id))
+    answer = _get_retry(CHART_URL.format(chart_id))
     if answer.get("code") != 0 or not isinstance(answer.get("data"), dict):
         raise ChartError(f"图表 {chart_id} 拿不到：{answer.get('msg')}")
     return answer["data"]

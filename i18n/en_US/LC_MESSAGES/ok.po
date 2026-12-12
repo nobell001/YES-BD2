@@ -4850,3 +4850,9 @@ msgstr "Cleared difficulties are not replayed; it starts from the first one not 
 
 msgid "这张卡带打完就停"
 msgstr "Stops when this cartridge is done"
+
+msgid "点击随机偏移和延迟"
+msgstr "Random click offset and delay"
+
+msgid "每次点击在按钮范围内随机偏 3~5 像素、早晚差 10~30 毫秒；没点到就改点原位置"
+msgstr "Each click lands 3-5 pixels off inside the button and 10-30 ms earlier or later; a missed click goes back to the exact spot"

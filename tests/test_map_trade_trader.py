@@ -2543,6 +2543,7 @@ class BuyEntryTest(unittest.TestCase):
         navigator.ensure_small_minimap = lambda: True
         reads = iter([False, False, True])
         navigator._ocr_keywords_in_frame = lambda *a, **k: (next(reads), "")
+        navigator._merchant_menu_in_frame = lambda _frame: False  # no menu yet
         presses = []
         navigator._click_merchant_interaction = lambda *a, **k: presses.append(1) or True
         self.assertTrue(self._real_confirm(navigator))
@@ -3936,6 +3937,8 @@ class TradeMerchantNavigationTest(unittest.TestCase):
             self.events.append(("hold", key, seconds)) or True
         )
         navigator._ocr_keywords_in_frame = lambda *_a, **_k: (next(menu), "砍价")
+        # One read per F press: 砍价 or nothing (no 席比雅-less menu here).
+        navigator._merchant_menu_in_frame = lambda _frame: False
         navigator.vision.capture = lambda: "frame"
         self._patch_wait()
         return navigator

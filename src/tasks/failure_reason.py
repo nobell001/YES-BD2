@@ -27,7 +27,9 @@ _AFTER_FAILURE = ("恢复主页", "失败后")
 # The OCR's own note that a second look read the text says nothing about the
 # failure (player 2026-10-24: 「失败：OCR 快速狩猎主页抽抽乐 x1：第一次没读到，
 # 加边放大 1 倍后读到」 stood where 「未找到…选择金币航线」 belonged).
-_HOUSEKEEPING = re.compile(r"^OCR .*第一次没读到")
+# Lines that never explain a failure: an OCR re-read, the fixed-wait tally
+# every daily task logs when it ends (wait_tally).
+_HOUSEKEEPING = re.compile(r"^(OCR .*第一次没读到|固定等待共)")
 _EMPTY_STATUS = {"", "-", "启动", "开始", "运行中"}
 _PUNCTUATION = "：:。.，, "
 

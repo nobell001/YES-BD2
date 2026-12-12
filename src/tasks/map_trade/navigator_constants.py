@@ -610,6 +610,16 @@ TRADE_MERCHANT_TALENTS_REGION = reference_rect_to_relative_roi(
     TRADE_MERCHANT_TALENTS_REFERENCE_ROI,
     FHD_1080,
 )
+# The menu's own keycaps F1 (对话) / F2 (商店) under its two round buttons at
+# the bottom right.  An account with no talent character (no 席比雅) has no
+# 天赋技能 cards at all (player v0.5.39 2560x1440 2026-12-12): the keycaps are
+# the menu's second cue then (real OCR on that frame: 「F1 F2」, on the 4K
+# 1080 menu 「FI F2」, scaled down 「FI Fa」).
+TRADE_MERCHANT_KEYCAPS_REFERENCE_ROI = (1530, 860, 280, 90)
+TRADE_MERCHANT_KEYCAPS_REGION = reference_rect_to_relative_roi(
+    TRADE_MERCHANT_KEYCAPS_REFERENCE_ROI,
+    FHD_1080,
+)
 # The merchant is found by the name on his interaction prompt ("F 无聊收集狂
 # 大叔"), which only shows while the character stands next to him; its
 # position moves with the camera (live: (1153,321), (1008,397) at 1080p).

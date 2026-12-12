@@ -22,6 +22,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
+from src.utils import click_jitter
 from src.tasks.task_vision_mixin import (
     LOADING_TEMPLATE,
     REFERENCE_HEIGHT,
@@ -312,11 +313,12 @@ class ClaimPageMixin(TaskVisionMixin):
             return
         width = max(1, int(self.width))
         height = max(1, int(self.height))
-        self.operate_click(  # 不用确认：helper 本身，调用处检查
-            max(0.0, min(1.0, center[0] / width)),
-            max(0.0, min(1.0, center[1] / height)),
-            after_sleep=after_sleep,
-        )
+        with click_jitter.area(self, click_jitter.relative_box(box, width, height)):
+            self.operate_click(  # 不用确认：helper 本身，调用处检查
+                max(0.0, min(1.0, center[0] / width)),
+                max(0.0, min(1.0, center[1] / height)),
+                after_sleep=after_sleep,
+            )
 
     @staticmethod
     def _frame_brightness(frame) -> float:

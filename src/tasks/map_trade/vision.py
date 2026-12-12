@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import inspect
 import re
 from dataclasses import replace
@@ -13,6 +14,7 @@ import cv2
 import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils import click_jitter
 from src.tasks.map_trade.models import (
     MAP_TRADE_REFERENCE,
     MatchResult,
@@ -104,7 +106,47 @@ def _ocr_takes_reread(task) -> bool:
         return False
 
 
+def _match_area(match, frame_shape):
+    """A template match's box as a relative area (click_jitter.area)."""
+    try:
+        height, width = frame_shape[:2]
+        (x, y), (w, h) = match.position, match.size
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if w <= 0 or h <= 0 or width <= 0 or height <= 0:
+        return None
+    return x / width, y / height, w / width, h / height
+
 class Vision:
+    # Inside ``presence_reads``: a box that reads nothing is not read again
+    # (ocr_reread), see there.
+    _presence_depth = 0
+
+    @contextlib.contextmanager
+    def presence_reads(self):
+        """Reads that only ask whether a page's words are there (the screen
+        classifier, Leo 2026-12-12 優化 1).  Most of those boxes are empty on
+        most pages, and each empty one was read three more times, bordered
+        and enlarged (ocr_reread): about half of every classify (field
+        frame 0.57 s → 0.21 s, other pages 1.2-2.2 s → 0.5-0.95 s, cloud CPU).
+        On 311 saved frames, 繁中 and 简中, every page came out the same
+        without them."""
+        self._presence_depth += 1
+        try:
+            yield
+        finally:
+            self._presence_depth -= 1
+
+    @contextlib.contextmanager
+    def full_reads(self):
+        """Inside ``presence_reads``, a read whose text is used, not only
+        looked for: an empty box is read again, as everywhere else."""
+        depth, self._presence_depth = self._presence_depth, 0
+        try:
+            yield
+        finally:
+            self._presence_depth = depth
+
     def __init__(self, task) -> None:
         self.task = task
         self._templates: dict[str, tuple[np.ndarray, np.ndarray | None]] = {}
@@ -1131,7 +1173,8 @@ class Vision:
             ),
         )
         frame = self.capture()
-        self.click_client(match.center, frame.shape, after_sleep=after_sleep)
+        with click_jitter.area(self.task, _match_area(match, frame.shape)):
+            self.click_client(match.center, frame.shape, after_sleep=after_sleep)
         return True
 
     def click_stable_template(
@@ -1262,7 +1305,11 @@ class Vision:
                 # Only BaseBD2Task's ocr takes reread: the 一键日常 batch's own
                 # 开跑前检查 read failed with "unexpected keyword 'reread'"
                 # (live 2K 2026-10-13), so 繁中 home went unseen there.
-                **({"reread": ocr_scale == 1.0} if _ocr_takes_reread(self.task) else {}),
+                **(
+                    {"reread": ocr_scale == 1.0 and not self._presence_depth}
+                    if _ocr_takes_reread(self.task)
+                    else {}
+                ),
             )
         except (TaskDisabledException, FinishedException):
             raise
@@ -1348,9 +1395,11 @@ class Vision:
             if any(value is None for value in attrs):
                 continue
             x, y, width, height = (float(value) for value in attrs)
-            self.click_client(
-                (round(x + width / 2), round(y + height / 2)), frame.shape, after_sleep
-            )
+            frame_height, frame_width = frame.shape[:2]
+            with click_jitter.area(self.task, click_jitter.relative_box(box, frame_width, frame_height)):
+                self.click_client(
+                    (round(x + width / 2), round(y + height / 2)), frame.shape, after_sleep
+                )
             return True
         return False
 

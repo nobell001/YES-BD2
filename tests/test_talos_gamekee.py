@@ -189,5 +189,60 @@ class RunTest(unittest.TestCase):
         with mock.patch.object(gamekee, "fetch_page", lambda: [tab("1", 2308)]):
             self.assertEqual(1, gamekee.main([], Path("/nonexistent")))
 
+
+class FetchRetryTest(unittest.TestCase):
+    """2026-12-11 18:47Z: one chart got 502 from GameKee and the whole daily run failed."""
+
+    @staticmethod
+    def http_error(code: int):
+        import urllib.error
+
+        return urllib.error.HTTPError("https://x", code, "x", {}, None)
+
+    def test_a_502_is_read_again_once(self):
+        answers = [self.http_error(502), {"code": 0, "data": {"id": 2327}}]
+
+        def get(url):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with mock.patch.object(gamekee, "_get", side_effect=get) as got, \
+                mock.patch.object(gamekee.time, "sleep") as slept:
+            self.assertEqual({"id": 2327}, gamekee.fetch_chart(2327))
+        self.assertEqual(2, got.call_count)
+        slept.assert_called_once()
+
+    def test_a_timeout_is_read_again_once(self):
+        answers = [TimeoutError("timed out"), {"code": 0, "data": {"id": 1}}]
+
+        def get(url):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with mock.patch.object(gamekee, "_get", side_effect=get), mock.patch.object(gamekee.time, "sleep"):
+            self.assertEqual({"id": 1}, gamekee.fetch_chart(1))
+
+    def test_still_failing_after_the_second_read_fails_the_run(self):
+        with mock.patch.object(gamekee, "_get", side_effect=self.http_error(502)) as got, \
+                mock.patch.object(gamekee.time, "sleep"):
+            with self.assertRaises(OSError):
+                gamekee.fetch_chart(2327)
+        self.assertEqual(2, got.call_count)
+
+    def test_other_codes_are_not_read_again(self):
+        # 404 = the chart is gone; 567 = the CDN turning GitHub away (browser path)
+        for code in (404, 567):
+            with mock.patch.object(gamekee, "_get", side_effect=self.http_error(code)) as got, \
+                    mock.patch.object(gamekee.time, "sleep") as slept:
+                with self.assertRaises(OSError):
+                    gamekee.fetch_chart(1)
+            self.assertEqual(1, got.call_count, code)
+            slept.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,7 @@ import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.utils import click_jitter
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.map_trade.models import MatchResult, TemplateSpec
 from src.utils import (
@@ -996,7 +997,14 @@ class AutoLoginTask(BaseBD2Task):
             return False
         x, y = round(point[0]), round(point[1])
         self.info_set(status_key, f"{x},{y}")
-        self.operate_click(x, y, after_sleep=after_sleep)
+        area = None
+        if click_jitter.enabled():
+            try:
+                area = click_jitter.relative_box(box, float(self.width or 0), float(self.height or 0))
+            except Exception:
+                area = None  # size unknown: the offset stays small, unclamped
+        with click_jitter.area(self, area):
+            self.operate_click(x, y, after_sleep=after_sleep)
         return True
 
     def _title_held_for(self) -> HeldFor:

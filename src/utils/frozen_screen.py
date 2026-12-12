@@ -138,6 +138,56 @@ class FrozenScreen(Exception):
     """
 
 
+class ItemTooLong(FrozenScreen):
+    """An 一键日常 item ran past its time limit (ItemClock)."""
+
+
+# Looks further apart than this (a pause, the player's own play) do not
+# count towards an item's time: only time spent running does.
+ITEM_ACTIVE_GAP_SECONDS = 30.0
+# Once fired, the clock fires again this long later: a task that catches the
+# stuck error and goes on (跑商 goes to its next phase) is stopped again.
+ITEM_REFIRE_SECONDS = 60.0
+
+
+class ItemClock:
+    """How long an 一键日常 item has been running (Leo 2026-12-12 優化 3).
+
+    The 10-second stuck watch only fires on a still screen; a loop whose
+    screen keeps changing (presses that lead nowhere, a list scrolled for
+    ever) never ended.  Past ``limit`` seconds of running time the next look
+    raises ItemTooLong: the item ends as failed and 一键日常 goes on."""
+
+    def __init__(self, limit: float, label: str = "") -> None:
+        self.limit = float(limit)
+        self.label = label
+        self.active = 0.0
+        self.seen: float | None = None
+        self.fired_at: float | None = None
+        self.off = False
+
+    @property
+    def fired(self) -> bool:
+        return self.fired_at is not None
+
+    def why(self) -> str:
+        return f"这一项跑了 {self.limit / 60:.0f} 分钟还没做完（一直在重复，没有往下走）"
+
+    def look(self, now: float | None = None) -> None:
+        if self.off or self.limit <= 0:
+            return
+        now = monotonic() if now is None else now
+        if self.seen is not None and 0 <= now - self.seen <= ITEM_ACTIVE_GAP_SECONDS:
+            self.active += now - self.seen
+        self.seen = now
+        if self.active < self.limit:
+            return
+        if self.fired_at is not None and self.active - self.fired_at < ITEM_REFIRE_SECONDS:
+            return
+        self.fired_at = self.active
+        raise ItemTooLong(self.why())
+
+
 def thumbnail(frame) -> np.ndarray | None:
     if frame is None or getattr(frame, "size", 0) == 0 or frame.ndim not in (2, 3):
         return None

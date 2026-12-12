@@ -131,6 +131,14 @@ def mouse_quiet(button_held: bool = False, now: float | None = None) -> bool:
     return not button_held and now - last >= QUIET_SECONDS
 
 
+def player_still_for(now: float | None = None) -> float:
+    """Seconds since the player last moved, pressed or wheeled the mouse."""
+    now = time.monotonic() if now is None else now
+    with _lock:
+        last = _last_player_mouse
+    return max(0.0, now - last)
+
+
 def add_waited(seconds: float) -> None:
     """Time spent waiting for the player's mouse: not part of any step."""
     global _waited_total

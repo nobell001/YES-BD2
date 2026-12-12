@@ -127,6 +127,18 @@ BARGAIN_UPGRADE_MESSAGE = "砍价技能可以升星了，请先在游戏里手�
 # resources); today's popup only shows the field currency icon and its cost.
 BARGAIN_PAID_WORDS = ("钻石", "付费", "鸡尾酒")
 BARGAIN_PAID_MESSAGE = "砍价弹窗提到付费货币，为了不花钱没有按砍价"
+# 砍价 is a talent card of 席比雅 (Leo 2026-12-12 「原因就是他沒有席比雅」
+# 「你要做的就是跟玩家說要有席比雅」): with no 席比雅 the merchant's menu has
+# only 对话/商店.  买 is skipped with this line (as for the star-up, user
+# 2026-09-28: never buy at full price), 料理/卖 go on.
+NO_BARGAIN_TALENT_MESSAGE = (
+    "商人菜单里没有「砍价」（左下角没有砍价天赋卡）：要有角色「席比雅」才能砍价买东西，"
+    "请先在游戏里拿到席比雅。"
+)
+# His menu (bubbles + F1/F2) read this often with no 砍价, MERCHANT_MENU_RECHECK_SECONDS
+# apart: the cards come up before the bubbles (live 2026-09-27), so this is
+# no slow card.
+NO_BARGAIN_MENU_READS = 3
 # 循环砍价 trains the skill up to 传说 (Leo 2026-10-11: the best buying
 # discount comes at 传说); once the 砍价 card reads 传说 it stops pressing.
 BARGAIN_LEGEND_RANK = "传说"
@@ -195,8 +207,16 @@ class TradeNavigationMixin:
         self.task.sleep(Q_SP6_BARGAIN_RECHECK_DELAY)
         self._status("当前阶段", SHOP_ENTRY_STAGE)
         self._status("导航状态", "确认砍价入口")
+        self.menu_without_bargain = False
         if not self._confirm_merchant_menu():
-            return NavigationResult(False, self.classify(), "商店页面未识别到砍价入口")
+            if not self.menu_without_bargain:
+                return NavigationResult(False, self.classify(), "商店页面未识别到砍价入口")
+            if bargain:
+                # No 席比雅: nothing to bargain with.  Close his menu so 料理
+                # starts on the field (Esc only cancels).
+                self.close_merchant_menu()
+                return NavigationResult(False, self.classify(), NO_BARGAIN_TALENT_MESSAGE)
+            # 卖 needs no 砍价: his menu is open, its 商店 is pressed below.
         # The plain shop never asks 是否关闭折扣商店; remember so leaving it
         # does not wait for that dialog.
         self.shop_bargained = bargain
@@ -411,22 +431,35 @@ class TradeNavigationMixin:
 
         end_at = monotonic() + Q_SP6_BARGAIN_OCR_TIMEOUT
         presses = 0
+        bare_reads = 0
         while True:
-            matched, _text = self._ocr_keywords_in_frame(
-                self.vision.capture(), ("砍价",), "砍价入口"
-            )
+            frame = self.vision.capture()
+            matched, _text = self._ocr_keywords_in_frame(frame, ("砍价",), "砍价入口")
             if matched:
                 return True
+            # His menu up with no 砍价 card: no 席比雅 (player v0.5.39
+            # 2026-12-12: 「未打开对话/商店菜单」 logged over the open menu, then
+            # home and back again).  It is not pressed again (the prompt is
+            # gone under it); a few reads decide.
+            bare_reads = bare_reads + 1 if self._merchant_menu_in_frame(frame) else 0
+            if bare_reads >= NO_BARGAIN_MENU_READS:
+                return self._plain_menu_has_bargain(bare_reads)
             if monotonic() >= end_at:
                 break
             self.task.sleep(MERCHANT_MENU_RECHECK_SECONDS)
+            if bare_reads:
+                continue
             if presses < MERCHANT_MENU_REPRESSES and self._click_merchant_interaction(  # 不用确认：这就是补点
                 0.0, after_sleep=0.0
             ):
                 presses += 1
                 self._status("商店进入", f"菜单未打开，第{presses}次补点商人互动按钮")
+        if bare_reads:
+            return self._plain_menu_has_bargain(bare_reads)
         if self._talk_key_opens_menu():
             return True
+        if getattr(self, "menu_without_bargain", False):
+            return False
         self.task.log_warning("跑商：点击商人后未打开对话/商店菜单（未识别到砍价）。")
         return False
 
@@ -445,17 +478,42 @@ class TradeNavigationMixin:
         self.task.log_info(f"跑商：点商人后菜单没打开，改按 {MERCHANT_TALK_KEY} 键和他说话。")
         if not tap_key(MERCHANT_TALK_KEY, after_sleep=0.0):
             return False
-        return bool(
-            wait_for(
-                lambda: self._ocr_keywords_in_frame(
-                    self.vision.capture(), ("砍价",), "砍价入口"
-                )[0],
-                Q_SP6_BARGAIN_OCR_TIMEOUT,
-                sleep=self.task.sleep,
-                poll=MERCHANT_MENU_RECHECK_SECONDS,
-                clock=monotonic,
-            )
+        menu = wait_for(
+            self._merchant_menu_kind,
+            Q_SP6_BARGAIN_OCR_TIMEOUT,
+            sleep=self.task.sleep,
+            poll=MERCHANT_MENU_RECHECK_SECONDS,
+            clock=monotonic,
         )
+        if menu == "plain":
+            return self._plain_menu_has_bargain(1)
+        return menu == "bargain"
+
+    def _plain_menu_has_bargain(self, reads: int) -> bool:
+        """His menu was read ``reads`` times with no 砍价: read it up to
+        NO_BARGAIN_MENU_READS times in all.  True = 砍价 showed after all (a
+        misread); else ``menu_without_bargain`` is set (no 席比雅) and False."""
+        while reads < NO_BARGAIN_MENU_READS:
+            self.task.sleep(MERCHANT_MENU_RECHECK_SECONDS)
+            kind = self._merchant_menu_kind()
+            if kind == "bargain":
+                return True
+            if kind is None:
+                return False  # the menu went away: not his plain menu
+            reads += 1
+        self.menu_without_bargain = True
+        self._status("商店进入", "商人菜单开着，但没有砍价（没有席比雅）")
+        return False
+
+    def _merchant_menu_kind(self) -> str | None:
+        """bargain (砍价 read) / plain (his menu with no 砍价: no 席比雅) /
+        None (no menu) — one frame."""
+        frame = self.vision.capture()
+        if self._ocr_keywords_in_frame(frame, ("砍价",), "砍价入口")[0]:
+            return "bargain"
+        if self._merchant_menu_in_frame(frame):
+            return "plain"
+        return None
 
     def _merchant_prompt_box(self, frame):
         """The merchant's interaction prompt, visible only right next to him."""
@@ -892,11 +950,10 @@ class TradeNavigationMixin:
         self.task.log_info(f"跑商：{why}，改用 F 键和他说话。")
         if not tap_key(MERCHANT_TALK_KEY, after_sleep=0.0):
             return False
+        # His menu with no 砍价 (no 席比雅) is his menu too: he is in reach.
         opened = bool(
             wait_for(
-                lambda: self._ocr_keywords_in_frame(
-                    self.vision.capture(), ("砍价",), "砍价入口"
-                )[0],
+                self._merchant_menu_kind,
                 SQUARE_TALK_MENU_SECONDS,
                 sleep=self.task.sleep,
                 poll=0.5,

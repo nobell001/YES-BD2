@@ -17,6 +17,7 @@ import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.utils import click_jitter
 from src.tasks.BaseBD2Task import HOME_KEY, KEY_TAP_SECONDS, BaseBD2Task
 from src.tasks.main_story import screen as story_screen
 from src.tasks.map_trade.models import ScreenState
@@ -158,7 +159,8 @@ def _handle_dialog(task, vision: Vision) -> str:
         )
     else:
         task.log_info(f"恢复主页：点击「{press.label}」关闭弹窗。")
-    task.operate_click(center[0] / width, center[1] / height, after_sleep=1.0)
+    with click_jitter.area(task, click_jitter.relative_box(press.box, width, height)):
+        task.operate_click(center[0] / width, center[1] / height, after_sleep=1.0)
     if quit_dialog:
         return "quit"
     return "channel" if channel_dialog else "dismissed"

@@ -22,6 +22,7 @@ from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.navigator_trade import (
     BARGAIN_PAID_MESSAGE,
     BARGAIN_UPGRADE_MESSAGE,
+    NO_BARGAIN_TALENT_MESSAGE,
 )
 from src.tasks.map_trade.vision import Vision
 from src.utils.frozen_screen import FrozenScreen, FrozenWatch
@@ -177,6 +178,9 @@ class BargainLoopTask(MapAutomationTaskBase):
                 )
             if not entered.success and entered.message == BARGAIN_PAID_MESSAGE:
                 # Never retried: a paid currency is never spent.
+                return self._stop_here("enter", f"第 {round_no} 次砍价没按：{entered.message}")
+            if not entered.success and entered.message == NO_BARGAIN_TALENT_MESSAGE:
+                # Never retried: no 席比雅, no 砍价 card (player 2026-12-12).
                 return self._stop_here("enter", f"第 {round_no} 次砍价没按：{entered.message}")
             failed = ""
             if not entered.success and entered.message == BARGAIN_UPGRADE_MESSAGE:
