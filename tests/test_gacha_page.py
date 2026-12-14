@@ -110,6 +110,7 @@ class PageTest(unittest.TestCase):
         self.config = {"想要的服装": FIVE_STARS + ["SacredJustia_2"], "最少SSR数量": 3, "最多重抽次数": 500}
         self.task = SimpleNamespace(config=self.config, info={})
         patches = [
+            mock.patch.object(gacha_page.clone_flow, "remote_task", return_value=None),
             mock.patch.object(gacha_page.data, "task_by_class_name", return_value=self.task),
             mock.patch.object(gacha_page.data, "current_task", return_value=None),
             mock.patch.object(gacha_page.actions, "can_start", return_value=True),
@@ -157,17 +158,17 @@ class PageTest(unittest.TestCase):
     def test_clone_button_hands_to_a_free_clone(self):
         page = gacha_page.GachaPage()
         with mock.patch.object(gacha_page.clone_flow, "busy_in_clone", return_value=False), mock.patch.object(
-            gacha_page.clone_flow, "hand_to_clone", return_value=True
+            gacha_page.clone_flow, "has_clone_target", return_value=True
         ) as hand, mock.patch.object(gacha_page.clone_flow, "open_clone") as open_clone:
             page.start_in_clone()
         hand.assert_called_once()
-        open_clone.assert_not_called()
+        open_clone.assert_called_once_with(page.window(), mock.ANY)
 
     def test_clone_button_opens_the_clone_without_starting(self):
         # The game in a new clone is on 主页: the player goes to the result page first.
         page = gacha_page.GachaPage()
         with mock.patch.object(gacha_page.clone_flow, "busy_in_clone", return_value=False), mock.patch.object(
-            gacha_page.clone_flow, "hand_to_clone", return_value=False
+            gacha_page.clone_flow, "has_clone_target", return_value=False
         ), mock.patch.object(gacha_page.clone_flow, "ready_to_go", return_value=True), mock.patch.object(
             gacha_page.clone_flow, "open_clone", return_value=True
         ) as open_clone, mock.patch.object(gacha_page.clone_flow, "message"):
@@ -223,8 +224,10 @@ class HereStartTest(unittest.TestCase):
             mock.patch.object(data, "busy", lambda: False),
             mock.patch.object(data, "og", lambda: og),
             mock.patch("src.ui.shell.clone_flow.busy_in_clone", lambda: False),
-            mock.patch("src.ui.shell.clone_flow.restart_outdated_clone", lambda *a: handed.append("restart") or True),
-            mock.patch("src.ui.shell.clone_flow.hand_to_clone", lambda *a: handed.append("hand") or True),
+            mock.patch("src.ui.shell.clone_flow.has_clone_target", lambda: True),
+            mock.patch(
+                "src.ui.shell.clone_flow.open_clone", lambda *a: handed.append("open") or True
+            ),
             mock.patch("src.ui.shell.clone_flow.end_idle_clone", lambda *a: True),
             mock.patch.object(actions, "rearm_login_for_closed_game", lambda: None),
             mock.patch.object(actions, "bring_game_to_front", lambda: True),
@@ -240,7 +243,7 @@ class HereStartTest(unittest.TestCase):
     def test_other_starts_still_go_to_a_clone(self):
         started, handed = self._start(False)
         self.assertEqual([], started)
-        self.assertEqual(["restart"], handed)
+        self.assertEqual(["open"], handed)
 
 
 class PoolPageTest(unittest.TestCase):
@@ -253,6 +256,7 @@ class PoolPageTest(unittest.TestCase):
         self.config = {"想要的服装": [], "最少SSR数量": 0, "最多重抽次数": 500, "范围服装": self.ids, "范围至少几张": 0, "停止方式": "范围"}
         self.task = SimpleNamespace(config=self.config, info={})
         patches = [
+            mock.patch.object(gacha_page.clone_flow, "remote_task", return_value=None),
             mock.patch.object(gacha_page.data, "task_by_class_name", return_value=self.task),
             mock.patch.object(gacha_page.data, "current_task", return_value=None),
             mock.patch.object(gacha_page.actions, "can_start", return_value=True),

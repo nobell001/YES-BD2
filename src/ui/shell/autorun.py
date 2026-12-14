@@ -113,18 +113,36 @@ def set_in_clone(on: bool) -> None:
 
 
 def in_clone_chosen(scheduled: bool = False) -> bool:
-    """The player chose 在桌面分身跑 (for 打开就跑, or for 定时启动 when
-    ``scheduled``) and this PC has the 桌面分身."""
+    """Use the requested destination even if the viewer needs repair."""
     from src.tasks.DailyBatchTask import AUTO_WHERE_CLONE
-    from src.ui.shell import clone_flow
 
-    if not clone_flow.available():
-        return False
     if scheduled:
         from src.utils import scheduled_start
 
         return bool(scheduled_start.load().in_clone)
     return where() == AUTO_WHERE_CLONE
+
+
+def defer_game_start() -> bool:
+    """Let a pending clone job start the game once, in the right session."""
+    from src.utils import clone_desktop, scheduled_start
+
+    try:
+        if clone_desktop.in_clone():
+            # A viewer opened without a job (e.g. free gacha) still needs the game.
+            defer = clone_desktop.job_waiting(600)
+        elif clone_desktop.clone_open() or clone_desktop.viewer_running():
+            defer = True
+        elif scheduled_start.launched_by_schedule:
+            defer = in_clone_chosen(True)
+        else:
+            defer = enabled() and in_clone_chosen() and bool(remaining())
+    except Exception as exc:
+        logger.warning(f"无法确认游戏启动位置，跳过本次自动打开游戏：{exc}")
+        return True
+    if defer:
+        logger.info("桌面分身负责启动游戏，跳过本次独立启动")
+    return defer
 
 
 def remaining() -> list:
@@ -174,8 +192,11 @@ def maybe_start(scheduled: bool = False) -> bool:
         return False
     from src.tasks.DailyBatchTask import RUN_MODE_INCOMPLETE
 
-    if in_clone_chosen(scheduled) and _start_in_clone(scheduled):
-        return True
+    if in_clone_chosen(scheduled):
+        started = _start_in_clone(scheduled)
+        if scheduled:
+            schedule_ui.after_start(started)
+        return started
     if not actions.game_running():
         clone_flow.log_in_this_run()  # opens the game and logs in, without asking
     logger.info("auto-run on open: starting 一键完成日常 (only what is left)")
@@ -187,17 +208,15 @@ def maybe_start(scheduled: bool = False) -> bool:
 
 
 def _start_in_clone(scheduled: bool) -> bool:
-    """The run goes to the 桌面分身; False when it cannot (then it runs on
-    the desktop as before: 「目標是完成任務」)."""
+    """Never redirect a cancelled or failed clone run to the desktop."""
     from src.tasks.DailyBatchTask import RUN_MODE_INCOMPLETE
-    from src.ui.shell import clone_flow, schedule_ui
-    from src.ui.shell.widgets import t, tf
+    from src.ui.shell import clone_flow
     from src.utils import scheduled_start
 
     why = clone_flow.auto_problem(scheduled)
     if why is not None:
-        logger.warning(f"auto-run on open: not in the 桌面分身 ({why}), running on the desktop")
-        clone_flow.message(_main_window(), tf("{why}，这次改在桌面跑", why=t(why)), error=True)
+        logger.warning(f"auto-run on open: skipped ({why})")
+        clone_flow.message(_main_window(), f"{why}，已取消本次运行", error=True)
         return False
     payload = None
     if scheduled:
@@ -210,18 +229,7 @@ def _start_in_clone(scheduled: bool) -> bool:
         }
         scheduled_start.mark_run_pending(False)
     batch = data.task_by_name(data.DAILY_BATCH)
-    started = clone_flow.auto_start(_main_window(), batch, RUN_MODE_INCOMPLETE, payload)
-    if not started:
-        logger.warning("auto-run on open: the 桌面分身 did not open, running on the desktop")
-        if payload is not None:
-            # Back as it was, for the run here.
-            scheduled_start.mark_run_pending(
-                True, tasks=payload["tasks"], settings=payload["settings"]
-            )
-        return False
-    if scheduled:
-        schedule_ui.after_start(True)
-    return True
+    return clone_flow.auto_start(_main_window(), batch, RUN_MODE_INCOMPLETE, payload)
 
 
 def _main_window():

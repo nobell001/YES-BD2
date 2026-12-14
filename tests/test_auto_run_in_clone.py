@@ -3,8 +3,7 @@
 「打开自动跑日常的功能可以加一个选项吗，可以选择打开自动用桌面分身跑日常」:
 在桌面跑 or 在桌面分身跑, and Leo 「開啟程式就跑 和定時跑 都可以選擇」: each
 its own choice, under 首页's box and in the 定时启动 window.  With 在桌面分身跑 the automatic start opens the 桌面分身
-(the tool there runs it); when the 桌面分身 cannot open by itself with
-nobody at the PC, it runs on the desktop as before.
+(the tool there runs it). If the clone cannot start, leave the desktop alone.
 """
 
 import json
@@ -87,10 +86,10 @@ class ChoiceTest(_Harness, unittest.TestCase):
         autorun.set_where("nonsense")
         self.assertEqual(AUTO_WHERE_CLONE, autorun.where())
 
-    def test_a_pc_without_the_clone_runs_on_the_desktop(self):
+    def test_missing_viewer_does_not_change_the_requested_destination(self):
         autorun.set_where(AUTO_WHERE_CLONE)
         with mock.patch.object(clone_flow, "available", lambda: False):
-            self.assertFalse(autorun.in_clone_chosen())
+            self.assertTrue(autorun.in_clone_chosen())
 
     def test_the_key_is_a_daily_batch_setting_with_a_desktop_default(self):
         from src.tasks import DailyBatchTask as module
@@ -120,19 +119,19 @@ class OpenRunTest(_Harness, unittest.TestCase):
         self.assertEqual("incomplete", run_mode)
         self.assertIsNone(scheduled)
 
-    def test_a_clone_that_is_not_set_up_runs_here(self):
+    def test_a_clone_that_is_not_set_up_stops(self):
         autorun.set_where(AUTO_WHERE_CLONE)
         self.problem = clone_flow.AUTO_NOT_SET_UP
-        self.assertTrue(autorun.maybe_start())
+        self.assertFalse(autorun.maybe_start())
         self.assertEqual([], self.clone)
-        self.assertEqual(1, len(self.here))
+        self.assertEqual([], self.here)
 
-    def test_a_clone_that_does_not_open_runs_here(self):
+    def test_a_clone_that_does_not_open_stops(self):
         autorun.set_where(AUTO_WHERE_CLONE)
         self.opens = False
-        self.assertTrue(autorun.maybe_start())
+        self.assertFalse(autorun.maybe_start())
         self.assertEqual(1, len(self.clone))
-        self.assertEqual(1, len(self.here))
+        self.assertEqual([], self.here)
 
 
 class ScheduledRunTest(_Harness, unittest.TestCase):
@@ -159,15 +158,15 @@ class ScheduledRunTest(_Harness, unittest.TestCase):
         # The watchdog still checks that the run really begins.
         self.assertEqual([True], self.after)
 
-    def test_a_clone_that_does_not_open_runs_the_slot_here(self):
+    def test_a_failed_slot_does_not_leak_to_a_desktop_run(self):
         self.scheduled_in_clone = True
         self.opens = False
-        self.assertTrue(self._start())
-        self.assertEqual(1, len(self.here))
-        # The slot's items are back for the run here.
-        self.assertTrue(scheduled_start.take_run_pending())
-        self.assertEqual(["领取邮件"], scheduled_start.take_run_tasks())
-        self.assertEqual({"镜中之战": {"倍数": 2}}, scheduled_start.take_run_settings())
+        self.assertFalse(self._start())
+        self.assertEqual([], self.here)
+        self.assertEqual([False], self.after)
+        self.assertFalse(scheduled_start.take_run_pending())
+        self.assertIsNone(scheduled_start.take_run_tasks())
+        self.assertFalse(scheduled_start.take_run_settings())
 
     def test_each_has_its_own_choice(self):
         # 打开就跑 in the clone does not move 定时启动 there ...
@@ -365,6 +364,7 @@ class SwitchUiTest(unittest.TestCase):
             mock.patch.object(data, "busy", lambda: False),
             mock.patch.object(data, "executor", lambda: None),
             mock.patch.object(clone_flow, "available", lambda: self.available),
+            mock.patch.object(clone_flow, "remote_task", lambda: None),
             mock.patch.object(schedule_ui, "problem", ""),
             mock.patch.object(og, "app", SimpleNamespace(tr=lambda text: text), create=True),
         ):
