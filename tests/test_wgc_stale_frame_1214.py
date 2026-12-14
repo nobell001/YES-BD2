@@ -8,9 +8,10 @@ After a frame pool is rebuilt for a bigger window, frames the pool had already
 queued still arrive: their ContentSize is the new size but their picture is
 the old, smaller one.  convert_dx_frame read ContentSize rows from that
 picture's mapped memory, past its end.  These tests map each picture into
-memory that ends at a page with no access, as on Windows, so a read past the
-end kills the process.  The crash checks run in a child process for that
-reason: before the fix it died with SIGSEGV (the player's access violation).
+memory that ends at a page with no access (mprotect on Linux, VirtualProtect
+on Windows), so a read past the end kills the process.  The crash checks run
+in a child process for that reason: before the fix it died with SIGSEGV (the
+player's access violation).
 """
 
 from __future__ import annotations
@@ -81,13 +82,41 @@ class GuardedMemory:
     def __init__(self, pitch, height):
         size = pitch * height
         pages = -(-size // PAGE)
-        self.map = mmap.mmap(-1, (pages + 1) * PAGE)
-        libc = ctypes.CDLL(None, use_errno=True)
-        base = ctypes.addressof(ctypes.c_char.from_buffer(self.map))
-        if libc.mprotect(ctypes.c_void_p(base + pages * PAGE), PAGE, 0) != 0:
-            raise OSError(ctypes.get_errno(), "mprotect")
+        if sys.platform == "win32":
+            base = _windows_guarded_pages(pages)
+        else:
+            self.map = mmap.mmap(-1, (pages + 1) * PAGE)
+            libc = ctypes.CDLL(None, use_errno=True)
+            base = ctypes.addressof(ctypes.c_char.from_buffer(self.map))
+            if libc.mprotect(ctypes.c_void_p(base + pages * PAGE), PAGE, 0) != 0:
+                raise OSError(ctypes.get_errno(), "mprotect")
         self.address = base + pages * PAGE - size
         ctypes.memset(self.address, 7, size)
+
+
+def _windows_guarded_pages(pages):
+    """``pages`` readable pages and one PAGE_NOACCESS page after them (the
+    YES-BD2 Build runs these tests on Windows, where there is no libc
+    mprotect).  Never freed: each scenario is its own short child process."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.VirtualAlloc.restype = ctypes.c_void_p
+    kernel32.VirtualAlloc.argtypes = [
+        ctypes.c_void_p, ctypes.c_size_t, ctypes.c_ulong, ctypes.c_ulong
+    ]
+    kernel32.VirtualProtect.restype = ctypes.c_int
+    kernel32.VirtualProtect.argtypes = [
+        ctypes.c_void_p, ctypes.c_size_t, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)
+    ]
+    mem_commit_reserve, page_readwrite, page_noaccess = 0x3000, 0x04, 0x01
+    base = kernel32.VirtualAlloc(None, (pages + 1) * PAGE, mem_commit_reserve, page_readwrite)
+    if not base:
+        raise ctypes.WinError(ctypes.get_last_error())
+    old = ctypes.c_ulong()
+    if not kernel32.VirtualProtect(
+        ctypes.c_void_p(base + pages * PAGE), PAGE, page_noaccess, ctypes.byref(old)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return base
 
 
 class Context:
@@ -284,8 +313,8 @@ class StaleWgcFrameCrashTest(unittest.TestCase):
         self.assertEqual(
             0,
             result.returncode,
-            f"{name}: exit {result.returncode} (negative = killed by signal, "
-            f"-11 = the access violation)\n{result.stdout[-2000:]}{result.stderr[-3000:]}",
+            f"{name}: exit {result.returncode} (the access violation: -11 on Linux, "
+            f"3221225477 = 0xC0000005 on Windows)\n{result.stdout[-2000:]}{result.stderr[-3000:]}",
         )
         self.assertTrue(result.stdout.strip().endswith("ok"), result.stdout[-2000:])
 
