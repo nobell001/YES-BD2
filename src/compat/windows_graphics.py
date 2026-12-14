@@ -176,6 +176,273 @@ def apply_pending_reset(capture) -> bool:
     return True
 
 
+def _real_frame(frame):
+    """ok's TryGetNextFrame always returns a wrapper; with no frame waiting it
+    wraps a NULL pointer (2K clone live test 12-14: every pull then failed
+    with "NULL COM pointer access").  None for that."""
+
+    if frame is None:
+        return None
+    if hasattr(frame, "value") and not frame.value:
+        return None
+    return frame
+
+
+def process_next_frame(self, convert: bool) -> tuple[bool, object]:
+    """Take one frame from the pool, convert it when ``convert``, close it,
+    then run any resize/rebuild, all under the capture lock.
+
+    Returns (a frame was taken, the converted picture or None)."""
+
+    next_frame = None
+    frame = None
+    reset_size: tuple[int, int] | None = None
+    close_for_invalid_size = False
+    gate = _resize_gate(self)
+
+    with self.lock:
+        if self.exit_event.is_set():
+            return False, None
+        try:
+            if self.frame_pool is not None:
+                next_frame = _real_frame(self.frame_pool.TryGetNextFrame())
+            if next_frame is not None:
+                self.last_frame_time = time.time()
+
+            if next_frame is not None:
+                observed_size = _capture_size(next_frame.ContentSize)
+                current_size = _capture_size(self.last_size)
+                now = time.monotonic()
+
+                if gate.active or observed_size != current_size:
+                    stable = gate.observe(observed_size, now)
+                    if stable:
+                        if (
+                            _valid_capture_size(observed_size)
+                            or _supported_target_signature(self) is None
+                        ):
+                            if observed_size != current_size:
+                                reset_size = observed_size
+                            else:
+                                gate.clear()
+                        else:
+                            close_for_invalid_size = True
+                elif convert:
+                    if _valid_capture_size(observed_size):
+                        _remember_supported_target(self)
+                    frame = self.convert_dx_frame(next_frame)
+        except Exception as exc:
+            logger.error(f"WGC frame error {exc}", exception=exc)
+            return next_frame is not None, None
+        finally:
+            if next_frame is not None and hasattr(next_frame, "Close"):
+                next_frame.Close()
+
+        # Recreate or close only after the current frame is closed. Keeping
+        # this under the same lock prevents close() from releasing D3D
+        # resources in parallel with the resize operation.
+        if close_for_invalid_size or reset_size is not None or gate.active:
+            # Closing, or a rebuild at the new size (now or once the size
+            # holds still), replaces any rebuild convert_dx_frame asked for.
+            self._ok_bd2_pending_reset = None
+        else:
+            apply_pending_reset(self)
+
+        if close_for_invalid_size:
+            logger.info(
+                "WGC closing after the established capture shrank below the "
+                f"supported size: {observed_size[0]}x{observed_size[1]}"
+            )
+            self.close()
+            return True, None
+
+        if reset_size is not None:
+            try:
+                from ok.rotypes.Windows.Graphics import SizeInt32
+
+                size = SizeInt32(*reset_size)
+                self.reset_framepool(size)
+                self.last_size = size
+                gate.clear()
+                if _valid_capture_size(reset_size):
+                    _remember_supported_target(self)
+                logger.info(
+                    "WGC frame pool resized once after stability: "
+                    f"{reset_size[0]}x{reset_size[1]}"
+                )
+            except Exception as exc:
+                gate.defer(time.monotonic())
+                logger.error(
+                    f"WGC stable resize failed for {reset_size}: {exc}",
+                    exception=exc,
+                )
+
+        return next_frame is not None, frame
+
+
+
+# ---------------------------------------------------------------- pull mode
+#
+# Player crash logs 12-13 / 12-14 (v0.5.41-v0.5.45): "access violation" three
+# times inside the FrameArrived callback - copying the frame, releasing it,
+# reading one of its properties.  That callback is called by Windows on its
+# own thread pool through a ctypes COM delegate.  In pull mode nothing is
+# registered with Windows at all: the thread asking for a picture takes the
+# newest frame from the pool itself (TryGetNextFrame), copies it and closes
+# it, and the pool is created, rebuilt and closed under the same lock by the
+# same callers.  No Windows thread ever runs our code or touches a frame.
+
+WGC_PULL_INTERVAL = 0.004
+# Frames left in the pool from before a request are thrown away first (they
+# can be seconds old: a full pool keeps its oldest frames).
+WGC_DRAIN_LIMIT = 8
+WGC_PULL_RESTART_SECONDS = 10.0
+
+
+def start_or_stop_pull(self, capture_cursor=False):
+    """ok-script 2.0.6 WindowsGraphicsCaptureMethod.start_or_stop without
+    add_FrameArrived / add_Closed (no Windows callbacks into Python)."""
+
+    with self.lock:
+        if self.exit_event.is_set():
+            self.close()
+            return False
+        if not self.hwnd_window.exists:
+            self.close()
+            return False
+
+        capture_hwnd = self.get_capture_hwnd()
+        if not capture_hwnd:
+            logger.warning(f"start_or_stop no valid hwnd: {self.hwnd_window}")
+            self.close()
+            return False
+
+        target_signature = self.hwnd_window.capture_target_signature
+        if self.frame_pool is not None and self.capture_target_signature != target_signature:
+            logger.info(
+                f"start_or_stop WGC target changed from {self.capture_target_signature} "
+                f"to {target_signature}"
+            )
+            self.close()
+
+        failure_key = capture_hwnd
+        if (
+            self.frame_pool is None
+            and self.last_start_failure_key == failure_key
+            and time.time() - self.last_start_failure_time < 5
+        ):
+            return False
+
+        if self.hwnd_window.exists and self.frame_pool is None:
+            logger.info("start_or_stop start WGC capture (pull frames)")
+            try:
+                from ok.capture.windows import d3d11
+                from ok.rotypes.roapi import GetActivationFactory
+                from ok.rotypes.Windows.Graphics.Capture import (
+                    Direct3D11CaptureFramePool,
+                    IGraphicsCaptureItem,
+                    IGraphicsCaptureItemInterop,
+                )
+                from ok.rotypes.Windows.Graphics.DirectX import DirectXPixelFormat
+                from ok.rotypes.Windows.Graphics.DirectX.Direct3D11 import (
+                    IDirect3DDevice,
+                    IDirect3DDxgiInterfaceAccess,
+                )
+                from ok.util.window import WGC_NO_BORDER_MIN_BUILD, WINDOWS_BUILD_NUMBER
+
+                self.d3d11 = d3d11
+                self.IDirect3DDxgiInterfaceAccess = IDirect3DDxgiInterfaceAccess
+
+                interop = GetActivationFactory(
+                    "Windows.Graphics.Capture.GraphicsCaptureItem"
+                ).astype(IGraphicsCaptureItemInterop)
+                self.rtdevice = IDirect3DDevice()
+                self.dxdevice = self.d3d11.ID3D11Device()
+                self.immediatedc = self.d3d11.ID3D11DeviceContext()
+                self.create_device()
+                self.capture_hwnd = capture_hwnd
+                item = interop.CreateForWindow(capture_hwnd, IGraphicsCaptureItem.GUID)
+                self.item = item
+                self.last_size = item.Size
+                self.evtoken = None
+                self.frame_pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
+                    self.rtdevice,
+                    DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                    2,
+                    item.Size,
+                )
+                self.session = self.frame_pool.CreateCaptureSession(item)
+                self.session.IsCursorCaptureEnabled = capture_cursor
+                if WINDOWS_BUILD_NUMBER >= WGC_NO_BORDER_MIN_BUILD:
+                    self.session.IsBorderRequired = False
+                self.session.StartCapture()
+                self.last_start_failure_key = None
+                self.capture_target_signature = target_signature
+                self._ok_bd2_pull_started = time.time()
+                return True
+            except Exception as e:
+                self.last_start_failure_key = failure_key
+                self.last_start_failure_time = time.time()
+                self.close()
+                logger.error(f"start_or_stop failed: {self.hwnd_window}", exception=e)
+                return False
+        return self.hwnd_window.exists
+
+
+def pull_frame(self, timeout: float = 4.0):
+    """The first frame the pool gets after this call (older ones are thrown
+    away), converted; None on timeout or when the capture closed."""
+
+    deadline = time.monotonic() + timeout
+    for _ in range(WGC_DRAIN_LIMIT):
+        got, _picture = process_next_frame(self, False)
+        if not got:
+            break
+    while True:
+        if self.exit_event.is_set() or self.frame_pool is None:
+            return None
+        got, picture = process_next_frame(self, True)
+        if picture is not None:
+            return picture
+        if time.monotonic() >= deadline:
+            return None
+        if not got:
+            time.sleep(WGC_PULL_INTERVAL)
+
+
+def pull_do_get_frame(self):
+    """ok-script's _do_get_frame for pull mode (called under get_frame_lock)."""
+
+    from ok.device.capture_methods import bitblt
+    from ok.device.capture_methods.bitblt_utils import composite_hwnds
+    from ok.device.capture_methods.windows_graphics import WGC_FRAME_WAIT_TIMEOUT
+
+    if self.exit_event.is_set():
+        return None
+    if not self.start_or_stop():
+        return None
+    frame = pull_frame(self, WGC_FRAME_WAIT_TIMEOUT)
+    if frame is None:
+        # No frame at all for a long time: start the capture again next call.
+        last = max(
+            float(getattr(self, "last_frame_time", 0.0) or 0.0),
+            float(getattr(self, "_ok_bd2_pull_started", 0.0) or 0.0),
+        )
+        if self.frame_pool is not None and time.time() - last > WGC_PULL_RESTART_SECONDS:
+            logger.warning("no WGC frame for 10 sec, try to restart")
+            self.close()
+        return None
+
+    frame = self.crop_image(frame)
+    frame = composite_hwnds(frame, self.hwnd_window, self.contexts, bitblt.render_full)
+    if frame is not None:
+        height, width = frame.shape[:2]
+        if width <= 0 or height <= 0:
+            logger.warning(f"get_frame size <=0 {width}x{height}")
+            return None
+    return frame
+
+
 def patch_windows_graphics_capture_class(capture_class: type) -> None:
     """Patch ok-script without editing the installed dependency."""
 
@@ -214,98 +481,26 @@ def patch_windows_graphics_capture_class(capture_class: type) -> None:
                     self._ok_bd2_last_invalid_size_log = now
                 self.close()
                 return False
+        if getattr(self, "pull_frames", False):
+            return start_or_stop_pull(self, capture_cursor=capture_cursor)
         return original_start_or_stop(self, capture_cursor=capture_cursor)
 
     def stable_frame_arrived_callback(self, *args):
-        next_frame = None
-        frame = None
-        reset_size: tuple[int, int] | None = None
-        close_for_invalid_size = False
-        gate = _resize_gate(self)
-
-        with self.lock:
-            if self.exit_event.is_set():
-                logger.warning("frame_arrived_callback exit_event.is_set() return")
-                return
-            try:
-                self.last_frame_time = time.time()
-                if self.frame_pool is not None:
-                    next_frame = self.frame_pool.TryGetNextFrame()
-
-                if next_frame is not None:
-                    observed_size = _capture_size(next_frame.ContentSize)
-                    current_size = _capture_size(self.last_size)
-                    now = time.monotonic()
-
-                    if gate.active or observed_size != current_size:
-                        stable = gate.observe(observed_size, now)
-                        if stable:
-                            if (
-                                _valid_capture_size(observed_size)
-                                or _supported_target_signature(self) is None
-                            ):
-                                if observed_size != current_size:
-                                    reset_size = observed_size
-                                else:
-                                    gate.clear()
-                            else:
-                                close_for_invalid_size = True
-                    elif self.frame_requested.is_set():
-                        if _valid_capture_size(observed_size):
-                            _remember_supported_target(self)
-                        frame = self.convert_dx_frame(next_frame)
-            except Exception as exc:
-                logger.error(
-                    f"frame_arrived_callback error {exc}", exception=exc
-                )
-                return
-            finally:
-                if next_frame is not None and hasattr(next_frame, "Close"):
-                    next_frame.Close()
-
-            # Recreate or close only after the current frame is closed. Keeping
-            # this under the same lock prevents close() from releasing D3D
-            # resources in parallel with the resize operation.
-            if close_for_invalid_size or reset_size is not None or gate.active:
-                # Closing, or a rebuild at the new size (now or once the size
-                # holds still), replaces any rebuild convert_dx_frame asked for.
-                self._ok_bd2_pending_reset = None
-            else:
-                apply_pending_reset(self)
-
-            if close_for_invalid_size:
-                logger.info(
-                    "WGC closing after the established capture shrank below the "
-                    f"supported size: {observed_size[0]}x{observed_size[1]}"
-                )
-                self.close()
-                return
-
-            if reset_size is not None:
-                try:
-                    from ok.rotypes.Windows.Graphics import SizeInt32
-
-                    size = SizeInt32(*reset_size)
-                    self.reset_framepool(size)
-                    self.last_size = size
-                    gate.clear()
-                    if _valid_capture_size(reset_size):
-                        _remember_supported_target(self)
-                    logger.info(
-                        "WGC frame pool resized once after stability: "
-                        f"{reset_size[0]}x{reset_size[1]}"
-                    )
-                except Exception as exc:
-                    gate.defer(time.monotonic())
-                    logger.error(
-                        f"WGC stable resize failed for {reset_size}: {exc}",
-                        exception=exc,
-                    )
-
-            if frame is not None:
+        # Only used by captures that still take frames from Windows' event
+        # (not HdrAwareWindowsGraphicsCapture, which pulls them itself).
+        _got, frame = process_next_frame(self, self.frame_requested.is_set())
+        if frame is not None:
+            with self.lock:
                 self.last_frame = frame
                 self.frame_requested.clear()
                 self.frame_event.set()
+
+    original_do_get_frame = getattr(capture_class, "_do_get_frame", None)
+
+    def stable_do_get_frame(self):
+        if getattr(self, "pull_frames", False):
+            return pull_do_get_frame(self)
+        return original_do_get_frame(self)
 
     def stable_close(self):
         with self.lock:
@@ -315,6 +510,8 @@ def patch_windows_graphics_capture_class(capture_class: type) -> None:
     capture_class.__init__ = stable_init
     capture_class.start_or_stop = stable_start_or_stop
     capture_class.frame_arrived_callback = stable_frame_arrived_callback
+    if original_do_get_frame is not None:
+        capture_class._do_get_frame = stable_do_get_frame
     capture_class.close = stable_close
     setattr(capture_class, _WGC_PATCH_MARKER, True)
 

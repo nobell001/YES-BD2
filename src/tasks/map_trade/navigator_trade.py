@@ -1503,10 +1503,22 @@ class TradeNavigationMixin:
             if result.success:
                 return result
             after = self._screen_now()
-            if (
+            unchanged = not screen_changed(before, after)
+            # "Loading" that outlasted the pass's whole load wait without
+            # one change and is not black is no loading screen: a page read
+            # as one (人气投票's 「BROWNDUST2」 marquee, 4K 桌面分身
+            # 2026-12-14: 20 minutes of waits, nothing pressed).  The generic
+            # way home (back, H, Esc) gets its turn instead.
+            stale_loading = (
+                result.state == ScreenState.LOADING
+                and after is not None
+                and not is_loading_dark(after[..., None])
+                and unchanged
+            )
+            if stale_loading or (
                 result.state not in {ScreenState.LOADING, ScreenState.UNKNOWN}
                 and not (after is not None and is_loading_dark(after[..., None]))
-                and not screen_changed(before, after)
+                and unchanged
             ):
                 # A pass presses the back, once more, then Esc: when none of
                 # them changed the screen, the next pass is the same three

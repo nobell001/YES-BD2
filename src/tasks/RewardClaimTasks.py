@@ -468,6 +468,13 @@ VOTE_POPUP_FOOT_ROI = (700, 775, 620, 80)
 VOTE_CLAIM_BUTTON = ClaimButton((960, 775, 360, 80), ("全部领取", "全部領取"))
 VOTE_CANCEL_KEYWORDS = ("取消",)
 VOTE_BACK_POINT = (130, 72)
+# The red ◆「!」 at the 投票券任务 button's top right (4K 简中 12-14: the
+# 人气投票 button's own badge at (915, 848), 60 px right of its word's middle;
+# 投票券任务's word sits at 1275).  The popup's 全部领取 stays lit with nothing
+# left to claim (4K 桌面分身 2026-12-14, 01:14, the game day's tickets taken
+# by the 12-13 run: two presses, no change, 20 minutes of retries): no badge
+# here, before and after, says so.
+VOTE_MISSIONS_BADGE_STRIP = (1290, 810, 95, 75)
 # The 投票券任务 button's word, when OCR misses it.
 VOTE_MISSIONS_POINT = (1275, 973)
 
@@ -549,6 +556,36 @@ class VoteRewardTask(_ClaimTaskBase):
         self.info_set(f"{name}标题 OCR", text or "-")
         return text
 
+    def _missions_badged(self) -> bool:
+        """The 投票券任务 button carries its red ◆「!」 (tickets left to claim)."""
+        frame = self.capture_frame()
+        return frame is not None and bool(find_red_badges(frame, VOTE_MISSIONS_BADGE_STRIP))
+
+    def _close_vote_popup(self) -> None:
+        """The 投票券任务 popup's 取消, while the popup is open."""
+        if not self._popup_open():
+            return
+        foot = self._reference_boxes(self.capture_frame(), VOTE_POPUP_FOOT_ROI, "投票券任务取消")
+        cancel = self._box_with(foot, VOTE_CANCEL_KEYWORDS)
+        if cancel is not None:
+            self.press_and_confirm(
+                "关闭投票券任务",
+                lambda: self._click_reference_box(cancel, after_sleep=0.6),
+                lambda: not self._popup_open(),
+                still_before=self._popup_open,
+            )
+        if self._popup_open():
+            # 取消 unread or not taken: Esc closes a popup (never a spend here).
+            self.tap_escape(after_sleep=0.6)
+
+    def _fail_on_vote_page(self, stage: str) -> bool:
+        """Give up from the vote page by its own way out first: the popup's
+        取消, then the back arrow.  Left there, the redo's way home read the
+        page as a loading screen and only waited (4K 桌面分身 2026-12-14)."""
+        self._close_vote_popup()
+        self._leave_vote_page()
+        return self._claim_fail(stage)
+
     def _popup_open(self) -> bool:
         boxes = self._roi_boxes(self.capture_frame(), VOTE_POPUP_FOOT_ROI, "投票券任务弹窗")
         return self._box_with(boxes, VOTE_CLAIM_BUTTON.keywords) is not None or (
@@ -593,6 +630,8 @@ class VoteRewardTask(_ClaimTaskBase):
             return True
         if not self._open_page_from_home("人气投票", point, VOTE_PAGE_KEYWORDS):
             return self._claim_fail("打开人气投票")
+        badged_before = self._missions_badged()
+        self.info_set("投票券任务红点", "有" if badged_before else "没有")
         page = self._wait_boxes(
             VOTE_PAGE_BUTTONS_ROI,
             "人气投票按钮",
@@ -617,19 +656,22 @@ class VoteRewardTask(_ClaimTaskBase):
         if not opened:
             self._note_why("按了「投票券任务」，没看到任务弹窗")
             self._save_flow_diagnostic("vote_popup_not_opened")
-            return self._claim_fail("打开投票券任务")
+            return self._fail_on_vote_page("打开投票券任务")
         if not self._claim_all("投票券任务", VOTE_CLAIM_BUTTON, VOTE_MISSIONS_KEYWORDS):
-            return self._claim_fail("领取投票券任务")
-        if self._popup_open():
-            foot = self._reference_boxes(self.capture_frame(), VOTE_POPUP_FOOT_ROI, "投票券任务取消")
-            cancel = self._box_with(foot, VOTE_CANCEL_KEYWORDS)
-            if cancel is not None:
-                self.press_and_confirm(
-                    "关闭投票券任务",
-                    lambda: self._click_reference_box(cancel, after_sleep=0.6),
-                    lambda: not self._popup_open(),
-                    still_before=self._popup_open,
+            self._close_vote_popup()
+            if not badged_before and not self._missions_badged():
+                # Lit but nothing to claim: the game does not grey this
+                # 全部领取, and the button has no red ◆ before or after.
+                self._why = ""
+                self.info_set("投票券任务结果", "没有可领的")
+                self.log_info(
+                    "人气投票：「全部领取」亮着但按了没反应，投票券任务按钮前后都没有红点，"
+                    "游戏里没有可领的投票券，跳过。"
                 )
+                run_report.add_current_note("投票券任务没有可领的（按钮上没有红点）")
+                return self._leave_vote_page()
+            return self._fail_on_vote_page("领取投票券任务")
+        self._close_vote_popup()
         return self._leave_vote_page()
 
     def _leave_vote_page(self) -> bool:

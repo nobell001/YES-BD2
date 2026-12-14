@@ -113,6 +113,10 @@ def _sdr_white_level(gds, target_info) -> float:
 
 
 class HdrAwareWindowsGraphicsCapture(WindowsGraphicsCaptureMethod):
+    # Frames are taken by the thread that asks for a picture, never handed to
+    # us on a Windows thread (src/compat/windows_graphics.py, pull mode).
+    pull_frames = True
+
     def __init__(self, hwnd_window):
         # Set before the base __init__, which already starts the capture.
         self._pixel_format = FORMAT_8BIT

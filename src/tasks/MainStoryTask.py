@@ -136,6 +136,12 @@ LADDERS: dict[Kind, tuple[tuple, ...]] = {
     Kind.OTHER: (("key", ENTER), ("key", ENTER), ("key", SPACE)),
 }
 WAITS = {Kind.WALKING, Kind.LOADING, Kind.BATTLE, Kind.FIELD, Kind.MANUAL}
+# Popups that a working press takes away, over a picture that moves by itself
+# (REWARD's glowing band and sparkles, a dialog over a playing scene).  The
+# picture moving there is no sign the press did something: it started the
+# ladder over, so 奖励 got its first press only, eight times over 70 s, Enter
+# never (player 2026-12-12 「推图经常停在奖励…必须得手动点一下」).
+POPUP_KINDS = {Kind.REWARD, Kind.SKIP_DIALOG, Kind.QUICK_ASK}
 
 
 # While the player does a step by hand these screens say nothing yet: the
@@ -575,8 +581,11 @@ class MainStoryTask(_ClaimTaskBase):
                     changed = screen.party_walking(last_small, small)
                 if changed:
                     last_change = now
-                    step = 0
-                    esc_at = None
+                    # A popup's own glow and sparkles are no progress: its
+                    # ladder goes on until the popup itself goes away.
+                    if reading.kind not in POPUP_KINDS:
+                        step = 0
+                        esc_at = None
                 last_small = small
                 new_line = False
                 if reading.kind == Kind.DIALOG:
@@ -813,7 +822,8 @@ class MainStoryTask(_ClaimTaskBase):
                     if esc_at is None:
                         esc_at = now
                         self._key(ESC, "Esc")
-                        self.log_info(f"{LABEL}：{kind.value}按了 {len(ladder)} 种方法都没变化，按 Esc。")
+                        tried = f"{len(ladder)} 种方法" if step >= len(ladder) else f"{presses} 下"
+                        self.log_info(f"{LABEL}：{kind.value}按了 {tried}都没变化，按 Esc。")
                     elif now - esc_at >= ESC_WAIT:
                         self._pause_stuck(kind)
                         last_small, step, esc_at = None, 0, None

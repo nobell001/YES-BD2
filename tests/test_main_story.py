@@ -978,6 +978,79 @@ class DarkOtherLoopTest(unittest.TestCase):
         self.assertEqual(["Enter"], self.run_on([box("NOW", 1590, 929), box("LOADING", 1590, 979)]))
 
 
+class MovingPopupLadderTest(unittest.TestCase):
+    """Player 2026-12-12 (v0.5.41, 2560x1440 全屏, HDR): 「推图经常停在奖励…必须得
+    手动点一下」.  Log: 「奖励（点击画面即可返回。）→ 点 奖励 (960,990)」 eight
+    times with no 「第 2 次」, then Esc after 70 s, and the Esc took it away.
+    REWARD's band and sparkles move by themselves; every look took that for
+    progress and started the ladder over, so Enter was never tried."""
+
+    def run_on(self, kind, word, looks=120, still=False):
+        task = story.MainStoryTask.__new__(story.MainStoryTask)
+        clock = {"t": 0.0}
+        seen = {"n": 0}
+        pressed = []
+        popup = live("full/reward_popup_tw.jpg")
+        glow = popup.copy()
+        glow[425:655] = np.roll(glow[425:655], 60, axis=1)  # the chevrons slide
+
+        def sleep(seconds):
+            clock["t"] += seconds
+
+        def frame():
+            seen["n"] += 1
+            if seen["n"] > looks or "pause" in pressed:
+                raise Stop
+            clock["t"] += 0.1
+            return popup if still or seen["n"] % 2 else glow
+
+        for name, value in {
+            "capture_frame": frame, "sleep": sleep, "_reference_boxes": lambda *a: [], "info_set": lambda *a: None,
+            "log_info": lambda *a, **k: None, "log_warning": lambda *a, **k: None, "_test_shot": lambda *a: None,
+            "_home_confirmation_ok": lambda *a: False, "pause": lambda: pressed.append("pause"),
+            "_call_player": lambda *a: None, "_in_clone": lambda: False,
+            "tap_key": lambda key, *a: pressed.append(key) or True,
+            "_key": lambda code, label: pressed.append(label) or True,
+            "_click_reference": lambda *a, **k: pressed.append("click"),
+        }.items():
+            setattr(task, name, value)
+        reading = screen.Reading(kind, screen.REWARD_TAP_POINT if kind == Kind.REWARD else (960, 600), word)
+        with mock.patch.object(screen, "read_pictures", return_value=None), \
+                mock.patch.object(screen, "read", lambda *_a: reading), \
+                mock.patch.object(story.time, "monotonic", lambda: clock["t"]):
+            with self.assertRaises(Stop):
+                task.run_state()
+        return pressed, clock["t"]
+
+    def test_the_popup_really_moves_by_itself(self):
+        popup = live("full/reward_popup_tw.jpg")
+        glow = popup.copy()
+        glow[425:655] = np.roll(glow[425:655], 60, axis=1)
+        self.assertTrue(screen.moved(popup, glow))
+
+    def test_reward_gets_every_way_in_seconds_both_languages(self):
+        for word in ("点击画面即可返回。", "點擊畫面將回到上一個畫面。"):
+            pressed, seconds = self.run_on(Kind.REWARD, word)
+            self.assertEqual(["click", "Enter", "Esc", "pause"], pressed, word)
+            self.assertLess(seconds, 30, word)  # was 8 clicks over 70 s
+
+    def test_a_still_reward_is_unchanged(self):
+        pressed, _seconds = self.run_on(Kind.REWARD, "点击画面即可返回。", still=True)
+        self.assertEqual(["click", "Enter", "Esc", "pause"], pressed)
+
+    def test_dialogs_over_a_playing_scene_too(self):
+        for kind in (Kind.SKIP_DIALOG, Kind.QUICK_ASK):
+            pressed, _seconds = self.run_on(kind, "-")
+            ladder = [step[0] for step in story.LADDERS[kind]]
+            self.assertEqual(len(ladder) + 2, len(pressed), kind)
+            self.assertEqual(["Esc", "pause"], pressed[-2:], kind)
+
+    def test_a_new_skip_row_still_starts_over(self):
+        """F2 that worked brings the next scene with its own row: F2 again."""
+        self.assertNotIn(Kind.SKIP, getattr(story, "POPUP_KINDS", ()))
+        self.assertNotIn(Kind.DIALOG, getattr(story, "POPUP_KINDS", ()))
+
+
 class HardStepListTest(unittest.TestCase):
     def test_the_players_hard_list(self):
         # 「眼镜与猫·困难」 (player 2026-12-04, 简中): the words as OCR read them from

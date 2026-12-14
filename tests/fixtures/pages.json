@@ -135,6 +135,8 @@
   "home_repeat/fishing_dock_tw_2k.jpg": "fishing_dock",
   "home_repeat/fiend_lobby_tw_2k.jpg": "fiend_lobby",
   "home_repeat/interrupt_cn_player_117.jpg": "pvp_repeat_interrupt_cn",
-  "main_story/full/book_two_buttons_cn.jpg": "story_book"
+  "main_story/full/book_two_buttons_cn.jpg": "story_book",
+  "main_story/full/reward_popup_tw.jpg": "story_reward",
+  "vote/vote_page_4k_cn_1214.jpg": "vote_page"
  }
 }

@@ -139,7 +139,14 @@ from src.utils.home_confirmation import (
     home_left_column_brightness,
 )
 from src.utils.ocr_utils import keyword_read
-from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, is_loading_dark, load_wait, scene_at_press
+from src.utils.wait_limits import (
+    LOADING_MAX_SECONDS,
+    STUCK_SECONDS,
+    is_loading_dark,
+    load_wait,
+    logo_loading_dark,
+    scene_at_press,
+)
 from src.utils.stop_exc import reraise_if_stopping
 
 __all__ = [
@@ -497,7 +504,9 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
                     )
                 )
             )
-        if "browndust" in loading_text:
+        if "browndust" in loading_text and logo_loading_dark(frame):
+            # The logo word on black; on a bright page it is the page's own
+            # art (人气投票's 「BROWNDUST2 CHARACTER VOTE」 marquee).
             return ScreenState.LOADING
         # The game has more than one loading screen (Leo 2026-11-05 「還有轉圈圈
         # 不能一言堂」); any of these is one, beside the logo above (4K PC

@@ -49,7 +49,7 @@ import numpy as np
 from src.utils import field_battle, image_io
 from src.utils.image_utils import template_match_response
 from src.utils.ocr_utils import normalize_ocr_text
-from src.utils.wait_limits import LOADING_DARK_P95
+from src.utils.wait_limits import LOADING_DARK_P95, logo_loading_dark
 
 REF_W, REF_H = 1920, 1080
 
@@ -280,6 +280,9 @@ HOME_GROUPS_LEAST = 2
 # Loading: NOW LOADING bottom right, the BROWN DUST II logo on black.
 # The logo is also read 「BROWNDUSII」 (2K cartridge loading picture).
 LOADING_WORDS = ("nowloading", "browndust", "browndus")
+# The logo words count only on a dark frame: a bright page may carry them in
+# its art (人气投票's 「BROWNDUST2 CHARACTER VOTE」 marquee, 2026-12-14).
+LOGO_WORDS = ("browndust", "browndus")
 
 # The field itself (any one): the skill bar's SPACE / TAB caps, the money row.
 FIELD_WORDS = ("space", "spage", "tab")
@@ -989,7 +992,9 @@ def read(frame_1080: np.ndarray, boxes) -> Reading:
     if dialog is not None:
         return dialog
 
-    if any(word in text for word in LOADING_WORDS):
+    if any(word in text for word in LOADING_WORDS if word not in LOGO_WORDS) or (
+        any(word in text for word in LOGO_WORDS) and logo_loading_dark(frame_1080)
+    ):
         return Reading(Kind.LOADING, None, "LOADING")
 
     walking = _find(boxes, WALK_WORDS)

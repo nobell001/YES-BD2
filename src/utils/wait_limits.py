@@ -33,6 +33,10 @@ CHANGED_LOAD_SECONDS = 20.0
 # 95th-percentile brightness under which a frame is the black loading screen
 # (2K 10-15: 22 while loading story cartridge 1).
 LOADING_DARK_P95 = 40
+# Median brightness under which a frame showing the BROWN DUST logo word is
+# its loading screen (logo_loading_dark).  Loading frames 0-22; a bright page
+# with the word in its art (人气投票, 241) is not one.
+LOADING_LOGO_MEDIAN_MAX = 90
 
 
 def capped(seconds, limit: float = STUCK_SECONDS) -> float:
@@ -190,6 +194,23 @@ class MotionWatch:
             self.moves = 0
         self.picture = picture
         return self.moves >= self.looks
+
+
+def logo_loading_dark(frame) -> bool:
+    """The BROWN DUST logo screen is mostly black: the logo word alone is
+    no loading screen.  The 人气投票 page (4K 桌面分身 2026-12-14) runs a
+    「BROWNDUST2 CHARACTER VOTE」 marquee along its white top edge; read as
+    loading, the way home only waited there, 20 minutes, never pressing back.
+    Median grey: every saved loading frame 0-22, that page 241.  An
+    all-black frame counts (the word is the cue, this only rules it out)."""
+    try:
+        if frame is None:
+            return False
+        import numpy as np
+
+        return float(np.median(frame[..., :3])) < LOADING_LOGO_MEDIAN_MAX
+    except (AttributeError, TypeError, IndexError, ValueError):
+        return False
 
 
 def is_loading_dark(frame) -> bool:
