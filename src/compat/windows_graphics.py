@@ -144,6 +144,38 @@ def _remember_supported_target(capture: object) -> None:
         capture._ok_bd2_supported_target_signature = _capture_identity_signature(window)
 
 
+def request_reset_after_frame(capture, size, reset_device: bool = False) -> None:
+    """Ask for a frame pool (and device) rebuild once the open frame is
+    closed: rebuilding under an open frame is what the frame's Close() then
+    trips over."""
+
+    pending = getattr(capture, "_ok_bd2_pending_reset", None)
+    reset_device = reset_device or bool(pending and pending[1])
+    capture._ok_bd2_pending_reset = (size, reset_device)
+
+
+def apply_pending_reset(capture) -> bool:
+    """Run a rebuild asked for by request_reset_after_frame.  Call only with
+    no frame open (after Close(), under the capture lock)."""
+
+    pending = getattr(capture, "_ok_bd2_pending_reset", None)
+    if not pending:
+        return False
+    capture._ok_bd2_pending_reset = None
+    size, reset_device = pending
+    if getattr(capture, "frame_pool", None) is None:
+        return False
+    try:
+        if reset_device:
+            capture.reset_framepool(size, True)
+        else:
+            capture.reset_framepool(size)
+    except Exception as exc:  # a frame that fails again asks again
+        logger.error(f"WGC frame pool rebuild failed: {exc}", exc)
+        return False
+    return True
+
+
 def patch_windows_graphics_capture_class(capture_class: type) -> None:
     """Patch ok-script without editing the installed dependency."""
 
@@ -234,6 +266,13 @@ def patch_windows_graphics_capture_class(capture_class: type) -> None:
             # Recreate or close only after the current frame is closed. Keeping
             # this under the same lock prevents close() from releasing D3D
             # resources in parallel with the resize operation.
+            if close_for_invalid_size or reset_size is not None or gate.active:
+                # Closing, or a rebuild at the new size (now or once the size
+                # holds still), replaces any rebuild convert_dx_frame asked for.
+                self._ok_bd2_pending_reset = None
+            else:
+                apply_pending_reset(self)
+
             if close_for_invalid_size:
                 logger.info(
                     "WGC closing after the established capture shrank below the "

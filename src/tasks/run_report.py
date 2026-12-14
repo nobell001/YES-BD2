@@ -103,6 +103,22 @@ def begin(label: str, mode: str, rows: list[tuple[str, str]]) -> None:
         with _lock:
             if _active is not None:
                 _active["fps_tools"] = tools
+    _mark_alive()
+
+
+def _mark_alive() -> None:
+    """The running report goes to run_alive's mark too: if the tool itself
+    disappears mid-run, the next start ends it as 「工具意外关闭」."""
+    with _lock:
+        if _active is None:
+            return
+        report = copy.deepcopy(_active)
+    try:
+        from src.tasks import run_alive
+
+        run_alive.write(report, _report_path())
+    except Exception as exc:  # never let the mark break a run
+        logger.error(f"run mark failed: {exc}")
 
 
 def _fps_tools() -> list[str]:
@@ -133,6 +149,7 @@ def row_started(key: str) -> None:
         row["note"] = ""
         row.pop("trade", None)
         _active["current"] = key
+    _mark_alive()
 
 
 def row_ended(key: str, state: str, note: str = "") -> None:
@@ -150,6 +167,7 @@ def row_ended(key: str, state: str, note: str = "") -> None:
         if _active.get("current") == key:
             _active["current"] = None
         _log_row(row, _active.get("label"))
+    _mark_alive()
 
 
 def _log_row(row: dict, label: str | None) -> None:
@@ -290,6 +308,12 @@ def finish(ended: str) -> dict | None:
                 _log_row(row, report.get("label"))
         saved = copy.deepcopy(report)
     _save(saved)
+    try:
+        from src.tasks import run_alive
+
+        run_alive.clear()
+    except Exception as exc:
+        logger.error(f"run mark not cleared: {exc}")
     _notify(saved)
     return saved
 

@@ -362,13 +362,18 @@ def _run_tallied(task, run, args, kwargs, stepped_in, watched):
     if not watched:
         return _run_watched(task, run, args, kwargs, stepped_in, watched)
     wait_tally.begin()
+    reads_before = hang_watch.ocr_reads()
     try:
         return _run_watched(task, run, args, kwargs, stepped_in, watched)
     finally:
         tally = wait_tally.end()
         try:
-            # The module log, not log_info: never the run's last step.
-            logger.info(f"{getattr(task, 'name', '')}：{wait_tally.summary(tally)}")
+            # The module log, not log_info: never the run's last step.  How
+            # many OCR reads it took too (Leo 2026-12-14 「讀字不要那麼頻繁」).
+            reads = hang_watch.ocr_reads() - reads_before
+            logger.info(
+                f"{getattr(task, 'name', '')}：{wait_tally.summary(tally)}读字 {reads} 次。"
+            )
         except Exception:
             pass  # a measurement must never change how the run ends
 

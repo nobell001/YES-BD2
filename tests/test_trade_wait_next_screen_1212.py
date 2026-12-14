@@ -35,6 +35,7 @@ from src.utils import settle
 from src.utils.cartridge_quick_switch import FIXED_CARTRIDGE_SLOT_PRE_CLICK_DELAY_SECONDS
 from src.utils.game_text import to_tool_text
 from src.utils.settle import (
+    MOVING_CHECK_HITS,
     MOVING_HITS,
     SETTLE_MAX_SECONDS,
     SETTLE_MIN_SECONDS,
@@ -102,9 +103,12 @@ class SettledTest(unittest.TestCase):
             looks.append(frame)
             return True
 
-        result, _clock = self._wait([picture(50)] * 3, check)
+        result, clock = self._wait([picture(50)] * 3, check)
         self.assertTrue(result)
-        self.assertEqual(2, len(looks))
+        # The first look only takes the picture; the second, equal to it, is
+        # read once (Leo 2026-12-14 「讀字不要那麼頻繁」: was read twice).
+        self.assertEqual(1, len(looks))
+        self.assertEqual(2, len(clock.sleeps))  # one poll + the pause, as before
 
     def test_a_page_still_sliding_in_waits(self):
         # Shown on every look, but each picture differs (sliding).
@@ -115,10 +119,12 @@ class SettledTest(unittest.TestCase):
             looks.append(frame)
             return True
 
-        result, _clock = self._wait(frames, check)
+        result, clock = self._wait(frames, check)
         self.assertTrue(result)
-        # Never settled: counted only after MOVING_HITS looks in a row.
-        self.assertEqual(MOVING_HITS, len(looks))
+        # Never settled: counted only after MOVING_HITS looks in a row, as
+        # before, but read on every MOVING_CHECK_EVERY-th look only.
+        self.assertEqual(MOVING_HITS - 1, len(clock.sleeps) - 1)  # polls before the pause
+        self.assertEqual(MOVING_CHECK_HITS, len(looks))
 
     def test_a_miss_in_between_starts_over(self):
         frames = [picture(120), picture(0), picture(120), picture(120)]
@@ -128,9 +134,11 @@ class SettledTest(unittest.TestCase):
             looks.append(int(frame[0, 0, 0]))
             return frame[0, 0, 0] == 120
 
-        result, _clock = self._wait(frames, check)
+        result, clock = self._wait(frames, check)
         self.assertTrue(result)
-        self.assertEqual([120, 0, 120, 120], looks)
+        # Settled on the 4th look as before; only the looks that matter are read.
+        self.assertEqual(3, len(clock.sleeps) - 1)
+        self.assertEqual([0, 120], looks)
 
     def test_never_shown_gives_up_after_the_whole_time_without_a_pause(self):
         result, clock = self._wait([picture(0)], lambda _f: False, timeout=1.5)

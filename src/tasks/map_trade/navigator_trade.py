@@ -108,7 +108,7 @@ from src.utils.fantasia_square import (
 from src.utils.field_followers import dismiss_once_per_run
 from src.utils.press_confirm import wait_for
 from src.utils.press_next import Next, per_frame, press_next
-from src.utils.settle import SETTLE_POLL_SECONDS, settle_pause, wait_settled
+from src.utils.settle import SETTLE_POLL_SECONDS, ReadWhenMoved, settle_pause, wait_settled
 from src.utils.frozen_screen import FrozenScreen
 from src.utils.screen_unchanged import screen_changed, small_screen
 from src.utils.wait_limits import STUCK_SECONDS, HeldFor, is_loading_dark, ProgressWait, StillTimer, scene_at_press
@@ -809,11 +809,18 @@ class TradeNavigationMixin:
         """The selection page went away after a card press (two looks in a
         row without it), looked for ``seconds`` plus the old 0.5 s look."""
         gone = {"looks": 0}
+        # The page still shown on a still picture is not read twice in a row
+        # (Leo 2026-12-14 「讀字不要那麼頻繁」): the same page reads the same.
+        # Once it read as gone, every look reads, as before.
+        page_shown = ReadWhenMoved(
+            lambda frame: self._ocr_keywords_in_frame(
+                frame, QUICK_SWITCH_PAGE_KEYWORDS, "卡带选择页"
+            )[0],
+            reuse_if=bool,
+        )
 
         def left() -> bool:
-            shown, _text = self._ocr_keywords_in_frame(
-                self.vision.capture(), QUICK_SWITCH_PAGE_KEYWORDS, "卡带选择页"
-            )
+            shown = page_shown(self.vision.capture())
             gone["looks"] = 0 if shown else gone["looks"] + 1
             return gone["looks"] >= SQUARE_PAGE_GONE_LOOKS
 
@@ -1299,13 +1306,21 @@ class TradeNavigationMixin:
         sold_out_hits = 0
         last_text = ""
         popup_marker = normalize_text(self.vision.simplify(BARGAIN_SHOP_CONFIRM_POPUP_KEYWORD))
-        while True:
-            frame = self.vision.capture()
-            matched, text = self._ocr_keywords_in_frame(
+        # The shop page read on a still picture is not read again for its
+        # stable second hit (Leo 2026-12-14 「讀字不要那麼頻繁」): the same
+        # page reads the same.  Until it is read, every look reads, as before.
+        shop_read = ReadWhenMoved(
+            lambda frame: self._ocr_keywords_in_frame(
                 frame,
                 Q_SP6_SHOP_PAGE_KEYWORDS,
                 "砍价后商店页面",
-            )
+            ),
+            reuse_if=lambda read: bool(read[0])
+            and normalize_text(self.vision.simplify(read[1])).find(popup_marker) < 0,
+        )
+        while True:
+            frame = self.vision.capture()
+            matched, text = shop_read(frame)
             last_text = text or last_text
             normalized = normalize_text(self.vision.simplify(text))
             popup_present = popup_marker in normalized

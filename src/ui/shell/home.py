@@ -1654,6 +1654,14 @@ class HomePage(Page):
             shown += 1
         return shown > 0
 
+    def show_report(self, report: dict) -> None:
+        """Open the 结算 of a saved run (run_alive: the one the tool did not
+        live to finish), unless a run is already on screen."""
+        if self._mode == "run":
+            return
+        self._summary = report
+        self.refresh()
+
     def _resume_summary(self) -> None:
         label = (self._summary or {}).get("label")
         self._summary = None

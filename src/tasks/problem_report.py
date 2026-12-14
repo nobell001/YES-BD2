@@ -713,11 +713,17 @@ def _prune() -> None:
 
 
 def _write(record: dict, whole=()) -> str | None:
+    return save_outside_record(record, full_log_text(whole) if whole else "")
+
+
+def save_outside_record(record: dict, text: str = "") -> str | None:
+    """Write ``record`` with ``text`` as its full log (the 完整记录).  Also for
+    a record made outside a run: run_alive's run the tool did not live to
+    finish."""
     try:
         folder = root() / _day_key(record["finished"])
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{_stamp(record['finished'])}.json"
-        text = full_log_text(whole) if whole else ""
         if text:
             log = path.with_name(f"{path.stem}-log.txt")
             log.write_text(text + "\n", encoding="utf-8")

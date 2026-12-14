@@ -156,6 +156,7 @@ class Shell(QObject):
         actions.on_started(self._after_start)
         window.switchTo(self.pages["home"])
         self._on_page_changed(stack.currentIndex())
+        self._show_crashed_run()
         from src.ui.shell import clone_flow
 
         clone_flow.run_pending_job_soon()
@@ -196,6 +197,24 @@ class Shell(QObject):
         self._start_keep_awake()
         # Once the window has painted.
         QTimer.singleShot(LATER_PAGES_DELAY_MS, guarded_build(self.pages))
+
+    def _show_crashed_run(self) -> None:
+        """The last 一键日常 the tool did not live to finish (player
+        2026-12-14 「跑到11项左右…自行退出，也没报错」): its 结算 says where
+        it broke off, and the 问题回报 keeps the crash log (run_alive)."""
+        from PySide6.QtWidgets import QApplication
+
+        from src.tasks import run_alive
+        from src.ui.shell.safe import guarded
+
+        app = QApplication.instance()
+        if app is not None:
+            # Closing the tool mid-run is no 「意外关闭」.
+            app.aboutToQuit.connect(guarded("run mark on quit", run_alive.note_quit))
+        report = guarded("crashed run", run_alive.recover)()
+        home = self.pages.get("home")
+        if report and home is not None and hasattr(home, "show_report"):
+            home.show_report(report)
 
     def _add_later_page(self, page: QWidget) -> None:
         page.setProperty("isStackedTransparent", True)

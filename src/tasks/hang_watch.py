@@ -77,6 +77,11 @@ def note_ocr() -> None:
     _ocr_reads += 1
 
 
+def ocr_reads() -> int:
+    """OCR reads the tool started so far (per 一键日常 item in its log line)."""
+    return _ocr_reads
+
+
 def _loop() -> None:
     while True:
         time.sleep(LOOK_SECONDS)  # 自己等：看守线程每 10 秒看一次，不是等画面

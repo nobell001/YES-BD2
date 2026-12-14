@@ -29,6 +29,8 @@ from ok.device.capture_methods.bitblt_utils import PBYTE
 from ok.device.capture_methods.windows_graphics import WindowsGraphicsCaptureMethod
 from ok.util.logger import Logger
 
+from src.compat.windows_graphics import apply_pending_reset, request_reset_after_frame
+
 logger = Logger.get_logger(__name__)
 
 DXGI_FORMAT_R16G16B16A16_FLOAT = 10
@@ -38,6 +40,9 @@ FORMAT_FLOAT = "fp16"
 # mid-run is picked up within this time).
 HDR_CHECK_SECONDS = 3.0
 DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL = 11
+# Frames in a row whose picture is smaller than the window before the frame
+# pool is rebuilt (one or two are frames queued before a rebuild).
+STALE_SURFACE_RESET_FRAMES = 3
 
 
 def srgb_lut_for_float16(white: float) -> np.ndarray:
@@ -114,10 +119,17 @@ class HdrAwareWindowsGraphicsCapture(WindowsGraphicsCaptureMethod):
         self._hdr_white: float | None = None
         self._hdr_lut: np.ndarray | None = None
         self._hdr_checked_at = 0.0
-        self._cputex_format = None
+        self._cputex_key = None
+        self._stale_surface_frames = 0
+        self._ok_bd2_pending_reset = None
         super().__init__(hwnd_window)
 
     def start_or_stop(self, capture_cursor=False):
+        # A reset asked for by convert_dx_frame (no frame is open here: the
+        # frame callback holds this lock for as long as its frame is open).
+        with self.lock:
+            if self.frame_pool is not None:
+                apply_pending_reset(self)
         had_pool = getattr(self, "frame_pool", None) is not None
         started = super().start_or_stop(capture_cursor)
         if started and self.frame_pool is not None:
@@ -149,10 +161,12 @@ class HdrAwareWindowsGraphicsCapture(WindowsGraphicsCaptureMethod):
         from ok.rotypes.Windows.Graphics.DirectX import DirectXPixelFormat
 
         logger.info(f"reset_framepool {self._pixel_format}")
+        self._ok_bd2_pending_reset = None
+        self._stale_surface_frames = 0
         if self.cputex:
             self.cputex.Release()
             self.cputex = None
-            self._cputex_format = None
+            self._cputex_key = None
         if reset_device:
             self.create_device()
         pixel_format = (
@@ -163,7 +177,11 @@ class HdrAwareWindowsGraphicsCapture(WindowsGraphicsCaptureMethod):
         self.frame_pool.Recreate(self.rtdevice, pixel_format, 2, size)
 
     def convert_dx_frame(self, frame):
-        """The base conversion, reading 16-bit float frames too."""
+        """The base conversion, reading 16-bit float frames too.
+
+        Never reads past the texture it mapped, and never recreates the frame
+        pool or the device while ``frame`` is open (player crash logs 12-13 and
+        12-14: access violation here and in the frame's Close())."""
 
         dxdevice = self.dxdevice
         immediate_dc = self.immediatedc
@@ -173,33 +191,50 @@ class HdrAwareWindowsGraphicsCapture(WindowsGraphicsCaptureMethod):
         if frame.ContentSize.Width != self.last_size.Width or frame.ContentSize.Height != self.last_size.Height:
             logger.info("need_reset_framepool")
             self.last_size = frame.ContentSize
-            self.reset_framepool(frame.ContentSize)
+            request_reset_after_frame(self, frame.ContentSize)
             return None
 
-        need_reset_framepool = False
-        need_reset_device = False
         tex = None
         mapped = False
         try:
             tex = frame.Surface.astype(self.IDirect3DDxgiInterfaceAccess).GetInterface(
                 self.d3d11.ID3D11Texture2D.GUID).astype(self.d3d11.ID3D11Texture2D)
             desc = tex.GetDesc()
-            if self.cputex is None or self._cputex_format != desc.Format:
+            height, width = self.last_size.Height, self.last_size.Width
+            if desc.Width < width or desc.Height < height:
+                # The frame's picture is smaller than the window: a frame the
+                # pool had queued before it was recreated for a bigger window
+                # (it already carries the new ContentSize).  Reading
+                # ContentSize rows from it runs past the mapped memory.
+                self._note_stale_surface(desc, width, height)
+                return None
+            self._stale_surface_frames = 0
+            key = (desc.Format, desc.Width, desc.Height)
+            if self.cputex is None or self._cputex_key != key:
+                # A copy target of another size is a copy D3D drops while
+                # the read below still uses the window size.
                 if self.cputex is not None:
                     self.cputex.Release()
                     self.cputex = None
+                    self._cputex_key = None
                 desc.Usage = self.d3d11.D3D11_USAGE_STAGING
                 desc.CPUAccessFlags = self.d3d11.D3D11_CPU_ACCESS_READ
                 desc.BindFlags = 0
                 desc.MiscFlags = 0
                 self.cputex = dxdevice.CreateTexture2D(ctypes.byref(desc), None)
-                self._cputex_format = desc.Format
+                self._cputex_key = key
 
             immediate_dc.CopyResource(self.cputex, tex)
             mapinfo = immediate_dc.Map(self.cputex, 0, self.d3d11.D3D11_MAP_READ, 0)
             mapped = True
-            height, width = self.last_size.Height, self.last_size.Width
-            if self._cputex_format == DXGI_FORMAT_R16G16B16A16_FLOAT:
+            is_float = key[0] == DXGI_FORMAT_R16G16B16A16_FLOAT
+            pixel_bytes = 8 if is_float else 4
+            if not mapinfo.pData or mapinfo.RowPitch < width * pixel_bytes:
+                logger.info(
+                    f"WGC skipped a frame: row pitch {mapinfo.RowPitch} for {width}x{height}"
+                )
+                return None
+            if is_float:
                 raw = np.ctypeslib.as_array(
                     ctypes.cast(mapinfo.pData, ctypes.POINTER(ctypes.c_uint16)),
                     (height, mapinfo.RowPitch // 8, 4),
@@ -211,9 +246,8 @@ class HdrAwareWindowsGraphicsCapture(WindowsGraphicsCaptureMethod):
             )[:, :width].copy()
         except OSError as e:
             if e.winerror == self.d3d11.DXGI_ERROR_DEVICE_REMOVED or e.winerror == self.d3d11.DXGI_ERROR_DEVICE_RESET:
-                need_reset_framepool = True
-                need_reset_device = True
                 logger.error("convert_dx_frame win error", e)
+                request_reset_after_frame(self, frame.ContentSize, reset_device=True)
             else:
                 raise e
         finally:
@@ -221,10 +255,24 @@ class HdrAwareWindowsGraphicsCapture(WindowsGraphicsCaptureMethod):
                 immediate_dc.Unmap(self.cputex, 0)
             if tex is not None:
                 tex.Release()
-
-        if need_reset_framepool:
-            self.reset_framepool(frame.ContentSize, need_reset_device)
         return None
+
+    def _note_stale_surface(self, desc, width: int, height: int) -> None:
+        self._stale_surface_frames += 1
+        if self._stale_surface_frames == 1:
+            logger.info(
+                f"WGC skipped a frame: picture {desc.Width}x{desc.Height} "
+                f"is smaller than the window {width}x{height}"
+            )
+        if self._stale_surface_frames >= STALE_SURFACE_RESET_FRAMES:
+            # Not one queued frame but a pool that stayed small: rebuild it
+            # (after this frame is closed) at the window size.
+            logger.info(
+                f"WGC picture stayed {desc.Width}x{desc.Height} for "
+                f"{self._stale_surface_frames} frames: frame pool rebuilt at {width}x{height}"
+            )
+            self._stale_surface_frames = 0
+            request_reset_after_frame(self, self.last_size)
 
 
 def install() -> None:
