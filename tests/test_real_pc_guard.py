@@ -43,6 +43,8 @@ KNOWN_SAFE = {
     "OpenProcess",
     "CloseHandle",
     "ProcessIdToSessionId",
+    "OpenProcessToken",  # TOKEN_QUERY only: is the game elevated (YES-BD2 #123)
+    "GetTokenInformation",
     "WTSGetActiveConsoleSessionId",
     "WTSGetChildSessionId",
     "WTSIsChildSessionsEnabled",

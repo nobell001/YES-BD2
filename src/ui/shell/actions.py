@@ -86,6 +86,13 @@ def start(
         return True
     if not clone_flow.end_idle_clone(window):
         return False
+    if game_above_tool():
+        # YES-BD2 #123: Windows drops the tool's clicks on an elevated game.
+        from src.utils.game_process import GAME_ABOVE_TOOL_MESSAGE
+
+        logger.warning(f"start refused: {GAME_ABOVE_TOOL_MESSAGE}")
+        _warn(window, GAME_ABOVE_TOOL_MESSAGE)
+        return False
     if window is not None and task.name in (data.DAILY_BATCH, data.WEEKLY_BATCH):
         if not game_running() and not _ask_to_open_game(window):
             return False
@@ -247,6 +254,17 @@ def game_running() -> bool:
 
     found = running()
     return True if found is None else found  # cannot tell: start as before
+
+
+def game_above_tool() -> bool:
+    """The open game runs as Administrator, the tool does not (YES-BD2 #123)."""
+    try:
+        from src.utils.game_process import game_above_tool as above
+
+        return above()
+    except Exception as exc:  # never let this block a start
+        logger.error(f"game elevation check failed: {exc}")
+        return False
 
 
 def rearm_login_for_closed_game() -> None:

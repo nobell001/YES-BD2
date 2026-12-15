@@ -295,6 +295,12 @@ if __name__ == "__main__":
         with open(_crash_path, "a", encoding="utf-8") as _crash_log:
             faulthandler.enable(file=_crash_log, all_threads=True)
 
+            # Qt 自己说的致命原因（qFatal）也写进这个 crash log，不再只看到
+            # 「Aborted」（YES-BD2 #128, 2026-12-15）。
+            from src.compat.qt_messages import install as install_qt_messages
+
+            install_qt_messages(_crash_log)
+
             # 旧的空崩溃日志、过长的依赖日志、一周前的失败截图（Leo, 2026-10-05：
             # 别在玩家电脑里留太多文件）。
             from src.utils.disk_cleanup import clean_up

@@ -92,7 +92,8 @@ class MainWindowGeometryCompatibilityTest(unittest.TestCase):
         self.assertEqual(MAIN_WINDOW_GEOMETRY_DEBOUNCE_MS, timer.interval)
         self.assertEqual(40, timer.starts)
         self.assertEqual(0, window.updates)
-        self.assertIs(original_event_filter, FakeMainWindow.eventFilter)
+        # Events other than Move/Resize still go to ok-script's own filter.
+        self.assertIsNot(original_event_filter, FakeMainWindow.eventFilter)
         self.assertEqual("original", window.eventFilter(window, object()))
         self.assertEqual(1, window.filtered)
 

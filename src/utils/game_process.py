@@ -78,6 +78,97 @@ def _pids_with_windows() -> set[int] | None:
     return pids
 
 
+TOKEN_QUERY = 0x0008
+TOKEN_ELEVATION = 20  # TOKEN_INFORMATION_CLASS.TokenElevation
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+GAME_ABOVE_TOOL_MESSAGE = (
+    "游戏是用管理员身份打开的，YES-BD2 这次没有管理员权限，点不到游戏、也调不了游戏窗口。"
+    "请关掉 YES-BD2 再打开（Windows 问要不要允许时按「是」），或者先关掉游戏，让 YES-BD2 来打开"
+)
+
+
+def _tool_is_admin() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return True  # not Windows: nothing to compare
+
+
+def _process_elevated(pid: int) -> bool | None:
+    """The process runs as Administrator; None when Windows will not say."""
+    try:
+        kernel32 = ctypes.windll.kernel32
+        advapi32 = ctypes.windll.advapi32
+    except AttributeError:
+        return None
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not handle:
+        return None
+    token = ctypes.c_void_p()
+    try:
+        if not advapi32.OpenProcessToken(ctypes.c_void_p(handle), TOKEN_QUERY, ctypes.byref(token)):
+            return None
+        try:
+            elevated = ctypes.c_ulong(0)
+            size = ctypes.c_ulong(0)
+            if not advapi32.GetTokenInformation(
+                token, TOKEN_ELEVATION, ctypes.byref(elevated), ctypes.sizeof(elevated), ctypes.byref(size)
+            ):
+                return None
+            return bool(elevated.value)
+        finally:
+            kernel32.CloseHandle(token)
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+
+
+def game_above_tool() -> bool:
+    """The game on this desktop runs as Administrator and the tool does not.
+
+    YES-BD2 #123 (player 12-14, log): the same game window (hwnd 1443054)
+    from 12:41 to 15:38.  Under v0.5.43 the tool captured it with WGC and
+    resized it; after the auto-update to v0.5.45 (15:05) every start was
+    refused by that same window: WGC CreateForWindow 0x80070005,
+    SetWindowPos 「拒绝访问」, and the game's session unreadable (「游戏没开」
+    for 25 minutes).  The game had been opened by the elevated tool before;
+    the updated tool came up without Administrator.  Windows then drops
+    every click and key the tool sends to the game (UIPI), so a run there
+    only fails: say why instead.
+
+    False when it cannot tell, and on a 桌面分身 (its tool is elevated, and a
+    game on the player's desktop is not its game).
+    """
+    if _tool_is_admin():
+        return False
+    try:
+        import psutil
+    except ImportError:
+        return False
+    names = {name.lower() for name in get_game_exe_names()}
+    pids = []
+    try:
+        for process in psutil.process_iter(["pid", "name"]):
+            if (process.info.get("name") or "").lower() in names:
+                pids.append(process.info["pid"])
+    except Exception:
+        return False
+    if not pids:
+        return False
+    shown = _pids_with_windows()
+    if not shown:
+        return False  # only a game on this desktop counts
+    for pid in pids:
+        if pid not in shown:
+            continue
+        # Only Windows' own answer counts (a game it will not say anything
+        # about runs as before: a wrong refusal would block every start).
+        if _process_elevated(pid):
+            return True
+    return False
+
+
 _REAL_GAME_PROCESSES = _game_processes
 
 

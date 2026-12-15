@@ -9,7 +9,7 @@ read off the panel each time.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import hypot
 from time import monotonic
 
@@ -1056,7 +1056,9 @@ class StealRunner:
                 outcome.why = "偷窃窗提到钻石或付费，没有按"
                 return
             if result == "refused":
-                outcome.why = "按了偷窃没成功（结晶可能不够）"
+                # YES-BD2 #124: the 「结晶可能不够」 here was never seen; the
+                # presses missed a popup still sliding in.  Say only what is known.
+                outcome.why = "按了偷窃几次，偷窃窗都没有反应（当时的画面已存下）"
                 return
             if result == "unconfirmed":
                 unconfirmed.add(key)
@@ -1131,26 +1133,45 @@ class StealRunner:
         self.status("按偷窃")
         gained: dict = {}
 
+        def press_steal():
+            nonlocal popup
+            popup = self._settled_popup(popup, cancel=False)
+            if popup.shown and not popup.paid and popup.steal_button:
+                self.click(popup.steal_button, after_sleep=0.2)  # 不用确认：press_and_confirm 下面看结果
+
+        def still_free():
+            nonlocal popup
+            popup = self.look_popup()
+            return popup.shown and not popup.paid
+
         def confirmed():
+            if popup.paid or popup.other:
+                return True
             gold = self._result_seen()
             if gold:
                 gained["gold"] = gold
                 return True
-            return not self.look_popup().shown
+            return not still_free()
 
         pressed = press_and_confirm(
             "偷窃窗的偷窃",
-            lambda: self.click(popup.steal_button or screen.STEAL_BUTTON_POINT, after_sleep=0.2),
+            press_steal,
             confirmed,
             sleep=self.task.sleep,
             log=self.task.log_info,
             # Pressed again only while the popup is still up (a dropped press):
             # one that worked closes it.
-            still_before=lambda: self.look_popup().shown,
+            still_before=still_free,
             timeout=RESULT_WAIT,
             clock=lambda: monotonic(),
         )
+        if popup.paid or popup.other:
+            self.cancel_popup(popup)
+            return "paid" if popup.paid else "other"
         if not pressed:
+            save = getattr(self.task, "_save_flow_diagnostic", None)
+            if save:
+                save("steal_popup_failed")
             self.cancel_popup(popup)
             return "refused"
         if "gold" not in gained:
@@ -1172,16 +1193,50 @@ class StealRunner:
 
         return 0 if self.wait(AFTER_STEAL_WAIT, card_used) else "unconfirmed"
 
+    def _settled_popup(self, popup: screen.Popup, *, cancel: bool) -> screen.Popup:
+        """The popup once its button stays put; re-read before every press.
+
+        YES-BD2 #124 / #127 (player 12-14, v0.5.46 简中, 桌面分身 1920x1080):
+        the popup slides up as it opens.  27 steals that worked pressed 偷窃
+        at y 674-704; 12 that did nothing pressed y 714-729 (取消 the same),
+        a button read while the popup was still low.  Contributor's fix
+        (YES-BD2 PR #127, 954708775): two looks within 5 px before a press,
+        at most four more looks; a 偷窃 that never holds still is not pressed
+        blind, and a popup that turned 付费 is not pressed at all."""
+        which = "cancel_button" if cancel else "steal_button"
+        for _ in range(4):
+            self.task.sleep(0.15)
+            current = self.look_popup()
+            if not current.shown and not (cancel and current.other):
+                return current
+            if not cancel and current.paid:
+                return current
+            before, now = getattr(popup, which), getattr(current, which)
+            if before and now and max(abs(before[i] - now[i]) for i in (0, 1)) <= 5:
+                return current
+            popup = current
+        return replace(popup, **{which: None})
+
     def cancel_popup(self, popup: screen.Popup) -> bool:
         """Its 取消 (read, else its usual place), confirmed by the popup going."""
+        def press_cancel():
+            nonlocal popup
+            popup = self._settled_popup(popup, cancel=True)
+            if popup.shown or popup.other:
+                self.click(popup.cancel_button or screen.CANCEL_BUTTON_POINT, after_sleep=0.4)  # 不用确认：press_and_confirm 看窗关掉
+
+        def visible():
+            current = self.look_popup()
+            return current.shown or current.other
+
         return bool(
             press_and_confirm(
                 "偷窃窗的取消",
-                lambda: self.click(popup.cancel_button or screen.CANCEL_BUTTON_POINT, after_sleep=0.4),
-                lambda: not (self.look_popup().shown or self.look_popup().other),
+                press_cancel,
+                lambda: not visible(),
                 sleep=self.task.sleep,
                 log=self.task.log_info,
-                still_before=lambda: self.look_popup().shown or self.look_popup().other,
+                still_before=visible,
                 clock=lambda: monotonic(),
             )
         )

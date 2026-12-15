@@ -90,11 +90,21 @@ def patch_main_window_first_open_size(main_window_class: type, screens=_availabl
     setattr(main_window_class, _FIT_MARKER, True)
 
 
+def _is_move_or_resize(event) -> bool:
+    from PySide6.QtCore import QEvent
+
+    try:
+        return event.type() in (QEvent.Move, QEvent.Resize)
+    except Exception:  # noqa: BLE001 - not a QEvent: leave it to ok's filter
+        return False
+
+
 def patch_main_window_geometry_events(
     main_window_class: type,
     qtimer: type,
 ) -> None:
-    """Save top-level geometry once after a burst of move/resize events."""
+    """Save top-level geometry once after a burst of move/resize events, always
+    on the UI thread."""
 
     if getattr(main_window_class, _PATCH_MARKER, False):
         return
@@ -102,6 +112,11 @@ def patch_main_window_geometry_events(
     original_move_event = main_window_class.moveEvent
     original_resize_event = main_window_class.resizeEvent
     original_close_event = main_window_class.closeEvent
+    original_event_filter = main_window_class.eventFilter
+    # What ok-script's filter returns through super(): the next class's filter.
+    base_event_filter = getattr(
+        main_window_class.__mro__[1], "eventFilter", lambda _self, _obj, _event: False
+    )
 
     def schedule_geometry_save(self) -> None:
         timer = getattr(self, "_ok_bd2_geometry_timer", None)
@@ -134,9 +149,22 @@ def patch_main_window_geometry_events(
         flush_geometry_save(self)
         return original_close_event(self, event)
 
+    def ui_thread_event_filter(self, obj, event):
+        # ok-script's filter hands every Move/Resize to its "global" worker
+        # thread, which then reads this window's geometry() and isMaximized()
+        # there.  Qt widgets may only be touched on the UI thread (YES-BD2 #128,
+        # 2026-12-15: that worker read the window 0.6 s before a crash in the
+        # UI thread; suspected, not proven).  The same save runs here instead,
+        # on the UI thread, through the timer above.
+        if _is_move_or_resize(event):
+            schedule_geometry_save(self)
+            return base_event_filter(self, obj, event)
+        return original_event_filter(self, obj, event)
+
     main_window_class.moveEvent = stable_move_event
     main_window_class.resizeEvent = stable_resize_event
     main_window_class.closeEvent = stable_close_event
+    main_window_class.eventFilter = ui_thread_event_filter
     setattr(main_window_class, _PATCH_MARKER, True)
 
 

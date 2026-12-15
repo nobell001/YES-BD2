@@ -4856,3 +4856,6 @@ msgstr "Random click offset and delay"
 
 msgid "每次点击在按钮范围内随机偏 3~5 像素、早晚差 10~30 毫秒；没点到就改点原位置"
 msgstr "Each click lands 3-5 pixels off inside the button and 10-30 ms earlier or later; a missed click goes back to the exact spot"
+
+msgid "游戏是用管理员身份打开的，YES-BD2 这次没有管理员权限，点不到游戏、也调不了游戏窗口。请关掉 YES-BD2 再打开（Windows 问要不要允许时按「是」），或者先关掉游戏，让 YES-BD2 来打开"
+msgstr "The game was opened as Administrator and YES-BD2 is not this time, so it cannot click the game or resize its window. Close YES-BD2 and open it again (press Yes when Windows asks), or close the game first and let YES-BD2 open it"
