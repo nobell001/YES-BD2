@@ -669,7 +669,12 @@ class ProgressStore:
                 CollectionActionState.ARCHIVED.value,
             }
         )
-        return max(lower_bound, observed) + reservations
+        used = max(lower_bound, observed) + reservations
+        # Shown on 首页 and in the log: the game never counts past its limit,
+        # so presses still unsettled on top of a full count did not use one
+        # (player 2026-12-15: 「吸收 24/20」「召集 15/14」).
+        limit = self.limit_of(action_name)
+        return min(used, limit) if limit else used
 
     def effective_daily_counts(self) -> dict[str, int]:
         return {
