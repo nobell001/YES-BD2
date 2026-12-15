@@ -30,6 +30,7 @@ def _game_processes() -> list | None:
     own = ctypes.c_ulong(0)
     session_of(os.getpid(), ctypes.byref(own))
     found = []
+    unread = []
     for process in psutil.process_iter(["pid", "name"]):
         if (process.info.get("name") or "").lower() not in names:
             continue
@@ -37,7 +38,44 @@ def _game_processes() -> list | None:
         if session_of(process.info["pid"], ctypes.byref(session)):
             if session.value == own.value:
                 found.append(process)
-    return found
+        else:
+            unread.append(process)
+    if not unread:
+        return found
+    # Windows would not say the session of a game process (YES-BD2 #123,
+    # 2026-12-14 推測: the game run as administrator, the tool not: WGC and
+    # SetWindowPos were refused too).  Dropped, the game counted as closed:
+    # 「游戏没开」 for 25 minutes with the game on 主页 and 一键日常 never
+    # started.  A second way: a visible window of that process on this
+    # desktop (EnumWindows lists only this session's) is this session's game.
+    # Still unknown: "cannot tell", never "closed".
+    shown = _pids_with_windows()
+    if shown is None:
+        return found or None
+    found.extend(process for process in unread if process.pid in shown)
+    # No window here (yet): maybe this session's game still opening.
+    return found or None
+
+
+def _pids_with_windows() -> set[int] | None:
+    """Processes owning a visible top-level window on this desktop; None when
+    it cannot tell."""
+    try:
+        import win32gui
+        import win32process
+    except ImportError:
+        return None
+    pids: set[int] = set()
+
+    def visit(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd):
+            pids.add(win32process.GetWindowThreadProcessId(hwnd)[1])
+
+    try:
+        win32gui.EnumWindows(visit, None)
+    except Exception:
+        return None
+    return pids
 
 
 _REAL_GAME_PROCESSES = _game_processes

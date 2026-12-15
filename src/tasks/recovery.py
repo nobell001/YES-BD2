@@ -125,7 +125,10 @@ def _handle_dialog(task, vision: Vision) -> str:
     boxes = vision.ocr_boxes(frame, "恢复主页弹窗")
     if terms_dialog.shown(boxes):
         return "terms"
-    if title_screen.shown(boxes, frame.shape):
+    # A server notice (「与服务器断开连接。重新开始游戏(-6)」) over the title:
+    # its 确认 first.  Handed to the auto-login as "title", nobody pressed it
+    # and the run waited 36 minutes (Leo's 4K 桌面分身 log 2026-12-10 18:18).
+    if title_screen.shown(boxes, frame.shape) and known_popups.server_error(boxes) is None:
         return "title"
     if getattr(task, "FIELD_BATTLE_ESCAPE", False) and field_battle.battle_shown(boxes):
         # Back, H and Esc do nothing in a battle; Esc even ends the auto

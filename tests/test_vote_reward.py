@@ -81,6 +81,8 @@ class FlowTest(unittest.TestCase):
         task.press_and_confirm = press
         task._claim_all = lambda label, button, _keys: task.calls.append(("claim", label)) or True
         task.capture_frame = lambda: None
+        # A red ◆ on 投票券任务: something to claim (no ◆: tests in test_vote_stuck_1214).
+        task._missions_badge_shown = lambda: True
         task._reference_boxes = lambda *_args: boxes([("取消", 800, 800, 60, 28)], False)
         task._click_reference = lambda x, y, after_sleep=0.0: task.calls.append(("click", x, y))
         task._save_flow_diagnostic = lambda *_args: None

@@ -416,6 +416,30 @@ def _watch(run: StartRun) -> None:
         threading.Event().wait(POLL_SECONDS)
 
 
+# Threads whose stacks say nothing about a stuck start (idle Qt/pool waits).
+QUIET_THREAD_WORDS = ("ok-bd2-start-watchdog",)
+OTHER_STACK_LINES = 12
+
+
+def other_threads_stacks(skip_ident: int | None, frames: dict | None = None) -> str:
+    """Where every other thread stands, short: a start that waits on a lock
+    shows only the waiter, never who holds it (Leo's 4K 桌面分身 12-14
+    23:48: 「找游戏视窗」 61 s in hdr_wgc.start_or_stop's ``with self.lock``,
+    the task thread silent since 23:47:01, the holder unknown)."""
+    frames = sys._current_frames() if frames is None else frames
+    names = {thread.ident: thread.name for thread in threading.enumerate()}
+    parts = []
+    for ident, frame in frames.items():
+        if ident == skip_ident or ident == threading.get_ident():
+            continue
+        name = names.get(ident, str(ident))
+        if any(word in name for word in QUIET_THREAD_WORDS):
+            continue
+        lines = traceback.format_stack(frame)[-OTHER_STACK_LINES:]
+        parts.append(f"[{name}]\n" + "".join(lines))
+    return "\n".join(parts)
+
+
 def _give_up_waiting(run: StartRun, step: str, seconds: float) -> None:
     run.abandoned = True
     stack = ""
@@ -423,6 +447,9 @@ def _give_up_waiting(run: StartRun, step: str, seconds: float) -> None:
     if frame is not None:
         stack = "".join(traceback.format_stack(frame))
     logger.error(f"启动卡住：「{step}」{seconds:.0f} 秒没有结束，当时在：\n{stack}")
+    others = other_threads_stacks(run.thread_ident)
+    if others:
+        logger.error(f"启动卡住时其他线程在：\n{others}")
     signal = _real_communicate().starting_emulator
     if step == STEP_EXECUTOR:
         state = STATE_EXECUTOR

@@ -4449,7 +4449,7 @@ class SandboxNavigationMixin:
             return None
         outcome = self._confirm_travel()
         if outcome == "stuck":
-            self._nav_failure = "前往确认窗的「确认」读不到"
+            self._nav_failure = getattr(self, "_travel_stuck_why", "") or "前往确认窗的「确认」读不到"
             return None
         if outcome == "unreachable":
             self._nav_refused = True
@@ -4474,8 +4474,21 @@ class SandboxNavigationMixin:
             success_message=entry,
             failure_message=f"前往{entry}后未确认箱庭",
         ).success
+        if not arrived and self.press_travel_dialog_left_up():  # 不用确认：它自己看确认窗关了没，下面再等地图画面
+            # The 立即前往 dialog was still up over the field (player v0.5.39
+            # 2026-12-13, 第6章 ≡商店: 45 s on the dimmed field, then the
+            # area-map fallback; the menu behind it still open).
+            arrived = self._wait_for_field_hud(
+                timeout=self._loading_timeout(),
+                interval=0.5,
+                success_message=entry,
+                failure_message=f"前往{entry}后未确认箱庭",
+            ).success
         if not arrived:
-            self._nav_failure = f"前往{entry}后没认出地图画面"
+            stuck = getattr(self, "_travel_stuck_why", "")
+            self._nav_failure = (
+                f"前往{entry}时{stuck}" if stuck else f"前往{entry}后没认出地图画面"
+            )
             return None
         # An NPC entry walks on to the NPC after the loading screen.
         self._wait_auto_move_finished(SANDBOX_NAVIGATION_WALK_TIMEOUT)

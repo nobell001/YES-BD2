@@ -15,6 +15,7 @@ from src.tasks.map_trade.models import MatchResult, TemplateSpec
 from src.utils import (
     game_no_picture,
     game_process,
+    known_popups,
     maintenance_notice,
     scheduled_start,
     task_vision,
@@ -81,6 +82,32 @@ LOGIN_MAX_CLICKS = 3
 # forever with a gated batch never released: no login-screen signal this long
 # while a batch waits -> check whether the game is already in (once per span).
 PRELOGIN_QUIET_RECOVERY_SECONDS = 180.0
+# The check above found the game neither in nor at the login, and the run
+# kept waiting with a warning every 3 minutes for as long as the tool stayed
+# open (Leo's 4K 桌面分身 2026-12-14 00:53: 一键日常 started on the fishing
+# scene, 16 minutes until the tool was closed).  The second quiet span tries
+# the way home anyway (harmless presses only, recovery.recover_to_home); the
+# third cancels the waiting run with the reason and a 结算 entry.
+QUIET_SPANS_BEFORE_GOING_HOME = 2
+QUIET_SPANS_BEFORE_GIVING_UP = 3
+UNKNOWN_SCREEN_GIVE_UP_NOTE = (
+    "一键日常/周常已取消：等了 {m} 分钟，游戏画面一直不是登录画面，也认不出是主页或游戏里的哪个画面，"
+    "试着回主页也没回去。请把游戏切到主页再按开始。"
+)
+# A server notice (「与服务器断开连接。重新开始游戏(-6)」, 「…error:<code>」)
+# with its lone 确认: nobody pressed it during the login, on the title or
+# after the login press, so 一键日常 waited 36 minutes (Leo's 4K 桌面分身
+# 2026-12-10 18:18-18:56).  Its 确认 is pressed (harmless: it only closes
+# the notice, known_popups); the same notice this many times within
+# SERVER_NOTICE_WINDOW_SECONDS (the account logged in on another PC or
+# phone) cancels the waiting run with the reason and stops pressing.
+SERVER_NOTICE_PRESSES_MAX = 3
+SERVER_NOTICE_WINDOW_SECONDS = 600.0
+SERVER_NOTICE_PRESS_GAP_SECONDS = 2.0
+SERVER_NOTICE_GIVE_UP_NOTE = (
+    "一键日常/周常已取消：{note}，{m} 分钟内按了 {n} 次「确认」重新登录还是一样。"
+    "如果这个账号在别的电脑或手机上登录着，先退出那边，再按开始。"
+)
 # A player 2026-12-06 「全屏游戏打开工具会掉帧」: with nobody waiting for a
 # login, the look went on every ~1.2 s for as long as the game stayed off the
 # login screen and 主页 (the player playing), each look reading the WHOLE
@@ -326,6 +353,8 @@ class AutoLoginTask(BaseBD2Task):
         the title screen (recovery), as the 「游戏重新打开或按开始跑任务时再看」
         the rest promises.
         """
+        # A new start (开始, a 桌面分身 job) presses a server notice again.
+        self._server_notice_presses = []
         if getattr(self, "_rest_pids", None) is None:
             return False
         self._rest_pids = None
@@ -475,6 +504,8 @@ class AutoLoginTask(BaseBD2Task):
                 if self._login_clicked_at is not None:
                     self._login_clicked_at = monotonic()
                 return False
+            if self._server_notice_blocks(boxes):
+                return False
             if self._wordless_title_back(frame, boxes):
                 return False
 
@@ -493,6 +524,7 @@ class AutoLoginTask(BaseBD2Task):
 
     def mark_logged_in(self) -> None:
         self._no_picture_reopens = 0
+        self._server_notice_presses = []
         super().mark_logged_in()
 
     def _game_draws_nothing(self, frame) -> bool:
@@ -579,10 +611,13 @@ class AutoLoginTask(BaseBD2Task):
         if self._state not in ("waiting", "browndustx"):
             # A confirm / update / download step was seen: the login screen is up.
             self._no_login_signal_since = None
+            self._quiet_spans = 0
         boxes, login_text = self._login_page_ocr(frame)
         if self._maintenance_blocks(boxes, login_text):
             return False
         if self._terms_dialog_blocks(boxes):
+            return False
+        if self._server_notice_blocks(boxes):
             return False
         download_button = self._find_update_download_button(boxes)
         if download_button is not None:
@@ -824,6 +859,15 @@ class AutoLoginTask(BaseBD2Task):
         )
         if self._finish_by_recovery():
             return True
+        # Only with nothing of the login on screen at all: the BrownDustX
+        # panel (state browndustx) is the login going on, however long.
+        spans = getattr(self, "_quiet_spans", 0) + 1 if self._state == "waiting" else 0
+        self._quiet_spans = spans
+        if spans >= QUIET_SPANS_BEFORE_GIVING_UP:
+            self._give_up_unknown_screen(spans * PRELOGIN_QUIET_RECOVERY_SECONDS)
+            return True
+        if spans >= QUIET_SPANS_BEFORE_GOING_HOME and self._go_home_anyway():
+            return True
         self.log_warning(
             "自动登录：长时间未识别到登录页，也未确认在游戏内；"
             "一键日常/周常仍在等待登录完成，请检查游戏画面。",
@@ -834,6 +878,95 @@ class AutoLoginTask(BaseBD2Task):
 
         run_notify.after_problem(run_notify.LOGIN_STUCK)
         return False
+
+    def _go_home_anyway(self) -> bool:
+        """The second quiet span: the picture is not known as in the game,
+        but it is not the login either; the way home is tried all the same
+        (harmless presses only).  True when home was reached."""
+        from src.tasks import recovery
+
+        self.log_info("自动登录：还是认不出画面，试着按回主页的方式回去（只按返回、关闭、Esc 这类不花东西的键）。")
+        try:
+            if not recovery.recover_to_home(self):
+                return False
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:
+            self.log_warning(f"自动登录：回主页失败：{exc}")
+            return False
+        self.log_info("自动登录：回到主页了，跳过登录流程。")
+        self.mark_logged_in()
+        self._finished = True
+        self._state = "done"
+        self._release_login_gated_batch()
+        self._login_retry_not_before = 0.0
+        self._set_stage("已完成")
+        self._set_action("认不出的画面回到了主页，结束自动登录。")
+        return True
+
+    def _give_up_unknown_screen(self, waited: float) -> None:
+        note = UNKNOWN_SCREEN_GIVE_UP_NOTE.format(m=max(1, round(waited / 60)))
+        self._cancel_with_report("认不出游戏画面", note)
+        self._quiet_spans = 0
+        self._no_login_signal_since = None
+
+    def _server_notice_blocks(self, boxes: list) -> bool:
+        """A server notice on screen: press its 确认 (True while it is
+        handled here).  See SERVER_NOTICE_PRESSES_MAX."""
+        error = known_popups.server_error(boxes)
+        if error is None:
+            return False
+        now = monotonic()
+        presses = [
+            at
+            for at in getattr(self, "_server_notice_presses", [])
+            if now - at < SERVER_NOTICE_WINDOW_SECONDS
+        ]
+        self._server_notice_presses = presses
+        note = known_popups.server_error_note(error)
+        if presses and now - presses[-1] < SERVER_NOTICE_PRESS_GAP_SECONDS:
+            return True
+        if len(presses) >= SERVER_NOTICE_PRESSES_MAX:
+            # Given up: nothing more is pressed, and the login goes on as
+            # without the notice (its timeouts, the rest when nobody waits).
+            if self._gated_batch_waiting():
+                waited = max(1, round((now - presses[0]) / 60))
+                self._cancel_with_report(
+                    "服务器断线" if error.disconnected else "游戏提示",
+                    SERVER_NOTICE_GIVE_UP_NOTE.format(note=note, m=waited, n=len(presses)),
+                )
+            return False
+        # Seen: the screen is known, the quiet clock starts over.
+        self._no_login_signal_since = None
+        presses.append(now)
+        self._set_stage("关闭服务器提示")
+        self._set_action(f"{note}，按确认后重新登录。")
+        self.log_warning(f"自动登录：{note}，按「确认」后重新登录。", notify=len(presses) == 1)
+        self._click_ocr_box_center(error.confirm, status_key="服务器提示确认点击", after_sleep=1.0)  # 不用确认：提示还在时下一轮再看，最多 3 次
+        if self._state not in PRELOGIN_STATES:
+            # 确认 sends the game back to its title: the login starts over.
+            self._reset_login_state("关掉服务器提示，游戏回到标题画面，重新登录。")
+            self._server_notice_presses = presses
+        return True
+
+    def _cancel_with_report(self, mode: str, note: str) -> None:
+        """Cancel the run waiting for this login, with a 结算 entry and a
+        notification saying why (like _close_for_maintenance, game left open)."""
+        from src.tasks import run_report
+
+        if not self._gated_batch_waiting():
+            return
+        label = self._gated_batch_label()
+        scheduled = scheduled_start.take_run_pending()
+        self._cancel_login_gated_batches()
+        self._set_action(note)
+        if run_report.active() is None:
+            run_report.begin(label, mode, [])
+            if scheduled:
+                run_report.mark("scheduled", True)
+            run_report.set_notice(note)
+            run_report.finish(run_report.ENDED_SETUP)
+        self.log_warning(f"自动登录：{note}", notify=True)
 
     def _gated_batch_waiting(self) -> bool:
         try:
@@ -1652,6 +1785,7 @@ class AutoLoginTask(BaseBD2Task):
         self._last_confirm_click_at = 0.0
         self._last_download_click_at = 0.0
         self._no_login_signal_since = None
+        self._quiet_spans = 0
         self._rest_pids = None
         self._title_held_for().reset()
         self._wake_taps = 0

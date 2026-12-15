@@ -41,6 +41,7 @@ from src.tasks.map_trade.navigator_constants import (
     MERCHANT_ARRIVAL_TIMEOUT,
     MERCHANT_MENU_RECHECK_SECONDS,
     MERCHANT_MENU_REPRESSES,
+    MERCHANT_NAV_CANCEL_OCR_ROI,
     MERCHANT_NAV_CONFIRM_OCR_ROI,
     MERCHANT_NAV_LANDMARK_TIMEOUT,
     MERCHANT_NAV_MENU_OCR_INTERVAL,
@@ -57,6 +58,8 @@ from src.tasks.map_trade.navigator_constants import (
     MERCHANT_SHOP_KEY,
     MERCHANT_TALK_KEY,
     MERCHANT_TRAVEL_DIALOG_KEYWORDS,
+    TRAVEL_CONFIRM_PRESSES,
+    TRAVEL_DIALOG_STILL_LOOKS,
     MERCHANT_TRAVEL_DIALOG_OCR_ROI,
     SQUARE_STEP_OUT_KEYS,
     SQUARE_STEP_OUT_SECONDS,
@@ -964,6 +967,12 @@ class TradeNavigationMixin:
         elif (
             outcome != "walked"
             and not self._wait_for_merchant_prompt(MERCHANT_QUICK_ARRIVAL_TIMEOUT)
+            # The 立即前往 dialog left up (came late, or 确认 lost) dims the
+            # field: 确认 once more first (player v0.5.39 2026-12-13).
+            and not (
+                self.press_travel_dialog_left_up()  # 不用确认：它自己看确认窗关了没，下面再等商人名字
+                and self._wait_for_merchant_prompt(MERCHANT_QUICK_ARRIVAL_TIMEOUT)
+            )
             and self.classify() == ScreenState.SANDBOX
         ):
             # Inside the shop but away from the merchant, 立即前往 moves
@@ -1104,32 +1113,64 @@ class TradeNavigationMixin:
         when the dialog stayed up (it is cancelled, never left open).
         """
 
+        self._travel_stuck_why = ""
         end_at = monotonic() + MERCHANT_NAV_OUTCOME_TIMEOUT
         dialog_up = False
         while monotonic() <= end_at:
             frame = self.vision.capture()
             if self._unreachable_toast(frame):
                 return "unreachable"
-            title = normalize_text(
-                self.vision.ocr_text(frame, "前往确认", roi=MERCHANT_TRAVEL_DIALOG_OCR_ROI)
-            )
-            dialog_up = any(keyword in title for keyword in MERCHANT_TRAVEL_DIALOG_KEYWORDS)
+            dialog_up = self._travel_dialog_shown(frame)
             if dialog_up:
-                if self.vision.click_ocr(
-                    [r"确认"],
-                    roi=MERCHANT_NAV_CONFIRM_OCR_ROI,
-                    after_sleep=0.8,
-                    name="前往确认按钮",
-                ):
+                if self._press_travel_confirm():  # 不用确认：_outcome_after_travel_confirm 看确认窗还在会再按
                     return self._outcome_after_travel_confirm()
             self.task.sleep(MERCHANT_NAV_MENU_OCR_INTERVAL)
         if dialog_up:
-            self.vision.click_ocr(
-                [r"^取消$"], roi=MERCHANT_NAV_CONFIRM_OCR_ROI, after_sleep=0.8, name="前往取消按钮"
-            )
-            self.task.log_warning("跑商：前往确认弹窗的「确认」读不到，已取消。")
+            self._cancel_travel_dialog("前往确认窗的「确认」读不到")
             return "stuck"
         return "moving"
+
+    def _travel_dialog_shown(self, frame) -> bool:
+        """The 立即前往 dialog (「是否立即前往所选目的地？」, 繁中 「確定要立即
+        前往所選目的地嗎？」) is up on ``frame``: its title is read."""
+        title = normalize_text(
+            str(self.vision.ocr_text(frame, "前往确认", roi=MERCHANT_TRAVEL_DIALOG_OCR_ROI))
+        )
+        return any(keyword in title for keyword in MERCHANT_TRAVEL_DIALOG_KEYWORDS)
+
+    def _press_travel_confirm(self) -> bool:
+        return bool(
+            self.vision.click_ocr(
+                [r"确认"],
+                roi=MERCHANT_NAV_CONFIRM_OCR_ROI,
+                after_sleep=0.8,
+                name="前往确认按钮",
+            )
+        )
+
+    def _cancel_travel_dialog(self, why: str) -> None:
+        """The dialog is never left up: it dims the field and hides every key
+        cap, and the next step waited 45 s for a field it could not see."""
+        self._travel_stuck_why = why
+        self.vision.click_ocr(
+            [r"^取消$"], roi=MERCHANT_NAV_CANCEL_OCR_ROI, after_sleep=0.8, name="前往取消按钮"
+        )
+        self.task.log_warning(f"跑商：{why}，已按取消关掉确认窗。")
+
+    def press_travel_dialog_left_up(self) -> bool:
+        """After a trip that never reached the field: the 立即前往 dialog
+        still up (it came late, or a 确认 press was lost) gets 确认 once
+        more.  True when 确认 was pressed and the dialog went away."""
+        if not self._travel_dialog_shown(self.vision.capture()):  # 有备案：没有确认窗就照旧，调用处接着等/改走地图
+            return False
+        self.task.log_info("跑商：立即前往的确认窗还开着（确认没按上），再按一次确认。")
+        if not self._press_travel_confirm():  # 不用确认：下面看确认窗还在不在
+            self._cancel_travel_dialog("立即前往的确认窗还开着，「确认」读不到")
+            return False
+        if self._travel_dialog_shown(self.vision.capture()):
+            self._cancel_travel_dialog("再按确认后立即前往的确认窗还在")
+            return False
+        return True
 
     def _unreachable_toast(self, frame) -> bool:
         """The game's 「现在无法移动的区域」 (繁中 「現在無法移動的區域」):
@@ -1147,14 +1188,37 @@ class TradeNavigationMixin:
         2026-12-07, 梦幻广场 a step away from 洛兹): it used to be looked
         for before the press only, so the refusal read as a trip and the run
         took the spot it stood on for 洛兹's side.  The merchant's prompt or
-        a dark fade ends the look at once: the trip is on."""
+        a dark fade ends the look at once: the trip is on.
+
+        The dialog still up after the press is a lost press (player v0.5.39
+        2026-12-13, 第6章 ≡商店 to 仓库管理石怪): it was taken for a trip,
+        the dialog stayed over the field and the field wait ran out after
+        45 s.  Same button still there → pressed once more; still up after
+        that → 取消 and "stuck"."""
+
+        state = {"presses": 1, "seen": 0}
 
         def look() -> str | None:
             frame = self.vision.capture()
             if self._unreachable_toast(frame):
                 return "unreachable"
-            if is_loading_dark(frame) or self._merchant_prompt_box(frame) is not None:
+            if is_loading_dark(frame):
                 return "moving"
+            # Before the prompt: beside 洛兹 his prompt reads through the
+            # dimmed dialog (4K 桌面分身 2026-12-07 frame, pages.json).
+            if not self._travel_dialog_shown(frame):
+                state["seen"] = 0
+                return "moving" if self._merchant_prompt_box(frame) is not None else None
+            state["seen"] += 1
+            if state["seen"] < TRAVEL_DIALOG_STILL_LOOKS:
+                return None
+            if state["presses"] >= TRAVEL_CONFIRM_PRESSES:
+                return "stuck"
+            self._status("导航状态", "按了确认，立即前往的确认窗还在，再按一次确认")
+            self.task.log_info("跑商：按了「确认」后立即前往的确认窗还在，再按一次。")
+            state["presses"] += 1
+            state["seen"] = 0
+            self._press_travel_confirm()  # 不用确认：下一次 look 看确认窗还在不在
             return None
 
         outcome = wait_for(
@@ -1164,6 +1228,12 @@ class TradeNavigationMixin:
             poll=MERCHANT_NAV_MENU_OCR_INTERVAL,
             clock=monotonic,
         )
+        if outcome is None and self._travel_dialog_shown(self.vision.capture()):
+            outcome = "stuck"
+        if outcome == "stuck":
+            self._cancel_travel_dialog(
+                f"按了 {state['presses']} 次「确认」，立即前往的确认窗还在"
+            )
         return outcome or "moving"
 
     def _walk_via_area_map(self) -> bool:
@@ -1527,7 +1597,7 @@ class TradeNavigationMixin:
                 # Stop here; the generic way home tries H and Esc instead.
                 self.return_home_changed_nothing = True
                 self.task.log_warning(
-                    f"跑商：第{attempt}次返回主页未完成（{result.message}），"
+                    f"{self._who()}：第{attempt}次返回主页未完成（{result.message}），"
                     "这一轮按的键画面都没变，不再重复同样的按法。"
                 )
                 return NavigationResult(
@@ -1537,7 +1607,7 @@ class TradeNavigationMixin:
                     map_page_mode=result.map_page_mode,
                 )
             if attempt < RETURN_HOME_PASSES:
-                self.task.log_info(f"跑商：第{attempt}次返回主页未完成（{result.message}），再试。")
+                self.task.log_info(f"{self._who()}：第{attempt}次返回主页未完成（{result.message}），再试。")
                 self.task.sleep(1.0)
         return result
 

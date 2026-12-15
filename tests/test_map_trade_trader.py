@@ -3767,6 +3767,9 @@ class TradeMerchantNavigationTest(unittest.TestCase):
             click_ocr=lambda patterns, roi, after_sleep, name: (
                 self.events.append(("ocr", tuple(patterns), roi, name)) or destination
             ),
+            # No 立即前往 dialog left over the field after the trip.
+            capture=lambda: "frame",
+            ocr_text=lambda *_a, **_k: "",
         )
         return self._navigator(vision)
 
@@ -4113,7 +4116,12 @@ class TradeMerchantNavigationTest(unittest.TestCase):
     def test_confirm_travel_presses_confirm_on_travel_dialog(self):
         for title in ("是否立即前往？", "自动移动"):
             with self.subTest(title=title):
-                navigator = self._travel_navigator({"前往确认": title})
+                texts = {"前往确认": title}
+                navigator = self._travel_navigator(texts)
+                press = navigator.vision.click_ocr
+                # The press closes the dialog (a dialog still up is pressed
+                # again: test_steal_ch6_travel_dialog_1213).
+                navigator.vision.click_ocr = lambda *a, **k: (texts.pop("前往确认", None), press(*a, **k))[1]
                 # His prompt after the press: the trip is on, no more looks.
                 navigator._merchant_prompt_box = lambda _frame: object()
 

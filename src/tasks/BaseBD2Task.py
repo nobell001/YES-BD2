@@ -114,6 +114,14 @@ FOREGROUND_WAY_WORDS = {
 # A locked PC takes no key: wait this long for the player to unlock it.
 LOCKED_WAIT_SECONDS = 30 * 60
 LOCKED_LOOK_SECONDS = 2.0
+# Windows calls that move or read the real cursor.  They fail while the
+# input desktop is not the tool's (locked PC, UAC or Ctrl+Alt+Del screen,
+# screen saver): pywin32 raises error(code, name, words) and the press, and
+# with it the whole item, ended (player v0.5.46 2026-12-14 23:17 每周跑图:
+# 「(232, 'SetCursorPos', '管道正在被关闭。')」 on 主页, then the cursor's
+# way back failed the same way).
+CURSOR_CALLS = ("SetCursorPos", "GetCursorPos", "SendInput", "mouse_event", "ClipCursor")
+CURSOR_REFUSED_PAUSE_SECONDS = 2.0
 # A key whose press lost the front half way is pressed once more.
 KEY_FRONT_ROUNDS = 2
 # How a key press (WASD walk, shortcut tap) runs: it never moves the cursor,
@@ -549,7 +557,7 @@ def _what_is_in_front() -> str:
         import win32process
 
         if not _input_desktop_open():
-            return "电脑锁屏了，Windows 不让按键送到游戏（鼠标点击照常）"
+            return "电脑锁屏了，Windows 不让按键和鼠标送到游戏"
         foreground = win32gui.GetForegroundWindow()
         if not foreground:
             return "没有任何窗口在最前面（电脑可能开着屏保或熄屏了），Windows 不让按键送到游戏"
@@ -723,6 +731,25 @@ def _game_input_facts(task, relative_point=None) -> list[str]:
             elif on_game is False:
                 facts.append(f"按的位置（屏幕 {point[0]},{point[1]}）是{_window_at_words(point)}")
     return facts
+
+
+def cursor_call_refused(exc: BaseException) -> str:
+    """The Windows cursor call ``exc`` says failed, or ""."""
+    args = getattr(exc, "args", ())
+    if len(args) >= 2 and isinstance(args[1], str) and args[1] in CURSOR_CALLS:
+        return args[1]
+    return ""
+
+
+def cursor_refused_words(call: str, exc: BaseException) -> str:
+    """Why the press failed, in player words (the item's 停在 line)."""
+    code = exc.args[0] if getattr(exc, "args", ()) else "?"
+    if not _input_desktop_open():
+        return f"电脑锁屏了，等了 {LOCKED_WAIT_SECONDS // 60} 分钟没解锁，Windows 不让工具移动鼠标（{call} 出错 {code}）"
+    return (
+        f"Windows 不让工具移动鼠标（{call} 出错 {code}），等了一下再按还是一样；"
+        "可能电脑刚锁屏、开着屏保，或弹出了管理员权限（UAC）窗口"
+    )
 
 
 def _input_desktop_open() -> bool:
@@ -1620,15 +1647,35 @@ class BaseBD2Task(BaseTask):
         from src.utils import mouse_guard
 
         interaction = getattr(self.executor, "interaction", None)
-        if cursor:
-            mouse_guard.tool_pressing(True)
-        try:
-            if interaction is not None and hasattr(interaction, "operate"):
-                return interaction.operate(func, block=block, restore_cursor=restore_cursor)
-            return func()
-        finally:
+        for attempt in (1, 2):
             if cursor:
-                mouse_guard.tool_pressing(False)
+                mouse_guard.tool_pressing(True)
+            try:
+                if interaction is not None and hasattr(interaction, "operate"):
+                    return interaction.operate(func, block=block, restore_cursor=restore_cursor)
+                return func()
+            except Exception as exc:
+                call = cursor_call_refused(exc)
+                if not call:
+                    raise
+                if attempt == 2 or not self._wait_cursor_back(call, exc):
+                    raise RuntimeError(cursor_refused_words(call, exc)) from exc
+            finally:
+                if cursor:
+                    mouse_guard.tool_pressing(False)
+
+    def _wait_cursor_back(self, call: str, exc: BaseException) -> bool:
+        """Windows refused the cursor (``call``): on a locked PC (or the UAC /
+        Ctrl+Alt+Del screen) wait for it to come back like a key press does,
+        else pause a moment.  True: press once more."""
+        if not _input_desktop_open():
+            return bool(self._wait_unlocked(what="鼠标点击"))
+        self.log_warning(
+            f"Windows 这一下不让工具移动鼠标（{call} 出错 {exc.args[0]}），"
+            f"等 {CURSOR_REFUSED_PAUSE_SECONDS:.0f} 秒再按一次。"
+        )
+        self.sleep(CURSOR_REFUSED_PAUSE_SECONDS)
+        return True
 
     def operate_click(
         self,
@@ -2588,15 +2635,17 @@ class BaseBD2Task(BaseTask):
             return False
         return bool(wait_home(timeout))
 
-    def _wait_unlocked(self) -> bool:
-        """A locked PC takes no key at all: wait for the player to unlock it
-        (up to LOCKED_WAIT_SECONDS), then press.  The run keeps the screen on
-        (keep_awake), so only a PC locked before the run gets here."""
+    def _wait_unlocked(self, what: str = "按键") -> bool:
+        """A locked PC takes no key and no cursor move at all: wait for the
+        player to unlock it (up to LOCKED_WAIT_SECONDS), then press.  The run
+        keeps the screen on (keep_awake), so only a PC locked before the run,
+        or by the player meanwhile, gets here."""
         if _input_desktop_open():
             return True
-        self.info_set("快捷键", "电脑锁屏中，等解锁再按")
+        self.info_set("快捷键" if what == "按键" else what, "电脑锁屏中，等解锁再按")
         self.log_warning(
-            f"电脑锁屏了，Windows 不让按键送到游戏。解锁后接着跑（最多等 {LOCKED_WAIT_SECONDS // 60} 分钟）。",
+            f"电脑锁屏了（或在 UAC/登录画面），Windows 不让{what}送到游戏。"
+            f"解锁后接着跑（最多等 {LOCKED_WAIT_SECONDS // 60} 分钟）。",
             notify=True,
         )
         # Waiting for the player is not a stuck screen: the stuck-screen

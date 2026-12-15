@@ -650,6 +650,11 @@ MERCHANT_NAV_TOAST_OCR_ROI = (430, 115, 420, 100)
 MERCHANT_TRAVEL_DIALOG_KEYWORDS = ("立即前往", "自动移动")
 MERCHANT_TRAVEL_DIALOG_OCR_ROI = (400, 260, 480, 140)
 MERCHANT_NAV_OUTCOME_TIMEOUT = 4.0
+# After 确认: the dialog seen on this many looks in a row (~0.5 s apart; it
+# fades in 0.8 s after_sleep) is a lost press, and 确认 is pressed again,
+# up to TRAVEL_CONFIRM_PRESSES presses in all (player v0.5.39 2026-12-13).
+TRAVEL_DIALOG_STILL_LOOKS = 2
+TRAVEL_CONFIRM_PRESSES = 2
 # Walks may take this long while the screen moves; a still screen ends the
 # wait after STUCK_SECONDS (Leo 2026-10-14 「頂多等8秒到10秒」).
 MERCHANT_ARRIVAL_TIMEOUT = 40.0
@@ -722,6 +727,10 @@ MERCHANT_NAV_GUIDE_REFERENCE_POINT = (288 * 1280 / 1920, 112 * 720 / 1080)
 # 参考系，由 vision.reference_roi / match 统一缩放（代码质量阶段 B-1 补注）。
 MERCHANT_NAV_MENU_OCR_ROI = (220, 40, 360, 340)
 MERCHANT_NAV_CONFIRM_OCR_ROI = (620, 350, 230, 240)
+# 取消 sits left of 确认 (720p x ~540 vs ~700): the 确认 box above never held
+# it, so a dialog to be cancelled stayed up (2K 桌面分身 2026-12-15, #810 T4).
+# Both buttons and 「不再显示」 fit here; the 取消 pattern is exact.
+MERCHANT_NAV_CANCEL_OCR_ROI = (440, 350, 440, 240)
 MERCHANT_NAV_GUIDE_TIMEOUT = 3.0
 MERCHANT_NAV_MENU_OCR_TIMEOUT = 6.0
 MERCHANT_NAV_MENU_OCR_INTERVAL = 0.5
