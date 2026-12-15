@@ -4859,3 +4859,80 @@ msgstr "Each click lands 3-5 pixels off inside the button and 10-30 ms earlier o
 
 msgid "游戏是用管理员身份打开的，YES-BD2 这次没有管理员权限，点不到游戏、也调不了游戏窗口。请关掉 YES-BD2 再打开（Windows 问要不要允许时按「是」），或者先关掉游戏，让 YES-BD2 来打开"
 msgstr "The game was opened as Administrator and YES-BD2 is not this time, so it cannot click the game or resize its window. Close YES-BD2 and open it again (press Yes when Windows asks), or close the game first and let YES-BD2 open it"
+
+msgid "回报文件存到哪里"
+msgstr "Where to save the report file"
+
+
+msgid "没能保存到 {path}，换个位置再试一次"
+msgstr "Could not save to {path}; try another place"
+
+
+
+msgid "只回报日志"
+msgstr "Report logs only"
+
+msgid "列表里没有那一次（例如工具突然关掉）？也可以只把日志回报到 GitHub"
+msgstr "Not in the list (for example the tool closed suddenly)? You can report just the logs on GitHub"
+
+msgid "一键回报到 GitHub"
+msgstr "Report on GitHub in one click"
+
+msgid "推荐"
+msgstr "Recommended"
+
+msgid "日志、当掉记录和截图一次打包，作者最快找到原因"
+msgstr "Logs, crash logs and screenshots packed at once: the fastest way for the author to find the cause"
+
+msgid "其他方式：贴到留言区或聊天框"
+msgstr "Other ways: paste into a comment or chat box"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+msgid "打开文件夹"
+msgstr "Open folder"
+
+msgid "回报到 GitHub"
+msgstr "Report on GitHub"
+
+msgid "已保存到：{path}"
+msgstr "Saved to: {path}"
+
+msgid "浏览器已打开 GitHub 回报页，把这个文件拖进页面，再按 Create 就好。没有 GitHub 账号，就把文件发给作者。"
+msgstr "Your browser opened the GitHub report page: drag this file into the page, then press Create. No GitHub account? Send the file to the author."
+
+msgid "没能打开浏览器：请自己打开 YES-BD2 的 GitHub 回报页，或把文件发给作者。"
+msgstr "Could not open the browser: open the YES-BD2 GitHub report page yourself, or send the file to the author."
+
+msgid "再打开回报页"
+msgstr "Open report page again"
+
+msgid "选一次运行，推荐按「一键回报到 GitHub」，存好文件后浏览器会打开回报页，把文件拖进去就好。没失败但觉得不对劲也可以。"
+msgstr "Pick a run. We recommend Report on GitHub in one click: once the file is saved, your browser opens the report page; just drag the file in. Fine to use even if nothing failed but something felt off."
+
+msgid "推荐按「一键回报到 GitHub」：工具把这次的情况、日志和卡住时的画面打包成一个文件，存好后浏览器会打开回报页，把文件拖进去，作者就知道卡在哪。"
+msgstr "Recommended: Report on GitHub in one click. The tool packs this run, its logs and the screen where it got stuck into one file; once saved, your browser opens the report page. Drag the file in and the author knows where it stopped."
+
+
+msgid "去回报"
+msgstr "Report it"
+
+msgid "按下回报后保存 ZIP 文件，存好后会自动打开浏览器至 issue，上传 ZIP 文件即可"
+msgstr "Press Report to save a ZIP file. Once saved, your browser opens the issue page: just upload the ZIP file"
+
+msgid "这次有项目没跑完，回报给作者能更快修好"
+msgstr "Some items didn't finish: reporting it helps the author fix it faster"
+
+msgid "「{name}」没跑完，回报给作者能更快修好"
+msgstr "“{name}” didn't finish: reporting it helps the author fix it faster"

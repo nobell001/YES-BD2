@@ -263,6 +263,8 @@ SIZES = {
     "control_md": 32,
     "control_lg": 38,
     "corner_small": 8,
+    # the 回报到 GitHub card and its buttons (Leo 2026-12-15 「你一定要用這種圓角風格的嗎」)
+    "corner_report": 4,
     "check": 22,
     "toggle_w": 44,
     "toggle_h": 26,
@@ -531,6 +533,8 @@ QPushButton[size="lg"] {{ min-height: {z["control_lg"]}px; max-height: {z["contr
     border-radius: {button_lg}px; }}
 QPushButton[size="sm"] {{ min-height: {z["control_sm"]}px; max-height: {z["control_sm"]}px; font-size: {z["text_sm"]}px; padding: 0px 10px;
     border-radius: {button_sm}px; }}
+QPushButton[corner="small"] {{ border-radius: {z["corner_report"]}px; }}
+QFrame[alert][corner="small"] {{ border-radius: {z["corner_report"]}px; }}
 
 QFrame[segmented="true"] {{ background: {t["well"]}; border: none; border-radius: {seg}px; }}
 QPushButton[seg="true"] {{ background: transparent; color: {t["ink2"]}; border: none; border-radius: {seg_item}px;

@@ -41,7 +41,7 @@ from src.ui.shell import (
     theme,
 )
 from src.ui.shell.page import Page
-from src.ui.shell.problem_page import ProblemCard
+from src.ui.shell.problem_page import GithubSaved, ProblemCard, ReportBanner
 from src.utils import accounts
 from src.ui.shell.safe import guarded
 from src.ui.shell.trade_line import TradeLine
@@ -765,6 +765,11 @@ class HomePage(Page):
         self.logs_button = self.add_action(
             Button("看日志", "secondary", "scroll-text", on_click=actions.open_logs)
         )
+        # Leo 2026-12-15 「跑完日常或中斷時應該就要有個精緻的匯出鍵」: a clean run
+        # keeps this small one; a run that did not finish gets the big banner.
+        self.github_button = self.add_action(
+            Button("回报到 GitHub", "secondary", "send", on_click=self._report_github)
+        )
         # Leo 2026-10-06: after a manual Stop, pick up where it stopped.
         self.resume_summary_button = self.add_action(
             Button("", "primary", "play", on_click=self._resume_summary)
@@ -1474,6 +1479,14 @@ class HomePage(Page):
         self.sum_skip = self._sum_box(grid, "跳过", "")
         self.sum_fail = self._sum_box(grid, "失败", "bad")
         layout.addWidget(self.sum_boxes)
+        # Leo 2026-12-15 「跑完日常或中斷時應該就要有個精緻的匯出鍵」「不夠明顯」:
+        # the one-click report right under the numbers, then where its file went.
+        self.github_banner = ReportBanner(self._report_github)
+        self.github_banner.hide()
+        layout.addWidget(self.github_banner)
+        # Where the file went: an Alert like the FPS note below.
+        self.github_saved = GithubSaved()
+        layout.addWidget(self.github_saved)
         # Leo 2026-11-04 「報表要說明清楚」: a failed run with an FPS tool open says so.
         from src.ui.shell.fps_notice import WarnIcon
 
@@ -1562,6 +1575,14 @@ class HomePage(Page):
         failed = ended == run_report.ENDED_ERROR or any(
             row.get("state") == run_report.FAIL for row in rows
         )
+        unfinished = not setup and (failed or ended != run_report.ENDED_DONE)
+        self.github_banner.setVisible(unfinished)
+        self.github_button.setVisible(not unfinished)
+        if unfinished:
+            bad = next((row for row in rows if row.get("state") == run_report.FAIL), None)
+            if bad is None:
+                bad = stopped
+            self.github_banner.set_item(stopped_name(bad) if bad else None)
         fps = not setup and failed and bool(report.get("fps_tools"))
         if fps:
             from src.ui.shell.report_page import fps_line
@@ -1580,6 +1601,7 @@ class HomePage(Page):
         key = (report.get("label"), finished)
         if key != self._shown_summary_key:
             self._shown_summary_key = key
+            self.github_saved.clear()  # another run: its file is not this one
             images = report.get("images") or {}
             has_settle = self._fill_pictures(self.settle_grid, images.get("settle") or [])
             has_gacha = self._fill_pictures(self.gacha_grid, images.get("gacha") or [])
@@ -1670,6 +1692,13 @@ class HomePage(Page):
         else:
             self.refresh()
 
+    def _report_github(self) -> None:
+        """This run's 问题摘要 (any run, a finished one too), or the logs alone
+        when none was kept, straight to the one-click GitHub report."""
+        report = self._summary or {}
+        record = problem_report.find(report.get("label"), report.get("finished"))
+        self.github_saved.run(self, record)
+
     def _close_summary(self) -> None:
         self._summary = None
         self.refresh()
@@ -1720,6 +1749,8 @@ class HomePage(Page):
             self.pause_button.setVisible(mode == "run")
             self.stop_button.setVisible(mode == "run")
             self.logs_button.setVisible(mode == "summary")
+            self.github_button.setVisible(mode == "summary" and self.github_banner.isHidden())
+            self.github_saved.clear()
             self.home_button.setVisible(mode == "summary")
             self.resume_summary_button.setVisible(False)
             if mode == "run":
