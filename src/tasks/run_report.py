@@ -31,6 +31,10 @@ logger = Logger.get_logger(__name__)
 REPORT_FILE = ("configs", "run_reports.json")
 IMAGE_ROOT = ("screenshots", "run_report")
 KEEP_IMAGE_DAYS = 7
+# And never more than this on disk: the oldest pictures go first (the home
+# page skips a picture that is gone).  Leo 2026-12-16 「不要越存越多东西堆在
+# 用户的电脑上」; a 塔洛斯 picture alone is 2.2 MB.
+KEEP_IMAGE_BYTES = 60 * 1024 * 1024
 MAX_IMAGES_PER_KIND = 8
 
 # Row states, shared with the UI.
@@ -433,6 +437,34 @@ def _prune_old_days(root: Path) -> None:
         return
     for old in days[:-KEEP_IMAGE_DAYS]:
         shutil.rmtree(old, ignore_errors=True)
+    _trim_pictures(root)
+    for day in days:
+        try:
+            if day.is_dir() and not any(day.iterdir()):
+                day.rmdir()  # emptied by ok's 7-day clean-up or the size cap
+        except OSError:
+            pass
+
+
+def _trim_pictures(root: Path, limit: int | None = None) -> None:
+    """Oldest pictures out until the folder fits ``limit``; the newest stays."""
+    limit = KEEP_IMAGE_BYTES if limit is None else limit
+    sized = []
+    try:
+        for path in root.glob("*/*"):
+            if path.is_file():
+                sized.append((path.parent.name, path.stat().st_mtime, path.stat().st_size, path))
+    except OSError:
+        return
+    total = sum(size for _day, _at, size, _path in sized)
+    for _day, _at, size, path in sorted(sized)[:-1]:
+        if total <= limit:
+            break
+        try:
+            path.unlink()
+            total -= size
+        except OSError:
+            pass
 
 
 def save_picture(frame, kind: str) -> str | None:

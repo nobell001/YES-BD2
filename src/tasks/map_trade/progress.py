@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -36,6 +36,13 @@ VALID_TARGET_KEYS = {
 VALID_FAVORITE_SHOP_IDS = frozenset(SHOP_PURCHASE_REFERENCES)
 VALID_ACTION_NAMES = frozenset({"吸收", "召集", "压制"})
 VALID_MAP_ROLE_NAMES = frozenset(role.value for role in CollectionMapRole)
+# Archived (unresolved) action records are kept only to look back at, never
+# read to decide anything; without a limit they piled up week after week
+# (Leo's own file 2026-12-16: 196 entries back to 10-23, keys growing a
+# 「quarantine|」 on every load; Leo 「不要越存越多东西堆在用户的电脑上」).
+ARCHIVE_KEEP_DAYS = 14
+ARCHIVE_UNDATED_KEEP = 20
+QUARANTINE_PREFIX = "quarantine|"
 # The UI, the 桌面分身 tool, an antivirus or OneDrive can hold the file open
 # for a moment (Windows then refuses to read or replace it).
 READ_FAILED_MESSAGE = (
@@ -48,6 +55,13 @@ SAVE_FAILED_MESSAGE = (
 
 class ProgressFileError(RuntimeError):
     """The progress file stayed held open elsewhere after a few tries."""
+
+
+def _quarantine_key(key: str) -> str:
+    """「quarantine|quarantine|2026-12-08|…」 → 「quarantine|2026-12-08|…」."""
+    while key.startswith(QUARANTINE_PREFIX):
+        key = key[len(QUARANTINE_PREFIX):]
+    return QUARANTINE_PREFIX + key
 
 
 def _effective_time(now: datetime) -> datetime:
@@ -166,7 +180,7 @@ class ProgressStore:
         if raw.get("weekly_key") != week:
             # Weekly rollover must retain unresolved action evidence for
             # auditability instead of discarding it with the old card state.
-            archived = self._archive_payload_records(raw)
+            archived = self._trim_archive(self._archive_payload_records(raw), day)
             self.state = ProgressState(
                 weekly_key=week,
                 daily_key=day,
@@ -210,6 +224,7 @@ class ProgressStore:
             quarantine,
         )
         archived_records.update(quarantine)
+        archived_records = self._trim_archive(archived_records, day)
         cooking_week = str(raw.get("cooking_week", ""))
         self.state = ProgressState(
             weekly_key=week,
@@ -338,9 +353,19 @@ class ProgressStore:
         records: dict[str, dict[str, object]] = {}
         for raw_key, raw_value in raw_records.items():
             key = str(raw_key)
+            if key.startswith(QUARANTINE_PREFIX) and isinstance(raw_value, dict):
+                # Already set aside on an earlier load: kept as it is, not
+                # wrapped in one more 「quarantine|」 each time.
+                if quarantine is not None:
+                    kept = dict(raw_value)
+                    kept["state"] = CollectionActionState.ARCHIVED.value
+                    kept["status"] = CollectionActionState.ARCHIVED.value
+                    kept["reservation"] = False
+                    quarantine[_quarantine_key(key)] = kept
+                continue
             if not isinstance(raw_value, dict):
                 if quarantine is not None:
-                    quarantine[f"quarantine|{key}"] = {
+                    quarantine[_quarantine_key(key)] = {
                         "raw": repr(raw_value)[:320],
                         "key": key,
                         "state": CollectionActionState.ARCHIVED.value,
@@ -370,7 +395,7 @@ class ProgressStore:
                     quarantined["state"] = CollectionActionState.ARCHIVED.value
                     quarantined["status"] = CollectionActionState.ARCHIVED.value
                     quarantined["reservation"] = False
-                    quarantine[f"quarantine|{key}"] = quarantined
+                    quarantine[_quarantine_key(key)] = quarantined
                 continue
             record["state"] = state
             record["status"] = state
@@ -413,6 +438,34 @@ class ProgressStore:
             record["reservation"] = False
             archived[key] = record
         return archived
+
+    @staticmethod
+    def _trim_archive(
+        records: dict[str, dict[str, object]], day: str
+    ) -> dict[str, dict[str, object]]:
+        """Archived records of the last ARCHIVE_KEEP_DAYS game days only.
+
+        A record with no readable day (a raw value set aside as broken) is
+        kept among the last ARCHIVE_UNDATED_KEEP of them.
+        """
+        try:
+            cutoff = (date.fromisoformat(day) - timedelta(days=ARCHIVE_KEEP_DAYS)).isoformat()
+        except (TypeError, ValueError):
+            return records
+        kept: dict[str, dict[str, object]] = {}
+        undated: list[str] = []
+        for key, record in records.items():
+            record_day = str(record.get("daily_key", "")) if isinstance(record, dict) else ""
+            try:
+                date.fromisoformat(record_day)
+            except ValueError:
+                undated.append(key)
+                continue
+            if record_day >= cutoff:
+                kept[key] = record
+        for key in undated[-ARCHIVE_UNDATED_KEEP:]:
+            kept[key] = records[key]
+        return kept
 
     @classmethod
     def _sanitize_observed_counts(cls, raw_counts) -> dict[str, tuple[int, int]]:

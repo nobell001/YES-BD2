@@ -39,6 +39,11 @@ logger = Logger.get_logger(__name__)
 
 ROOT = ("screenshots", "problem_report")
 KEEP_DAYS = 7
+# And never more than this on disk, whatever happened in those days: the
+# oldest records go first, each with its pictures and log (Leo 2026-12-16
+# 「不要越存越多东西堆在用户的电脑上」).  About 60 problem records with their
+# five 1920-wide frames each.
+KEEP_BYTES = 100 * 1024 * 1024
 # Log lines kept in memory for the record of the moment something went wrong.
 RING_SIZE = 600
 # Lines of a record (repeats folded into one).
@@ -70,12 +75,16 @@ STEPS_KEPT = 400
 # keep each reason (player 2026-10-19: cut off after 120 characters).
 NOTE_CHARS = 320
 FRAME_WIDTH = 1920
-# The seconds before a problem: one small frame every BEFORE_GAP seconds of
-# the run, the last BEFORE_FRAMES of them saved with the problem (about 1 MB
-# a problem at most).
+# The seconds before a problem: one frame every BEFORE_GAP seconds of the
+# run, the last BEFORE_FRAMES of them saved with the problem.  As wide as the
+# problem's own frame: at 480 the words on them could not be read in the
+# 回报 zip (Leo 2026-12-16 「前五張解析度太低」).  Kept as JPEG bytes, so the
+# five take about 1 MB in memory and on disk (4K game frames: 140-220 KB
+# each), not 30 MB of raw pixels.
 BEFORE_FRAMES = 5
 BEFORE_GAP = 2.0
-BEFORE_WIDTH = 480
+BEFORE_WIDTH = FRAME_WIDTH
+BEFORE_QUALITY = 80
 # A before-frame this close to the problem is the problem's own frame.
 BEFORE_SKIP = 0.5
 # ok-script's own line for every task.info_set call.
@@ -104,7 +113,7 @@ _lock = threading.RLock()
 _current: dict | None = None
 _depth = threading.local()
 _root_override: str | None = None
-# (time, small frame) of the running record, oldest first.
+# (time, JPEG bytes of a frame) of the running record, oldest first.
 _before: deque = deque(maxlen=BEFORE_FRAMES)
 # (thread, task, key) -> (time, value): the last value each check read.
 _reads: dict = {}
@@ -460,7 +469,7 @@ def _watch_frames() -> None:
 
 
 def note_frame(frame, now: float | None = None) -> None:
-    """Keep a small copy of a frame of the running record, one per BEFORE_GAP."""
+    """Keep a JPEG copy of a frame of the running record, one per BEFORE_GAP."""
     if _current is None:
         return
     now = time.time() if now is None else now
@@ -481,11 +490,15 @@ def note_frame(frame, now: float | None = None) -> None:
             small = frame.copy()
         if small.ndim == 3 and small.shape[2] == 4:
             small = cv2.cvtColor(small, cv2.COLOR_BGRA2BGR)
+        ok, encoded = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, BEFORE_QUALITY])
+        if not ok:
+            return
+        kept = encoded.tobytes()
     except Exception:
         return  # a copy that fails must never break the run
     with _lock:
         if _current is not None:
-            _before.append((now, small))
+            _before.append((now, kept))
 
 
 def note_give_up(task, frame, now: float | None = None) -> None:
@@ -681,6 +694,23 @@ def _stamp(ts: float) -> str:
     return moment.strftime("%H%M%S") + f"-{int(ts * 1000) % 1000:03d}"
 
 
+def _frame_file(ts: float, suffix: str) -> Path:
+    folder = root() / _day_key(ts)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"{_stamp(ts)}{suffix}.jpg"
+
+
+def _save_jpeg(raw: bytes, ts: float, suffix: str) -> str:
+    """Write a frame already kept as JPEG bytes (note_frame)."""
+    try:
+        path = _frame_file(ts, suffix)
+        path.write_bytes(raw)
+        return path.name
+    except Exception as exc:
+        logger.error(f"problem report frame failed: {exc}")
+    return ""
+
+
 def _save_frame(frame, ts: float, suffix: str = "", quality: int = 88) -> str:
     try:
         import cv2
@@ -693,9 +723,7 @@ def _save_frame(frame, ts: float, suffix: str = "", quality: int = 88) -> str:
             )
         if frame.ndim == 3 and frame.shape[2] == 4:
             frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-        folder = root() / _day_key(ts)
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{_stamp(ts)}{suffix}.jpg"
+        path = _frame_file(ts, suffix)
         if image_io.write(path, frame, [cv2.IMWRITE_JPEG_QUALITY, quality]):
             return path.name
     except Exception as exc:
@@ -710,6 +738,66 @@ def _prune() -> None:
         return
     for old in days[:-KEEP_DAYS]:
         shutil.rmtree(old, ignore_errors=True)
+    _trim_to_size()
+    _drop_empty_days(root())
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _trim_to_size(limit: int | None = None) -> None:
+    """Oldest records out (json, log and pictures) until the folder fits ``limit``.
+
+    The newest record always stays: it is the one just written.
+    """
+    limit = KEEP_BYTES if limit is None else limit
+    try:
+        files = [path for path in root().glob("*/*") if path.is_file()]
+    except OSError:
+        return
+    total = sum(_size(path) for path in files)
+    if total <= limit:
+        return
+    # Day folders are named by game day and records by time: name order is age.
+    for path in sorted(root().glob("*/*.json"))[:-1]:
+        if total <= limit:
+            break
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            record = {}
+        names = [path.name]
+        if isinstance(record, dict):
+            names += [str(record.get("log_file") or "")] + _frame_files(record)
+        for name in names:
+            if not name:
+                continue
+            other = path.parent / Path(name).name
+            size = _size(other)
+            try:
+                other.unlink()
+                total -= size
+            except OSError:
+                pass
+
+
+def _drop_empty_days(folder: Path) -> None:
+    """Day folders left empty (ok's 7-day clean-up removes files, not
+    folders; 2K 2026-12-16 had 7 of them) go too."""
+    try:
+        days = [day for day in folder.iterdir() if day.is_dir()]
+    except OSError:
+        return
+    for day in days:
+        try:
+            if not any(day.iterdir()):
+                day.rmdir()
+        except OSError:
+            pass
 
 
 def _write(record: dict, whole=()) -> str | None:
@@ -1004,13 +1092,16 @@ def _capture(task, how: str, note: str, current: dict) -> dict:
 
 
 def _save_before(now: float, frames: list | None = None) -> list[dict]:
-    """The small frames of the seconds before ``now`` (or ``frames``), saved next to the record."""
+    """The frames of the seconds before ``now`` (or ``frames``), saved next to the record."""
     if frames is None:
         with _lock:
             frames = [(at, small) for at, small in _before if at <= now - BEFORE_SKIP]
     saved = []
-    for index, (at, small) in enumerate(frames, start=1):
-        name = _save_frame(small, now, suffix=f"-b{index}", quality=80)
+    for index, (at, kept) in enumerate(frames, start=1):
+        if isinstance(kept, (bytes, bytearray)):
+            name = _save_jpeg(bytes(kept), now, suffix=f"-b{index}")
+        else:
+            name = _save_frame(kept, now, suffix=f"-b{index}", quality=BEFORE_QUALITY)
         if name:
             saved.append({"at": at, "file": name})
     return saved

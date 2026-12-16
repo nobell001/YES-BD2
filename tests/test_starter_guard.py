@@ -230,5 +230,85 @@ class FindStarterWindowsTest(unittest.TestCase):
             self.assertEqual(starter_guard.find_starter_windows(), [])
 
 
+
+
+def make_error_box(title="棕色塵埃2Starter ERROR"):
+    return starter_guard.StarterWindow(
+        pid=4243, exe_name="browndust2starter.exe", title=title, width=580, height=240, hwnd=77
+    )
+
+
+WEB_UI_TEXT = "棕色塵埃2Starter启动器运行失败。（WEB UI加载失败）"
+
+
+class StarterErrorBoxTest(unittest.TestCase):
+    """Player 2026-12-16: the Starter's own error box 「棕色塵埃2Starter ERROR」."""
+
+    def setUp(self):
+        self.now = [1000.0]
+        self.notify = Mock()
+        self.notify_error = Mock()
+        self.watcher = StarterWizardWatcher(
+            grace_seconds=30.0,
+            find_windows=lambda: [make_error_box()],
+            notify=self.notify,
+            notify_error=self.notify_error,
+            read_text=lambda window: WEB_UI_TEXT,
+            clock=lambda: self.now[0],
+        )
+
+    def test_titles(self):
+        self.assertTrue(starter_guard.is_starter_error(make_error_box()))
+        self.assertTrue(starter_guard.is_starter_error(make_error_box("BrownDust2 Starter ERROR")))
+        self.assertTrue(starter_guard.is_starter_error(make_error_box("棕色尘埃2Starter  error ")))
+        self.assertFalse(starter_guard.is_starter_error(make_window()))
+        self.assertFalse(starter_guard.is_starter_error(make_error_box("BrownDust 2 Starter")))
+
+    def test_error_box_is_told_at_once_and_once(self):
+        self.watcher.poll_once()
+        self.notify_error.assert_called_once()
+        window, text = self.notify_error.call_args[0]
+        self.assertEqual(77, window.hwnd)
+        self.assertEqual(WEB_UI_TEXT, text)
+        self.now[0] += 60.0
+        self.watcher.poll_once()
+        self.notify_error.assert_called_once()
+
+    def test_error_box_never_gets_the_install_wizard_hint(self):
+        for _ in range(5):
+            self.watcher.poll_once()
+            self.now[0] += 31.0
+        self.notify.assert_not_called()
+
+    def test_unreadable_text_still_tells(self):
+        def broken(window):
+            raise OSError("gone")
+
+        self.watcher._read_text = broken
+        self.watcher.poll_once()
+        self.assertEqual("", self.notify_error.call_args[0][1])
+
+    def test_web_ui_message_says_what_the_starter_failed_and_what_to_do(self):
+        text = starter_guard.starter_error_message(make_error_box(), WEB_UI_TEXT)
+        self.assertIn(WEB_UI_TEXT, text)
+        self.assertIn("www.browndust2.com", text)
+        self.assertIn("加速器", text)
+        self.assertIn("问题摘要", text)
+        self.assertNotIn("安装向导", text)
+        self.assertNotIn("防毒", text)
+        self.assertNotIn("杀毒", text)
+
+    def test_other_error_message_uses_the_title_when_no_text(self):
+        text = starter_guard.starter_error_message(make_error_box(), "")
+        self.assertIn("棕色塵埃2Starter ERROR", text)
+        self.assertNotIn("加速器", text)
+
+    def test_notify_emits_one_notification(self):
+        with patch.object(starter_guard, "_emit_notification") as emit:
+            starter_guard.notify_starter_error(make_error_box(), WEB_UI_TEXT)
+        emit.assert_called_once()
+        self.assertEqual("BD2 官方启动器报错", emit.call_args[0][1])
+
+
 if __name__ == "__main__":
     unittest.main()
