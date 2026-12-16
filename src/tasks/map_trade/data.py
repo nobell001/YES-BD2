@@ -286,8 +286,11 @@ SHOP_CARTRIDGE_PAGES: tuple[ShopCartridgePage, ...] = (
             "E3",
             "E5",
         ),
-        # R7 rather than E5 (角色游戏卡16 now): the E crops still hold the old
-        # 「活动游戏卡」 label, so E5 was never seen (解放版 live 12-03).
+        # R7 rather than E5 (角色游戏卡16 now): on 12-03 the E crops still held
+        # the old grey 「活动游戏卡」 cartridge, so E5 was never seen (解放版
+        # live 12-03).  They were cut again from the blue 角色游戏卡13-17 rows
+        # on 12-16 (2K 维生素B浓缩液 not sold, 「找不到夏日骑士」); the page
+        # check keeps R2/R7, and the target itself also counts.
         confirmation_shop_ids=("R2", "R7"),
     ),
     ShopCartridgePage(
