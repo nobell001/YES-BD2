@@ -41,8 +41,17 @@ def done_names(now: datetime | None = None, path: Path | None = None) -> set[str
 
 
 def mark_done(name: str, now: datetime | None = None, path: Path | None = None) -> None:
+    mark_done_many((name,), now, path)
+
+
+def mark_done_many(names, now: datetime | None = None, path: Path | None = None) -> None:
+    """``names`` done this week (week_check.py: the rest after two cartridges
+    showed the week stolen elsewhere).  Nothing to add writes nothing."""
     target = path or _path()
-    names = done_names(now, target) | {name}
+    known = done_names(now, target)
+    names = known | {str(name) for name in names}
+    if names == known and target.exists():
+        return
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         write_text_atomic(
