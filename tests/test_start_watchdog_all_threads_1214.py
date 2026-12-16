@@ -34,22 +34,18 @@ class OtherThreadsTest(unittest.TestCase):
         self.assertIn("holder_holds_the_capture_lock", text)
 
     def test_skips_the_stuck_thread_itself_and_the_watchdog(self):
-        frames = {1: None, 2: None}
+        stacks = {1: ["File \"a.py\", line 1 in a"], 2: ["File \"b.py\", line 1 in b"]}
         fake_threads = [
             mock.Mock(ident=1, spec=["ident", "name"]),
             mock.Mock(ident=2, spec=["ident", "name"]),
         ]
         fake_threads[0].name = "ok.core.start_controller"
         fake_threads[1].name = "ok-bd2-start-watchdog"
-        with mock.patch.object(start_watchdog.threading, "enumerate", return_value=fake_threads), \
-                mock.patch.object(start_watchdog.traceback, "format_stack", return_value=["  line\n"]):
-            self.assertEqual("", start_watchdog.other_threads_stacks(1, frames))
+        with mock.patch.object(start_watchdog.threading, "enumerate", return_value=fake_threads):
+            self.assertEqual("", start_watchdog.other_threads_stacks(1, stacks))
 
     def test_stack_is_cut_short(self):
-        with mock.patch.object(
-            start_watchdog.traceback, "format_stack", return_value=[f"l{i}\n" for i in range(40)]
-        ):
-            text = start_watchdog.other_threads_stacks(None, {12345: object()})
+        text = start_watchdog.other_threads_stacks(None, {12345: [f"l{i}" for i in range(40)]})
         self.assertIn("l39", text)
         self.assertNotIn("l27\n", text)
 

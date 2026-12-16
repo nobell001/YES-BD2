@@ -1323,8 +1323,8 @@ class BaseBD2Task(BaseTask):
         a frame shrunk to 720 high read 戰鬥 as 戰門.
         """
         kwargs["target_height"] = ocr_size.READ_HEIGHT
-        hang_watch.note_ocr()
-        boxes = super().ocr(*args, **kwargs)
+        with hang_watch.ocr_call():
+            boxes = super().ocr(*args, **kwargs)
         if not reread or args or ocr_reread.trusted(boxes):
             return boxes
         frame = kwargs.get("frame")
@@ -1339,8 +1339,8 @@ class BaseBD2Task(BaseTask):
         shorter = None  # a sure read shorter than the first one: last resort
         for attempt in ocr_reread.reread_images(frame):
             retry = dict(kwargs, frame=attempt.image, target_height=0, screenshot=False)
-            hang_watch.note_ocr()
-            found = ocr_reread.trusted(super().ocr(**retry))
+            with hang_watch.ocr_call():
+                found = ocr_reread.trusted(super().ocr(**retry))
             if found and not ocr_reread.keeps_first_read(boxes, found):
                 shorter = shorter or (found, attempt)
             elif found:

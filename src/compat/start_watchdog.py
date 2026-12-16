@@ -31,16 +31,14 @@ ok-script 的「正在启动，N 秒后超时」却一直不结束，倒数完�
 
 from __future__ import annotations
 
-import sys
 import threading
-import traceback
 from functools import wraps
 from importlib import import_module
 from time import monotonic
 
 from ok import Logger
 
-from src.utils import wait_settings
+from src.utils import thread_stacks, wait_settings
 
 logger = Logger.get_logger(__name__)
 
@@ -421,33 +419,38 @@ QUIET_THREAD_WORDS = ("ok-bd2-start-watchdog",)
 OTHER_STACK_LINES = 12
 
 
-def other_threads_stacks(skip_ident: int | None, frames: dict | None = None) -> str:
+def other_threads_stacks(skip_ident: int | None, stacks: dict | None = None) -> str:
     """Where every other thread stands, short: a start that waits on a lock
     shows only the waiter, never who holds it (Leo's 4K 桌面分身 12-14
     23:48: 「找游戏视窗」 61 s in hdr_wgc.start_or_stop's ``with self.lock``,
-    the task thread silent since 23:47:01, the holder unknown)."""
-    frames = sys._current_frames() if frames is None else frames
+    the task thread silent since 23:47:01, the holder unknown).
+
+    Read with ``thread_stacks`` (faulthandler), never ``sys._current_frames()``:
+    holding the UI thread's frame kept a paintEvent's QPainter alive and
+    crashed the tool in Qt (YES-BD2 #131-#135)."""
+    stacks = thread_stacks.stacks() if stacks is None else stacks
     names = {thread.ident: thread.name for thread in threading.enumerate()}
     parts = []
-    for ident, frame in frames.items():
+    for ident, lines in stacks.items():
         if ident == skip_ident or ident == threading.get_ident():
             continue
         name = names.get(ident, str(ident))
         if any(word in name for word in QUIET_THREAD_WORDS):
             continue
-        lines = traceback.format_stack(frame)[-OTHER_STACK_LINES:]
-        parts.append(f"[{name}]\n" + "".join(lines))
+        parts.append(f"[{name}]\n" + "".join(f"  {line}\n" for line in lines[-OTHER_STACK_LINES:]))
     return "\n".join(parts)
 
 
 def _give_up_waiting(run: StartRun, step: str, seconds: float) -> None:
     run.abandoned = True
-    stack = ""
-    frame = sys._current_frames().get(run.thread_ident)
-    if frame is not None:
-        stack = "".join(traceback.format_stack(frame))
+    try:
+        stacks = thread_stacks.stacks()
+    except Exception as exc:  # only a log line; the give-up itself must go on
+        logger.warning(f"启动卡住：读线程位置失败 {exc!r}")
+        stacks = {}
+    stack = "".join(f"  {line}\n" for line in stacks.get(run.thread_ident, []))
     logger.error(f"启动卡住：「{step}」{seconds:.0f} 秒没有结束，当时在：\n{stack}")
-    others = other_threads_stacks(run.thread_ident)
+    others = other_threads_stacks(run.thread_ident, stacks)
     if others:
         logger.error(f"启动卡住时其他线程在：\n{others}")
     signal = _real_communicate().starting_emulator
