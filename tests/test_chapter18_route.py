@@ -18,6 +18,12 @@ from src.tasks.map_trade.models import (
     ScreenState,
 )
 from src.tasks.map_trade.navigator import Navigator
+from src.tasks.map_trade.navigator_sandbox import (
+    CIRCLES_NOT_OPEN,
+    STORY_NOT_CLEARED,
+    circles_not_open_message,
+    story_not_cleared_failure,
+)
 
 # Modules, not classes: imported test classes would run twice.
 from tests import test_map_trade_collector as collector_tests
@@ -137,6 +143,65 @@ class Chapter18MovesTest(unittest.TestCase):
 
         self.assertFalse(result.success)
         self.assertIn("之前经≡选单的艾琳没传出去：≡菜单里没读到艾琳，读到：旅馆", result.message)
+
+    def _no_erin(self, navigator, calls, why):
+        def no_menu(*entries):
+            calls.append(("menu", *entries))
+            navigator._nav_failure = why
+            return None
+
+        navigator._travel_via_nav_menu = no_menu
+
+    def test_no_erin_back_to_the_temple_says_story_not_cleared(self):
+        # YES-BD2 #137 (v0.5.50 4K, 2026-12-16): the ≡ menu read 「旅馆酒馆
+        # 招募 商店」, then the teleport page of 暗黑神殿 (never a circle) said
+        # 「没有已激活的魔法阵」 and 「疑似未开齐地图传送阵」 was reported.
+        # Leo 「這張是傳艾琳 那是不是要改描述」: the 艾琳 cause is the message,
+        # and the teleport page is not opened at all.
+        main, sanctum, _memory = CARD.targets
+        calls = []
+        navigator = self._navigator(calls)
+        self._no_erin(navigator, calls, story_not_cleared_failure("00112 z 旅馆酒馆 招募 商店"))
+
+        result = navigator.advance_collection_map(CARD.card_id, sanctum, main)
+
+        self.assertFalse(result.success)
+        self.assertEqual([("menu", "艾琳")], calls)
+        self.assertIn(STORY_NOT_CLEARED, result.message)
+        self.assertNotIn(CIRCLES_NOT_OPEN, result.message)
+        self.assertIn("科库托斯暗黑神殿本来就没有传送阵", result.message)
+
+    def test_other_erin_failure_back_to_the_temple_skips_the_teleport_page(self):
+        main, sanctum, _memory = CARD.targets
+        calls = []
+        navigator = self._navigator(calls)
+        self._no_erin(navigator, calls, "点了≡菜单的艾琳没有反应")
+
+        result = navigator.advance_collection_map(CARD.card_id, sanctum, main)
+
+        self.assertFalse(result.success)
+        self.assertEqual([("menu", "艾琳")], calls)
+        self.assertIn("经≡选单的艾琳没传出去：点了≡菜单的艾琳没有反应", result.message)
+
+    def test_town_with_a_circle_still_tries_the_teleport_page_after_erin(self):
+        # 第14章's town has a circle: the teleport page stays the fallback,
+        # and a missing 艾琳 still leads its failure.
+        card = CARD_BY_ID["Q_sp14"]
+        town, left, _middle = card.targets
+        calls = []
+        navigator = self._navigator(calls)
+        self._no_erin(navigator, calls, story_not_cleared_failure("旅馆 商店"))
+        navigator._open_teleport_map_anywhere = lambda *_args: (
+            calls.append(("teleport-map",))
+            or NavigationResult(False, ScreenState.SANDBOX, circles_not_open_message(town.title))
+        )
+
+        result = navigator.advance_collection_map(card.card_id, left, town)
+
+        self.assertFalse(result.success)
+        self.assertEqual([("menu", "艾琳"), ("teleport-map",)], calls)
+        self.assertTrue(result.message.startswith(STORY_NOT_CLEARED), result.message)
+        self.assertIn(CIRCLES_NOT_OPEN, result.message)
 
     def test_covered_sanctum_label_uses_its_known_place(self):
         # The 4K clone clicked (525, 296) on the 1080p area map (10-10).
