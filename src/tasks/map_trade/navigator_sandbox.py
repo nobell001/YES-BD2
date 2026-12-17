@@ -4449,7 +4449,7 @@ class SandboxNavigationMixin:
             return None
         outcome = self._confirm_travel()
         if outcome == "stuck":
-            self._nav_failure = "前往确认窗的「确认」读不到"
+            self._nav_failure = getattr(self, "_travel_stuck_why", "") or "前往确认窗的「确认」读不到"
             return None
         if outcome == "unreachable":
             self._nav_refused = True
@@ -4474,8 +4474,21 @@ class SandboxNavigationMixin:
             success_message=entry,
             failure_message=f"前往{entry}后未确认箱庭",
         ).success
+        if not arrived and self.press_travel_dialog_left_up():  # 不用确认：它自己看确认窗关了没，下面再等地图画面
+            # The 立即前往 dialog was still up over the field (player v0.5.39
+            # 2026-12-13, 第6章 ≡商店: 45 s on the dimmed field, then the
+            # area-map fallback; the menu behind it still open).
+            arrived = self._wait_for_field_hud(
+                timeout=self._loading_timeout(),
+                interval=0.5,
+                success_message=entry,
+                failure_message=f"前往{entry}后未确认箱庭",
+            ).success
         if not arrived:
-            self._nav_failure = f"前往{entry}后没认出地图画面"
+            stuck = getattr(self, "_travel_stuck_why", "")
+            self._nav_failure = (
+                f"前往{entry}时{stuck}" if stuck else f"前往{entry}后没认出地图画面"
+            )
             return None
         # An NPC entry walks on to the NPC after the loading screen.
         self._wait_auto_move_finished(SANDBOX_NAVIGATION_WALK_TIMEOUT)
@@ -5296,8 +5309,38 @@ class SandboxNavigationMixin:
                 return NavigationResult(
                     True, ScreenState.SANDBOX, f"经{town_npc}到达{next_target.title}"
                 )
-            self._status("导航状态", f"{self._npc_trip_failure}，改用传送阵地图")
-            self._log_info(f"跑图：{card.label}{self._npc_trip_failure}，改用传送阵地图。")
+            npc_why = self._npc_trip_failure
+            if self._town_has_no_circle(card, next_target):
+                # 第18章 科库托斯暗黑神殿 has no circle at all: its teleport
+                # page always reads 「没有已激活的魔法阵」, so that fallback
+                # only failed ~30 s later and its 「疑似未开齐地图传送阵」
+                # replaced the trip's own cause (YES-BD2 #137, Leo
+                # 2026-12-16 「這張是傳艾琳 那是不是要改描述」).
+                self._status("导航状态", f"{npc_why}；{next_target.title}没有传送阵，没有别的路")
+                return NavigationResult(
+                    False,
+                    ScreenState.SANDBOX,
+                    f"{npc_why}（{next_target.title}本来就没有传送阵，只能经{town_npc}回去）",
+                )
+            self._status("导航状态", f"{npc_why}，改用传送阵地图")
+            self._log_info(f"跑图：{card.label}{npc_why}，改用传送阵地图。")
+            return self._with_npc_trip_failure(
+                self._advance_by_teleport_map(card, current_target, next_target), npc_why
+            )
+        return self._advance_by_teleport_map(card, current_target, next_target)
+
+    @staticmethod
+    def _town_has_no_circle(card, target: CollectionMapTarget) -> bool:
+        """The town the ≡ trip goes to has no teleport circle (CIRCLE_EXIT_WALKS)."""
+        walk = CIRCLE_EXIT_WALKS.get(card.card_id)
+        return walk is not None and walk[0] == target.title
+
+    def _advance_by_teleport_map(
+        self,
+        card,
+        current_target: CollectionMapTarget,
+        next_target: CollectionMapTarget,
+    ) -> NavigationResult:
         opened = self._open_teleport_map_anywhere(card)
         if not opened.success:
             return NavigationResult(

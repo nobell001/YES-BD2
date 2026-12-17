@@ -257,7 +257,7 @@ class StoryCardNavigationMixin:
         ):
             return True
         if not quiet:
-            self.task.log_warning("跑商：卡带选择页 OCR确认超时（等画面停稳）。")
+            self.task.log_warning(f"{self._who()}：卡带选择页 OCR确认超时（等画面停稳）。")
         return False
 
     def _quick_switch_page_confirmed(self, timeout: float = 10.0) -> bool:

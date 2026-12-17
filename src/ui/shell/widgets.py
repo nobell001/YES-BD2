@@ -115,9 +115,12 @@ class Card(QFrame):
     # True when edge_colour() changes over time (a hover or flash fade).
     edge_fades = False
 
-    def __init__(self, parent=None, tone: str | None = None):
+    def __init__(self, parent=None, tone: str | None = None, corner: float | None = None):
         super().__init__(parent)
         self.setProperty("card", True)
+        # A card that asks for its own corner (the small-corner 回报 card,
+        # Leo 2026-12-15 「你一定要用這種圓角風格的嗎」); None = the theme's.
+        self.corner = corner
         if tone:
             self.setProperty("tone", tone)
         self.setContentsMargins(*SHADOW_MARGINS)
@@ -136,13 +139,13 @@ class Card(QFrame):
         # colour: each repaint (every frame while a page scrolls) used to
         # blend 8 see-through card-sized layers, about 70 % of a scroll frame
         # on 首页 (2026-11-25 profile).
-        painter.drawPixmap(QPointF(0, 0), card_picture(self.size(), self.devicePixelRatioF(), rest))
+        painter.drawPixmap(QPointF(0, 0), card_picture(self.size(), self.devicePixelRatioF(), rest, self.corner))
         if edge != rest:
             # A hover or flash tint on the edge line goes over the picture.
             painter.setRenderHint(QPainter.Antialiasing)
             painter.setPen(QPen(edge, 1))
             painter.setBrush(Qt.NoBrush)
-            corner = float(theme.radius())
+            corner = float(theme.radius() if self.corner is None else self.corner)
             body = card_body(QRectF(self.rect())).adjusted(0.5, 0.5, -0.5, -0.5)
             painter.drawRoundedRect(body, corner, corner)
 
@@ -156,11 +159,11 @@ def card_body(whole: QRectF) -> QRectF:
     return whole.adjusted(left, top, -right, -bottom)
 
 
-def paint_card(painter: QPainter, whole: QRectF, edge: QColor) -> None:
+def paint_card(painter: QPainter, whole: QRectF, edge: QColor, corner: float | None = None) -> None:
     """A card's soft shadow and body inside ``whole`` (see :class:`Card`)."""
     painter.setRenderHint(QPainter.Antialiasing)
     body = card_body(whole)
-    corner = float(theme.radius())
+    corner = float(theme.radius() if corner is None else corner)
     painter.setPen(Qt.NoPen)
     # Soft and low: many faint layers, each a little wider and further
     # down, so the edge fades out instead of drawing a grey outline.
@@ -188,12 +191,13 @@ _CARDS_BUDGET = 64 * 1024 * 1024
 _cards_bytes = [0]
 
 
-def card_picture(size: QSize, ratio: float, edge: QColor) -> QPixmap:
+def card_picture(size: QSize, ratio: float, edge: QColor, corner: float | None = None) -> QPixmap:
+    corner = float(theme.radius() if corner is None else corner)
     key = (
         size.width(),
         size.height(),
         ratio,
-        theme.radius(),
+        corner,
         float(theme.shape("shadow")),
         theme.color("shadow").rgba(),
         theme.color("card").rgba(),
@@ -209,7 +213,7 @@ def card_picture(size: QSize, ratio: float, edge: QColor) -> QPixmap:
     picture.setDevicePixelRatio(ratio)
     picture.fill(Qt.transparent)
     painter = QPainter(picture)
-    paint_card(painter, QRectF(0, 0, size.width(), size.height()), edge)
+    paint_card(painter, QRectF(0, 0, size.width(), size.height()), edge, corner)
     painter.end()
     cost = picture.width() * picture.height() * 4
     _CARDS[key] = picture

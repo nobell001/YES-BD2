@@ -37,6 +37,13 @@ LOADING_DARK_P95 = 40
 # its loading screen (logo_loading_dark).  Loading frames 0-22; a bright page
 # with the word in its art (人气投票, 241) is not one.
 LOADING_LOGO_MEDIAN_MAX = 90
+# ...and has almost nothing bright: share of pixels with grey above
+# LOADING_LOGO_BRIGHT_GREY.  Loading frames 0-0.4%, also washed out (x0.7 +
+# 60); the 人气投票 page dimmed under its 投票券任务 popup has a median of 55
+# but its white popup is 17% of the frame (2K 桌面分身 2026-12-14 18:23: the
+# dimmed marquee still read 「BROWNDUST」, 94 looks of 「loading」).
+LOADING_LOGO_BRIGHT_GREY = 150
+LOADING_LOGO_BRIGHT_SHARE_MAX = 0.05
 
 
 def capped(seconds, limit: float = STUCK_SECONDS) -> float:
@@ -201,14 +208,21 @@ def logo_loading_dark(frame) -> bool:
     no loading screen.  The 人气投票 page (4K 桌面分身 2026-12-14) runs a
     「BROWNDUST2 CHARACTER VOTE」 marquee along its white top edge; read as
     loading, the way home only waited there, 20 minutes, never pressing back.
-    Median grey: every saved loading frame 0-22, that page 241.  An
-    all-black frame counts (the word is the cue, this only rules it out)."""
+    Median grey: every saved loading frame 0-22, that page 241.  Dimmed
+    under a popup the page is dark too, but the popup is bright: a loading
+    screen has almost no bright pixels.  An all-black frame counts (the word
+    is the cue, this only rules it out)."""
     try:
         if frame is None:
             return False
         import numpy as np
 
-        return float(np.median(frame[..., :3])) < LOADING_LOGO_MEDIAN_MAX
+        pixels = frame[..., :3]
+        grey = pixels.mean(axis=2) if pixels.ndim == 3 else pixels
+        return (
+            float(np.median(grey)) < LOADING_LOGO_MEDIAN_MAX
+            and float((grey > LOADING_LOGO_BRIGHT_GREY).mean()) < LOADING_LOGO_BRIGHT_SHARE_MAX
+        )
     except (AttributeError, TypeError, IndexError, ValueError):
         return False
 

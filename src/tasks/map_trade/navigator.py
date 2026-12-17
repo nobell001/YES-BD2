@@ -247,6 +247,16 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
         self.vision = vision
         self.card_status = CardStatusDetector(vision)
 
+    def _who(self) -> str:
+        """The task a shared log line belongs to.  The ways home and the
+        screen checks here also run inside 领取人气投票、快速狩猎、每周跑图 and
+        every recovery; logged as 「跑商：」 there, a 问题摘要 of the vote
+        task read like a 跑商 problem (Leo's 4K log 2026-12-14 01:15)."""
+        name = getattr(self.task, "name", "")
+        if not isinstance(name, str) or not name or "跑商" in name or "砍价" in name:
+            return "跑商"
+        return name
+
     def _map_page_template_signal(
         self,
         frame: np.ndarray,
@@ -827,7 +837,7 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
                     continue
             self.task.sleep(interval)
         self.task.log_warning(
-            "跑商：还没认出主页（左边按钮字样、画面亮度、抽抽乐字样没有同时对上），"
+            f"{self._who()}：还没认出主页（左边按钮字样、画面亮度、抽抽乐字样没有同时对上），"
             f"left={last_left_hits}/{HOME_LEFT_COLUMN_REQUIRED_HITS}, "
             f"p95={last_p95:.0f}/{HOME_DIMMED_P95_THRESHOLD:.0f}, ocr={last_gacha_text or '-'}。"
         )
@@ -871,7 +881,7 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
             )
             return True
         self.task.log_info(
-            "跑商：返回主页时确认更新公告遮挡，点击公告清理位置后重新严格确认主页，"
+            f"{self._who()}：返回主页时确认更新公告遮挡，点击公告清理位置后重新严格确认主页，"
             f"keywords={'+'.join(matched_group)}, p95={brightness:.0f}。"
         )
         self.task.operate_click(
@@ -964,7 +974,7 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
                 return True
             self.task.sleep(interval)
         if not quiet:
-            self.task.log_warning(f"跑商：{name} OCR确认超时，OCR={last_text or '-'}。")
+            self.task.log_warning(f"{self._who()}：{name} OCR确认超时，OCR={last_text or '-'}。")
         return False
 
     def _ocr_keywords_in_frame(

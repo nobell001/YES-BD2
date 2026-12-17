@@ -50,6 +50,8 @@ TRADE_STATES = {
     "price_list": ScreenState.SHOP,
     "teleport_map": ScreenState.AREA_MAP,
     "field_map": ScreenState.SANDBOX_MAP,
+    # The area map with its 「自动移动」 travel dialog over it.
+    "field_map_travel_dialog": ScreenState.SANDBOX_MAP,
     # The 珍藏集 page and the quick-switch bar both show the 剧情游戏卡 tab.
     "card_collection": ScreenState.CARD_MENU,
     "quick_switch_bar": ScreenState.CARD_MENU,
@@ -72,13 +74,21 @@ CHECKS = {
     # 「beside him on the field」 is the prompt with the menu closed.
     "商人互动按钮": (
         lambda nav, frame: nav._merchant_prompt_box(frame) is not None,
-        {"merchant_field", "merchant_menu"},
+        # Beside 洛兹, his prompt reads through the dimmed 立即前往 dialog.
+        {"merchant_field", "merchant_menu", "travel_dialog_square"},
     ),
     # 跑图 presses ≡ once more only while no menu row reads, and a tab once
     # more only while the bar's tab names show.
     "≡菜单": (
         lambda nav, frame: nav._nav_menu_shown(frame),
-        {"field_nav_menu"},
+        # The 立即前往 dialog opens over the still-listed menu.
+        {"field_nav_menu", "travel_dialog_nav_menu", "travel_dialog_square"},
+    ),
+    # 确认 is pressed again only while it reads (player v0.5.39 2026-12-13:
+    # left up over the field, the field wait ran out after 45 s).
+    "立即前往确认窗": (
+        lambda nav, frame: nav._travel_dialog_shown(frame),
+        {"travel_dialog_nav_menu", "travel_dialog_square", "field_map_travel_dialog"},
     ),
     "快速切换栏": (
         lambda nav, frame: nav._story_category_read(frame, "story")[1],
@@ -120,7 +130,8 @@ CHECKS = {
     # opens 选择频道 (player v0.2.29 2026-11-03, square buttons hidden).
     "频道按钮": (
         lambda nav, frame: _channel_button(nav, frame),
-        {"field_nav_menu", "square_hud_hidden"},
+        # The square's 「Ch.<n>」 stays readable under the 立即前往 dialog.
+        {"field_nav_menu", "square_hud_hidden", "travel_dialog_square"},
     ),
     # The dialog that button opens is the second cue: recovery never
     # presses the top-left spot again once it shows (player report

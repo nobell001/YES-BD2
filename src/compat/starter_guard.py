@@ -40,6 +40,7 @@ class StarterWindow:
     title: str
     width: int
     height: int
+    hwnd: int = 0
 
 
 def reset_starter_guard_state() -> None:
@@ -109,6 +110,37 @@ def notify_starter_wizard(windows: Iterable[StarterWindow], elapsed_seconds: flo
     _emit_notification(message, "BD2 启动器安装向导提示")
 
 
+def is_starter_error(window: StarterWindow) -> bool:
+    """The Starter's own error box, titled 「<game>Starter ERROR」 /
+    「<game> Starter ERROR」 (player 2026-12-16: 「棕色塵埃2Starter ERROR」)."""
+    return " ".join(window.title.split()).upper().endswith("STARTER ERROR")
+
+
+def starter_error_message(window: StarterWindow, text: str) -> str:
+    said = " ".join((text or "").split()) or window.title
+    lines = [f"官方启动器自己报错了，游戏没有打开：「{said}」"]
+    if "WEB UI" in said.upper():
+        # Browndust2Starter.exe: 「Web UI Load timeout.」 — the page it shows
+        # first, https://www.browndust2.com/launcher/index.html, did not load.
+        lines.append(
+            "这是官方启动器加载官网网页（www.browndust2.com）超时。"
+            "YES-BD2 已经和桌面图标一样用普通身份打开它。"
+        )
+        lines.append(
+            "请关掉这个报错窗口，用桌面的「棕色尘埃2」图标开一次游戏："
+            "图标也报同样的错，就先打开加速器再试；图标能开，请把问题摘要发给我们。"
+        )
+    else:
+        lines.append("请关掉这个报错窗口，用桌面的「棕色尘埃2」图标开一次游戏，照官方启动器的提示处理。")
+    return "\n".join(lines)
+
+
+def notify_starter_error(window: StarterWindow, text: str) -> None:
+    message = starter_error_message(window, text)
+    logger.warning(f"starter error box: {window} text={text!r}")
+    _emit_notification(message, "BD2 官方启动器报错")
+
+
 def _emit_notification(message: str, title: str) -> None:
     communicate = import_module("ok.core.events").communicate
     communicate.notification.emit(message, title, True, True, "start", None, None)
@@ -123,6 +155,8 @@ class StarterWizardWatcher:
         *,
         find_windows: Callable[[], list[StarterWindow]] | None = None,
         notify: Callable[[list[StarterWindow], float], None] | None = None,
+        notify_error: Callable[[StarterWindow, str], None] | None = None,
+        read_text: Callable[[StarterWindow], str] | None = None,
         poll_seconds: float = DEFAULT_POLL_SECONDS,
         grace_seconds: float | None = None,
         clock: Callable[[], float] = monotonic,
@@ -133,6 +167,8 @@ class StarterWizardWatcher:
         )
         self._find_windows = find_windows or (lambda: find_starter_windows(env))
         self._notify = notify or notify_starter_wizard
+        self._notify_error = notify_error or notify_starter_error
+        self._read_text = read_text or _dialog_text
         self._poll_seconds = poll_seconds
         self._clock = clock
         self._sleep = sleep
@@ -140,6 +176,7 @@ class StarterWizardWatcher:
         self._thread: threading.Thread | None = None
         self._visible_since: float | None = None
         self.notified = False
+        self.error_notified = False
 
     def start(self) -> None:
         if self._thread is not None or os.name != "nt":
@@ -171,6 +208,17 @@ class StarterWizardWatcher:
     def poll_once(self) -> None:
         windows = self._find_windows()
         now = self._clock()
+        errors = [window for window in windows if is_starter_error(window)]
+        if errors and not self.error_notified:
+            # Say what the Starter said, at once: not the 安装向导 hint
+            # 30 s later, which is wrong for its error box.
+            self.error_notified = True
+            try:
+                text = self._read_text(errors[0])
+            except Exception:
+                text = ""
+            self._notify_error(errors[0], text)
+        windows = [window for window in windows if not is_starter_error(window)]
         if not windows:
             self._visible_since = None
             return
@@ -272,12 +320,36 @@ def _enumerate_visible_windows(allowed_exe_names: set[str]) -> list[StarterWindo
                 title,
                 max(0, rect.right - rect.left),
                 max(0, rect.bottom - rect.top),
+                int(hwnd or 0),
             )
         )
         return True
 
     user32.EnumWindows(enum_callback, 0)
     return windows
+
+
+def _dialog_text(window: StarterWindow) -> str:
+    """The words in a Starter box (its static text), read without sending the
+    box any message."""
+    if os.name != "nt" or not window.hwnd:
+        return ""
+    user32 = ctypes.windll.user32
+    wintypes = ctypes.wintypes
+    texts: list[str] = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def each_child(hwnd, _lparam):
+        buffer = ctypes.create_unicode_buffer(512)
+        if user32.InternalGetWindowText(hwnd, buffer, 512) > 0:
+            value = buffer.value.strip()
+            # Skip the button (确定 / OK) and keep the message.
+            if value and len(value) > 4:
+                texts.append(value)
+        return True
+
+    user32.EnumChildWindows(wintypes.HWND(window.hwnd), each_child, 0)
+    return " ".join(texts)
 
 
 def _env(env: dict[str, str] | None, key: str, default: str) -> str:

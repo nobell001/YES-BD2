@@ -53,7 +53,7 @@
   "main_story/full/story_bright_snow_cn.jpg": "story_scene",
   "map_trade/home_return/update_notice.png": "home_notice",
   "map_trade/home_return/notice_nameplate_player_report_as_1080.jpg": "home_notice_dimmed",
-  "map_trade/map_pages/auto_move_dialog_player_fhd.jpg": "field_map",
+  "map_trade/map_pages/auto_move_dialog_player_fhd.jpg": "field_map_travel_dialog",
   "map_trade/map_pages/direct.png": "teleport_map",
   "map_trade/loading_live/teleport_loading_black_p95_0_p99_0.jpg": "loading",
   "map_trade/loading_live/teleport_loading_circle_small_p95_0_p99_37.jpg": "loading",
@@ -137,6 +137,10 @@
   "home_repeat/interrupt_cn_player_117.jpg": "pvp_repeat_interrupt_cn",
   "main_story/full/book_two_buttons_cn.jpg": "story_book",
   "main_story/full/reward_popup_tw.jpg": "story_reward",
-  "vote/vote_page_4k_cn_1214.jpg": "vote_page"
+  "vote/vote_page_4k_cn_1214.jpg": "vote_page",
+  "vote/vote_missions_popup_2k_tw_1214.jpg": "vote_missions_popup",
+  "steal/travel_dialog_1213/tw_2k_c5_travel_dialog_1080.jpg": "travel_dialog_nav_menu",
+  "steal/travel_dialog_1213/cn_4k_square_travel_dialog_as_1080.jpg": "travel_dialog_square",
+  "steal/travel_dialog_1213/player_c6_mage_field_cn_1080.jpg": "field"
  }
 }

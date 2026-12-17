@@ -7,6 +7,12 @@ on every frame; on a 4K screen that ran at a low frame rate (Leo,
 picture and an opaque cover moves and fades that picture, so each frame is a
 single blit.  When the motion ends the cover hides and the real page, already
 in place underneath with the same pixels, takes over.
+
+Leo 2026-12-16 「側邊攔頁面在切換的時候會卡頓 載入也鈍鈍的」: a switch showed
+plain ground for a whole turn of the event loop before the picture was even
+taken, then faded for 220 ms (offscreen 175 %: page readable ~0.3 s after the
+click).  The picture is now taken at once unless the page still has new parts
+waiting to show, and the motion is shorter.
 """
 
 from __future__ import annotations
@@ -29,8 +35,8 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from src.ui.shell import cover, theme
 
-DURATION_MS = 220
-RISE_PX = 18
+DURATION_MS = 160
+RISE_PX = 14
 
 
 class PageCover(QWidget):
@@ -59,16 +65,19 @@ class PageCover(QWidget):
         if not self.window().isVisible() or page.width() <= 0:
             self._done()
             return
-        # Cover the page with the plain ground at once, but take its picture
-        # one turn of the event loop later: a page filled for the first time
-        # (the 跑商 calendar, say) only shows its new parts after that turn.
         self._page = page
         self._shot = QPixmap()
         self._progress = 0.0
         self.setGeometry(page.geometry())
         self.raise_()
         self.show()
-        QTimer.singleShot(0, self._start)
+        if waiting_to_show(page):
+            # A page filled for the first time (the 跑商 calendar, say) only
+            # shows its new parts one turn of the event loop later: cover it
+            # with the plain ground and take its picture after that turn.
+            QTimer.singleShot(0, self._start)
+        else:
+            self._start()
 
     def _start(self) -> None:
         page, self._page = self._page, None
@@ -100,6 +109,25 @@ class PageCover(QWidget):
 def _settle_layout(page: QWidget) -> None:
     """Lay the freshly shown page out before taking its picture."""
     QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+
+
+def waiting_to_show(page: QWidget) -> bool:
+    """True while a part added to the shown page has not shown yet.
+
+    Qt shows a widget added to a layout of a visible widget one turn of the
+    event loop later (``_q_showIfNotHidden``); until then it is hidden but was
+    never hidden on purpose.  A picture taken now would miss it.
+    """
+    for widget in page.findChildren(QWidget):
+        if (
+            widget.isHidden()
+            and not widget.testAttribute(Qt.WA_WState_ExplicitShowHide)
+            and not widget.isWindow()
+        ):
+            parent = widget.parentWidget()
+            if parent is not None and parent.isVisible():
+                return True
+    return False
 
 
 HOVER_MS = 140

@@ -9,11 +9,11 @@ read off the panel each time.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import hypot
 from time import monotonic
 
-from src.tasks.steal import map_walk, week_record
+from src.tasks.steal import map_walk, week_check, week_record
 from src.tasks.steal import panel as screen
 from src.tasks.steal.targets import (
     DOOR_STEP,
@@ -115,6 +115,9 @@ class NpcOutcome:
     gold: int = 0
     done: bool = False  # every steal card on him shows its time
     why: str = ""  # why he was not finished
+    had_free: bool = False  # a steal card without a time was read on him
+    # Not walked to: two cartridges showed the week done (week_check.py).
+    week_done_elsewhere: bool = False
 
     @property
     def ok(self) -> bool:
@@ -145,6 +148,7 @@ class StealRunner:
         self.task = task
         self.vision = vision
         self.nav = navigator
+        self.week_check = week_check.WeekDoneCheck()
 
     # ------------------------------------------------------------- reads
 
@@ -205,27 +209,63 @@ class StealRunner:
         for target in known_targets():
             if target.card_id != card_id or target.name in done:
                 continue
+            if self.week_check.decided:
+                break  # the rest were written to the week record
             outcome = self.steal_and_record(target)
             outcomes.append(outcome)
             self.task.log_info(f"{LOG}：{self.describe(outcome)}。")
+            if self.week_check.note(outcome):
+                self._week_done_elsewhere(self._left_after(outcome.target))
+                break
         return outcomes
 
+    def _left_after(self, target: StealTarget) -> list[StealTarget]:
+        """The known NPCs the week record does not have yet (``target`` aside)."""
+        done = week_record.done_names()
+        return [each for each in known_targets() if each.name not in done and each is not target]
+
+    def _week_done_elsewhere(self, rest) -> list[NpcOutcome]:
+        """Two cartridges' NPCs showed this week done: the rest are not walked to."""
+        rest = list(rest)
+        evidence = self.week_check.evidence()
+        # Leo 2026-12-16 「你要講清楚:已抽查兩位npc已偷竊過，判定本週已偷竊完，所以跳過」
+        names = "、".join(target.label for target in rest)
+        self.task.log_info(
+            f"{LOG}：{week_check.skip_note(evidence, len(rest))}"
+            + (f"：{names}。" if rest else "。")
+        )
+        week_record.mark_done_many(target.name for target in rest)
+        return [NpcOutcome(target, done=True, week_done_elsewhere=True) for target in rest]
+
     def _visit(self, targets) -> list[NpcOutcome]:
+        """Cartridge by cartridge in list order; after an NPC whose week was
+        already done, the last one of another cartridge next (week_check.py)."""
+        order = list(targets)
         outcomes: list[NpcOutcome] = []
-        for card_id, group in targets_by_card(list(targets)):
-            number = group[0].card_number
-            self.status(f"进入第{number}章")
-            entered = self.nav.select_card(card_id)
-            if not entered.success:
-                why = f"进不去第{number}章（{entered.message}）"
-                self.task.log_warning(f"{LOG}：{why}。")
-                outcomes.extend(NpcOutcome(target, why=why) for target in group)
-                self.nav.return_home()
-                continue
-            for target in group:
-                outcome = self.steal_and_record(target)
-                outcomes.append(outcome)
-                self.task.log_info(f"{LOG}：{self.describe(outcome)}。")
+        current = None
+        while order:
+            order = week_check.next_probe(order, self.week_check)
+            target = order.pop(0)
+            if target.card_id != current:
+                number = target.card_number
+                self.status(f"进入第{number}章")
+                entered = self.nav.select_card(target.card_id)
+                if not entered.success:
+                    why = f"进不去第{number}章（{entered.message}）"
+                    self.task.log_warning(f"{LOG}：{why}。")
+                    group = [target, *(each for each in order if each.card_id == target.card_id)]
+                    order = [each for each in order if each.card_id != target.card_id]
+                    outcomes.extend(NpcOutcome(each, why=why) for each in group)
+                    self.nav.return_home()
+                    current = None
+                    continue
+                current = target.card_id
+            outcome = self.steal_and_record(target)
+            outcomes.append(outcome)
+            self.task.log_info(f"{LOG}：{self.describe(outcome)}。")
+            if self.week_check.note(outcome):
+                outcomes.extend(self._week_done_elsewhere(order))
+                break
         return outcomes
 
     def steal_and_record(self, target: StealTarget) -> NpcOutcome:
@@ -1028,6 +1068,8 @@ class StealRunner:
             if not panel.cards:
                 outcome.why = "天赋技能出来了，但一张卡都没读到（画面太小或被挡住）"
                 return
+            if panel.usable:
+                outcome.had_free = True
             for card in panel.cards:
                 if card.used and column(card) in unconfirmed:
                     unconfirmed.discard(column(card))
@@ -1056,7 +1098,9 @@ class StealRunner:
                 outcome.why = "偷窃窗提到钻石或付费，没有按"
                 return
             if result == "refused":
-                outcome.why = "按了偷窃没成功（结晶可能不够）"
+                # YES-BD2 #124: the 「结晶可能不够」 here was never seen; the
+                # presses missed a popup still sliding in.  Say only what is known.
+                outcome.why = "按了偷窃几次，偷窃窗都没有反应（当时的画面已存下）"
                 return
             if result == "unconfirmed":
                 unconfirmed.add(key)
@@ -1131,26 +1175,45 @@ class StealRunner:
         self.status("按偷窃")
         gained: dict = {}
 
+        def press_steal():
+            nonlocal popup
+            popup = self._settled_popup(popup, cancel=False)
+            if popup.shown and not popup.paid and popup.steal_button:
+                self.click(popup.steal_button, after_sleep=0.2)  # 不用确认：press_and_confirm 下面看结果
+
+        def still_free():
+            nonlocal popup
+            popup = self.look_popup()
+            return popup.shown and not popup.paid
+
         def confirmed():
+            if popup.paid or popup.other:
+                return True
             gold = self._result_seen()
             if gold:
                 gained["gold"] = gold
                 return True
-            return not self.look_popup().shown
+            return not still_free()
 
         pressed = press_and_confirm(
             "偷窃窗的偷窃",
-            lambda: self.click(popup.steal_button or screen.STEAL_BUTTON_POINT, after_sleep=0.2),
+            press_steal,
             confirmed,
             sleep=self.task.sleep,
             log=self.task.log_info,
             # Pressed again only while the popup is still up (a dropped press):
             # one that worked closes it.
-            still_before=lambda: self.look_popup().shown,
+            still_before=still_free,
             timeout=RESULT_WAIT,
             clock=lambda: monotonic(),
         )
+        if popup.paid or popup.other:
+            self.cancel_popup(popup)
+            return "paid" if popup.paid else "other"
         if not pressed:
+            save = getattr(self.task, "_save_flow_diagnostic", None)
+            if save:
+                save("steal_popup_failed")
             self.cancel_popup(popup)
             return "refused"
         if "gold" not in gained:
@@ -1172,16 +1235,50 @@ class StealRunner:
 
         return 0 if self.wait(AFTER_STEAL_WAIT, card_used) else "unconfirmed"
 
+    def _settled_popup(self, popup: screen.Popup, *, cancel: bool) -> screen.Popup:
+        """The popup once its button stays put; re-read before every press.
+
+        YES-BD2 #124 / #127 (player 12-14, v0.5.46 简中, 桌面分身 1920x1080):
+        the popup slides up as it opens.  27 steals that worked pressed 偷窃
+        at y 674-704; 12 that did nothing pressed y 714-729 (取消 the same),
+        a button read while the popup was still low.  Contributor's fix
+        (YES-BD2 PR #127, 954708775): two looks within 5 px before a press,
+        at most four more looks; a 偷窃 that never holds still is not pressed
+        blind, and a popup that turned 付费 is not pressed at all."""
+        which = "cancel_button" if cancel else "steal_button"
+        for _ in range(4):
+            self.task.sleep(0.15)
+            current = self.look_popup()
+            if not current.shown and not (cancel and current.other):
+                return current
+            if not cancel and current.paid:
+                return current
+            before, now = getattr(popup, which), getattr(current, which)
+            if before and now and max(abs(before[i] - now[i]) for i in (0, 1)) <= 5:
+                return current
+            popup = current
+        return replace(popup, **{which: None})
+
     def cancel_popup(self, popup: screen.Popup) -> bool:
         """Its 取消 (read, else its usual place), confirmed by the popup going."""
+        def press_cancel():
+            nonlocal popup
+            popup = self._settled_popup(popup, cancel=True)
+            if popup.shown or popup.other:
+                self.click(popup.cancel_button or screen.CANCEL_BUTTON_POINT, after_sleep=0.4)  # 不用确认：press_and_confirm 看窗关掉
+
+        def visible():
+            current = self.look_popup()
+            return current.shown or current.other
+
         return bool(
             press_and_confirm(
                 "偷窃窗的取消",
-                lambda: self.click(popup.cancel_button or screen.CANCEL_BUTTON_POINT, after_sleep=0.4),
-                lambda: not (self.look_popup().shown or self.look_popup().other),
+                press_cancel,
+                lambda: not visible(),
                 sleep=self.task.sleep,
                 log=self.task.log_info,
-                still_before=lambda: self.look_popup().shown or self.look_popup().other,
+                still_before=visible,
                 clock=lambda: monotonic(),
             )
         )
@@ -1195,6 +1292,8 @@ class StealRunner:
     @staticmethod
     def describe(outcome: NpcOutcome) -> str:
         name = outcome.target.label
+        if outcome.week_done_elsewhere:
+            return f"{name}跳过（判定本周已偷窃完）"
         if outcome.stolen:
             text = f"{name}偷了{outcome.stolen}次，金币+{outcome.gold:,}"
         elif outcome.done:
@@ -1210,6 +1309,9 @@ class StealRunner:
         gold = sum(outcome.gold for outcome in outcomes)
         failed = [outcome for outcome in outcomes if not outcome.ok]
         head = f"偷了{stolen}次，金币+{gold:,}" if stolen else "这次没有偷到（都偷过了或没走到）"
+        skipped = [outcome for outcome in outcomes if outcome.week_done_elsewhere]
+        if skipped:
+            head += "；" + week_check.skip_note(self.week_check.evidence(), len(skipped))
         self.task.info_set("偷窃次数", str(stolen))
         self.task.info_set("偷到金币", f"{gold:,}")
         if failed:

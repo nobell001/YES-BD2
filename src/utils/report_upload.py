@@ -108,8 +108,19 @@ def _picture(record: dict) -> bytes | None:
         return None
 
 
-def bundle(record: dict, names: list[tuple[str, str]] | None = None, picture=_picture) -> bytes | None:
-    """The zip that goes up: report.json, log.txt, frames, summary.jpg."""
+def bundle(
+    record: dict,
+    names: list[tuple[str, str]] | None = None,
+    picture=_picture,
+    max_bytes: int = MAX_BYTES,
+    extra=(),
+    picture_name: str = "summary.jpg",
+) -> bytes | None:
+    """The zip that goes up: report.json, log.txt, frames, summary.jpg.
+
+    ``extra`` are more (name, text) files that always go in, made anonymous
+    the same way (the 回报到 GitHub zip adds the crash log).
+    """
     from src.ui.shell import problem_image
 
     names = _account_names() if names is None else names
@@ -120,6 +131,7 @@ def bundle(record: dict, names: list[tuple[str, str]] | None = None, picture=_pi
     if log is None:
         log = problem_image.summary_text(record) + "\n"
     files = [("report.json", report), ("log.txt", anonymize(log, names).encode("utf-8"))]
+    files += [(name, anonymize(text, names).encode("utf-8")) for name, text in extra]
     frame = _read(record.get("frame_path")) if record.get("frame_path") else None
     if frame:
         files.append(("frame" + Path(record["frame_path"]).suffix, frame))
@@ -129,12 +141,12 @@ def bundle(record: dict, names: list[tuple[str, str]] | None = None, picture=_pi
         if raw:
             small.append((f"before-{index}{Path(item['path']).suffix}", raw))
     shot = picture(record)
-    extra = [small, [("summary.jpg", shot)] if shot else []]
+    optional = [small, [(picture_name, shot)] if shot else []]
     # Biggest optional part first out until it fits.
     for keep in (2, 1, 0):
-        parts = files + [entry for group in extra[:keep] for entry in group]
+        parts = files + [entry for group in optional[:keep] for entry in group]
         packed = _zip(parts)
-        if len(packed) <= MAX_BYTES:
+        if len(packed) <= max_bytes:
             return packed
     return None
 

@@ -50,3 +50,12 @@ top right are blacked out.  The shop's back pill, 补按 and Esc changed nothing
 on this page for 41 minutes; tests/test_page_lookalikes.py checks that
 classify_trade reads it as SHOP, and tests/test_trade_shop_back_dead_loop.py
 that the same presses are no longer repeated on it.
+
+`shop_list_char13_17_tw_2k_clone_sel13.png` and
+`shop_list_char13_17_cn_2k_clone_sel17.png` are Leo's 2K clone 出售 page
+(2026-12-17 01:05-01:16 Taipei, 1920x1080, 繁中 and 简中 client), list
+scrolled to the bottom with 角色游戏卡13 (繁中) / 17 (简中) selected.  Only the
+cartridge list (x < 560) is kept; everything right of it is black.  The
+event_cartridge_0{1,2,3,5,7} crops were cut from these frames' sources
+(diag/trade-e-cartridges-1216 @ba97277); tests/test_trade_event_cartridge_crops_1216.py
+checks the 13-17 rows are confirmed and only the selected one reads selected.

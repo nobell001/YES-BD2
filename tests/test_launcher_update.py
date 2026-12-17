@@ -69,7 +69,9 @@ class LauncherUpdateConfigTest(unittest.TestCase):
 
     def test_starter_execute_wrapper_forwards_uri_to_ok_script(self):
         original_execute = Mock(return_value=True)
-        wrapped_execute = wrap_starter_execute(original_execute)
+        # The old start at the tool's level (tool not Administrator, or the as-user open refused).
+        stay = Mock(wanted=Mock(return_value=False))
+        wrapped_execute = wrap_starter_execute(original_execute, as_user=stay)
 
         with self.starter_uri_context():
             self.assertTrue(

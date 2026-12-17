@@ -4,16 +4,19 @@ Two places, both easy to find (Leo: 「那個地方也要方便找」): a red ca
 the 跑完的结算 page whenever a run did not fully finish, and this page in the
 sidebar, where any run of the last days can be picked, a fine one too
 (「没失败但觉得不对劲」).  Each offers 复制图片 (the main one), 保存图片 (to
-the desktop) and 复制文字 (four short lines).
+the desktop), 复制文字 (four short lines) and 回报到 GitHub (a zip the player
+saves where they pick, then the folder and a filled-in new-issue page open;
+Leo 2026-12-15).
 """
 
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtWidgets import QDialog, QSizePolicy, QWidget
 
 from src.tasks import problem_report
 from src.ui.shell import data, problem_image, theme
@@ -21,6 +24,8 @@ from src.ui.shell.page import Page
 from src.ui.shell.progress_button import ProgressButton
 from src.ui.shell.widgets import (
     SHADOW_MARGINS,
+    Alert,
+    Button,
     Card,
     IconLabel,
     StateIcon,
@@ -28,13 +33,18 @@ from src.ui.shell.widgets import (
     clear_layout,
     empty_state,
     hbox,
+    repolish,
     t,
     tf,
     vbox,
 )
 
 FEEDBACK_MS = 2500
-PAGE_SUB = "选一次运行，复制图片或文字，到留言区或聊天框按 Ctrl+V 贴上。没失败但觉得不对劲也可以。"
+GITHUB_BADGE = "推荐"
+GITHUB_WHY = "日志、当掉记录和截图一次打包，作者最快找到原因"
+GITHUB_BUTTON = "一键回报到 GitHub"
+OTHER_WAYS = "其他方式：贴到留言区或聊天框"
+PAGE_SUB = "选一次运行，推荐按「一键回报到 GitHub」，存好文件后浏览器会打开回报页，把文件拖进去就好。没失败但觉得不对劲也可以。"
 
 
 def run_title(record: dict) -> str:
@@ -136,19 +146,33 @@ class ReportActions(QWidget):
         self.preview = Preview(preview_height)
         self.preview.clicked.connect(self._show_picture)
         layout.addWidget(self.preview)
-        # The three buttons turn into a spinner while they work (the upload
-        # can take a while), then show a check (Leo 2026-11-24).
-        self.copy_image = ProgressButton(
-            "复制图片", "primary", "image", "lg", on_click=self._copy_image
+        # Leo 2026-12-15 「應該要以一鍵回報到GITHUB為主(加上推薦)」: the main
+        # button packs everything into a zip and a window walks the player
+        # through saving it and dragging it into the filled-in issue page.
+        head = hbox(None, (0, 0, 0, 0), 8)
+        head.addWidget(Text(GITHUB_BADGE, "pill"), 0, Qt.AlignVCenter)
+        head.addWidget(Text(GITHUB_WHY, "muted", wrap=True), 1)
+        layout.addLayout(head)
+        self.report_github = ProgressButton(
+            GITHUB_BUTTON, "primary", "send", "lg", on_click=self._report_github
         )
-        layout.addWidget(self.copy_image)
-        row = hbox(None, (0, 0, 0, 0), 10)
+        layout.addWidget(self.report_github)
+        self.github_saved = GithubSaved()
+        layout.addWidget(self.github_saved)
+        layout.addWidget(Text(OTHER_WAYS, "muted"))
+        # The other three turn into a spinner while they work (the upload
+        # can take a while), then show a check (Leo 2026-11-24).
+        row = hbox(None, (0, 0, 0, 0), 8)
+        self.copy_image = ProgressButton(
+            "复制图片", "secondary", "image", on_click=self._copy_image
+        )
         self.save_image = ProgressButton(
             "保存图片", "secondary", "download", on_click=self._save_image
         )
         self.copy_text = ProgressButton(
             "复制文字", "secondary", "file-text", on_click=self._copy_text
         )
+        row.addWidget(self.copy_image, 1)
         row.addWidget(self.save_image, 1)
         row.addWidget(self.copy_text, 1)
         layout.addLayout(row)
@@ -167,14 +191,18 @@ class ReportActions(QWidget):
         if not same:
             self._image = None
             self._pending = None
-            for button in (self.copy_image, self.save_image, self.copy_text):
+            for button in self._buttons():
                 button.reset()
+            self.github_saved.clear()
             self.preview.set_image(self.image() if record else QImage())
             self._reset_note()
         self._enable()
 
+    def _buttons(self) -> tuple:
+        return (self.copy_image, self.save_image, self.copy_text, self.report_github)
+
     def _enable(self) -> None:
-        for button in (self.copy_image, self.save_image, self.copy_text):
+        for button in self._buttons():
             button.setEnabled(self._record is not None and not self._uploading)
 
     def image(self) -> QImage:
@@ -192,9 +220,9 @@ class ReportActions(QWidget):
         else:
             self.note.set_text("复制后到留言区或聊天框按 Ctrl+V 贴上。不含账号和电脑用户名")
 
-    def _done(self, text: str) -> None:
+    def _done(self, text: str, ms: int = FEEDBACK_MS) -> None:
         self.note.set_text(text)
-        self._timer.start(FEEDBACK_MS)
+        self._timer.start(ms)
 
     # ------------------------------------------------------------ upload
 
@@ -302,6 +330,11 @@ class ReportActions(QWidget):
 
         self._press(self.save_image, act)
 
+    def _report_github(self) -> None:
+        if self._record is None:
+            return
+        self.github_saved.run(self, self._record, self.image())
+
     def _show_picture(self) -> None:
         if self._record is None:
             return
@@ -310,6 +343,257 @@ class ReportActions(QWidget):
         from src.ui.shell.home import PictureDialog
 
         PictureDialog("", self, pixmap=QPixmap.fromImage(self.image())).exec()
+
+
+def ask_zip_path(parent: QWidget, start: Path) -> str:
+    """Where the player wants the zip (Leo 2026-12-15 「要讓用戶選地方，
+    不然反而會不知道下載在哪」); "" when they cancelled."""
+    from PySide6.QtWidgets import QFileDialog
+
+    path, _ = QFileDialog.getSaveFileName(
+        parent.window() if parent is not None else None, t("回报文件存到哪里"), str(start), "Zip (*.zip)"
+    )
+    return path or ""
+
+
+SAVED_TEXT = "已保存到：{path}"
+SAVED_NEXT = "浏览器已打开 GitHub 回报页，把这个文件拖进页面，再按 Create 就好。没有 GitHub 账号，就把文件发给作者。"
+SAVED_NO_BROWSER = "没能打开浏览器：请自己打开 YES-BD2 的 GitHub 回报页，或把文件发给作者。"
+
+
+def export_to_github(parent: QWidget, record: dict | None, image=None) -> tuple[Path | None, str]:
+    """一键回报到 GitHub (Leo 2026-12-15 「按下去…選擇桌面，然後同時瀏覽器也會打開
+    會報ISSUE的地方」): the save window (the player picks where), the zip,
+    then the folder with it selected and the filled-in issue page open by
+    themselves.  (where it was saved, "") or (None, what went wrong; "" =
+    cancelled).  ``record`` None packs the logs alone (YES-BD2 #128)."""
+    from src.utils import report_github
+
+    picked = ask_zip_path(parent, problem_image.desktop() / report_github.zip_name(record))
+    if not picked:
+        return None, ""
+    path = Path(picked)
+    if path.suffix.lower() != ".zip":
+        path = path.with_name(path.name + ".zip")
+    shot = report_github.png_of(image) if image is not None else None
+    picture = (lambda _record: shot) if shot else None
+    if not report_github.save(record, path, picture=picture):
+        return None, tf("没能保存到 {path}，换个位置再试一次", path=str(path))
+    report_github.show_in_folder(path)
+    return path, ""
+
+
+GUIDE_BEFORE_TITLE = "一键回报到 GitHub"
+# Few words (Leo 2026-12-15 「也不用那麼多說明字吧」): the page's own first
+# line already says to drag the file in.
+GUIDE_BEFORE = "按下回报后保存 ZIP 文件，存好后会自动打开浏览器至 issue，上传 ZIP 文件即可"
+GUIDE_GO = "去回报"
+SMALL_CORNER = theme.size("corner_report")
+
+
+def small_corner(widget: QWidget) -> QWidget:
+    """The 回报 card's small corner on a button or box."""
+    widget.setProperty("corner", "small")
+    return widget
+
+
+class GithubGuide(QDialog):
+    """The plain card over the tool at the press (Leo 2026-12-15 「按下後要有
+    指引」「左邊這樣就好了吧」「知道了改成去回報」): one line on what happens, and
+    去回报 opens the save window; once saved the page and folder open and the
+    card goes away.  Small corners (「你一定要用這種圓角風格的嗎」)."""
+
+    WIDTH = 520
+
+    def __init__(self, parent: QWidget | None, on_go=None):
+        super().__init__(parent)
+        from src.ui.shell import cover
+
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setModal(True)
+        self.setStyleSheet(theme.style_sheet())
+        self.card = Card(self, corner=SMALL_CORNER)
+        column = vbox(self.card, (22, 18, 22, 18), 10)
+        head = hbox(None, (0, 0, 0, 0), 8)
+        head.addWidget(IconLabel("send", 20, "accent"), 0, Qt.AlignVCenter)
+        self.title = Text(GUIDE_BEFORE_TITLE, "h2")
+        head.addWidget(self.title, 1)
+        # Leo 2026-12-15 「右上角要有叉」: close = no report.
+        self.close_button = small_corner(Button("", "ghost", "x", on_click=self.reject))
+        self.close_button.setFixedSize(28, 28)
+        head.addWidget(self.close_button, 0, Qt.AlignTop)
+        column.addLayout(head)
+        self.drag = Text(GUIDE_BEFORE, "sub", wrap=True)
+        column.addWidget(self.drag)
+        self.error = Text("", "bad", wrap=True)
+        self.error.hide()
+        column.addWidget(self.error)
+        row = hbox(None, (0, 6, 0, 0), 8)
+        row.addStretch(1)
+        self.go_button = small_corner(Button(GUIDE_GO, "primary", "send", on_click=on_go))
+        row.addWidget(self.go_button)
+        column.addLayout(row)
+        self.card.setFixedWidth(self.WIDTH)
+        if parent is not None:
+            cover.follow(self, parent.window(), self._place)
+        self._place()
+
+    def failed(self, why: str) -> None:
+        self.error.set_text(why)
+        self.error.show()
+        self._place()
+
+    def _place(self) -> None:
+        self.card.adjustSize()
+        x = max(0, (self.width() - self.card.width()) // 2)
+        y = max(0, (self.height() - self.card.height()) // 2)
+        self.card.move(x, y)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place()
+
+    def paintEvent(self, _event):
+        QPainter(self).fillRect(self.rect(), theme.color("shot", 0.45))
+
+    def mouseReleaseEvent(self, event):
+        if not self.card.geometry().contains(event.position().toPoint()):
+            self.accept()
+        super().mouseReleaseEvent(event)
+
+
+BANNER_FAILED = "这次有项目没跑完，回报给作者能更快修好"
+BANNER_ITEM = "「{name}」没跑完，回报给作者能更快修好"
+
+
+class ReportBanner(Card):
+    """The 回报 entry right on the 结算 page, under the numbers, when a run did
+    not fully finish (Leo 2026-12-15 「跑完日常或中斷時應該就要有個精緻的匯出鍵」
+    「不夠明顯」「視覺上很醜 很割裂」): the same Card as the four number boxes
+    above it, with the page's main button.  A clean run shows only the small
+    button at the top."""
+
+    def __init__(self, on_click=None, parent=None):
+        super().__init__(parent)
+        row = hbox(self, (20, 14, 18, 14), 12)
+        row.addWidget(IconLabel("send", 24, "accent"), 0, Qt.AlignVCenter)
+        texts = vbox(None, (0, 0, 0, 0), 2)
+        head = hbox(None, (0, 0, 0, 0), 8)
+        self.title = Text(BANNER_FAILED, "h3")
+        head.addWidget(self.title)
+        head.addWidget(Text(GITHUB_BADGE, "pill"), 0, Qt.AlignVCenter)
+        head.addStretch(1)
+        texts.addLayout(head)
+        texts.addWidget(Text(GITHUB_WHY, "muted", wrap=True))
+        row.addLayout(texts, 1)
+        self.button = Button(GITHUB_BUTTON, "primary", "send", "lg", on_click=on_click)
+        row.addWidget(self.button, 0, Qt.AlignVCenter)
+
+    def set_item(self, name: str | None) -> None:
+        self.title.set_text(tf(BANNER_ITEM, name=name) if name else BANNER_FAILED)
+
+
+class GithubSaved(Alert):
+    """The small card after 一键回报到 GitHub: where the file is, drag it into
+    the page that just opened (Leo 2026-12-15 「只要告訴用戶存好檔後，瀏覽器會
+    自動打開，然後把檔案放上去就好」).  The tool's own Alert box."""
+
+    def __init__(self, parent=None):
+        super().__init__("ok", parent)
+        self._path: Path | None = None
+        self._record: dict | None = None
+        self.guide = True
+        self.last_guide: GithubGuide | None = None
+        layout = vbox(self, (14, 10, 14, 10), 6)
+        self.where = Text("", "sub", wrap=True)
+        self.next = Text("", "sub", wrap=True)
+        layout.addWidget(self.where)
+        layout.addWidget(self.next)
+        row = hbox(None, (0, 2, 0, 0), 8)
+        self.folder_button = Button("打开文件夹", "secondary", "folder-open", "sm", on_click=self._folder)
+        self.page_button = Button("再打开回报页", "secondary", "external-link", "sm", on_click=self._page)
+        row.addWidget(self.folder_button)
+        row.addWidget(self.page_button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.hide()
+
+    def run(self, parent: QWidget, record: dict | None, image=None) -> None:
+        """Press → the guide card; 去回报 → save window → folder + browser,
+        the card closes and the small card on the page says where the file is."""
+        if not self.guide:
+            self._export(parent, None, record, image)
+            return
+        guide = GithubGuide(parent)
+        guide.go_button.clicked.connect(lambda: self._export(guide, guide, record, image))
+        self.last_guide = guide
+        guide.open()
+
+    def _export(self, parent, guide: GithubGuide | None, record: dict | None, image=None) -> None:
+        path, why = export_to_github(parent, record, image)
+        if path is None:
+            if guide is not None and why:
+                guide.failed(why)  # cancelled: the card stays, 去回报 again
+            if why:
+                self.setProperty("alert", "bad")
+                repolish(self)
+                self.where.set_text(why)
+                self.next.hide()
+                self.folder_button.hide()
+                self.page_button.hide()
+                self.show()
+            return
+        self._path, self._record = path, record
+        self.setProperty("alert", "ok")
+        repolish(self)
+        self.where.set_text(tf(SAVED_TEXT, path=str(path)))
+        self.next.show()
+        self.folder_button.show()
+        self.page_button.show()
+        opened = self._page()
+        self.next.set_text(SAVED_NEXT if opened else SAVED_NO_BROWSER)
+        self.show()
+        if guide is not None:
+            guide.accept()
+
+    def clear(self) -> None:
+        self._path = None
+        self.hide()
+
+    def _folder(self) -> None:
+        from src.utils import report_github
+
+        if self._path is not None:
+            report_github.show_in_folder(self._path)
+
+    def _page(self) -> bool:
+        from src.utils import report_github
+
+        if self._path is None:
+            return False
+        return report_github.open_issue_page(report_github.issue_url(self._record, self._path.name))
+
+
+class LogsReportCard(Card):
+    """Under the list: the logs alone, for a crash no run was saved for
+    (YES-BD2 #128 「回报问题这里也没投闪退相关的」)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = vbox(self, (16, 12, 16, 12), 10)
+        row = hbox(None, (0, 0, 0, 0), 12)
+        row.addWidget(
+            Text("列表里没有那一次（例如工具突然关掉）？也可以只把日志回报到 GitHub", "sub", wrap=True), 1
+        )
+        self.button = Button("只回报日志", "secondary", "send", on_click=self._report)
+        row.addWidget(self.button, 0, Qt.AlignVCenter)
+        layout.addLayout(row)
+        self.saved = GithubSaved()
+        layout.addWidget(self.saved)
+
+    def _report(self) -> None:
+        self.saved.run(self, None)
 
 
 class ProblemCard(Card):
@@ -324,7 +608,7 @@ class ProblemCard(Card):
         layout.addLayout(head)
         layout.addWidget(
             Text(
-                "工具会把这次的情况和卡住时的游戏画面整理好，复制后贴到留言区，作者就知道卡在哪。",
+                "推荐按「一键回报到 GitHub」：工具把这次的情况、日志和卡住时的画面打包成一个文件，存好后浏览器会打开回报页，把文件拖进去，作者就知道卡在哪。",
                 "sub",
                 wrap=True,
             )
@@ -435,6 +719,8 @@ class ProblemPage(Page):
         preview_layout.addStretch(1)
         columns.addWidget(self.preview_card, 3)
         self.body.addWidget(self.columns)
+        self.logs_card = LogsReportCard()
+        self.body.addWidget(self.logs_card)
         self.body.addStretch(1)
 
     def refresh(self) -> None:

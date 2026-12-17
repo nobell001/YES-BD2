@@ -35,7 +35,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from src.tasks import daily_settle
+from src.tasks import daily_settle, run_report
 from src.tasks.quick_hunt import (
     QUICK_HUNT_DIFFICULTIES as DIFFICULTIES,
     QUICK_HUNT_DIFFICULTY_DEFAULT as DIFFICULTY_DEFAULT,
@@ -154,6 +154,8 @@ RADIO_X = 616
 RADIO_HALF = 3
 RADIO_LIT_MIN = 150  # chosen ≈ 215, empty ≈ 31
 LOCK_WORDS = ("消灭该难度", "首领后", "即可进行")
+# 结算 line for a 圣石洞穴 whose 难度 is still locked (Leo 12-15, YES-BD2 #125).
+CAVE_LOCKED_NOTE = "关卡未解锁，材料未消耗，请至设定页修改关卡"
 STAGE_PATTERN = re.compile(r"^\d{1,2}[.．。,]")
 CONFIRM_X, CANCEL_X = 1071, 848
 CONFIRM_POINT = (CONFIRM_X, TALL_WINDOW[1] - BUTTON_ABOVE_BOTTOM)
@@ -509,6 +511,24 @@ def cave_boxes(boxes: list) -> dict:
     return caves
 
 
+def cave_locked(boxes: list, cave_box) -> bool:
+    """The cave's row carries the lock line 「消灭该难度的首领后即可进行」.
+
+    YES-BD2 #125 (player 12-14, v0.5.46 简中): 黑暗洞穴 at 极难 with its boss
+    never beaten; its radio lit, a lock and that line beside it, 确认 grey.
+    The tool pressed the grey 确认 twice per try and failed 「按了确认没关掉」.
+    Same words and distance as a locked 狩猎场 stage (stage_rows)."""
+    centre = float(cave_box.y) + float(getattr(cave_box, "height", 0) or 0) / 2
+    for box in boxes or ():
+        text = normalize_ocr_text(getattr(box, "name", ""))
+        if not any(word in text for word in LOCK_WORDS):
+            continue
+        y = float(getattr(box, "y", -1e9)) + float(getattr(box, "height", 0) or 0) / 2
+        if abs(y - centre) < 40:
+            return True
+    return False
+
+
 def cave_rows(boxes: list) -> dict[str, float]:
     """Element → centre y of each cave the ☰ list shows on screen now."""
     return {
@@ -650,7 +670,12 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 continue
             # This row is skipped with its reason noted; the others go on,
             # unless its window is still in front of the page.
-            ok = False
+            skip = str(getattr(self, "_settle_cave_skip", "") or "") if row is CRYSTAL else ""
+            if skip:
+                self._status_set("快速狩猎火把", skip)
+                run_report.add_current_note(skip)
+            else:
+                ok = False
             rows.remove(row)
             if self._settle_any_window():
                 return False, []
@@ -767,7 +792,12 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 return self._settle_hunt_give_up(label, f"{row.label}的难度「{DIFFICULTIES[want]}」没选上")
 
         if row is CRYSTAL:
+            self._settle_cave_difficulty = DIFFICULTIES[want]
+            self._settle_cave_skip = ""
             cave_problem = self._settle_pick_cave(label)
+            if cave_problem and self._settle_cave_skip:
+                self._settle_hunt_cancel(label)
+                return False
             if cave_problem:
                 return self._settle_hunt_give_up(label, cave_problem)
         if row is HUNTING_GROUND and not self._settle_keep_stage(label):
@@ -789,6 +819,10 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         self.log_info(f"{label}：{why}，按取消。")
         self._note_why(why)
         self._save_flow_diagnostic("settle_quick_hunt_setup_failed")
+        return self._settle_hunt_cancel(label)
+
+    def _settle_hunt_cancel(self, label: str) -> bool:
+        """The open ☰ window's 取消; always False (the row is not set up)."""
         window = self._settle_window()
         self.press_and_confirm(
             f"{label}：取消",
@@ -811,6 +845,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         element = self._quick_hunt_stone_element()  # the setting, or the least held
         if element is None:
             return "圣石数量没读到，不知道打哪个洞穴"
+        self._settle_cave_list_boxes = []
         box, seen = self._settle_find_cave(element)
         if box is None:
             self.log_info(
@@ -818,6 +853,18 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 f"（看到：{'、'.join(seen) or '没读到洞穴名'}）。"
             )
             return f"圣石洞穴列表里没找到{element}属性洞穴"
+        if cave_locked(self._settle_cave_list_boxes, box):
+            difficulty = str(getattr(self, "_settle_cave_difficulty", "") or "")
+            # Its 确认 stays grey (YES-BD2 #125).  Leo 12-15 「處理就是跳過
+            # 然後結算要說關卡未解鎖」: skipped, not failed; the other hunts
+            # and 一键进行 still run.
+            self.log_info(
+                f"{label}：{element}属性洞穴{difficulty or '这个难度'}还没解锁"
+                f"（要先打倒该难度首领），跳过，火把不用。"
+            )
+            # Leo's own words for the summary (12-15).
+            self._settle_cave_skip = CAVE_LOCKED_NOTE
+            return CAVE_LOCKED_NOTE
         y = float(box.y) + float(box.height) / 2
         if radio_chosen(self.capture_frame(), y):
             self.log_info(f"{label}：{element}属性洞穴已选上。")
@@ -838,6 +885,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
 
         def look() -> tuple[object | None, str]:
             boxes = self._settle_list_boxes_now(f"{element}之洞穴")
+            self._settle_cave_list_boxes = boxes
             caves = cave_boxes(boxes)
             seen.extend(name for name in caves if name not in seen)
             return caves.get(element), self._boxes_text(boxes)
@@ -934,6 +982,7 @@ __all__ = [
     "SLIME",
     "SettingsWindow",
     "SettleQuickHuntMixin",
+    "cave_locked",
     "count_value",
     "difficulty_index",
     "double_case",

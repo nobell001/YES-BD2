@@ -139,7 +139,11 @@ SEASON_OVER_WORDS = ("并非赛季", "並非賽季")
 # not known: a step failed on it, 商品邮箱 read 「没有可领」 and skipped, and it
 # took about a minute to be closed.  The bracketed code counts only next to
 # one of these words.
-DISCONNECT_WORDS = ("连接中断", "連接中斷", "重新开始游戏", "重新開始遊戲")
+# The 简中 game's own words are 「与服务器断开连接。重新开始游戏(-6)」 (Leo's
+# 4K 桌面分身 2026-12-10 18:18).
+DISCONNECT_WORDS = (
+    "连接中断", "連接中斷", "断开连接", "斷開連接", "重新开始游戏", "重新開始遊戲",
+)
 DISCONNECT_CODE = re.compile(r"[（(]\s*(-\d+)\s*[)）]")
 
 

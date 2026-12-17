@@ -84,6 +84,7 @@ WINDOW_CALLS = frozenset(
 PROCESS_CALLS = frozenset(
     {
         "TerminateProcess",
+        "CreateProcessWithTokenW",
         "ShellExecuteW",
         "ShellExecuteExW",
         "ShellExecute",

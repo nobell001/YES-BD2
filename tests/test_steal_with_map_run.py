@@ -189,7 +189,14 @@ class CatchUpTest(RecordDir):
         for each in known_targets():
             week_record.mark_done(each.name)
         visited: list[str] = []
-        runner_with(visited).run()
+        runner = runner_with(visited)
+
+        def steal_from(npc):  # free cards everywhere: the week is not done
+            visited.append(npc.name)
+            return NpcOutcome(npc, stolen=1, done=True, had_free=True)
+
+        runner.steal_from = steal_from
+        runner.run()
         self.assertEqual([t.name for t in known_targets()], visited)
 
 

@@ -26,6 +26,10 @@ KEEP_AWAKE_CHECK_MS = 5000
 
 
 LATER_PAGES_DELAY_MS = 100
+# Pages are filled one at a time this long apart once the window is up
+# (Shell._warm_next_page), so their first opening is as quick as the next ones.
+WARM_PAGES_START_MS = 1200
+WARM_PAGES_GAP_MS = 120
 
 
 class LaterPages(dict):
@@ -197,6 +201,8 @@ class Shell(QObject):
         self._start_keep_awake()
         # Once the window has painted.
         QTimer.singleShot(LATER_PAGES_DELAY_MS, guarded_build(self.pages))
+        self._warm_waiting: list[str] | None = None
+        QTimer.singleShot(WARM_PAGES_START_MS, self._warm_next_page)
 
     def _show_crashed_run(self) -> None:
         """The last 一键日常 the tool did not live to finish (player
@@ -215,6 +221,23 @@ class Shell(QObject):
         home = self.pages.get("home")
         if report and home is not None and hasattr(home, "show_report"):
             home.show_report(report)
+
+    def _warm_next_page(self) -> None:
+        """Fill the next page nobody opened yet, one per turn, while the
+        window is idle (Page.warm)."""
+        from src.ui.shell.safe import guarded
+
+        if self._warm_waiting is None:
+            self._warm_waiting = [key for key in self.pages if key != "home"]
+        while self._warm_waiting:
+            key = self._warm_waiting.pop(0)
+            page = self.pages.get(key)
+            warm = getattr(page, "warm", None)
+            if callable(warm) and not page.isVisible():
+                guarded(f"warm page {key}", warm)()
+                break
+        if self._warm_waiting:
+            QTimer.singleShot(WARM_PAGES_GAP_MS, self._warm_next_page)
 
     def _add_later_page(self, page: QWidget) -> None:
         page.setProperty("isStackedTransparent", True)

@@ -43,6 +43,15 @@ KNOWN_SAFE = {
     "OpenProcess",
     "CloseHandle",
     "ProcessIdToSessionId",
+    "OpenProcessToken",  # TOKEN_QUERY only: is the game elevated (YES-BD2 #123)
+    "GetTokenInformation",
+    # the desktop shell's token, copied to open the Starter like the icon
+    # (the start itself, CreateProcessWithTokenW, is guarded)
+    "GetShellWindow",
+    "DuplicateTokenEx",
+    # the words in the Starter's error box, read without a message to it
+    "EnumChildWindows",
+    "InternalGetWindowText",
     "WTSGetActiveConsoleSessionId",
     "WTSGetChildSessionId",
     "WTSIsChildSessionsEnabled",

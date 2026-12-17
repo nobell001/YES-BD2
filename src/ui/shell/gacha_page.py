@@ -19,11 +19,11 @@ count).
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 
-from src.ui.shell import actions, clone_flow, data
+from src.ui.shell import actions, clone_flow, data, motion
 from src.ui.shell.costume_picker import MAX_CHOSEN, POOL_STAR, ChosenRow, MiniFaces, by_id, pick_costumes
 from src.ui.shell.page import Page, pill, set_pill
 from src.ui.shell.story_page import Chip, HeroCard, OutlinedCard, SmallCard, Tile, _grid
@@ -254,7 +254,13 @@ class GachaPage(Page):
             self._warmed = True
             from src.ui.shell import costume_picker
 
-            costume_picker.warm_up()  # the picker opens without reading ~190 files
+            # The picker opens without reading ~190 files; read after the page
+            # switch has played (it took ~0.14 s of its frames, 2026-12-16).
+            from src.ui.shell.safe import guarded
+
+            QTimer.singleShot(
+                motion.DURATION_MS + 100, guarded("costume warm up", costume_picker.warm_up)
+            )
 
     # ---- settings -------------------------------------------------------
 

@@ -160,6 +160,25 @@ class Page(ScrollArea):
         self._timer.stop()
         super().hideEvent(event)
 
+    def warm(self) -> None:
+        """Fill the page once before it is first shown.
+
+        A page builds its rows on its first refresh; done when it is opened,
+        the rows only show one turn of the event loop later and the switch
+        waits for them (Leo 2026-12-16 「載入也鈍鈍的」: 任务设定 took about
+        0.25 s to appear the first time).  Built while hidden, they show
+        with the page.  Then it is drawn once off screen at the size it will
+        show at, so its first switch does not draw its words and pieces for
+        the first time (任务设定 still stalled ~0.17 s on 2K Windows).
+        """
+        if self.isVisible():
+            return
+        self._page_tick()
+        stack = self.parentWidget()
+        if stack is not None and stack.width() > 0 and stack.height() > 0:
+            self.resize(stack.size())
+            self.grab()
+
     def _page_tick(self) -> None:
         # An exception escaping a Qt event handler takes the whole app down
         # in this PySide build, so a page that fails to refresh only logs.

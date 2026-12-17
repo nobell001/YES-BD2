@@ -94,6 +94,10 @@ POST_PRESS_ICON_RECHECKS = 3
 # 不上失败」) is pressed once more after a pause, and then taken as done
 # (Leo: 「补按后 你就不要管了」).
 PRESS_AGAIN_PAUSE_SECONDS = 1.5
+# Map visits on which the game refused a skill pressed on the same steady
+# full count (no +1, no success toast) before the day counts as used up
+# (_note_full_refusal; player 2026-12-15, 第13章 on snow).
+FULL_REFUSAL_MAPS = 2
 # The game added a pause after each skill (YES-BD2 #23: presses too close
 # together dropped 召集, so 压制 went first and 召集 came after).  Before the
 # next skill is pressed, the last one has to read grey (the game took it) and
@@ -1740,6 +1744,9 @@ class SkillExecutionMixin:
         self._pressed_again = set()
         self._records_from_this_visit = False
         self._full_reads = set()
+        self._steady_full_reads = set()
+        # One map visit: a refusal on a full count counts once per visit.
+        self._skill_visit_no = getattr(self, "_skill_visit_no", 0) + 1
         results = self._use_actions_pipelined(actions, card_id=card_id, map_role=map_role)
         # Any press the game answered with nothing: the map's other skills
         # may have run after a skill that failed (_use_actions_pipelined).
@@ -2558,6 +2565,10 @@ class SkillExecutionMixin:
                 # Full by the count, pressable by the game: one of the two is
                 # wrong.  It is pressed alone first (_use_actions_pipelined).
                 self._full_reads = getattr(self, "_full_reads", set()) | {action.name}
+                if self._last_count_window_stable:
+                    self._steady_full_reads = getattr(self, "_steady_full_reads", set()) | {
+                        action.name
+                    }
                 self._status(
                     f"{action.name}次数",
                     f"读到 {before[0]}/{before[1]}，但游戏显示还能按：先单独按一次，看游戏接不接受",
@@ -2565,6 +2576,7 @@ class SkillExecutionMixin:
         if before is None or before[0] < before[1]:
             # This press's own read decides (a second pass may read it right).
             self._full_reads = getattr(self, "_full_reads", set()) - {action.name}
+            self._steady_full_reads = getattr(self, "_steady_full_reads", set()) - {action.name}
         if not self.progress.arm_action(
             card_id,
             map_role,
@@ -2797,6 +2809,9 @@ class SkillExecutionMixin:
                     observed=after,
                 )
                 pending = True
+            # The game took a press: earlier refusals on a full count were
+            # not the day's limit (a misread count).
+            self._forget_full_refusals(action)
             # Used up for the day only when this press is seen taking the
             # last use: the count moved exactly +1 onto its limit.  Any other
             # full read is left to the next map's icon and press.
@@ -2833,12 +2848,35 @@ class SkillExecutionMixin:
                     self._used_up_message(action, before, feedback),
                     press_again=self._note_missed_press(action, True),
                 )
+            unproven = self._unproven_press_message(
+                action, before, raw_after, feedback, detection, post_detection
+            )
+            refused_here = (
+                action.name in getattr(self, "_steady_full_reads", ())
+                and post_window_stable
+                and raw_after is not None
+                and tuple(raw_after) == tuple(before)
+                and feedback.outcome != "success"
+                and not feedback_success
+            )
+            if refused_here:
+                # The count can never pass its limit, so this press used
+                # nothing: its record is let go (it was counted on top of the
+                # full count, 「吸收 24/20」 on 2026-12-15).
+                self.progress.mark_action_void(
+                    card_id, map_role, action.name, "次数已满，按了游戏没有接受"
+                )
+                refusals = self._note_full_refusal(action, before, card_id, map_role)
+                if refusals >= FULL_REFUSAL_MAPS:
+                    return SkillExecutionResult(
+                        False,
+                        True,
+                        self._used_up_on_maps_message(action, before, unproven),
+                    )
             return SkillExecutionResult(
                 False,
                 False,
-                self._unproven_press_message(
-                    action, before, raw_after, feedback, detection, post_detection
-                )
+                unproven
                 + "；次数读到满也不算今天用完，这张图先不记成做过，接着跑下一张图",
             )
         if before is None:
@@ -2894,6 +2932,50 @@ class SkillExecutionMixin:
         return (
             f"{action.name}次数是 {count[0]}/{count[1]}，按了之后游戏没有接受："
             f"今天的{action.name}次数用完了，剩下的地图明天再跑"
+        )
+
+    def _note_full_refusal(
+        self, action: SkillAction, count, card_id: str, map_role: CollectionMapRole
+    ) -> int:
+        """How many map visits in this run the game refused ``action`` on the
+        same full count (steady before and after the press, no success toast,
+        no +1).  Each visit counts once; a press the game takes clears them
+        (_forget_full_refusals).
+
+        Player 2026-12-15 (v0.5.47, 第13章 雪地): 吸收 read 20/20 steadily on
+        every map and the game took none of the presses, but on snow the grey
+        icon reads bright now and then, so no single map could prove the day
+        used up (E1 needs a steady grey icon, E2 a steady bright one).  The
+        run went on over 第12、13章 (第13章 twice) and into 第14章.  The same
+        refusal on two map visits is the game saying it, not a misread
+        (Leo 2026-10-28 「除非你確定跑圖次數已經確實滿了」)."""
+        refusals = getattr(self, "_full_refusals", None)
+        if refusals is None:
+            refusals = self._full_refusals = {}
+        visit = getattr(self, "_skill_visit_no", 0)
+        seen = refusals.get(action.name)
+        if seen and seen[0][0] != tuple(count):
+            seen = []  # another count: start again
+        seen = list(seen or [])
+        if not any(entry[1] == visit for entry in seen):
+            seen.append((tuple(count), visit, f"{card_id}/{map_role.value}"))
+        refusals[action.name] = seen
+        self._diagnose(
+            f"{action.name}满次数未被接受：count={count[0]}/{count[1]}, "
+            f"本次运行第{len(seen)}张图（{', '.join(entry[2] for entry in seen)}）"
+        )
+        return len(seen)
+
+    def _forget_full_refusals(self, action: SkillAction) -> None:
+        refusals = getattr(self, "_full_refusals", None)
+        if refusals:
+            refusals.pop(action.name, None)
+
+    def _used_up_on_maps_message(self, action: SkillAction, count, unproven: str) -> str:
+        return (
+            f"{action.name}今日已用完（次数一直是 {count[0]}/{count[1]}，"
+            f"{FULL_REFUSAL_MAPS}张图按了游戏都没有接受；这一张：{unproven}），"
+            "剩下的地图明天再跑"
         )
 
     def _known_limit(self, action_name: str) -> int | None:

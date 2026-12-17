@@ -134,55 +134,74 @@ class ItemLimitInTheRunTest(unittest.TestCase):
         self.assertIn("task._item_limit_seconds = 0", source)
 
 
-def _frame(path, line, back=None):
-    return SimpleNamespace(f_code=SimpleNamespace(co_filename=path), f_lineno=line, f_back=back)
-
-
 class HangWatchTest(unittest.TestCase):
+    """Inside one OCR call (``hang_watch.ocr_call``) is what counts; the
+    watcher never reads other threads' frames (YES-BD2 #131-#135)."""
+
     def setUp(self):
         hang_watch._entries.clear()
+        hang_watch._open_reads.clear()
         self.addCleanup(hang_watch._entries.clear)
+        self.addCleanup(hang_watch._open_reads.clear)
         self.task = SimpleNamespace(name="跑商", paused=False, executor=SimpleNamespace(paused=False))
         self.task.log_warning = mock.Mock()
         self.thread_id = threading.get_ident()
         hang_watch._entries[self.thread_id] = hang_watch._Entry(self.task, self.thread_id)
-        outer = _frame("C:/yes-bd2/src/tasks/map_trade/vision.py", 1250)
-        self.in_ocr = _frame("C:/python/Lib/site-packages/onnxocr/predict_det.py", 88, outer)
-        self.elsewhere = _frame("C:/yes-bd2/src/tasks/MapTradeTask.py", 300)
 
-    def _look(self, now, frame):
+    def _look(self, now):
         with mock.patch("src.tasks.problem_report.note_problem") as note:
-            reported = hang_watch.look(now=now, frames={self.thread_id: frame})
+            reported = hang_watch.look(now=now)
         return reported, note
 
-    def test_the_same_ocr_line_for_long_is_reported_once(self):
-        self._look(0.0, self.in_ocr)
-        reported, _ = self._look(hang_watch.HANG_SECONDS - 1, self.in_ocr)
-        self.assertEqual([], reported)
-        reported, note = self._look(hang_watch.HANG_SECONDS + 1, self.in_ocr)
-        self.assertEqual(1, len(reported))
-        self.assertIn("读字（OCR）卡住", reported[0])
-        self.assertIn("停止", reported[0])
-        note.assert_called_once()
-        self.assertTrue(self.task.log_warning.call_args.kwargs.get("notify"))
-        reported, _ = self._look(hang_watch.HANG_SECONDS * 2, self.in_ocr)
-        self.assertEqual([], reported)  # told once
+    def test_the_same_ocr_call_for_long_is_reported_once(self):
+        with hang_watch.ocr_call():
+            self._look(0.0)
+            reported, _ = self._look(hang_watch.HANG_SECONDS - 1)
+            self.assertEqual([], reported)
+            reported, note = self._look(hang_watch.HANG_SECONDS + 1)
+            self.assertEqual(1, len(reported))
+            self.assertIn("读字（OCR）卡住", reported[0])
+            self.assertIn("停止", reported[0])
+            note.assert_called_once()
+            self.assertTrue(self.task.log_warning.call_args.kwargs.get("notify"))
+            reported, _ = self._look(hang_watch.HANG_SECONDS * 2)
+            self.assertEqual([], reported)  # told once
+        self.assertNotIn(self.thread_id, hang_watch._open_reads)
+
+    def test_the_report_carries_the_stuck_threads_stack(self):
+        with hang_watch.ocr_call(), mock.patch.object(hang_watch.logger, "warning") as warning:
+            self._look(0.0)
+            self._look(hang_watch.HANG_SECONDS + 1)
+        logged = " ".join(str(call.args[0]) for call in warning.call_args_list)
+        self.assertIn("test_the_report_carries_the_stuck_threads_stack", logged)
 
     def test_new_reads_are_no_hang(self):
         for step in range(30):
-            hang_watch.note_ocr()  # each look lands on the same line, but on another read
-            reported, _ = self._look(step * hang_watch.LOOK_SECONDS, self.in_ocr)
+            with hang_watch.ocr_call():  # each look lands inside another read
+                reported, _ = self._look(step * hang_watch.LOOK_SECONDS)
             self.assertEqual([], reported)
 
     def test_outside_the_ocr_is_never_reported(self):
-        self._look(0.0, self.elsewhere)
-        reported, _ = self._look(hang_watch.HANG_SECONDS * 3, self.elsewhere)
+        self._look(0.0)
+        reported, _ = self._look(hang_watch.HANG_SECONDS * 3)
         self.assertEqual([], reported)
+
+    def test_ocr_on_another_thread_is_not_this_runs(self):
+        hang_watch._open_reads[self.thread_id + 1] = 7
+        self._look(0.0)
+        reported, _ = self._look(hang_watch.HANG_SECONDS * 3)
+        self.assertEqual([], reported)
+
+    def test_an_ocr_error_still_leaves_the_call(self):
+        with self.assertRaises(RuntimeError), hang_watch.ocr_call():
+            raise RuntimeError("ocr broke")
+        self.assertNotIn(self.thread_id, hang_watch._open_reads)
 
     def test_a_paused_run_is_not_reported(self):
         self.task.executor.paused = True
-        self._look(0.0, self.in_ocr)
-        reported, _ = self._look(hang_watch.HANG_SECONDS * 3, self.in_ocr)
+        with hang_watch.ocr_call():
+            self._look(0.0)
+            reported, _ = self._look(hang_watch.HANG_SECONDS * 3)
         self.assertEqual([], reported)
 
     def test_the_watched_run_registers_and_leaves(self):
@@ -196,7 +215,7 @@ class HangWatchTest(unittest.TestCase):
 
     def test_every_ocr_read_is_counted(self):
         source = open(base_module.__file__, encoding="utf-8").read()
-        self.assertEqual(2, source.count("hang_watch.note_ocr()"))
+        self.assertEqual(2, source.count("with hang_watch.ocr_call():"))
         self.assertEqual(2, source.count("super().ocr("))
 
 

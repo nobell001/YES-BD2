@@ -475,6 +475,13 @@ VOTE_BACK_POINT = (130, 72)
 # by the 12-13 run: two presses, no change, 20 minutes of retries): no badge
 # here, before and after, says so.
 VOTE_MISSIONS_BADGE_STRIP = (1290, 810, 95, 75)
+# Leo 2026-12-14 「有東西可以領會有紅點啊」: no ◆ there = nothing to claim, so
+# the popup is not opened.  Its 全部领取 does grey then, but only to a median
+# of ~183 (2K 18:23 frame), over the shared grey line (152, CLAIM_BUTTON_GREY_MAX)
+# and so read as lit: two presses and ~10 s for nothing (4K live 12-14).
+# Looks for the badge, 0.4 s apart, while the page settles after opening.
+VOTE_BADGE_LOOKS = 3
+VOTE_BADGE_LOOK_SECONDS = 0.4
 # The 投票券任务 button's word, when OCR misses it.
 VOTE_MISSIONS_POINT = (1275, 973)
 
@@ -561,6 +568,16 @@ class VoteRewardTask(_ClaimTaskBase):
         frame = self.capture_frame()
         return frame is not None and bool(find_red_badges(frame, VOTE_MISSIONS_BADGE_STRIP))
 
+    def _missions_badge_shown(self) -> bool:
+        """The ◆ in any of VOTE_BADGE_LOOKS looks (it may draw a moment
+        after the page)."""
+        for look in range(VOTE_BADGE_LOOKS):
+            if look:
+                self.sleep(VOTE_BADGE_LOOK_SECONDS)
+            if self._missions_badged():
+                return True
+        return False
+
     def _close_vote_popup(self) -> None:
         """The 投票券任务 popup's 取消, while the popup is open."""
         if not self._popup_open():
@@ -630,8 +647,6 @@ class VoteRewardTask(_ClaimTaskBase):
             return True
         if not self._open_page_from_home("人气投票", point, VOTE_PAGE_KEYWORDS):
             return self._claim_fail("打开人气投票")
-        badged_before = self._missions_badged()
-        self.info_set("投票券任务红点", "有" if badged_before else "没有")
         page = self._wait_boxes(
             VOTE_PAGE_BUTTONS_ROI,
             "人气投票按钮",
@@ -639,6 +654,13 @@ class VoteRewardTask(_ClaimTaskBase):
             timeout=3.0,
             reference=True,
         )
+        badged_before = self._missions_badge_shown()
+        self.info_set("投票券任务红点", "有" if badged_before else "没有")
+        if not badged_before:
+            self.info_set("投票券任务结果", "没有可领的")
+            self.log_info("人气投票：「投票券任务」按钮上没有红点，游戏里没有可领的投票券，不打开，跳过。")
+            run_report.add_current_note("投票券任务没有可领的（按钮上没有红点）")
+            return self._leave_vote_page()
         missions = self._box_with(page, VOTE_MISSIONS_KEYWORDS)
         if missions is None:
             # Not read: the button where it was measured (4K 12-03), and the
@@ -659,16 +681,12 @@ class VoteRewardTask(_ClaimTaskBase):
             return self._fail_on_vote_page("打开投票券任务")
         if not self._claim_all("投票券任务", VOTE_CLAIM_BUTTON, VOTE_MISSIONS_KEYWORDS):
             self._close_vote_popup()
-            if not badged_before and not self._missions_badged():
-                # Lit but nothing to claim: the game does not grey this
-                # 全部领取, and the button has no red ◆ before or after.
+            if not self._missions_badge_shown():
+                # The press showed nothing, yet the ◆ is gone: what was left
+                # got claimed (or a ticket that had just run out).
                 self._why = ""
-                self.info_set("投票券任务结果", "没有可领的")
-                self.log_info(
-                    "人气投票：「全部领取」亮着但按了没反应，投票券任务按钮前后都没有红点，"
-                    "游戏里没有可领的投票券，跳过。"
-                )
-                run_report.add_current_note("投票券任务没有可领的（按钮上没有红点）")
+                self.info_set("投票券任务结果", "红点已消失")
+                self.log_info("人气投票：按了「全部领取」没看到变化，但投票券任务的红点已经没了，算领完。")
                 return self._leave_vote_page()
             return self._fail_on_vote_page("领取投票券任务")
         self._close_vote_popup()

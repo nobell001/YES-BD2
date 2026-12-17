@@ -22,8 +22,9 @@ Now: the logo word is loading only on a dark frame (navigator classify and
 推剧情's screen alike); a "loading" screen that outlasted the trade
 navigator's whole load wait unchanged and is not black is given up on (the
 generic back / H / Esc go next); the vote task leaves its page by its own
-取消 and back arrow before it gives up; and a lit 全部领取 that changed
-nothing with no red ◆ on 投票券任务, before or after, is 「没有可领的」.
+取消 and back arrow before it gives up; and no red ◆ on 投票券任务 is
+「没有可领的」: the popup is not opened (Leo 12-14 「有東西可以領會有紅點啊」;
+its 全部领取 greys only to ~183, read as lit, two presses for nothing).
 """
 
 import unittest
@@ -49,6 +50,10 @@ from src.utils.wait_limits import logo_loading_dark
 
 FIXTURES = Path(__file__).parent / "fixtures"
 VOTE_PAGE = FIXTURES / "vote" / "vote_page_4k_cn_1214.jpg"
+# 2K 桌面分身 18:23 (繁中, saved at 960x540): the 投票券任务 popup still open,
+# every row claimed, the page dimmed under it.  The way home read 「loading」
+# 94 times in 3 minutes and pressed nothing; 取消 then the back arrow went home.
+VOTE_POPUP = FIXTURES / "vote" / "vote_missions_popup_2k_tw_1214.jpg"
 LOADING_FRAMES = (
     "title/loading_logo_2k_clone.jpg",
     "map_trade/loading_live/cartridge_loading_grey_p95_22_p99_22.jpg",
@@ -96,6 +101,71 @@ class LogoIsLoadingOnlyOnDarkTest(unittest.TestCase):
         self.assertEqual(Kind.LOADING, screen.read(black, logo).kind)
 
 
+def popup_page():
+    frame = cv2.imread(str(VOTE_POPUP))
+    assert frame is not None, VOTE_POPUP
+    return cv2.resize(frame, (1920, 1080), interpolation=cv2.INTER_CUBIC)
+
+
+def washed_out(frame):
+    return (frame * 0.7 + 60).astype(np.uint8)
+
+
+class DimmedUnderItsPopupTest(unittest.TestCase):
+    """Dimmed under the popup the page's median is 55: dark, but the popup
+    is bright, which no loading screen is."""
+
+    def test_the_popup_page_is_no_loading_screen(self):
+        self.assertFalse(logo_loading_dark(popup_page()))
+        self.assertFalse(logo_loading_dark(washed_out(popup_page())))
+
+    def test_washed_out_loading_frames_still_are(self):
+        for path in LOADING_FRAMES:
+            with self.subTest(picture=path):
+                self.assertTrue(logo_loading_dark(washed_out(cv2.imread(str(FIXTURES / path)))))
+
+    def test_classify_with_the_marquee_read_is_not_loading(self):
+        from src.tasks.map_trade.navigator import Navigator
+
+        frame = popup_page()
+        task = SimpleNamespace(
+            config={}, info_set=lambda *_a, **_k: None, log_info=lambda *_a, **_k: None, sleep=lambda *_a: None
+        )
+        navigator = Navigator(task, SimpleNamespace(capture=lambda: frame))
+        navigator._status = lambda *_a: None
+        navigator._home_confirmation_signals = lambda _frame: (False,)
+        navigator.sandbox_cues_shown = lambda _frame: False
+        loading = SimpleNamespace(score=0.0)
+        navigator.vision = SimpleNamespace(
+            match=lambda *_a, **_k: loading,
+            threshold_for=lambda *_a: 0.7,
+            simplify=lambda text: text,
+            ocr_text=lambda _frame, name, **_k: "BROWNDUST2 CHARACTER VOTE" if name == "界面分类加载" else "",
+            ocr_boxes=lambda *_a, **_k: [],
+        )
+        navigator._field_wait_only = True  # stop after the loading checks
+        self.assertNotEqual(ScreenState.LOADING, navigator._classify_read(frame))
+        black = np.zeros_like(frame)
+        self.assertEqual(ScreenState.LOADING, navigator._classify_read(black))
+
+
+class WayHomeClosesThePopupTest(unittest.TestCase):
+    """Read as no loading, the way home's dialog step takes the popup's
+    取消 (what was pressed by hand at 18:29), then the page's back."""
+
+    def test_recovery_picks_cancel_on_the_popup(self):
+        from src.utils import known_popups
+        from tests.test_page_lookalikes import ONNXPaddleOcr, navigator_with_real_ocr
+
+        if ONNXPaddleOcr is None:
+            self.skipTest("onnxocr not installed")
+        boxes = navigator_with_real_ocr().vision.task.ocr(frame=popup_page())
+        press = known_popups.pick(boxes, allow_cancel=True)
+        self.assertIsNotNone(press)
+        self.assertEqual("取消", press.label)
+        self.assertLess(press.box.x, 960)  # the left button, never 全部領取
+
+
 class MissionsBadgeTest(unittest.TestCase):
     def test_no_badge_on_the_stop_picture(self):
         self.assertEqual([], find_red_badges(vote_page(), VOTE_MISSIONS_BADGE_STRIP))
@@ -131,10 +201,12 @@ VOTE_BUTTONS = [
 ]
 
 
-class LitButNothingToClaimTest(unittest.TestCase):
-    """The 01:14 run: 全部领取 lit, two presses, nothing changed."""
+class NoBadgeIsNothingToClaimTest(unittest.TestCase):
+    """The 01:14 run: nothing left, 全部领取 grey but read lit (median ~183
+    over the shared 152 line).  Leo 12-14: claimable tickets show the red ◆
+    on 投票券任务; without it the popup is not opened at all."""
 
-    def task(self, traditional, frame):
+    def task(self, traditional, frames):
         task = object.__new__(VoteRewardTask)
         task.name = "领取人气投票"
         task._why = ""
@@ -145,6 +217,7 @@ class LitButNothingToClaimTest(unittest.TestCase):
         task.info_set = lambda key, value: task.status.__setitem__(key, value)
         task.log_info = lambda *_args, **_kw: None
         task.log_warning = lambda *_args, **_kw: None
+        task.sleep = lambda *_a: None
         task._wait_for_home_confirmation = lambda *_args, **_kw: task.calls[-1:] == [("click", 130, 72)] or not task.calls
         reads = {
             VOTE_ENTRY_ROI: boxes(HOME_RIGHT, traditional),
@@ -171,9 +244,15 @@ class LitButNothingToClaimTest(unittest.TestCase):
 
         task.press_and_confirm = press
         task._claim_all = claim_all
-        task.capture_frame = lambda: frame
-        cancel = "取消"
-        task._reference_boxes = lambda *_args: boxes([(cancel, 800, 800, 60, 28)], traditional)
+        shown = iter(frames)
+        last = {"frame": None}
+
+        def capture():
+            last["frame"] = next(shown, last["frame"])
+            return last["frame"]
+
+        task.capture_frame = capture
+        task._reference_boxes = lambda *_args: boxes([("取消", 800, 800, 60, 28)], traditional)
         task._click_reference = lambda x, y, after_sleep=0.0: task.calls.append(("click", x, y))
         task._save_flow_diagnostic = lambda *_args: None
         task._clear_home_popup = lambda label: None
@@ -186,35 +265,41 @@ class LitButNothingToClaimTest(unittest.TestCase):
         with mock.patch.object(module.run_report, "add_current_note", task.notes.append):
             return task.run_claim()
 
-    def test_no_badge_is_nothing_to_claim_on_both_clients(self):
+    def test_no_badge_skips_without_opening_on_both_clients(self):
         for traditional in (True, False):
             with self.subTest(traditional=traditional):
-                task = self.task(traditional, vote_page())
+                task = self.task(traditional, [vote_page()])
                 self.assertTrue(self.run_claim(task))
                 self.assertEqual("", task._why)
-                self.assertEqual(
-                    [
-                        ("open", "人气投票"),
-                        ("press", "投票券任务"),
-                        ("claim", "投票券任务"),
-                        ("press", "关闭投票券任务"),
-                        ("click", 130, 72),
-                    ],
-                    task.calls,
-                )
+                # No 投票券任务 press, no 全部领取: straight back home.
+                self.assertEqual([("open", "人气投票"), ("click", 130, 72)], task.calls)
+                self.assertEqual("没有可领的", task.status["投票券任务结果"])
                 self.assertTrue(any("没有可领的" in note for note in task.notes))
+
+    def test_a_badge_drawn_a_moment_late_still_counts(self):
+        task = self.task(True, [vote_page(), with_missions_badge(vote_page())])
+        self.run_claim(task)
+        self.assertIn(("press", "投票券任务"), task.calls)
 
     def test_a_badge_left_fails_after_leaving_by_its_own_back(self):
         for traditional in (True, False):
             with self.subTest(traditional=traditional):
-                task = self.task(traditional, with_missions_badge(vote_page()))
+                task = self.task(traditional, [with_missions_badge(vote_page())])
                 self.assertFalse(self.run_claim(task))
                 # 取消, then the page's own back arrow, before giving up: the
                 # redo then starts on 主页, not on a page read as loading.
+                self.assertEqual(("claim", "投票券任务"), task.calls[2])
                 self.assertEqual(("press", "关闭投票券任务"), task.calls[3])
                 self.assertEqual(("click", 130, 72), task.calls[4])
                 self.assertIn("领取投票券任务失败", task.status["当前阶段"])
                 self.assertIn("按钮一直亮着", task.status["当前阶段"])
+
+    def test_badge_gone_after_the_press_counts_as_claimed(self):
+        task = self.task(False, [with_missions_badge(vote_page()), vote_page()])
+        self.assertTrue(self.run_claim(task))
+        self.assertEqual("", task._why)
+        self.assertEqual("红点已消失", task.status["投票券任务结果"])
+        self.assertEqual(("click", 130, 72), task.calls[-1])
 
 
 class StaleLoadingIsGivenUpTest(unittest.TestCase):
