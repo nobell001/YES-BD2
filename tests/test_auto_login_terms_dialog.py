@@ -60,7 +60,11 @@ class AutoLoginTermsDialogTest(unittest.TestCase):
 
     def test_provider_choices_require_distinct_providers(self):
         self.assertTrue(account_prompt_shown("SIGN IN WITH GOOGLE Sign in with E - mail"))
-        for text in ("Google Apple", "Sign in with Apple " * 2, "TOUCH TO START " + " ".join(ACCOUNT_SCREEN)):
+        for text in (
+            "Google Apple",
+            "Sign in with Apple " * 2,
+            "TOUCH TO START " + " ".join(ACCOUNT_SCREEN),
+        ):
             self.assertFalse(account_prompt_shown(text))
 
     def test_manual_login_notifies_once_then_resumes(self):
