@@ -656,7 +656,11 @@ def _drop_job_on_terms(task) -> None:
     is shown outside too, clone notices) and end a 定时启动 run as failed."""
     name = str(getattr(task, "name", "") or "")
     why = terms_job_text(name)
-    logger.warning(f"clone job: {name} not started, the game waits on its terms dialog")
+    _drop_login_job(name, why)
+
+
+def _drop_login_job(name: str, why: str) -> None:
+    logger.warning(f"clone job: {name} not started, {why}")
     _started_job.clear()
     try:
         from src.utils import scheduled_start
@@ -669,7 +673,7 @@ def _drop_job_on_terms(task) -> None:
 
         communicate.notification.emit(why, data.tr(name) or None, True, True, "start", None, None)
     except Exception as error:
-        logger.warning(f"clone job: the terms notice was not sent ({error})")
+        logger.warning(f"clone job: the login notice was not sent ({error})")
 
 
 def _run_pending_job() -> None:
@@ -692,6 +696,11 @@ def _run_pending_job() -> None:
             # game closed.  Nothing runs on it; the player is told why.
             _drop_job_on_terms(task)
             return
+        if waiting:
+            account = getattr(_login_task(), "waiting_on_account", None)
+            if callable(account) and account():
+                _drop_login_job(task.name, "游戏账号尚未登录，请在分身中手动登录后重新开始。")
+                return
     else:
         if not clone_desktop.JOB_FILE.exists():
             return
