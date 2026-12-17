@@ -67,6 +67,18 @@ AGREE_WORDS = terms_dialog.AGREE_WORDS
 AGREE_ALL_WORDS = terms_dialog.AGREE_ALL_WORDS
 TERMS_HITS_NEEDED = 2
 TERMS_MESSAGE = terms_dialog.TERMS_MESSAGE
+ACCOUNT_PROMPT_DELAY = 5.0
+ACCOUNT_WAIT_LIMIT = 600.0
+ACCOUNT_MESSAGE = "游戏正在等待账号登录，请在游戏窗口手动登录。登录完成后会继续。"
+
+
+def account_prompt_shown(text: str) -> bool:
+    """Require distinct sign-in choices, not just a provider name in a notice."""
+    compact = re.sub(r"[\s‐‑–-]+", "", text.casefold())
+    if any(word in compact for word in ("touchtostart", "正在确认下载容量", "正在確認下載容量")):
+        return False
+    providers = re.findall(r"signinwith(google|apple|email)", compact)
+    return len(set(providers)) >= 2
 # A swallowed TOUCH TO START press sat in waiting_loading until the 5-min
 # budget ran out: the title still showing this long after the press, on 2
 # frames, is pressed again (at most this many presses per login).
@@ -506,6 +518,8 @@ class AutoLoginTask(BaseBD2Task):
                 return False
             if self._server_notice_blocks(boxes):
                 return False
+            if self._account_prompt_blocks(_text):
+                return False
             if self._wordless_title_back(frame, boxes):
                 return False
 
@@ -523,6 +537,7 @@ class AutoLoginTask(BaseBD2Task):
         return self._wait_browndustx_then_login(frame)
 
     def mark_logged_in(self) -> None:
+        self._clear_account_prompt()
         self._no_picture_reopens = 0
         self._server_notice_presses = []
         super().mark_logged_in()
@@ -638,6 +653,9 @@ class AutoLoginTask(BaseBD2Task):
             self._set_stage("更新下载中")
             self._set_action(f"检测到游戏数据正在下载，当前进度 {progress}，继续等待。")
             self.log_info(f"自动登录：游戏数据正在下载，progress={progress}")
+            return False
+
+        if self._account_prompt_blocks(login_text):
             return False
 
         browndustx = self._match(frame, BROWNDUSTX_TEMPLATE)
@@ -795,6 +813,52 @@ class AutoLoginTask(BaseBD2Task):
             if batch is not None and getattr(batch, "_start_after_login", False):
                 return str(getattr(batch, "batch_label", "") or "一键完成日常")
         return "一键完成日常"
+
+    def _clear_account_prompt(self):
+        self._account_since = None
+        self._account_warned = False
+        self._account_misses = 0
+
+    def waiting_on_account(self) -> bool:
+        return getattr(self, "_account_since", None) is not None
+
+    def _account_prompt_blocks(self, text: str) -> bool:
+        if not account_prompt_shown(text):
+            if not self.waiting_on_account():
+                return False
+            self._account_misses += 1
+            # Tolerate one unreadable capture without repeating the notification.
+            if self._account_misses == 1 and not text.strip():
+                return True
+            warned = self._account_warned
+            self._clear_account_prompt()
+            if warned:
+                self.info_set("状态", "继续检查登录进度")
+                self._tell_waiting_batches("等待自动登录完成")
+            return False
+
+        now = monotonic()
+        if not self.waiting_on_account():
+            self._account_since = now
+            self._account_warned = False
+        self._account_misses = 0
+        self._no_login_signal_since = None
+        self._quiet_spans = 0
+        if self._login_clicked_at is not None:
+            self._login_clicked_at = now
+        elapsed = now - self._account_since
+        if elapsed >= ACCOUNT_PROMPT_DELAY and not self._account_warned:
+            self._account_warned = True
+            self.info_set("状态", "等待手动登录游戏账号")
+            self._set_stage("等待手动登录游戏账号")
+            self._set_action(ACCOUNT_MESSAGE)
+            self._tell_waiting_batches(ACCOUNT_MESSAGE)
+            self.log_warning(f"自动登录：{ACCOUNT_MESSAGE}", notify=True)
+        if elapsed >= ACCOUNT_WAIT_LIMIT and self._gated_batch_waiting():
+            self._cancel_with_report(
+                "等待手动登录", "等待游戏账号登录已满 10 分钟，本次任务取消。请手动登录后重新开始。"
+            )
+        return True
 
     def _terms_dialog_blocks(self, boxes: list) -> bool:
         """The terms dialog is up: press nothing, and say why on 2 frames."""
@@ -1776,6 +1840,7 @@ class AutoLoginTask(BaseBD2Task):
         self.operate_click(x, y, after_sleep=after_sleep)
 
     def _reset_login_state(self, action: str = "重新进入自动登录识别。"):
+        self._clear_account_prompt()
         self._state = "waiting"
         self._home_bright_since = None
         self._login_clicked_at = None
