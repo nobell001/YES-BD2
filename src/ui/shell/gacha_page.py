@@ -400,7 +400,8 @@ class GachaPage(Page):
         window = self.window()
         if task is None or not self._ready() or data.busy() or clone_flow.busy_in_clone():
             return
-        if clone_flow.hand_to_clone(window, task):
+        if clone_flow.has_clone_target():
+            clone_flow.open_clone(window, task)
             self.refresh()
             return
         if not clone_flow.ready_to_go():

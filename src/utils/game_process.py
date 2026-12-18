@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import time
 
 from src.compat import real_pc_guard
 from src.game_path import get_game_exe_names
@@ -17,6 +18,17 @@ CLOSE_WAIT_SECONDS = 15.0
 
 
 def _game_processes() -> list | None:
+    return _session_processes(get_game_exe_names())
+
+
+def launcher_running() -> bool | None:
+    from src.game_path import get_launcher_exe_names
+
+    found = _session_processes(get_launcher_exe_names())
+    return None if found is None else bool(found)
+
+
+def _session_processes(exe_names) -> list | None:
     """The game's processes on this Windows session; None when it cannot tell."""
     try:
         import psutil
@@ -26,9 +38,10 @@ def _game_processes() -> list | None:
         session_of = ctypes.windll.kernel32.ProcessIdToSessionId
     except AttributeError:
         return None
-    names = {name.lower() for name in get_game_exe_names()}
+    names = {name.lower() for name in exe_names}
     own = ctypes.c_ulong(0)
-    session_of(os.getpid(), ctypes.byref(own))
+    if not session_of(os.getpid(), ctypes.byref(own)):
+        return None
     found = []
     unread = []
     for process in psutil.process_iter(["pid", "name"]):
@@ -224,7 +237,9 @@ def _press_alt_f4(pids: set[int]) -> int:
     return len(pressed)
 
 
-def close_game(wait: float = CLOSE_WAIT_SECONDS) -> bool:
+def close_game(
+    wait: float = CLOSE_WAIT_SECONDS, *, expected_pids: frozenset[int] | None = None
+) -> bool:
     """Close BrownDust II on this Windows session with Alt+F4; True once it is gone.
 
     Leo 2026-10-20 「關閉就alt+f4就好」: the game is never ended by force; one
@@ -243,6 +258,8 @@ def close_game(wait: float = CLOSE_WAIT_SECONDS) -> bool:
     import psutil
 
     pids = {process.pid for process in found}
+    if expected_pids is not None and pids != expected_pids:
+        return False
     try:
         # 跑的时候静音: Windows remembers a mute for the game's next start.
         from src.utils import game_sound
@@ -251,6 +268,18 @@ def close_game(wait: float = CLOSE_WAIT_SECONDS) -> bool:
     except Exception:
         pass
     if not _press_alt_f4(pids):
-        return False
+        return game_running() is False
+    if expected_pids is not None:
+        # Windows may allow SC_CLOSE but deny a wait handle to the game.
+        # Observe session membership instead, including a replacement process.
+        deadline = time.monotonic() + wait
+        while True:
+            running = game_running()
+            if running is False:
+                return True
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            time.sleep(min(0.25, left))
     _gone, alive = psutil.wait_procs(found, timeout=wait)
     return not alive
