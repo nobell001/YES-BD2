@@ -97,7 +97,10 @@ class StarterGuardConfigTest(unittest.TestCase):
         self.assertEqual(get_setup_exe_names(env), ["OneSetup.exe", "TwoSetup.exe"])
 
     def test_watcher_names_merge_launcher_and_setup(self):
-        env = {"OK_BD2_LAUNCHER_EXE": "AltStarter.exe", "OK_BD2_SETUP_EXE": "AltSetup.exe"}
+        env = {
+            "OK_BD2_LAUNCHER_EXE": "AltStarter.exe",
+            "OK_BD2_SETUP_EXE": "AltSetup.exe",
+        }
         self.assertEqual(
             get_watcher_exe_names(env),
             {"altstarter.exe", "altsetup.exe"},
@@ -230,11 +233,14 @@ class FindStarterWindowsTest(unittest.TestCase):
             self.assertEqual(starter_guard.find_starter_windows(), [])
 
 
-
-
 def make_error_box(title="棕色塵埃2Starter ERROR"):
     return starter_guard.StarterWindow(
-        pid=4243, exe_name="browndust2starter.exe", title=title, width=580, height=240, hwnd=77
+        pid=4243,
+        exe_name="browndust2starter.exe",
+        title=title,
+        width=580,
+        height=240,
+        hwnd=77,
     )
 
 
@@ -308,6 +314,62 @@ class StarterErrorBoxTest(unittest.TestCase):
             starter_guard.notify_starter_error(make_error_box(), WEB_UI_TEXT)
         emit.assert_called_once()
         self.assertEqual("BD2 官方启动器报错", emit.call_args[0][1])
+
+    def test_web_ui_retry_once_then_report(self):
+        retry = self.watcher._retry = Mock(return_value=True)
+        self.watcher.poll_once()
+        self.notify_error.assert_not_called()
+        self.watcher.poll_once()
+        self.watcher.poll_once()
+        retry.assert_called_once()
+        self.notify_error.assert_called_once()
+
+    def test_other_errors_are_not_retried(self):
+        self.watcher._read_text = lambda _: "Already running"
+        retry = self.watcher._retry = Mock()
+        self.watcher.poll_once()
+        retry.assert_not_called()
+        self.notify_error.assert_called_once()
+
+    def test_cancelled_or_busy_never_launches(self):
+        from src.utils import clone_desktop, game_process
+
+        for cancelled, running in [(True, False), (False, True), (False, None)]:
+            stopped = Mock()
+            stopped.is_set.return_value = cancelled
+            launch = Mock()
+            with (
+                patch.object(clone_desktop, "in_clone", return_value=True),
+                patch("src.compat.real_pc_guard.refuse", return_value=False),
+                patch.object(game_process, "game_running", return_value=running),
+            ):
+                self.assertFalse(
+                    starter_guard._retry_in_clone(make_error_box(), stopped, STARTER_PATH, launch)
+                )
+            launch.assert_not_called()
+
+    def test_retry_waits_for_verified_launcher_exit(self):
+        from src.utils import clone_desktop, game_process
+
+        box = make_error_box()
+        stopped = Mock()
+        stopped.is_set.return_value = stopped.wait.return_value = False
+        launch = Mock(return_value=True)
+        process = types.SimpleNamespace(pid=box.pid, info={"name": "BrownDust2Starter.exe"})
+        with (
+            patch.object(clone_desktop, "in_clone", return_value=True),
+            patch("src.compat.real_pc_guard.refuse", return_value=False),
+            patch.object(game_process, "game_running", return_value=False),
+            patch.object(starter_guard, "find_starter_windows", return_value=[box]),
+            patch.object(starter_guard.ctypes, "windll", create=True) as dll,
+            patch("psutil.Process") as proc,
+            patch("psutil.process_iter", side_effect=[[process], [process], []]),
+        ):
+            proc.return_value.exe.return_value = STARTER_PATH
+            self.assertTrue(starter_guard._retry_in_clone(box, stopped, STARTER_PATH, launch))
+            dll.user32.PostMessageW.assert_called_once_with(box.hwnd, 16, 0, 0)
+        self.assertEqual(2, stopped.wait.call_count)
+        launch.assert_called_once()
 
 
 if __name__ == "__main__":
