@@ -1,6 +1,6 @@
 {
  "source": "https://browndust2-db.souseha.com",
- "fetched": "2026-12-03",
+ "fetched": "2026-12-18",
  "note": "names, skills and SP; portraits in costumes/; refresh with tools/fetch_souseha_characters.py",
  "characters": [
   {
@@ -453,7 +453,11 @@
       2,
       1
      ],
-     "burst_sp": []
+     "burst_sp": [
+      1,
+      1,
+      1
+     ]
     },
     {
      "id": "Rou_3",
@@ -4081,6 +4085,29 @@
       1
      ],
      "added": "2026-11-05"
+    },
+    {
+     "id": "Valze_2",
+     "name_zh_tw": "聖誕主宰",
+     "name_zh_cn": "禁忌圣诞",
+     "name_en": "Dominant Santa",
+     "name_ja": "ドミナント・サンタ",
+     "name_ko": "도미넌트 산타",
+     "skill_zh_tw": "不可以哭喔",
+     "skill_zh_cn": "不许哭哦",
+     "skill_en": "Better Not Cry",
+     "skill_ja": "泣いては駄目だ",
+     "skill_ko": "울면 안 돼",
+     "sp": [
+      4,
+      3
+     ],
+     "burst_sp": [
+      1,
+      1,
+      1
+     ],
+     "added": "2026-12-18"
     }
    ]
   },
