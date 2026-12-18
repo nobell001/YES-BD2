@@ -32,6 +32,7 @@ from src.utils import (
     keep_awake,
     known_popups,
     ocr_reread,
+    server_wait,
     wait_tally,
 )
 from src.utils.frozen_screen import (
@@ -1696,6 +1697,7 @@ class BaseBD2Task(BaseTask):
             self._press_point = (round(float(x), 3), round(float(y), 3))
         if not self._check_action_interval(action_name, interval):
             return False
+        self._wait_server_ring(str(name or action_name))
         try:
             click_log = self._click_log_message(
                 x,
@@ -1734,6 +1736,47 @@ class BaseBD2Task(BaseTask):
             after_sleep = click_jitter.vary_after(after_sleep)
         self.sleep(after_sleep)
         return result
+
+    def _ring_frame(self):
+        """A new picture for the ring check without touching the task's own
+        frame (ok's next_frame resets the scene), or None."""
+        method = getattr(getattr(self, "executor", None), "method", None)
+        get_frame = getattr(method, "get_frame", None)
+        if not callable(get_frame):
+            return None
+        try:
+            return get_frame()
+        except Exception:
+            reraise_if_stopping()
+            return None
+
+    def _wait_server_ring(self, label: str) -> bool:
+        """Before a click: while the game's server-wait ring shows, the game
+        takes no click (YES-BD2 #138, src/utils/server_wait.py), so wait for
+        it to go, WAIT_MAX_SECONDS at most (Leo 2026-12-19 「但也不能無限等
+        下去吧」), then click anyway: the step's own checks and fallbacks
+        decide what follows, and the log says why.  Esc is not pressed here:
+        it closes the window on top but the ring stays (player log
+        15:32:49, live 4K 2026-12-19).  True when the ring was still up."""
+        frame = self._ring_frame()
+        if frame is None or not server_wait.ring_shown(frame):
+            return False
+        started = monotonic()
+        self.info_set("游戏转圈等服务器", f"{label}：等转圈消失再点")
+        while True:
+            self.sleep(server_wait.LOOK_EVERY_SECONDS)
+            waited = monotonic() - started
+            frame = self._ring_frame()
+            if frame is None or not server_wait.ring_shown(frame):
+                self.info_set("游戏转圈等服务器", f"{label}：转圈 {waited:.1f} 秒后消失")
+                if waited >= 1.0:
+                    self.log_info(f"{label}：游戏在转圈等服务器，等了 {waited:.1f} 秒才点。")
+                return False
+            if waited >= server_wait.WAIT_MAX_SECONDS:
+                note = server_wait.GIVE_UP_NOTE.format(seconds=waited)
+                self.info_set("游戏转圈等服务器", f"{label}：{note}")
+                self.log_warning(f"{label}：{note}，照样点一下（转圈时游戏不理点击）。")
+                return True
 
     def press_and_confirm(
         self,

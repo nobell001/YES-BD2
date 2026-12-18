@@ -618,6 +618,8 @@ NOT_IN_POOL = frozenset(
         "Wilhelmina_3",  # 威廉明娜 银雪凝光女王
         "Darian_2",  # 达丽安 半糖余韵兔女郎
         "Mamonir_3",  # 马莫尼勒 奇迹圣诞
+        # Added to the game after the 2026-12-05 list was read.
+        "Valze_2",  # 斐杰 禁忌圣诞 (角色库 2026-12-18)
     }
 )
 

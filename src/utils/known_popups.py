@@ -35,7 +35,10 @@ does it once for every task; this module is that one place (Leo 2026-10-12,
 - 「确认」 on a server notice that carries an error code and has no other
   button (「当前并非赛季。，error:100019」 over a 镜中之战 battle when the
   season settles, player report 2026-11-01 23:00; 「与伺服器连接中断。重新开始
-  游戏（-6）」 when the connection drops, live 2026-11-06).
+  游戏（-6）」 when the connection drops, live 2026-11-06);
+- 「确认」 on the 「是否前往大厅？」 dialog, on the way home only (allow_cancel):
+  it leaves the 抽抽乐 result page for the 抽抽乐 大厅, one step nearer home
+  (see LOBBY_WORDS).
 
 The game's quit dialog (Esc pressed on a top page) is recognised so the way
 home cancels it and stops pressing Esc (Leo 2026-10-12 「這遊戲按沒幾下就會變成
@@ -70,6 +73,7 @@ CONFIRM_ONLY_TITLES = REWARD_DIALOG_TITLES + (
 CONFIRM_TEXT = "确认"
 CLOSE_TEXT = "关闭"
 CANCEL_TEXT = "取消"
+LOBBY_LABEL = "确认（前往大厅）"
 # The quit dialog: one of these verbs next to 游戏 (exact wording not yet
 # captured; any of them with 游戏 on a dialog that has 取消 is the quit one).
 QUIT_VERBS = ("退出", "结束", "关闭", "离开")
@@ -145,6 +149,16 @@ DISCONNECT_WORDS = (
     "连接中断", "連接中斷", "断开连接", "斷開連接", "重新开始游戏", "重新開始遊戲",
 )
 DISCONNECT_CODE = re.compile(r"[（(]\s*(-\d+)\s*[)）]")
+# 「是否前往大厅？」: back or Esc on the 特别无限抽抽乐 result page asks it
+# (「前往大厅／即使离开本界面，也可以购买当前的抽抽乐结果。／是否前往大厅?／取消／
+# 确认」, live 4K 桌面分身 2026-12-19, 简中).  Its 确认 goes to the 抽抽乐 大厅
+# (not 主页; one more back reaches home); 取消 stays on the result page, so
+# the way home pressed 取消, back, 取消 ... four rounds and failed after 38 s.
+# With 确认: back → 确认 → back → 主页 in 9.2 s (same clone, PR #862).  Read after the 繁→简 step, so 繁中 「前往大廳」
+# reads the same (繁中 dialog not seen yet).
+LOBBY_WORDS = ("前往大厅",)
+# Never pressed when these are on it: a spend.  「购买」 is on its info line.
+LOBBY_BLOCKING_WORDS = ("钻石", "消耗", "支付")
 
 
 @dataclass(frozen=True)
@@ -245,6 +259,23 @@ def is_quit_dialog(boxes) -> bool:
     return False
 
 
+def lobby_confirm(boxes):
+    """The 确认 of the 「是否前往大厅？」 dialog, or None.  Three cues: the
+    question, 确认 and 取消, and no spend word on it."""
+    named = _named(boxes)
+    if _exact(named, CANCEL_TEXT) is None:
+        return None
+    confirm = _exact(named, CONFIRM_TEXT)
+    if confirm is None:
+        return None
+    text = "".join(name for name, _box in named)
+    if not any(normalize_ocr_text(word) in text for word in LOBBY_WORDS):
+        return None
+    if any(word in text for word in LOBBY_BLOCKING_WORDS):
+        return None
+    return confirm
+
+
 def battle_menu_continue(boxes):
     """The 「点击继续」 box of a battle's 暂停 menu, or None when that menu is
     not on screen (two cues: 点击继续 and a button or setting of the menu)."""
@@ -335,6 +366,11 @@ def pick(boxes, *, allow_cancel: bool = False) -> PopupPress | None:
     spot = repeat_result_spot(boxes)
     if spot is not None:
         return PopupPress(REPEAT_RESULT_LABEL, spot)
+    box = lobby_confirm(boxes) if allow_cancel else None
+    if box is not None:
+        # The way home only: 取消 here stays where the way home started
+        # (first, so its 「离开本界面」 line is never taken for the quit dialog).
+        return PopupPress(LOBBY_LABEL, box)
     if is_quit_dialog(boxes):
         # Never 确认 here; 取消 keeps the game open (allowed even mid-task).
         return PopupPress(CANCEL_TEXT, _exact(named, CANCEL_TEXT))
