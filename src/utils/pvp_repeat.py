@@ -27,7 +27,7 @@ import re
 from dataclasses import dataclass
 
 from src.utils.ocr_count import parse_count
-from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.ocr_utils import normalize_ocr_text, word_centre_x
 
 REPEAT_WORDS = ("重复战斗", "反复战斗", "自动战斗")
 DONE_WORDS = ("完成", "结束")
@@ -136,6 +136,23 @@ def background_row_read(text: object) -> bool:
 # The icon (left grid) and the PVP card (bottom right), 1920×1080 reference.
 HOME_REPEAT_ICON_ROI = (110, 135, 450, 190)
 HOME_REPEAT_CARD_ROI = (1630, 935, 200, 60)
+
+
+def icon_press_point(box, text: object = None) -> tuple[float, float] | None:
+    """Where to press the 重复战斗 icon, from its OCR box (box coordinates):
+    the word's own place in the box, never the box's centre.
+
+    2K daily 2026-12-18 (繁中, 公会联合战 running): the 公会 icon's label grew
+    to 「公會聯合戰」 and OCR joined it with the next one, 「公会联合战重复战斗」;
+    its centre (405,196) is the gap between the two icons, and every press
+    there (7 that night, 2 of them in 跑商) opened the 亲密度 page instead of
+    the result."""
+    x = word_centre_x(box, REPEAT_WORDS, text=text)
+    y, height = getattr(box, "y", None), getattr(box, "height", None)
+    if x is None or y is None or height is None:
+        return None
+    return x, float(y) + float(height) / 2
+
 
 # The 中断 dialog: its title, or its question (中止/停止 … 战斗), with 取消.
 # 简中 (YES-BD2 #117, player 桌面分身 2026-12-09, 40 场): 「停止自动战斗 /

@@ -154,16 +154,20 @@ def close_repeat_result(task, label: str) -> bool:
         return False
     left, top, crop = reference_roi_frame(frame, pvp_repeat.HOME_REPEAT_ICON_ROI, REFERENCE)
     boxes = task.ocr(frame=crop, name="主页重复战斗图标", log=False) or []
-    icon = next(
-        (box for box in boxes if pvp_repeat.has_repeat_word(to_simplified(getattr(box, "name", "")))),
-        None,
-    )
-    center = task._ocr_box_center(icon) if icon is not None else None
+    center = None
+    for box in boxes:
+        text = to_simplified(getattr(box, "name", ""))
+        if pvp_repeat.has_repeat_word(text):
+            # The word's own place: the box can hold the next icon's label too.
+            center = pvp_repeat.icon_press_point(box, text)
+            if center is not None:
+                break
     if center is None:
         task.log_info(f"{label}：没找到「重复战斗」图标的字，结果留给玩家自己点开。")
         return False
     height, width = frame.shape[:2]
-    task.operate_click(  # 不用确认：下面等结果弹窗，没出来就不管
+    task.info_set("重复战斗图标点击", f"({left + center[0]:.0f},{top + center[1]:.0f})")
+    task.operate_click(  # 不用确认：下面等结果弹窗，没出来就回主页
         (left + center[0]) / width, (top + center[1]) / height, after_sleep=1.0
     )
     end_at = monotonic() + RESULT_SECONDS  # 自己等：结果弹窗只认字，最多 5 秒
@@ -187,7 +191,25 @@ def close_repeat_result(task, label: str) -> bool:
         task.log_warning(f"{label}：镜中之战重复战斗结果点了旁边空白处还开着。")
     else:
         task.log_info(f"{label}：点了「重复战斗完成」图标没看到结果，留给玩家自己点开。")
+    _back_home_after_press(task, label)
     return False
+
+
+def _back_home_after_press(task, label: str) -> None:
+    """A press that did not show the result may have opened another page
+    (2K 2026-12-18: the 亲密度 page; 跑商 then spent ~40 s finding its way
+    back, its own return refuses unknown pages).  Back to 主页 at once."""
+    try:
+        if read_home_repeat(task) is not None:
+            return  # 有备案：图标还读得到 = 还在主页，什么都没开
+        from src.tasks.recovery import recover_to_home
+
+        task.log_info(f"{label}：按完「重复战斗」图标画面已经不是主页，先回主页。")
+        recover_to_home(task)
+    except Exception as exc:
+        if _stopping(exc):
+            raise
+        task.log_info(f"{label}：按完「重复战斗」图标回主页时出错：{exc!r}")
 
 
 # ---- 主页 → 游戏卡珍藏集 → 梦幻广场 -------------------------------------------

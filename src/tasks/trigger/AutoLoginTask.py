@@ -16,6 +16,7 @@ from src.utils import (
     game_no_picture,
     game_process,
     known_popups,
+    login_waiters,
     maintenance_notice,
     scheduled_start,
     task_vision,
@@ -38,6 +39,7 @@ from src.utils.home_confirmation import (
     grey_picture_gain,
     home_confirmation_passes,
     home_gacha_ocr_with_fallback,
+    home_temporary_announcement_detected,
     screen_whitest,
 )
 from src.utils.image_utils import (
@@ -336,7 +338,7 @@ class AutoLoginTask(BaseBD2Task):
         rest = getattr(self, "_rest_pids", None)
         if rest is None:
             return False
-        if self._gated_batch_waiting():
+        if self._run_waits_for_login():
             reason = "有任务在等登录，重新开始识别登录画面。"
         else:
             opened = game_process.game_opened()
@@ -376,7 +378,7 @@ class AutoLoginTask(BaseBD2Task):
         since = getattr(self, "_no_login_signal_since", None)
         if since is None or monotonic() - since < IDLE_REST_QUIET_SECONDS:
             return False
-        if self._gated_batch_waiting():
+        if self._run_waits_for_login():
             return False
         opened = game_process.game_opened()
         if opened is None:
@@ -495,6 +497,8 @@ class AutoLoginTask(BaseBD2Task):
                     "自动登录：主页按钮、亮度和抽抽乐 OCR 已同时命中，跳过登录流程。",
                     notify=True,
                 )
+                return False
+            if self._clear_covered_home_for_waiting_run(_button, _spec, _ratio, _gacha_text):
                 return False
 
         if self._state in ("clearing", "waiting_loading", "loading", "waiting_home"):
@@ -849,7 +853,7 @@ class AutoLoginTask(BaseBD2Task):
         if since is None:
             self._no_login_signal_since = now
             return False
-        if now - since < PRELOGIN_QUIET_RECOVERY_SECONDS or not self._gated_batch_waiting():
+        if now - since < PRELOGIN_QUIET_RECOVERY_SECONDS or not self._run_waits_for_login():
             return False
         # Re-armed: at most one check per quiet span, never a loop of presses.
         self._no_login_signal_since = now
@@ -870,7 +874,7 @@ class AutoLoginTask(BaseBD2Task):
             return True
         self.log_warning(
             "自动登录：长时间未识别到登录页，也未确认在游戏内；"
-            "一键日常/周常仍在等待登录完成，请检查游戏画面。",
+            f"{self._waiting_run_name()}仍在等待登录完成，请检查游戏画面。",
             notify=True,
         )
         # Nobody may be at the PC (定时启动): the 跑完通知 says so too.
@@ -978,6 +982,53 @@ class AutoLoginTask(BaseBD2Task):
             if batch is not None and getattr(batch, "_start_after_login", False):
                 return True
         return False
+
+    def _run_waits_for_login(self) -> bool:
+        """A run waits for this login: 一键日常/周常, or a single task sent to
+        the 桌面分身 (clone_flow waits for the login before starting it).
+
+        Only for looking on and going home (the rest, the quiet check, a
+        covered 主页).  Cancelling and closing the game stay with the batches
+        (_gated_batch_waiting): the 桌面分身 ends its own wait.
+        """
+        return self._gated_batch_waiting() or bool(login_waiters.waiting_task())
+
+    def _waiting_run_name(self) -> str:
+        """The single 桌面分身 task waiting, else the batches as before."""
+        return login_waiters.waiting_task() or "一键日常/周常"
+
+    def _clear_covered_home_for_waiting_run(self, button, spec, ratio, gacha_text) -> bool:
+        """主页 is up but dimmed under a popup (the day's 登入活动 / 成长支援
+        reward popups after a login done elsewhere), and a run waits: clear
+        the popups now, the way it does after its own login (True).
+
+        Live 2K 桌面分身 2026-12-18 12:26: 小屋按钮 0.912 and 抽抽乐 read, the
+        brightness 0.413 under the 「成长支援30日」 popup; before the login only
+        waited for a login screen that never comes, then stopped looking.
+        Never with nobody waiting: the player may have that popup open.
+        """
+        if button is None or spec is None or not self._run_waits_for_login():
+            return False
+        if not home_temporary_announcement_detected(
+            left_hits=int(bool(self._passes(button, spec))),
+            required_left_hits=1,
+            brightness=ratio,
+            brightness_threshold=self._home_ratio_threshold(),
+            gacha_ocr_text=gacha_text,
+        ):
+            return False
+        title = self._page_title_over_home()
+        if title:
+            # A page over the dimmed 主页 (通行证): no popup to clear; the
+            # quiet check goes home the recovery way.
+            return False
+        self._no_login_signal_since = None
+        self.log_info(
+            f"自动登录：游戏已经在主页，但被弹窗盖住变暗（亮度 {ratio:.3f}），"
+            f"「{self._waiting_run_name()}」在等登录：直接关弹窗回主页，不等登录画面。"
+        )
+        self._clear_home_popup(ratio)
+        return True
 
     def _handle_browndustx_confirm_match(self, confirm: MatchResult) -> None:
         self._state = "waiting_update"

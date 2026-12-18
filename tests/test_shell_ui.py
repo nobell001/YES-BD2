@@ -416,7 +416,7 @@ class CloneJobLoginTest(unittest.TestCase):
     closed waited ten minutes for a login nothing could start, then ran on
     the title screen."""
 
-    def _run(self, game_running: bool, login_pending: bool = True):
+    def _run(self, game_running: bool, login_pending: bool = True, paused: bool = False):
         from src.ui.shell import clone_flow
         from src.utils import clone_desktop
 
@@ -430,6 +430,7 @@ class CloneJobLoginTest(unittest.TestCase):
             mock.patch.object(clone_flow, "_reload_settings"),
             mock.patch.object(clone_flow, "log_in_this_run"),
             mock.patch.object(clone_flow, "_login_pending", return_value=login_pending),
+            mock.patch.object(clone_flow, "_executor_paused", return_value=paused),
             mock.patch.object(actions, "game_running", return_value=game_running),
             mock.patch.object(clone_flow, "_open_game_only") as opened,
             mock.patch.object(actions, "start") as started,
@@ -444,6 +445,15 @@ class CloneJobLoginTest(unittest.TestCase):
 
     def test_an_open_game_just_waits_for_the_login(self):
         self.assertEqual((0, 0, True), self._run(game_running=True))
+
+    def test_an_open_game_with_nothing_running_starts_the_login(self):
+        # Live 4K 桌面分身 2026-12-11 (自动钓鱼): the game was up, the
+        # executor paused, so the auto-login never ran and the task waited
+        # ten minutes.
+        self.assertEqual((1, 0, True), self._run(game_running=True, paused=True))
+
+    def test_an_open_game_with_nothing_running_and_no_login_starts_at_once(self):
+        self.assertEqual((0, 1, False), self._run(game_running=True, login_pending=False, paused=True))
 
     def test_closed_game_without_a_login_still_waits_here(self):
         # Live 4K 2026-10-10: started through ok while the game opened, the

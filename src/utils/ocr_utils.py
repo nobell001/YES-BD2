@@ -22,6 +22,27 @@ def keyword_read(keyword: str, normalized_text: str) -> bool:
     return len(keyword) >= CUT_LABEL_MIN_CHARS and keyword[:-1] in normalized_text
 
 
+def word_centre_x(box, words, text: object = None) -> float | None:
+    """x of one of ``words`` inside an OCR box, which may hold the labels of
+    neighbouring icons too: the share of the text before the word, of the
+    box's width.  ``text`` is the box's text as the caller reads it (繁→简
+    keeps one character per character), else the box's own name.
+
+    主页's icon rows put labels side by side and OCR joins them into one box
+    (2K clone 「战术教材通行证快速狩猎」; 2K daily 2026-12-18 「公会联合战重复战斗」,
+    whose centre is the gap between the two icons)."""
+    text = str(getattr(box, "name", "") if text is None else text) or ""
+    values = [getattr(box, key, None) for key in ("x", "width")]
+    if not text or any(value is None for value in values):
+        return None
+    left, width = (float(value) for value in values)
+    for word in words:
+        start = text.find(word)
+        if start >= 0:
+            return left + width * (start + len(word) / 2) / len(text)
+    return None
+
+
 def fuzzy_substring_match(
     normalized_text: str,
     normalized_keyword: str,

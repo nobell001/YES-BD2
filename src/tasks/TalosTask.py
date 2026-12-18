@@ -43,7 +43,7 @@ from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.tasks.talos import stages
 from src.utils import accounts
 from src.utils.image_utils import template_match_response
-from src.utils.ocr_utils import keyword_match_count
+from src.utils.ocr_utils import keyword_match_count, word_centre_x
 from src.utils.press_confirm import wait_for
 from src.utils.wait_limits import STUCK_SECONDS
 
@@ -809,12 +809,7 @@ def word_centre(box, words: tuple[str, ...]) -> float | None:
     """x of one of ``words`` inside an OCR box, which may hold the labels of
     neighbouring icons too (主页 2K clone: 「战术教材通行证快速狩猎」 as one
     box): the share of the text before the word, of the box's width."""
-    text = str(getattr(box, "name", "") or "")
-    for word in words:
-        start = text.find(word)
-        if start >= 0:
-            return box.x + box.width * (start + len(word) / 2) / len(text)
-    return None
+    return word_centre_x(box, words)
 
 
 def _layout(count: int | None) -> tuple[tuple[int, ...], tuple[int, ...], int]:
