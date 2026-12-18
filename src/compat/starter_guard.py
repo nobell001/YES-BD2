@@ -22,6 +22,7 @@ ENV_SETUP_EXE = "OK_BD2_SETUP_EXE"
 ENV_WIZARD_GRACE_SECONDS = "OK_BD2_STARTER_WIZARD_GRACE_SECONDS"
 DEFAULT_WIZARD_GRACE_SECONDS = 30.0
 DEFAULT_POLL_SECONDS = 2.0
+_launch = threading.local()
 WIZARD_RE_NOTIFY_SECONDS = 60.0
 
 _WAIT_WRAP_MARKER = "_ok_bd2_starter_wait_guard_enabled"
@@ -131,7 +132,9 @@ def starter_error_message(window: StarterWindow, text: str) -> str:
             "图标也报同样的错，就先打开加速器再试；图标能开，请把问题摘要发给我们。"
         )
     else:
-        lines.append("请关掉这个报错窗口，用桌面的「棕色尘埃2」图标开一次游戏，照官方启动器的提示处理。")
+        lines.append(
+            "请关掉这个报错窗口，用桌面的「棕色尘埃2」图标开一次游戏，照官方启动器的提示处理。"
+        )
     return "\n".join(lines)
 
 
@@ -177,6 +180,9 @@ class StarterWizardWatcher:
         self._visible_since: float | None = None
         self.notified = False
         self.error_notified = False
+        self._retry = getattr(_launch, "retry", None)
+        _launch.retry = None
+        self._retried = False
 
     def start(self) -> None:
         if self._thread is not None or os.name != "nt":
@@ -217,8 +223,19 @@ class StarterWizardWatcher:
                 text = self._read_text(errors[0])
             except Exception:
                 text = ""
+            if self._retry and not self._retried and "WEB UI" in text.upper():
+                self._retried = True
+                try:
+                    if self._retry(errors[0], self._stop_event):
+                        self._visible_since = None
+                        self.error_notified = False
+                        logger.info("分身启动器 WEB UI 加载失败，已重试一次")
+                        return
+                except Exception as exc:
+                    logger.warning(f"启动器重试失败：{exc}")
             self._notify_error(errors[0], text)
-        windows = [window for window in windows if not is_starter_error(window)]
+        if errors:
+            return
         if not windows:
             self._visible_since = None
             return
@@ -246,6 +263,40 @@ def _patch_stable_wait(start_controller) -> None:
     start_controller.StartController._wait_until_started_window_stable = wait_with_starter_guard
 
 
+def _retry_in_clone(window, stopped, path, launch):
+    """Close only the verified error dialog, never terminate a process."""
+    from src.compat import real_pc_guard
+    from src.utils import clone_desktop, game_process
+
+    if not clone_desktop.in_clone() or real_pc_guard.refuse("分身启动器重试"):
+        return False
+    import psutil
+
+    if stopped.is_set() or game_process.game_running() is not False:
+        return False
+    names = get_watcher_exe_names()
+    if os.path.normcase(psutil.Process(window.pid).exe()) != os.path.normcase(path):
+        return False
+    if window not in find_starter_windows() or not is_starter_error(window):
+        return False
+    if any(
+        p.pid != window.pid and (p.info["name"] or "").casefold() in names
+        for p in psutil.process_iter(["name"])
+    ):
+        return False
+    if not ctypes.windll.user32.PostMessageW(window.hwnd, 0x0010, 0, 0):
+        return False
+    # Never start another copy while the failed one or its updater is alive.
+    for _ in range(10):
+        if stopped.wait(1) or game_process.game_running() is not False:
+            return False
+        if not any(
+            (p.info["name"] or "").casefold() in names for p in psutil.process_iter(["name"])
+        ):
+            return not stopped.is_set() and bool(launch())
+    return False
+
+
 def _patch_execute_preflight(start_controller) -> None:
     original_execute = start_controller.execute
     if getattr(original_execute, _EXECUTE_WRAP_MARKER, False):
@@ -257,7 +308,24 @@ def _patch_execute_preflight(start_controller) -> None:
             message = starter_preflight_warning()
             if message:
                 _warn_preflight(message)
-        return original_execute(game_cmd, arguments=arguments, start_method=start_method)
+        _launch.retry = None
+        result = original_execute(game_cmd, arguments=arguments, start_method=start_method)
+        path = str(game_cmd).strip().strip('"')
+        launchers = {n.casefold() for n in get_launcher_exe_names()}
+        if result and ntpath.basename(path).casefold() in launchers:
+
+            def retry(window, stopped):
+                return _retry_in_clone(
+                    window,
+                    stopped,
+                    path,
+                    lambda: original_execute(
+                        game_cmd, arguments=arguments, start_method=start_method
+                    ),
+                )
+
+            _launch.retry = retry
+        return result
 
     setattr(execute_with_preflight, _EXECUTE_WRAP_MARKER, True)
     start_controller.execute = execute_with_preflight
