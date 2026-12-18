@@ -92,6 +92,7 @@ class Floating(QDialog):
         self.panel.installEventFilter(self)
         if parent is not None:
             cover.follow(self, parent.window())
+        cover.delete_when_closed(self)
 
     def eventFilter(self, watched, event):
         if watched is self.panel and event.type() == QEvent.LayoutRequest:
@@ -127,6 +128,11 @@ class Floating(QDialog):
         if not shiboken6.isValid(self):
             return
         self._place_queued = False
+        # A closed window is never measured again (YES-BD2 #140: the closed
+        # 一键完成日常 window, left under the tool, crashed it minutes later
+        # while laying itself out).  showEvent places it when it opens.
+        if not self.isVisible():
+            return
         area = self.rect()
         # Wider than usual when the words need it (English day names).
         width = max(self.PANEL_WIDTH + 2 * Panel.SHADOW, self.least_width())

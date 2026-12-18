@@ -26,6 +26,7 @@ from src.tasks.DailyBatchTask import (
 )
 from src.ui.shell import actions, autorun, clone_flow, data, schedule_ui
 from src.utils import clone_desktop, scheduled_start
+from tests.qt_alive import close_if_alive
 
 
 class _Harness:
@@ -411,11 +412,12 @@ class SwitchUiTest(unittest.TestCase):
         host = QWidget()
         host.resize(1100, 760)
         host.show()
+        self.addCleanup(host.deleteLater)
         self.addCleanup(host.close)
         with mock.patch.object(schedule_ui, "_settings", Settings(True, True, [Slot(hour=21)])):
             dialog = schedule_ui.ScheduleDialog(host)
         dialog.show()
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         return dialog
 
     def test_the_schedule_window_saves_its_own_choice(self):
@@ -434,11 +436,12 @@ class SwitchUiTest(unittest.TestCase):
         from src.utils.scheduled_start import Settings, Slot
 
         host = QWidget()
+        self.addCleanup(host.deleteLater)
         self.addCleanup(host.close)
         chosen = Settings(True, True, [Slot(hour=21)], in_clone=True)
         with mock.patch.object(schedule_ui, "_settings", chosen):
             dialog = schedule_ui.ScheduleDialog(host)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         self.assertTrue(dialog.in_clone.isChecked())
 
     def test_the_schedule_window_hides_it_without_the_clone(self):

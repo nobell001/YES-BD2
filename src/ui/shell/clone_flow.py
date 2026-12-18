@@ -493,6 +493,16 @@ def open_clone(
         clone_desktop.clear_job()
         if clone_desktop.open_failure.get("why") == "declined":
             message(window, "没有打开分身（Windows 的确认按了「否」）", error=True)
+        elif clone_desktop.open_failure.get("why") == "startup-pause":
+            logger.warning(
+                "clone: startup programs not paused in the real registry "
+                f"{clone_desktop.open_failure.get('names')}, clone not opened"
+            )
+            message(
+                window,
+                "没有打开分身：没能暂停开机自启的程序（如 Steam），开分身会把桌面上的 Steam 挤下线",
+                error=True,
+            )
         else:
             message(
                 window,

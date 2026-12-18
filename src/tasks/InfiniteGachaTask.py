@@ -178,6 +178,26 @@ def crop_reference(frame, roi):
     return frame[top:bottom, left:right], (left, top), (sx, sy)
 
 
+def ok_point(box) -> tuple[float, float]:
+    """Where to press 确认: the middle of the word the look found.
+
+    YES-BD2 #144 (v0.5.55, 1080p 简中): 「按了确认框的确认没有反应」, the player
+    「点击位置上调一点就行」.  The fixed point was measured on one 繁中
+    dialog; the dialog is as tall as its text (the 「先前的10次抽抽乐结果将消失」
+    line is not always there), so its buttons move up and down.  The word
+    sits in the middle of its button (繁中 1080/1440: 1044,675 = the measured
+    centre).  The fixed point only when no word box is known.
+    """
+    if box is None:
+        return DIALOG_OK_POINT
+    x = float(box.x) + float(box.width) / 2
+    y = float(box.y) + float(box.height) / 2
+    left, top, width, height = DIALOG_ROI
+    if not (left <= x <= left + width and top <= y <= top + height):
+        return DIALOG_OK_POINT
+    return x, y
+
+
 def snap_roi(box) -> tuple[int, int, int, int]:
     """A reference ROI around an OCR box (reference coordinates)."""
     pad_x = max(12, int(box.width * SNAP_PAD_X))
@@ -602,7 +622,7 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
                         return self._stop_stuck("按了确认框的确认没有反应")
                     if presses["ok"]:
                         self.log_info(f"{LABEL}：确认框还在，再按一次确认。")
-                    self._click_safe(*DIALOG_OK_POINT, "确认")  # 不用确认：这个循环每次重看，确认框还在就补按
+                    self._click_safe(*ok_point(seen.get("ok")), "确认")  # 不用确认：这个循环每次重看，确认框还在就补按
                     presses["ok"] += 1
                     last_press["ok"] = monotonic()
                     confirmed = True

@@ -3810,7 +3810,7 @@ class PvpFreeCocktailGuardTest(unittest.TestCase):
         task = self._task("战斗开始", "36/40", "")
         self.assertFalse(PVPTask._verify_free_cost(task, 10, 2))
         message = task.log_warning.call_args.args[0]
-        self.assertIn("「战斗开始」按钮上没认出每场花几杯（读到：战斗开始 | 战斗开始）", message)
+        self.assertIn("「战斗开始」按钮上没认出每场花几杯（读到：战斗开始 | 战斗开始 | 战斗开始）", message)
         self.assertIn("没认出「自动战斗N次」的场数（读到：没有字）", message)
 
     def test_over_99_free_cocktails_fight(self):

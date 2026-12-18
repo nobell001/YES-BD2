@@ -1109,6 +1109,17 @@ def tiles_changed(before: np.ndarray, after: np.ndarray) -> float:
     return float((change[_map_tiles()] >= TILE_DIFF).mean())
 
 
+def walk_cues(before: np.ndarray | None, after: np.ndarray) -> str:
+    """Both walking cues in words, for the log (YES-BD2 #143: which one held
+    a standing party 「walking」 could not be told from the report)."""
+    if before is None:
+        return "没有上一张"
+    return (
+        f"小地图变化 {minimap_change(before, after):.1f}/{MINIMAP_WALKING:g}，"
+        f"画面格子 {tiles_changed(before, after):.2f}/{TILES_WALKING:g}"
+    )
+
+
 def party_walking(before: np.ndarray | None, after: np.ndarray) -> bool:
     """Either cue is enough: only both quiet can call a walk stuck."""
     if before is None:

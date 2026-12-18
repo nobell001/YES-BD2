@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QRect, QTimer
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QDialog, QWidget
 
 _EVENTS = (QEvent.Resize, QEvent.Move, QEvent.WindowStateChange, QEvent.Show)
 
@@ -53,6 +53,20 @@ class _Follow(QObject):
                 QTimer.singleShot(0, self.sync)
                 QTimer.singleShot(150, self.sync)
         return False
+
+
+def delete_when_closed(dialog: QDialog) -> None:
+    """Delete ``dialog`` once it is closed (accept, reject, Esc, 取消).
+
+    A dialog made with the tool window as parent is otherwise kept by Qt for
+    as long as the tool runs: hidden, but still following the window and
+    laying itself out on every move, resize and style change.  YES-BD2 #140
+    (v0.5.51, 2026-12-17): every 一键完成日常 press left its closed window
+    behind, and the tool crashed in that window's layout minutes into the
+    run.  The deletion waits for the event loop, so the caller can still read
+    the answer right after ``exec()``.
+    """
+    dialog.finished.connect(dialog.deleteLater)
 
 
 def follow(

@@ -356,6 +356,7 @@ PVP_COUNT_ROI = (700, 665, 530, 55)
 # How long a 场数 press may take to change the number before it is pressed again.
 PVP_COUNT_CONFIRM_SECONDS = 1.0
 PVP_START_BUTTON_ROI = (880, 780, 340, 65)
+START_COST_SCALES = (1.0, 2.0, 3.0)  # the start button, read until a cost shows
 PVP_FREE_COCKTAIL_ROI = (1560, 30, 330, 60)
 PVP_DIALOG_CANCEL_POINT = (803, 823)
 # A real promotion flow shows the confirm text while the page is still fading
@@ -2352,9 +2353,11 @@ class PVPTask(BaseBD2Task):
         """The per-battle cost on 战斗开始 (None: unread)."""
         # A lone thin "1" after the cocktail icon is lost at 2K (live
         # 2026-09-29, 1x fallback): read the button enlarged as well.
+        # YES-BD2 #148 (v0.5.55, 1080p 1倍): 「战斗开始 🍹 1」 read as only
+        # 「战斗开始」 at 1x and 2x; 3x reads the 1 (player's frame).
         texts = []
         self._start_cost_texts = texts
-        for scale in (1.0, 2.0):
+        for scale in START_COST_SCALES:
             text = self._ocr_text(
                 frame, name="PVP 战斗开始", roi=PVP_START_BUTTON_ROI, ocr_scale=scale
             )

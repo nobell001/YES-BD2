@@ -437,6 +437,7 @@ class GithubGuide(QDialog):
         self.card.setFixedWidth(self.WIDTH)
         if parent is not None:
             cover.follow(self, parent.window(), self._place)
+        cover.delete_when_closed(self)
         self._place()
 
     def failed(self, why: str) -> None:

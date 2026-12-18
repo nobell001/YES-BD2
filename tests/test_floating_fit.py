@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from src.utils import accounts
 from tests.test_schedule_dialog_fit import LANGUAGES, _translator
 from tests.ui_fit_audit import problems
+from tests.qt_alive import close_if_alive
 
 SHELL = Path(__file__).resolve().parents[1] / "src" / "ui" / "shell"
 
@@ -61,11 +62,12 @@ class FloatingFitTest(unittest.TestCase):
         host.resize(*size)
         host.setStyleSheet(self.theme.style_sheet())
         host.show()
+        self.addCleanup(host.deleteLater)
         self.addCleanup(host.close)
         dialog = make(host)
         dialog.resize(*size)
         dialog.show()
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         self.settle()
         dialog._open.go(1.0, animate=False)
         self.settle()

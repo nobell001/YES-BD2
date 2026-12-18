@@ -584,6 +584,23 @@ class GridOnScreenTest(unittest.TestCase):
                 x, y = drawn.point(layout.cell_press((0, 3)))
                 self.assertTrue(695 < x < 775 and 270 < y < 350, (x, y))
 
+    def test_talos_grid_not_read_a_row_low(self):
+        # 1080p PC 2026-12-18, 塔洛斯 stage 7 T1 after a drag (only the wide
+        # search's room kept): with units on the top row, a match one row
+        # lower (its last row on the bare floor) had scored best, 500,499
+        # against 500,400, and the grid seemed dragged away
+        base = load_fhd_bgr(FIXTURES.parent / "talos" / "s7_t1_after_drag_1080_grid_only.jpg")
+        for size in SIZES:
+            frame = base if size == SIZES[0] else cv2.resize(base, size, interpolation=cv2.INTER_CUBIC)
+            with self.subTest(size=size):
+                drawn = vision.grid_on_screen(frame)
+                self.assertAlmostEqual(1.31, drawn.scale, delta=0.015)
+                self.assertAlmostEqual(500, drawn.left, delta=3)
+                self.assertAlmostEqual(400, drawn.top, delta=3)
+                # the bottom row's press lands inside its bracket (600-680)
+                x, y = drawn.point(layout.cell_press((2, 0)))
+                self.assertTrue(505 < x < 575 and 605 < y < 675, (x, y))
+
     def test_talos_grid_at_each_zoom(self):
         # 2K PC zoom probe 2026-10-28, scale ~1.32 x N/100.  At 88-92% the
         # usual room's search had read 1.10-1.12 (92%: 1.11, the player's

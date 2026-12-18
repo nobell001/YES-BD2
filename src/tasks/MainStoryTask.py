@@ -63,6 +63,14 @@ LABEL = "推剧情"
 LOOK_GAP = 0.6  # between looks (one whole-screen OCR each)
 PRESS_GAP = 1.6  # the same screen gets its next press after this long
 STILL_FOR_E = 1.2  # E only once the field stood still this long (not walking)
+# 「Still walking?」 is asked of two new pictures this far apart:
+# the looks themselves can be 5-6 s apart on a slow PC (whole-screen OCR), and
+# two pictures that far apart told a standing party 「walking」 on every look,
+# so E never came (YES-BD2 #143, v0.5.55, 主线引导 62 s with no press).
+WALK_RECHECK_GAP = 0.3
+# On 主线引导 / the F prompt this long held off as 「walking」 with no 自动移动中
+# banner: E (or F) goes anyway; a real walk after E shows the banner.
+GUIDE_HOLD_CAP = 30.0
 BATTLE_HOLD = 10.0  # after a battle frame, its end animation gets no Enter
 HOME_LOOK_EVERY = 3.0
 ENTER, SPACE, ESC = 0x0D, 0x20, 0x1B
@@ -546,6 +554,7 @@ class MainStoryTask(_ClaimTaskBase):
         spend_held = HeldFor()
         walk_watch = WalkWatch()
         walked_at = 0.0
+        held_since: float | None = None  # 主线引导 / F held off as 「walking」 since
         player_step: str | None = None  # the quest line while the player does a step
         player_new = ""  # the last other quest read during it
         lost = False  # on the DEFEAT screen, or what follows until a known screen
@@ -770,7 +779,23 @@ class MainStoryTask(_ClaimTaskBase):
                         last_small, step, last_change, esc_at = None, 0, time.monotonic(), None
                         continue
                 if kind in (Kind.GUIDE, Kind.PROMPT) and screen.party_walking(before, small):
-                    walked_at = now
+                    cues = screen.walk_cues(before, small)
+                    if self._walking_now():
+                        walked_at = now
+                    else:
+                        self.info_set("走动判定", f"隔一轮像在走（{cues}），隔 {WALK_RECHECK_GAP} 秒再看没在走")
+                if kind in (Kind.GUIDE, Kind.PROMPT) and now - walked_at < STILL_FOR_E:
+                    if held_since is None:
+                        held_since = now
+                    elif now - held_since >= GUIDE_HOLD_CAP:
+                        cues = screen.walk_cues(before, small)
+                        self.log_info(
+                            f"{LABEL}：{kind.value}看起来一直在走（{cues}），{int(GUIDE_HOLD_CAP)} 秒都没出现自动移动，照样按。"
+                        )
+                        walked_at = -STILL_FOR_E
+                        held_since = None
+                else:
+                    held_since = None
                 if kind == Kind.WALKING:
                     rung = walk_watch.look(now, screen.party_walking(before, small))
                     if rung > WALK_RUNGS:
@@ -851,6 +876,20 @@ class MainStoryTask(_ClaimTaskBase):
         finally:
             self.player_plays_along = False
             self.waiting_for_player = False
+
+    def _walking_now(self) -> bool:
+        """Whether the party walks right now: two new pictures
+        :data:`WALK_RECHECK_GAP` apart.  Not this look's picture, which can be
+        seconds old by now (the look's OCR, YES-BD2 #143).  No picture: walking,
+        as before."""
+        first = self.capture_frame()
+        self.sleep(WALK_RECHECK_GAP)
+        second = self.capture_frame()
+        if first is None or second is None:
+            return True
+        return screen.party_walking(
+            screen.to_1080(self._game_part(first)), screen.to_1080(self._game_part(second))
+        )
 
     def _press_auto(self, nth: int) -> None:
         """Leo's auto-battle rule (AUTO_AFTER): the top auto toggle; the second press is the second

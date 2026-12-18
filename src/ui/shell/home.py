@@ -451,6 +451,7 @@ class PictureDialog(QDialog):
         if parent is not None:
             window = parent.window()
             cover.follow(self, window)
+        cover.delete_when_closed(self)
 
     def showEvent(self, event):
         super().showEvent(event)

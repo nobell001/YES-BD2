@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.utils import scheduled_start as ss
 from src.utils.scheduled_start import KIND_RESET, KIND_TIME, Settings, Slot
+from tests.qt_alive import close_if_alive
 
 TAIPEI = timezone(timedelta(hours=8))
 NEW_YORK = timezone(timedelta(hours=-4))
@@ -366,7 +367,7 @@ class UiTest(unittest.TestCase):
 
     def test_dialog_adds_and_deletes_slots(self):
         dialog = self.ui.ScheduleDialog(None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         with self._editing(lambda editor: True):
             dialog._add_now()
         self.assertEqual(len(dialog.working.slots), 2)
@@ -394,7 +395,7 @@ class UiTest(unittest.TestCase):
 
     def test_clashing_slots_are_marked_and_block_saving(self):
         dialog = self.ui.ScheduleDialog(None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         dialog.working.slots.append(Slot(KIND_TIME, 8, 0))  # 15 min from 08:15
         dialog._fill()
         self.assertTrue(all(block.problem for block in dialog.week.blocks))
@@ -415,7 +416,7 @@ class UiTest(unittest.TestCase):
         from src.tasks.DailyBatchTask import CLOSE_GAME_KEY
 
         dialog = self.ui.ScheduleDialog(None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         # Leo 2026-10-22: a scheduled run closes the game by default.
         self.assertTrue(dialog.close_game.isChecked())
 
@@ -446,7 +447,7 @@ class UiTest(unittest.TestCase):
         )
 
         dialog = self.ui.ScheduleDialog(None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         self.assertEqual(dialog.close_when.value(), CLOSE_WHEN_CLEAN)
         self.assertFalse(dialog.close_when.isHidden())
         dialog.close_game.setChecked(False)
@@ -457,20 +458,20 @@ class UiTest(unittest.TestCase):
         self.assertNotIn(CLOSE_GAME_WHEN_KEY, self.config)
 
         dialog = self.ui.ScheduleDialog(None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         dialog.close_when.set_value(CLOSE_WHEN_ALWAYS)
         with mock.patch.object(ss, "apply"):
             dialog._save()
         self.assertEqual(self.config[CLOSE_GAME_WHEN_KEY], CLOSE_WHEN_ALWAYS)
         again = self.ui.ScheduleDialog(None)
-        self.addCleanup(again.close)
+        self.addCleanup(close_if_alive, again)
         self.assertEqual(again.close_when.value(), CLOSE_WHEN_ALWAYS)
 
     def test_dialog_close_when_also_shown_for_shutdown(self):
         """A player asked (2026-11-29): 跑失败也关 shuts the PC down too, so
         the switch is there while only 做完关机 is ticked."""
         dialog = self.ui.ScheduleDialog(None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         dialog.close_game.setChecked(False)
         dialog.shutdown.setChecked(False)
         self.assertTrue(dialog.close_when.isHidden())
@@ -482,7 +483,7 @@ class UiTest(unittest.TestCase):
 
     def test_master_off_in_dialog_greys_the_slots(self):
         dialog = self.ui.ScheduleDialog(None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         dialog.master.setChecked(False)
         self.assertFalse(dialog.body.isEnabled())
 

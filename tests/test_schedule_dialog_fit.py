@@ -21,6 +21,7 @@ from src.ui.traditional import to_traditional
 from src.utils import scheduled_start as ss
 from src.utils.scheduled_start import Settings, Slot
 from tests.ui_fit_audit import problems
+from tests.qt_alive import close_if_alive
 
 ROOT = Path(__file__).resolve().parents[1]
 LANGUAGES = ("zh_CN", "zh_TW", "en_US", "ja_JP", "ko_KR")
@@ -92,12 +93,13 @@ class ScheduleDialogFitTest(unittest.TestCase):
         host.resize(*size)
         host.setStyleSheet(self.theme.style_sheet())
         host.show()
+        self.addCleanup(host.deleteLater)
         self.addCleanup(host.close)
         with mock.patch.object(self.ui, "_settings", Settings(True, True, _slots(slots))):
             dialog = self.ui.ScheduleDialog(host)
         dialog.resize(*size)
         dialog.show()
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         # As it opens for the player: the window places itself, nothing by hand.
         for _ in range(30):
             self.app.processEvents()
@@ -278,7 +280,7 @@ class ScheduleDialogFitTest(unittest.TestCase):
             ),
         ):
             dialog = self.ui.ScheduleDialog(None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         self.assertEqual(8, len(dialog.week.blocks))
         dialog.legend[1].click()
         self.assertEqual(["2"], dialog.working.paused)
@@ -311,6 +313,7 @@ class ScheduleDialogFitTest(unittest.TestCase):
                     og.app.tr = _translator(language)
                     self.theme.set_theme_mode(mode)
                     host = QWidget()
+                    self.addCleanup(host.deleteLater)
                     host.resize(1100, 760)
                     host.show()
                     editor = schedule_week.SlotEditor(Slot(hour=21, account="2"), [], known, host)
@@ -338,7 +341,7 @@ class ScheduleDialogFitTest(unittest.TestCase):
             editor = schedule_week.SlotEditor(
                 Slot(hour=21, minute=30, account="1"), others, known, None
             )
-            self.addCleanup(editor.close)
+            self.addCleanup(close_if_alive, editor)
             self.assertIn("1 小时", editor.problem.text())
             self.assertFalse(editor.ok.isEnabled())
             editor._pick_account("2")
@@ -404,11 +407,12 @@ class ScheduleDialogFitTest(unittest.TestCase):
         host.resize(1100, 760)
         host.setStyleSheet(self.theme.style_sheet())
         host.show()
+        self.addCleanup(host.deleteLater)
         self.addCleanup(host.close)
         dialog = self.ui.TaskPickDialog(slot, host, known)
         dialog.resize(1100, 760)
         dialog.show()
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         for _ in range(30):
             self.app.processEvents()
         dialog._open.go(1.0, animate=False)
@@ -490,7 +494,7 @@ class ItemSettingsTest(unittest.TestCase):
     def test_only_the_slots_changes_are_kept(self):
         self.assertEqual(["自动战斗", "难度"], self.ui.item_setting_keys(self.task))
         dialog = self.ui.ItemSettingsDialog(self.item, {}, None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         stand_in = dialog.task
         self.assertEqual("PVPTask", type(stand_in).__name__)
         stand_in.config["难度"] = "困难"
@@ -502,7 +506,7 @@ class ItemSettingsTest(unittest.TestCase):
 
     def test_opens_with_the_slots_settings_and_goes_back(self):
         dialog = self.ui.ItemSettingsDialog(self.item, {"难度": "困难"}, None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         self.assertEqual("困难", dialog.task.config["难度"])
         dialog._same_as_item()
         self.assertEqual({}, dialog.changed())
@@ -515,7 +519,7 @@ class ItemSettingsTest(unittest.TestCase):
         pvp = SimpleNamespace(key="快速狩猎", short="快速狩猎", task=self.task)
         card = SimpleNamespace(key="每日结算", name="每日结算", parts=(pvp, bare))
         dialog = self.ui.ItemSettingsDialog(card, {"快速狩猎": {"难度": "困难"}}, None)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         self.assertEqual(["快速狩猎"], list(dialog.tasks))
         self.assertEqual("困难", dialog.tasks["快速狩猎"].config["难度"])
         dialog.tasks["快速狩猎"].config["自动战斗"] = False

@@ -836,7 +836,7 @@ def grid_on_screen(frame: np.ndarray) -> Grid | None:
     found = _find_grid(frame, GRID_SEARCH_BOX, GRID_SCALES)
     if found is not None and found.scale < GRID_NEAR_TOP:
         return found
-    wide = _find_grid(frame, GRID_WIDE_BOX, GRID_WIDE_SCALES, every_column=True)
+    wide = _find_grid(frame, GRID_WIDE_BOX, GRID_WIDE_SCALES)
     return wide if wide is not None else found
 
 
@@ -844,27 +844,37 @@ def grid_on_screen(frame: np.ndarray) -> Grid | None:
 # last column on the bare floor between the two sides) scored about as well:
 # 2K PC frame scaled to 2560, 0.316 there against 0.306 in place.  That last
 # column then holds no bracket at all (0.00 of its arms lit; the dimmest real
-# column 0.05).  The wide search takes the best match whose every column has some.
-GRID_COLUMN_MIN = 0.02
+# column 0.05).  The same goes for rows: 1080p PC 2026-12-18, 塔洛斯 stage 7,
+# with units standing on the top row, a match one row lower (its last row on
+# the bare floor under the grid) scored 0.442 against 0.436 in place (the
+# units' bright pixels count against the match in place, the bare floor
+# nothing), its last row 0.00 lit; the grid then seemed dragged 99 px down and
+# no unit was found where it was looked for.  So a match counts only when its
+# every column and every row has some bracket lit: on the saved top-down
+# frames (1080p, 2K, 4K) the dimmest real column read 0.045, the dimmest real
+# row 0.11 (塔洛斯 zoomed to 114%).
+GRID_LINE_MIN = 0.02
 GRID_TRIES = 4
 
 
-def _column_arms(bright: np.ndarray, brackets: np.ndarray, x: int, y: int, scale: float) -> float:
-    """The least lit share of one column's bracket arms, with the match at ``x``, ``y``."""
+def _line_arms(bright: np.ndarray, brackets: np.ndarray, x: int, y: int, scale: float) -> float:
+    """The least lit share of one column's or one row's bracket arms, with the match at ``x``, ``y``."""
     height, width = brackets.shape
     window = bright[y : y + height, x : x + width]
-    origin_x = layout.CELL_X[0][0]
+    origin_x, origin_y = layout.CELL_X[0][0], layout.CELL_Y[0][0]
     least = 1.0
     for left, right in layout.CELL_X:
         a, b = round((left - origin_x) * scale), round((right - origin_x) * scale) + 3
         arms = brackets[:, a:b]
         least = min(least, float((window[:, a:b] * arms).sum() / max(arms.sum(), 1.0)))
+    for top, bottom in layout.CELL_Y:
+        a, b = round((top - origin_y) * scale), round((bottom - origin_y) * scale) + 3
+        arms = brackets[a:b, :]
+        least = min(least, float((window[a:b, :] * arms).sum() / max(arms.sum(), 1.0)))
     return least
 
 
-def _find_grid(
-    frame: np.ndarray, box: layout.Box, scales: tuple[float, ...], every_column: bool = False
-) -> Grid | None:
+def _find_grid(frame: np.ndarray, box: layout.Box, scales: tuple[float, ...]) -> Grid | None:
     part = _bgr(_ref(frame, box))
     gray = cv2.cvtColor(part, cv2.COLOR_BGR2GRAY).astype(np.float32)
     bright = ((gray - cv2.blur(gray, (9, 9)) > 22) & (gray > 165)).astype(np.float32)
@@ -874,14 +884,14 @@ def _find_grid(
         if brackets.shape[0] > bright.shape[0] or brackets.shape[1] > bright.shape[1]:
             continue
         scores = correlation_response(bright, brackets)
-        for _ in range(GRID_TRIES if every_column else 1):
+        for _ in range(GRID_TRIES):
             _, score, _, (x, y) = cv2.minMaxLoc(scores)
             if score <= best[0]:
                 break
-            if not every_column or _column_arms(bright, brackets, x, y, scale) >= GRID_COLUMN_MIN:
+            if _line_arms(bright, brackets, x, y, scale) >= GRID_LINE_MIN:
                 best = (score, (scale, x, y))
                 break
-            # no bracket in a column: not the grid; look past this place
+            # no bracket in a column or a row: not the grid; look past this place
             reach = round(GRID_ARM * scale)
             scores[max(0, y - reach) : y + reach + 1, max(0, x - reach) : x + reach + 1] = 0
     if best[1] is None:

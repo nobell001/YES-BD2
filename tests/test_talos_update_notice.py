@@ -42,7 +42,8 @@ def _launch(temp_dir, saved):
 
 class SeasonTest(unittest.TestCase):
     def test_the_shipped_records_name_their_season(self):
-        self.assertIn("第十赛季", stages.season())
+        # Any season: the auto workflow replaces the records every season.
+        self.assertRegex(stages.season(), r"第[一二三四五六七八九十百]+赛季")
 
     def test_without_a_season_name_the_records_edition_stands_in(self):
         with tempfile.TemporaryDirectory() as temp_dir:

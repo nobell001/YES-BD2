@@ -39,3 +39,10 @@ Other players' names in the battle log are blurred.
 from Leo's 4K 繁中 screenshot (3840x2160) scaled to 1920x1080. Only the dialog
 is kept (everything else black). 仅使用免费血之雞尾酒 is off (now top right of
 the title row), 戰鬥自動跳過 greyed off, 背景模式 on.
+
+## auto_battle_dialog_cost_one_issue148_1080.png
+
+YES-BD2 #148 (v0.5.55, 1920x1080 简中, 2026-12-17): the 自动战斗 dialog cut
+from the player's 回报 frame (x 555-1365, y 215-865), 1倍, 「战斗开始 🍹 1」.
+The tool read only 「战斗开始」 at 1x and 2x; tests paste it back at that spot
+on a black 1920x1080 frame.

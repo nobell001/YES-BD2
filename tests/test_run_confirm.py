@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from src.ui.shell import data
 from src.ui.shell.run_confirm import MODE_LEFT, MODE_TICKED, RunConfirm, default_mode, will_run
+from tests.qt_alive import close_if_alive
 
 
 def _child(key, included=True, weekly=False):
@@ -36,7 +37,7 @@ class RunConfirmTest(unittest.TestCase):
         dialog = RunConfirm(self.children, self.done, {"a": "08:40"})
         dialog.resize(1335, 1020)
         dialog.show()
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         QApplication.processEvents()
         return dialog
 
@@ -122,7 +123,7 @@ class CloneGuideButtonTest(unittest.TestCase):
 
     def _dialog(self, clone, open_guide):
         dialog = RunConfirm([_child("a")], {"a": False}, {}, clone, None, open_guide)
-        self.addCleanup(dialog.close)
+        self.addCleanup(close_if_alive, dialog)
         return dialog
 
     def _guide_buttons(self, dialog):

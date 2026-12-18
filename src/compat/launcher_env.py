@@ -40,8 +40,8 @@ def find_install(script_dir: str | os.PathLike) -> tuple[Path, Path] | None:
     return exe, app_dir
 
 
-def file_version(path: str | os.PathLike) -> str | None:
-    """Windows 档案版本，例如 "1.2.3"；读不到时为 None。"""
+def file_version(path: str | os.PathLike, parts: int = 3) -> str | None:
+    """Windows 档案版本，例如 "1.2.3"（parts=4 时 "1.2.3.4"）；读不到时为 None。"""
     if sys.platform != "win32":
         return None
     try:
@@ -83,8 +83,8 @@ def file_version(path: str | os.PathLike) -> str | None:
 
         info = ctypes.cast(pointer, ctypes.POINTER(FixedFileInfo)).contents
         major, minor = info.file_version_ms >> 16, info.file_version_ms & 0xFFFF
-        patch = info.file_version_ls >> 16
-        return f"{major}.{minor}.{patch}"
+        patch, build = info.file_version_ls >> 16, info.file_version_ls & 0xFFFF
+        return ".".join(str(part) for part in (major, minor, patch, build)[: max(1, parts)])
     except Exception:
         return None
 

@@ -19,6 +19,7 @@ import sys
 import time
 from pathlib import Path
 
+from src.utils import real_registry
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
 REPO = Path(__file__).resolve().parents[2]
@@ -715,6 +716,15 @@ def open_viewer(launch_tool: bool = True) -> bool:
     except Exception:
         # A helper: it never keeps the clone from opening.
         open_paused[:] = []
+    not_paused = unpaused_in_real_registry()
+    if not_paused:
+        # The pause did not reach the registry Windows reads at sign-in, so
+        # Steam would start in the clone and log the desktop's Steam off
+        # (Leo 4K 2026-12-18 「你要開 但不能讓steam斷阿」): no clone then.
+        restore_paused_startup()
+        open_failure["why"] = "startup-pause"
+        open_failure["names"] = not_paused
+        return False
     args = []
     account = None if saved_sign_in() else sign_in_account()
     if account:
@@ -959,7 +969,7 @@ def startup_programs() -> set[str]:
     """Lower-case paths of the programs Windows starts at sign-in for this user."""
     paths: set[str] = set()
     try:
-        import winreg
+        winreg = real_registry.registry()
     except ImportError:
         return paths
     for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
@@ -1160,7 +1170,7 @@ def _startup_entries() -> list[tuple[str, str, str, str]]:
     lists them.  hive is "HKCU" or "HKLM"."""
     entries: list[tuple[str, str, str, str]] = []
     try:
-        import winreg
+        winreg = real_registry.registry()
     except ImportError:
         return entries
     runs = (
@@ -1273,7 +1283,7 @@ def pause_startup_programs() -> list[str]:
     """
     restore_paused_startup()
     try:
-        import winreg
+        winreg = real_registry.registry()
     except ImportError:
         return []
     data = {"at": time.time(), "entries": []}
@@ -1302,6 +1312,42 @@ def pause_startup_programs() -> list[str]:
     return paused
 
 
+def unpaused_in_real_registry() -> list[str]:
+    """Names in startup-paused.json whose off value is not in the registry
+    Windows reads (looked up through WMI, outside any private copy).  Empty
+    when all landed, nothing is paused, or there is no WMI to look with."""
+    data = _read_pause()
+    if not data or not data["entries"]:
+        return []
+    state = real_registry.virtualized()
+    if state is False:
+        return []  # the registry this tool wrote is the real one
+    view = real_registry.real_view()
+    if view is None:
+        # No WMI to look with.  A private copy that cannot be checked is
+        # not trusted; otherwise (a player's PC without WMI) go on as before.
+        return [e.get("name") for e in data["entries"]] if state else []
+    missing = []
+    for entry in data["entries"]:
+        try:
+            hive, approved, name = entry["hive"], entry["key"], entry["name"]
+            new = bytes.fromhex(entry["new"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        try:
+            with view.OpenKey(_approved_root(view, hive), _APPROVED + "\\" + approved) as key:
+                value = bytes(view.QueryValueEx(key, name)[0])
+        except FileNotFoundError:
+            value = None
+        except Exception:
+            if state:
+                missing.append(name)  # a private copy: unsure means not paused
+            continue
+        if value != new:
+            missing.append(name)
+    return missing
+
+
 def restore_paused_startup() -> list[str]:
     """Put each paused startup program back as it was.  One the player changed
     in the meantime (e.g. in Task Manager) is theirs and stays as they set it.
@@ -1311,7 +1357,7 @@ def restore_paused_startup() -> list[str]:
         _save_pause({})
         return []
     try:
-        import winreg
+        winreg = real_registry.registry()
     except ImportError:
         return []
     restored, left = [], []
