@@ -54,6 +54,31 @@ class CountTest(unittest.TestCase):
             self.assertEqual(stages.missing_records(root), [4, *range(6, 17)])
             self.assertEqual(stages.records_made(root), date(2026, 11, 19))
 
+    def test_shorter_season_ignores_leftover_folders(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.folders(root, range(1, 10))
+            (root / stages.SOURCE_FILE).write_text('{"stages": 9}', encoding="utf-8")
+            current = stages.edition(root)
+            self.folders(root, range(10, 17))
+            self.assertEqual(stages.stage_count(root), 9)
+            self.assertEqual(stages.grid_columns(stages.stage_count(root)), 3)
+            self.assertEqual(stages.edition(root), current)
+            (stages.record_folder(8, root) / RECORD_FILE).unlink()
+            self.assertEqual(stages.missing_records(root), [8])
+
+    def test_unusable_count_falls_back_to_folders(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.folders(root, [1, 2])
+            source = root / stages.SOURCE_FILE
+            for raw in ("{", "[]", "{}", '{"stages": true}', '{"stages": 0}', '{"stages": -1}'):
+                with self.subTest(raw=raw):
+                    source.write_text(raw, encoding="utf-8")
+                    self.assertEqual(stages.stage_count(root), 2)
+            source.write_text('{"stages": "1"}', encoding="utf-8")
+            self.assertEqual(stages.stage_count(root), 1)
+
     def test_a_square_grid_for_the_count(self):
         self.assertEqual([stages.grid_columns(n) for n in (9, 10, 12, 16)], [3, 4, 4, 4])
 
@@ -67,7 +92,9 @@ class PeriodTest(unittest.TestCase):
     TODAY = date(2026, 11, 19)
 
     def change(self, **given):
-        values = dict(count=9, columns=3, end=None, made=date(2026, 10, 22), seen_end=None, today=self.TODAY)
+        values = dict(
+            count=9, columns=3, end=None, made=date(2026, 10, 22), seen_end=None, today=self.TODAY
+        )
         values.update(given)
         return stages.period_change(**values)
 
@@ -104,7 +131,9 @@ class PeriodTest(unittest.TestCase):
         # until the 11-19 update; the last day(s) still play
         old = dict(seen_end=date(2026, 11, 18))
         self.assertEqual("", self.change(today=date(2026, 11, 19), **old))
-        self.assertEqual("", self.change(today=date(2026, 11, 19), end=date(2026, 11, 19), **old))  # 「还剩5小时」
+        self.assertEqual(
+            "", self.change(today=date(2026, 11, 19), end=date(2026, 11, 19), **old)
+        )  # 「还剩5小时」
 
 
 class ProgressTest(unittest.TestCase):

@@ -44,19 +44,28 @@ def record_folder(stage: int, root: Path = RECORDS_DIR) -> Path:
 
 
 def stage_count(root: Path = RECORDS_DIR) -> int:
-    """How many stages this period has: the highest stage shipped, or the
-    guide page's stage count when it lists stages without a chart yet (those
-    show up in ``missing_records`` and are skipped)."""
+    """Use the current guide's count even when some charts are missing.
+
+    An in-place update can leave higher numbered folders from an older
+    season. Only infer the count from folders without a usable guide.
+    """
     try:
-        listed = int(json.loads((root / SOURCE_FILE).read_text(encoding="utf-8")).get("stages") or 0)
-    except (OSError, ValueError, TypeError, AttributeError):
-        listed = 0
+        source = json.loads((root / SOURCE_FILE).read_text(encoding="utf-8"))
+        listed = source.get("stages") if isinstance(source, dict) else None
+        if isinstance(listed, str):
+            listed = int(listed)
+        if type(listed) is int and listed > 0:
+            return listed
+    except (OSError, ValueError):
+        pass
     numbers = [
         int(path.name[len(FOLDER_PREFIX) :])
         for path in (root.iterdir() if root.is_dir() else ())
-        if path.is_dir() and path.name.startswith(FOLDER_PREFIX) and path.name[len(FOLDER_PREFIX) :].isdigit()
+        if path.is_dir()
+        and path.name.startswith(FOLDER_PREFIX)
+        and path.name[len(FOLDER_PREFIX) :].isdigit()
     ]
-    return max(numbers + [listed], default=0)
+    return max(numbers, default=0)
 
 
 def grid_columns(count: int) -> int:
@@ -123,7 +132,9 @@ END_SLACK_DAYS = 2  # 「还剩N天」 read on different days and around the 08:
 def records_made(root: Path = RECORDS_DIR) -> date | None:
     """When the guide's charts for these records were made (source.json)."""
     try:
-        return date.fromisoformat(str(json.loads((root / SOURCE_FILE).read_text(encoding="utf-8"))["made"]))
+        return date.fromisoformat(
+            str(json.loads((root / SOURCE_FILE).read_text(encoding="utf-8"))["made"])
+        )
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return None
 
