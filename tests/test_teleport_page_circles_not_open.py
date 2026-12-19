@@ -178,6 +178,12 @@ class CirclesNotOpenReachThePlayerTest(unittest.TestCase):
         self.assertNotIn(CARD_BY_ID["Q_sp5"].label, lead)
         # The 问题摘要's 「停在」 says it too.
         self.assertIn(CIRCLES_NOT_OPEN, collector.stages["当前阶段"])
+        # Only its own cards stand beside it; 第5章 was skipped for another
+        # reason (YES-BD2 #153: one card's cause read as every card's).
+        self.assertIn(
+            f"{CIRCLES_NOT_OPEN}（{CARD_BY_ID['Q_sp1'].label}、{CARD_BY_ID['Q_sp3'].label}），",
+            collector.stages["当前阶段"],
+        )
 
     def test_other_skips_are_worded_as_before(self):
         collector = _collector()

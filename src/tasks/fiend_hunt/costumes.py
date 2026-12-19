@@ -55,6 +55,9 @@ class Costume:
     # Only announced on the official site so far (tools/fetch_official_costumes.py,
     # Leo 2026-10-07): names, no portrait or skill until souseha lists it.
     temporary: bool = False
+    # First day the list job saw it (YYYY-MM-DD, character_pool.merge_souseha);
+    # empty for costumes listed before dates were kept (2026-10-08).
+    added: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,7 @@ def load_book(path: str | Path | None = None) -> CharacterBook:
                         for lang in ("zh_cn", "zh_tw", "en", "ja", "ko")
                     },
                     bool(costume.get("temporary")),
+                    str(costume.get("added") or ""),
                 )
             )
         book[character] = tuple(costumes)

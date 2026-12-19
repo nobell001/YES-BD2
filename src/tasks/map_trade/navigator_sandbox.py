@@ -215,6 +215,20 @@ def _title_words(target: CollectionMapTarget) -> tuple[str, ...]:
     return tuple(word for word in (normalize_text(title) for title in target.titles) if word)
 
 
+# The longest destination-dialog button read so far is 2 characters (确认,
+# 确定, 生成); a little room for a stray mark the OCR adds.
+DESTINATION_BUTTON_MAX_CHARS = 4
+# Words only a sentence holds, never a button.
+SENTENCE_WORDS = ("吗", "要", "?", "？")
+
+
+def _button_word(label: str) -> bool:
+    """``label`` (normalized) can be a dialog button, not its question."""
+    return len(label) <= DESTINATION_BUTTON_MAX_CHARS and not any(
+        word in label for word in SENTENCE_WORDS
+    )
+
+
 def _named(words: tuple[str, ...], text: str | None) -> bool:
     return bool(text) and any(word in text for word in words)
 
@@ -2028,6 +2042,13 @@ class SandboxNavigationMixin:
             # 确定: the 繁中 client may word 确认 so (unverified; only the
             # 简中 dialog was ever seen), never anything that spends.
             if not label.startswith(("确认", "确定", "生成")):
+                continue
+            # The 繁中 自动移动 question 「確定要自動移動到選定的目的地嗎？」 starts
+            # with 确定 too and reads above the buttons: its centre was pressed
+            # instead of 确认, every walk of the run (YES-BD2 #153, player
+            # v0.5.55-v0.5.59 1080p, ~90 times a day).  A button is a word,
+            # never a sentence.
+            if not _button_word(label):
                 continue
             center = self._ocr_box_center(box)
             if center is None:

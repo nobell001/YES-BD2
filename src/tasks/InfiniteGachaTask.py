@@ -137,7 +137,7 @@ def _costume_list(value) -> list[str]:
     seen: list[str] = []
     for item in value:
         item = str(item or "").strip()
-        if item and item not in seen and item not in gacha.NOT_IN_POOL:
+        if item and item not in seen and not gacha.left_out(item):
             seen.append(item)
     return seen
 

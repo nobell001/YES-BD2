@@ -1134,8 +1134,11 @@ class Collector(SkillExecutionMixin):
         info_set = getattr(self.task, "info_set", None)
         if callable(info_set):
             skipped = _card_names(cards)
+            # Each lead names its own cards: 「疑似这章主线剧情还没通关，第6章…
+            # 角色卡7…跳过」 read as if every card had that cause, when only
+            # 角色卡7 did (YES-BD2 #153, the player had cleared them all).
             lead = "".join(
-                f"{word}，"
+                f"{word}（{_card_names(cards_with)}），"
                 for word, cards_with in (
                     (STORY_NOT_CLEARED, not_cleared),
                     (CIRCLES_NOT_OPEN, not_open),

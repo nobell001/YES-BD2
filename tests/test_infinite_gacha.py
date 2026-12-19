@@ -6,15 +6,19 @@ The 简中 client's result page has not been seen yet: its words are checked
 through the same tool text (game_text) only.
 """
 
+import json
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import cv2
 import numpy as np
 
 from src.tasks import InfiniteGachaTask as task_file
 from src.tasks import infinite_gacha as gacha
+from src.tasks.fiend_hunt import character_files, costumes
 from src.utils import game_text
 
 FIXTURES = Path(__file__).parent / "fixtures" / "infinite_gacha"
@@ -266,6 +270,53 @@ class SettingsTest(unittest.TestCase):
         for kept in ("Eclipse_3", "Morpeah_3", "Mamonir_1", "Mamonir_2", "SacredJustia_1", "Rou_3"):
             self.assertIn(kept, every)
         self.assertEqual(("Mamonir_2",), task_file.wanted_costumes(["Mamonir_3", "Roxy_1", "Mamonir_2"]))
+
+    def test_costumes_seen_after_the_list_was_read_stay_out(self):
+        # 2026-12-18 the nightly list update added 斐杰「禁忌圣诞」; it joined
+        # the picker and broke the count above until listed by hand.  Now
+        # its first-seen date keeps it out, and a saved pick of it is dropped.
+        self.assertNotIn("Valze_2", gacha.NOT_IN_POOL)
+        self.assertNotIn("Valze_2", gacha.every_costume())
+        self.assertTrue(gacha.left_out("Valze_2"))
+        self.assertFalse(gacha.left_out("Valze_1"))  # 叛夜, first seen 2026-11-05
+        self.assertEqual(("Valze_1",), task_file.wanted_costumes(["Valze_2", "Valze_1"]))
+        self.assertEqual(("Valze_1",), task_file.pool_costumes(["Valze_2", "Valze_1"]))
+
+    def test_date_rule(self):
+        def costume(added="", temporary=False, costume_id="X_1"):
+            return costumes.Costume(costume_id, "X", "x", temporary=temporary, added=added)
+
+        self.assertTrue(gacha.in_pool(costume()))  # listed before dates were kept
+        self.assertTrue(gacha.in_pool(costume("2026-11-22")))
+        self.assertTrue(gacha.in_pool(costume(gacha.POOL_READ_ON)))
+        self.assertFalse(gacha.in_pool(costume("2026-12-06")))
+        self.assertFalse(gacha.in_pool(costume("2027-03-01")))
+        self.assertFalse(gacha.in_pool(costume(temporary=True)))
+        self.assertFalse(gacha.in_pool(costume(costume_id="SacredJustia_2")))
+
+    def test_nightly_list_update_keeps_the_pool(self):
+        # What the character-list job does when the game adds costumes: a new
+        # costume of a listed character and a new character, each dated the
+        # day it was seen (character_pool.merge_souseha).  The pool, the
+        # picker and saved picks don't change.
+        data = json.loads(character_files.characters_file().read_text(encoding="utf-8"))
+        first = data["characters"][0]
+        first["costumes"].append(dict(first["costumes"][0], id="NewCostume_9", added="2027-01-10"))
+        data["characters"].append(
+            dict(first, id="NewChar", name_zh_cn="新角色", name_zh_tw="新角色",
+                 costumes=[dict(first["costumes"][0], id="NewChar_1", added="2027-01-10")])
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "characters.json"
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            grown = costumes.load_book(path)
+        before = gacha.every_costume()
+        with mock.patch.object(costumes, "book", lambda: grown):
+            after = gacha.every_costume()
+            self.assertTrue(gacha.left_out("NewChar_1"))
+            self.assertEqual((), task_file.wanted_costumes(["NewCostume_9", "NewChar_1"]))
+        self.assertEqual(before, after)
+        self.assertIsNotNone(grown.costume("NewChar_1"))
 
 
 class NeverBuyTest(unittest.TestCase):

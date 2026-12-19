@@ -156,6 +156,16 @@ RADIO_LIT_MIN = 150  # chosen ≈ 215, empty ≈ 31
 LOCK_WORDS = ("消灭该难度", "首领后", "即可进行")
 # 结算 line for a 圣石洞穴 whose 难度 is still locked (Leo 12-15, YES-BD2 #125).
 CAVE_LOCKED_NOTE = "关卡未解锁，材料未消耗，请至设定页修改关卡"
+# The same for a rice row whose chosen 难度 is not open: the game lights its
+# tab but keeps 确认 grey (YES-BD2 #156, player 12-19: 哥布林遗迹 极难, the
+# row still 普通; 确认 pressed twice, the whole 快速狩猎 tried three times).
+RICE_LOCKED_NOTE = "{row}{difficulty}关卡未解锁，米饭未消耗，请至设定页修改关卡"
+# 确认 grey: its middle well under 取消's (lit ≈ 190 both, grey ≈ 80).
+CONFIRM_GREY_SHARE = 0.6
+CONFIRM_GREY_CANCEL_MIN = 120
+CONFIRM_HALF_WIDTH, CONFIRM_HALF_HEIGHT = 60, 8
+CONFIRM_GREY_LOOKS = 2
+CONFIRM_GREY_LOOK_SECONDS = 0.4
 STAGE_PATTERN = re.compile(r"^\d{1,2}[.．。,]")
 CONFIRM_X, CANCEL_X = 1071, 848
 CONFIRM_POINT = (CONFIRM_X, TALL_WINDOW[1] - BUTTON_ABOVE_BOTTOM)
@@ -384,6 +394,25 @@ def lit_tab(frame, window: SettingsWindow = TALL) -> int | None:
         if blue >= TAB_LIT_MIN_BLUE and blue - red >= TAB_LIT_MIN_BLUE_OVER_RED and blue > best_blue:
             best, best_blue = index, blue
     return best
+
+
+def confirm_grey(frame, window: SettingsWindow = TALL) -> bool:
+    """The window's 确认 is greyed out while 取消 is lit (the 难度 picked is
+    not open yet).  No frame: not known grey."""
+    if frame is None:
+        return False
+    ref = reference_frame(frame)
+
+    def middle(x: int) -> float:
+        y = window.button_y
+        patch = ref[
+            max(0, y - CONFIRM_HALF_HEIGHT) : y + CONFIRM_HALF_HEIGHT + 1,
+            max(0, x - CONFIRM_HALF_WIDTH) : x + CONFIRM_HALF_WIDTH + 1,
+        ]
+        return float(patch.mean()) if patch.size else 0.0
+
+    cancel = middle(CANCEL_X)
+    return cancel >= CONFIRM_GREY_CANCEL_MIN and middle(CONFIRM_X) < cancel * CONFIRM_GREY_SHARE
 
 
 def radio_chosen(frame, y: float) -> bool:
@@ -670,9 +699,11 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 continue
             # This row is skipped with its reason noted; the others go on,
             # unless its window is still in front of the page.
-            skip = str(getattr(self, "_settle_cave_skip", "") or "") if row is CRYSTAL else ""
+            skip = str(
+                getattr(self, "_settle_cave_skip" if row is CRYSTAL else "_settle_row_skip", "") or ""
+            )
             if skip:
-                self._status_set("快速狩猎火把", skip)
+                self._status_set("快速狩猎火把" if row is CRYSTAL else "快速狩猎米饭", skip)
                 run_report.add_current_note(skip)
             else:
                 ok = False
@@ -764,6 +795,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         self._status_set("快速狩猎当前阶段", f"{row.label}：选{DIFFICULTIES[want]}")
         menu = (MENU_X, round(title_y + MENU_BELOW_TITLE))
         self._settle_open_window = None
+        self._settle_row_skip = ""
         opened = self.press_and_confirm(
             f"{label}：打开☰设置",
             lambda: self._click_reference(*menu, after_sleep=0.6),
@@ -802,6 +834,16 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 return self._settle_hunt_give_up(label, cave_problem)
         if row is HUNTING_GROUND and not self._settle_keep_stage(label):
             return self._settle_hunt_give_up(label, "狩猎场这个难度没有能打的关卡")
+        if row is not CRYSTAL and self._settle_confirm_grey(window):
+            # Leo 12-15 for the cave (YES-BD2 #125) 「處理就是跳過 然後結算要說
+            # 關卡未解鎖」: the same here, skipped and not failed.
+            difficulty = DIFFICULTIES[want]
+            self.log_info(
+                f"{label}：{difficulty}的确认是灰的（这个难度还没解锁），跳过，米饭不用。"
+            )
+            self._settle_row_skip = RICE_LOCKED_NOTE.format(row=row.label, difficulty=difficulty)
+            self._settle_hunt_cancel(label)
+            return False
 
         closed = self.press_and_confirm(
             f"{label}：确认",
@@ -813,6 +855,15 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         if not closed:
             return self._settle_hunt_give_up(label, f"{row.label}设置按了确认没关掉")
         self.log_info(f"{label}：难度{DIFFICULTIES[want]}，已确认。")
+        return True
+
+    def _settle_confirm_grey(self, window: SettingsWindow) -> bool:
+        """确认 stays grey on every look (a tab just pressed may still fade)."""
+        for look in range(CONFIRM_GREY_LOOKS):
+            if look:
+                self.sleep(CONFIRM_GREY_LOOK_SECONDS)
+            if not confirm_grey(self.capture_frame(), window):
+                return False
         return True
 
     def _settle_hunt_give_up(self, label: str, why: str) -> bool:

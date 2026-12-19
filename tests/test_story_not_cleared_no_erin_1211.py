@@ -285,6 +285,8 @@ class CollectorNoteTest(unittest.TestCase):
         self.assertIn("请先在游戏里通关这章主线", result.message)
         stage = [value for key, value in stages if key == "当前阶段"][-1]
         self.assertTrue(stage.startswith(f"地图采集：{STORY_NOT_CLEARED}"), stage)
+        # The lead names its own cards, not every skipped one (YES-BD2 #153).
+        self.assertEqual(f"地图采集：{STORY_NOT_CLEARED}（第12章），第12章跳过，没有完成", stage)
 
     def test_other_town_failures_are_retried_as_before(self):
         result, events, _stages = self._run("人不在可用的传送阵上（右下 F 键的手势没变绿）")
