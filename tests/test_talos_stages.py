@@ -54,6 +54,30 @@ class CountTest(unittest.TestCase):
             self.assertEqual(stages.missing_records(root), [4, *range(6, 17)])
             self.assertEqual(stages.records_made(root), date(2026, 11, 19))
 
+    def test_folders_left_by_an_update_do_not_count(self):
+        # YES-BD2 #157/#158 (v0.5.59 12-19): the update shipped 第十一赛季's
+        # nine records and source.json, and left 第十赛季's 塔洛斯-关卡10~16
+        # on the player's PC: the tool counted 16, took the game's 3x3 list
+        # for a new period and skipped Talos every run.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.folders(root, range(1, 17))
+            (root / stages.SOURCE_FILE).write_text(
+                json.dumps({"stages": 9, "made": "2026-12-17"}), encoding="utf-8"
+            )
+            self.assertEqual(9, stages.stage_count(root))
+            self.assertEqual(3, stages.grid_columns(stages.stage_count(root)))
+            self.assertEqual([], stages.missing_records(root))
+
+    def test_without_a_guide_count_the_folders_decide(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.folders(root, range(1, 10))
+            for text in ("{}", '{"stages": 0}', '{"stages": "x"}', "not json"):
+                with self.subTest(text=text):
+                    (root / stages.SOURCE_FILE).write_text(text, encoding="utf-8")
+                    self.assertEqual(9, stages.stage_count(root))
+
     def test_a_square_grid_for_the_count(self):
         self.assertEqual([stages.grid_columns(n) for n in (9, 10, 12, 16)], [3, 4, 4, 4])
 

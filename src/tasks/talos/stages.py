@@ -44,19 +44,27 @@ def record_folder(stage: int, root: Path = RECORDS_DIR) -> Path:
 
 
 def stage_count(root: Path = RECORDS_DIR) -> int:
-    """How many stages this period has: the highest stage shipped, or the
-    guide page's stage count when it lists stages without a chart yet (those
-    show up in ``missing_records`` and are skipped)."""
+    """How many stages this period has: the guide page's stage count in
+    source.json (stages without a chart yet show up in ``missing_records``
+    and are skipped), else the highest stage shipped.
+
+    source.json wins over the folders: an update adds and changes files on a
+    player's PC but leaves the ones it no longer ships, so 第十赛季's
+    塔洛斯-关卡10~16 stayed beside 第十一赛季's nine and made the count 16 →
+    「换期了：游戏这期的关卡是 3x3，工具里的轴是上一期的（16 关）」, Talos
+    skipped every run (YES-BD2 #157/#158, v0.5.59 12-19)."""
     try:
         listed = int(json.loads((root / SOURCE_FILE).read_text(encoding="utf-8")).get("stages") or 0)
     except (OSError, ValueError, TypeError, AttributeError):
         listed = 0
+    if listed > 0:
+        return listed
     numbers = [
         int(path.name[len(FOLDER_PREFIX) :])
         for path in (root.iterdir() if root.is_dir() else ())
         if path.is_dir() and path.name.startswith(FOLDER_PREFIX) and path.name[len(FOLDER_PREFIX) :].isdigit()
     ]
-    return max(numbers + [listed], default=0)
+    return max(numbers, default=0)
 
 
 def grid_columns(count: int) -> int:
