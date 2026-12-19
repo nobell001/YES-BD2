@@ -1000,10 +1000,27 @@ ROBOT_UP = 0.5
 ROBOT_LEAD_ALONE = 0.10  # without a badge: its cell must lead this much
 
 
+# The robot pictures by name, not by listing the folder: an update adds and
+# changes files on a player's PC but never removes one it stopped shipping, so
+# a picture dropped here would still be loaded there (YES-BD2 #157/#158: last
+# season's 塔洛斯 stage folders).  tests/test_shipped_listing_1219.py keeps
+# this list equal to the folder.
+ROBOT_FILES = (
+    "self_0930_t13.png",
+    "self_0930_t23.png",
+    "self_1001b_t13.png",
+    "self_1001b_t23.png",
+    "self_2k_a_t13.png",
+    "self_2k_b_t23.png",
+)
+
+
 @lru_cache(maxsize=None)
 def _robot_bank() -> tuple[np.ndarray, ...]:
     images = []
-    for path in sorted((DATA / "robot").glob("*.png")):
+    for path in (DATA / "robot" / name for name in ROBOT_FILES):
+        if not path.is_file():
+            continue
         image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is not None:
             images.append(image)
