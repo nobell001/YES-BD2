@@ -33,6 +33,13 @@ HOME_KEYCAP_READS = 4
 COLLECTION_TITLE_PATTERNS = ("游戏卡珍藏集", "遊戲卡珍藏集")
 COLLECTION_TITLE_ROI = (200, 10, 400, 80)
 BATTLE_ROW_PATTERNS = ("战斗玩法游戏卡带", "戰鬥玩法遊戲卡帶")
+# The last row: 0 GLUPY DINER, 1 FANTASIA SQUARE, 2 FISHING VOYAGE, 3
+# FANTASIA TERRITORY (2K 繁中 12-18, 「生活遊戲卡帶4/4」); the cards carry
+# English art words only (OCR: FISHING / VISHING / FISHINGN).  繁中
+# 「生活遊戲卡帶」 reaches the tool as 「生活玩法游戏卡带」 (game_text).
+LIFE_ROW_PATTERNS = ("生活玩法游戏卡带", "生活游戏卡带", "生活遊戲卡帶")
+FISHING_CARD_COLUMN = 2
+FISHING_CARD_WORD = "ISHING"
 
 # From a row header's left edge and middle to the centre of the row's first
 # card (MIRROR WARS under 战斗玩法), clear of the card's "+" corner button.

@@ -167,6 +167,13 @@ class RowsOnBothClientsTest(unittest.TestCase):
         self.assertEqual(766, row_title_y(rows, CONTENT_REWARDS))
         self.assertIsNone(row_title_y(rows, RESTAURANT_SALES))  # scrolled out above
 
+    def test_trap_title_read_with_a_dragon_is_found(self):
+        """4K 繁中 12-19: 魚籠 read as 魚龍 in the whole-list read."""
+        for text in ("Lv.3 魚龍捕獲現狀", "Lv.3 鱼龙捕获现状", "Lv.3 渔龙收获情况"):
+            for traditional in (True, False):
+                with self.subTest(text=text, traditional=traditional):
+                    self.assertEqual(834, row_title_y(read([(text, 255, 834, 300, 33)], traditional), FISH_TRAP))
+
     def test_misread_mission_title_is_found_by_the_line_under_it(self):
         # 任務獎勵 read as 任務樊勵: the grey 每日任務·每週任務 line 40 px lower.
         self.assertEqual(653, row_title_y(read(SCROLLED_TW), MISSION_REWARDS))

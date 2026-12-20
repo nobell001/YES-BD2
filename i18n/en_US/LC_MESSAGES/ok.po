@@ -4818,6 +4818,144 @@ msgstr "If you got this program (software) from anywhere other than GitHub, incl
 msgid "B站首页"
 msgstr "Bilibili home page"
 
+msgid "自动钓鱼"
+msgstr "Auto Fishing"
+
+msgid "钓鱼"
+msgstr "Fishing"
+
+msgid "钓几次"
+msgstr "Casts"
+
+msgid "背包满了先卖鱼"
+msgstr "Sell fish when the bag is full"
+
+msgid "背包满了先把没上锁的鱼全部卖掉再继续钓；关掉就停在那里"
+msgstr "When the bag is full, sell every unlocked fish first and keep fishing; off = stop there"
+
+msgid "开始钓鱼"
+msgstr "Start fishing"
+
+msgid "从主页、码头或钓鱼场景都能开始"
+msgstr "Start from the home screen, the dock or the fishing scene"
+
+msgid "只看画面，不改游戏"
+msgstr "Reads the screen only, never changes the game"
+
+msgid "卡住会自己恢复接着钓"
+msgstr "Gets unstuck by itself and keeps fishing"
+
+msgid "从主页进入钓鱼，自动抛竿、等鱼上钩、拉竿，钓到设定的次数"
+msgstr "Goes fishing from the home screen: casts, waits for a bite and reels in, up to the set count"
+
+msgid "已钓 {n}/{total}"
+msgstr "Fished {n}/{total}"
+
+msgid "主页就能开始"
+msgstr "Ready to start from the home screen"
+
+msgid "正在桌面分身里钓"
+msgstr "Fishing in the desktop clone"
+
+msgid "正在钓鱼"
+msgstr "Fishing"
+
+msgid "钓完回主页"
+msgstr "Back to home when done"
+
+msgid "钓完从船上回码头再回主页"
+msgstr "When done, leave the boat for the dock, then go home"
+
+msgid "钓场"
+msgstr "Spot"
+
+msgid "不换"
+msgstr "Stay"
+
+msgid "烟波湖"
+msgstr "Misty Lake"
+
+msgid "浅岸"
+msgstr "Shallow Shore"
+
+msgid "寒霜海峡"
+msgstr "Frost Strait"
+
+msgid "深渊巨口"
+msgstr "Abyss Maw"
+
+msgid "亚特兰蒂斯"
+msgstr "Atlantis"
+
+msgid "天空岛"
+msgstr "Sky Island"
+
+msgid "在哪个钓场钓；不换＝从码头出航就是烟波湖，在钓场开始就留在那里"
+msgstr "Where to fish; Stay = Misty Lake when sailing from the dock, or the spot you start on"
+
+msgid "背包满了先把一般鱼卖掉再继续钓（传说鱼、美人鱼、上锁的鱼不卖）；关掉就停在那里"
+msgstr "When the bag is full, sell the common fish first and keep fishing (legendary fish, mermaids and locked fish are never sold); off = stop there"
+
+msgid "卖鱼时一般鱼之外也卖稀有鱼（两颗蓝贝壳）；传说鱼（含美人鱼）永远不卖"
+msgstr "Also sell rare fish (two blue shells) besides common ones; legendary fish (mermaids too) are never sold"
+
+msgid "开始钓之前先卖一次鱼（照卖鱼的设定）"
+msgstr "Sell fish once before the first cast (by the selling settings)"
+
+msgid "面鱼饵的效果（上钩快 1 秒，15 分钟）没了就在抛竿前用一份；用完就照常钓，不会买鱼饵"
+msgstr "When the bait effect (bites 1 s sooner, 15 minutes) is off, use one before casting; with none left keep fishing as usual, never buys bait"
+
+msgid "卖鱼也卖稀有鱼"
+msgstr "Sell rare fish too"
+
+msgid "开始前先清背包"
+msgstr "Clear the bag first"
+
+msgid "自动用鱼饵"
+msgstr "Use bait"
+
+msgid "传说鱼永远不卖"
+msgstr "Never sells legendary fish"
+
+msgid "背包满了先把一般鱼卖掉再继续钓（稀有、传说鱼看下面的开关；上锁的鱼永远不卖）；关掉就停在那里"
+msgstr "When the bag is full, sell the common fish first and keep fishing (rare and legendary fish by the switches below; locked fish are never sold); off = stop there"
+
+msgid "卖鱼时一般鱼之外也卖没上锁的稀有鱼（两颗蓝贝壳）"
+msgstr "Also sell unlocked rare fish (two blue shells) besides common ones"
+
+msgid "卖鱼时也卖没上锁的传说鱼（三颗彩色贝壳，美人鱼也是传说）；想留的鱼先在游戏里上锁"
+msgstr "Also sell unlocked legendary fish (three rainbow shells; mermaids are legendary too); lock the ones to keep in the game first"
+
+msgid "卖鱼也卖传说鱼"
+msgstr "Sell legendary fish too"
+
+msgid "上锁的鱼永远不卖"
+msgstr "Locked fish are never sold"
+
+msgid "自动买鱼饵"
+msgstr "Buy bait"
+
+msgid "鱼饵最少量"
+msgstr "Bait at least"
+
+msgid "鱼饵最多量"
+msgstr "Bait up to"
+
+msgid "份"
+msgstr "pcs"
+
+msgid "面鱼饵的效果（上钩快 1 秒，15 分钟）没了就在抛竿前用一份；用完就照常钓"
+msgstr "When the bait effect (bites 1 s sooner, 15 minutes) runs out, use one before casting; when none are left, keep fishing"
+
+msgid "面鱼饵少于下面的最少量时，从钓鱼场景的商店用银币（一份 300）买到最多量"
+msgstr "When there is less bait than the minimum below, buy up to the maximum in the fishing scene's shop with silver (300 each)"
+
+msgid "剩下的面鱼饵少于这个数就去买"
+msgstr "Buy when less bait than this is left"
+
+msgid "买到这么多份（一次最多买 100 份，不够下次再补）"
+msgstr "Buy up to this many (100 at most per purchase; the rest next time)"
+
 msgid "{item}：今天不卖，点一下改成卖"
 msgstr "{item}: not sold today, click to sell"
 
@@ -4939,3 +5077,57 @@ msgstr "“{name}” didn't finish: reporting it helps the author fix it faster"
 
 msgid "没有打开分身：没能暂停开机自启的程序（如 Steam），开分身会把桌面上的 Steam 挤下线"
 msgstr "The Clone Desktop didn't open: startup programs (such as Steam) couldn't be paused, and opening it would log Steam on your desktop out"
+
+msgid "自动买更好的钓竿"
+msgstr "Buy better rods"
+
+msgid "{price} 银币的钓竿"
+msgstr "{price} silver rod"
+
+msgid "不买"
+msgstr "Don't buy"
+
+msgid "银币够时从钓鱼场景的商店买下面各级选好的钓竿，买好就换上；只买比身上最好的更高级的"
+msgstr "When the silver is enough, buy the rod picked for each tier below in the fishing scene's shop and equip it; only rods better than your best one are bought"
+
+msgid "这一级买哪一支，或不买"
+msgstr "Which rod to buy at this tier, or don't buy"
+
+msgid "通用款"
+msgstr "All-Rounder"
+
+msgid "调息"
+msgstr "Breath Control"
+
+msgid "钢锥"
+msgstr "Steel Awl"
+
+msgid "高性能款"
+msgstr "High Performer"
+
+msgid "觉醒"
+msgstr "Awakening"
+
+msgid "破甲矛钩"
+msgstr "Penetrating Spear"
+
+msgid "典藏款"
+msgstr "Signature"
+
+msgid "忘我"
+msgstr "Bliss"
+
+msgid "黑曜之楔"
+msgstr "Obsidian Wedge"
+
+msgid "命运之丝"
+msgstr "Thread of Fate"
+
+msgid "泰坦征服者"
+msgstr "Titan Trawler"
+
+msgid "钓场要先在游戏里解锁才能选（没解锁的钓场工具也去不了）"
+msgstr "Unlock a fishing spot in the game first: the tool cannot go to a locked one"
+
+msgid "未能从 BD2 截取画面：游戏窗口不见了，游戏可能被关掉了。"
+msgstr "Could not capture BD2: the game window is gone, the game may have been closed."

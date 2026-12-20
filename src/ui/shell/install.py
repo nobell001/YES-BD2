@@ -87,6 +87,7 @@ class Shell(QObject):
 
     def __init__(self, window):
         super().__init__(window)
+        from src.ui.shell.fishing_page import FishingPage
         from src.ui.shell.gacha_page import GachaPage
         from src.ui.shell.home import HomePage
         from src.ui.shell.map_page import MapPage
@@ -116,6 +117,7 @@ class Shell(QObject):
         self.pages.later("story", StoryPage)
         self.pages.later("talos", TalosPage)
         self.pages.later("gacha", GachaPage)
+        self.pages.later("fishing", FishingPage)
         self.pages.later("settings", lambda: SettingsPage(window))
         self.sidebar = Sidebar()
         self.sidebar.navigate.connect(self._sidebar_clicked)

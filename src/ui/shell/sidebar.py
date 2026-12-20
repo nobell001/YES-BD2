@@ -324,6 +324,8 @@ class Sidebar(QWidget):
         ("talos", "塔洛斯教材", "swords"),
         # Leo 2026-12-04: 3.5 周年「特別無限抽抽樂」 redrawn until the wanted result.
         ("gacha", "无限抽抽乐", "roulette"),
+        # Leo 2026-12-09 「開發釣魚功能」: cast, wait, the reel minigame, sell.
+        ("fishing", "自动钓鱼", "fish"),
     )
     BOTTOM = (
         # Leo (2026-10-05): the guide sits where new players see it; 2026-10-22

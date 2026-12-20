@@ -25,7 +25,10 @@ from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.home_house import HOUSE_POINT, find_house
 from src.tasks.map_trade.vision import Vision
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
+from src.tasks.fishing import scene as fishing_scene
 from src.utils import field_battle, home_confirmation, known_popups, terms_dialog, title_screen
+from src.utils.game_text import to_tool_text
+from src.utils.press_confirm import wait_for
 from src.utils.home_confirmation import HOME_LEFT_COLUMN_REQUIRED_HITS
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
@@ -321,7 +324,117 @@ def in_game_page(task) -> bool:
         return True
     title = vision.ocr_text(frame, "页面标题", relative_roi=PAGE_TITLE_RELATIVE_ROI)
     task.info_set("页面标题 OCR", title or "-")
-    return bool(re.search(r"[一-鿿]{2,}", str(title)))
+    if re.search(r"[一-鿿]{2,}", str(title)):
+        return True
+    return fishing_screen(vision, frame) != ""
+
+
+# 钓鱼 (live 4K 2026-12-09, round 3): 一键日常 started on the boat waited
+# for a login 180 s and more ("长时间未识别到登录页，也未确认在游戏内"): the
+# fishing scene has no page title and none of the navigator's pages.  Its
+# way home is the anchor (H) → 「返回码头」 确认 → 码头 → the 码头's house.
+FISHING_LEAVE_STEPS = 6  # boat → dialog → 码头 → 主页 is 3; once more each
+FISHING_DOCK_SECONDS = 20.0
+
+
+def _words(vision, frame, name: str, roi) -> list:
+    """OCR boxes in ``roi`` (1920x1080 reference px), as 简中 text."""
+    # Vision's relative_roi is left, top, right, bottom (live 2K round 5:
+    # passed as x, y, w, h it read x600-720 of the dialog and found nothing).
+    x, y, w, h = roi
+    relative = (x / REFERENCE_WIDTH, y / REFERENCE_HEIGHT, (x + w) / REFERENCE_WIDTH, (y + h) / REFERENCE_HEIGHT)
+    try:
+        boxes = vision.ocr_boxes(frame, name, relative_roi=relative)
+    except (TaskDisabledException, FinishedException):
+        raise
+    except Exception:
+        return []
+    for box in boxes:
+        box.name = to_tool_text(getattr(box, "name", ""))
+    return boxes
+
+
+def fishing_screen(vision, frame) -> str:
+    """"dialog" (返回码头 asked), "dock" (码头), "scene" (the boat) or ""."""
+    if frame is None:
+        return ""
+    dialog = _words(vision, frame, "恢复主页钓鱼弹窗", fishing_scene.DIALOG_ROI)
+    text = "".join(str(box.name) for box in dialog)
+    if any(word in text for word in fishing_scene.RETURN_DOCK_WORDS):
+        return "dialog"
+    if known_popups.server_error(dialog) is not None:
+        # 「魚的體力尚未耗盡。，error:150402」 over the boat (2K 12-14): H does
+        # nothing under it, its 确认 first.
+        return "notice"
+    top = "".join(str(box.name) for box in _words(vision, frame, "恢复主页钓鱼场景", fishing_scene.SCENE_WORDS_ROI))
+    if any(word in top for word in fishing_scene.SCENE_WORDS):
+        return "scene"
+    title = "".join(str(box.name) for box in _words(vision, frame, "恢复主页码头标题", fishing_scene.TITLE_ROI))
+    if any(word in title for word in fishing_scene.DOCK_TITLE):
+        return "dock"
+    return ""
+
+
+def _click_reference(task, frame, point) -> None:
+    task.operate_click(point[0] / REFERENCE_WIDTH, point[1] / REFERENCE_HEIGHT, after_sleep=1.0)  # 不用确认：调用处下一轮回主页循环再看
+
+
+def _leave_fishing(task, vision, keys: list | None = None) -> bool:
+    """One step off the fishing boat toward 主页; True when it pressed."""
+    capture = getattr(vision, "capture", None)
+    if not callable(getattr(vision, "ocr_boxes", None)) or not callable(capture):
+        return False
+    frame = capture()
+    where = fishing_screen(vision, frame)
+    if not where:
+        return False
+    if where == "dialog":
+        boxes = _words(vision, frame, "恢复主页钓鱼弹窗", fishing_scene.DIALOG_ROI)
+        button = next((b for b in boxes if any(w in str(b.name) for w in fishing_scene.CONFIRM_WORDS)), None)
+        center = task._ocr_box_center(button) if button is not None else None
+        task.log_info("恢复主页：在钓鱼的船上，「返回码头」点「确认」。")
+        if center is None:
+            return False
+        height, width = frame.shape[:2]
+        task.operate_click(center[0] / width, center[1] / height, after_sleep=1.0)  # 不用确认：下面等码头标题，回主页循环再看
+        # 回码头 has a loading screen (~5 s live).
+        wait_for(
+            lambda: fishing_screen(vision, vision.capture()) == "dock",
+            FISHING_DOCK_SECONDS,
+            sleep=task.sleep,
+            poll=0.5,
+            clock=monotonic,
+        )
+        return True
+    if where == "notice":
+        boxes = _words(vision, frame, "恢复主页钓鱼弹窗", fishing_scene.DIALOG_ROI)
+        error = known_popups.server_error(boxes)
+        center = task._ocr_box_center(error.confirm) if error is not None else None
+        if center is None:
+            return False
+        task.log_info(f"恢复主页：在钓鱼的船上，{known_popups.server_error_note(error)}，点「确认」关掉。")
+        height, width = frame.shape[:2]
+        task.operate_click(center[0] / width, center[1] / height, after_sleep=1.0)  # 不用确认：回主页循环下一轮再看
+        return True
+    if where == "dock":
+        task.log_info("恢复主页：在钓鱼码头，点右上角回主页。")
+        _click_reference(task, frame, fishing_scene.DOCK_HOME_POINT)  # 不用确认：回主页循环下一轮看主页
+        return True
+    tap_key = getattr(task, "tap_key", None)
+    tap_escape = getattr(task, "tap_escape", None)
+    keys = [] if keys is None else keys
+    if keys and keys[-1] == "H" and callable(tap_escape):
+        # H did nothing last time: a boat without its HUD (after a server
+        # notice, 2K 12-14 13:37) takes Esc to 返回码头.
+        task.log_info("恢复主页：在钓鱼的船上，按 H 没反应，改按 Esc 叫出「返回码头」。")
+        keys.append("Esc")
+        tap_escape(after_sleep=1.0)  # 不用确认：下一轮看返回码头对话框
+        return True
+    keys.append("H")
+    task.log_info("恢复主页：在钓鱼的船上，按 H（船锚）回码头。")
+    if not (callable(tap_key) and tap_key(HOME_KEY, after_sleep=1.0)):  # 不用确认：下一轮看返回码头对话框
+        _click_reference(task, frame, fishing_scene.ANCHOR_POINT)  # 不用确认：下一轮看返回码头对话框
+    return True
 
 
 def field_shown(task) -> bool:
@@ -547,6 +660,8 @@ def _recover_to_home(task, attempts: int) -> bool:
     house_presses = 0
     house_blind_pressed = False
     announcement_clears = 0
+    fishing_steps = 0
+    boat_keys: list[str] = []  # H / Esc pressed on the boat, in turn
     story_rounds = 0
     for attempt in range(1, attempts + 1):
         if _home_now(navigator):
@@ -572,6 +687,16 @@ def _recover_to_home(task, attempts: int) -> bool:
         task.info_set("恢复主页", f"第{attempt}次：{state.value}")
         if state == ScreenState.HOME:
             return True
+        # The boat reads as a field (SANDBOX: its anchor's 「H」 sits where
+        # the field's home button is, live 2K round 5); the field's way home
+        # opened 返回码头 and the next round cancelled it, for 5 minutes.
+        if (
+            (state not in NAVIGATOR_STATES or state == ScreenState.SANDBOX)
+            and fishing_steps < FISHING_LEAVE_STEPS
+            and _leave_fishing(task, getattr(navigator, "vision", None), boat_keys)
+        ):
+            fishing_steps += 1
+            continue
         may_help = state in NAVIGATOR_STATES and _navigator_may_help(task, navigator)
         if state in NAVIGATOR_STATES and not may_help and not navigator_gave_up:
             # Pressed on this very screen already, and nothing changed.

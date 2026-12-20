@@ -250,7 +250,9 @@ class SettleRow:
 # old popup's 餐馆营业额现状, 魚籠捕獲現狀 becomes 渔笼收获情况.
 RESTAURANT_SALES = SettleRow("餐馆营业额", ("餐馆营业额", "餐厅营业额", "营业额现状"))
 REGULARS = SettleRow("格鲁菲餐厅常客", ("格鲁菲餐厅",), ("熟客", "常客"))
-FISH_TRAP = SettleRow("渔笼", ("渔笼收获", "鱼笼捕获", "渔笼", "鱼笼"))
+# 4K 繁中 12-19: the whole-list read gave 魚龍捕獲現狀 (籠 read as 龍) about
+# half the time, which no 繁中 phrase turns back, and the row was missed.
+FISH_TRAP = SettleRow("渔笼", ("渔笼收获", "鱼笼捕获", "渔笼", "鱼笼", "鱼龙捕获", "渔龙收获"))
 MISSION_REWARDS = SettleRow("任务奖励", ("任务奖励",), ("每日任务·每周任务", "每周任务"))
 # 简中 解放版 12-03 calls the row 玩法奖励 (live read at (257,767)).
 CONTENT_REWARDS = SettleRow("游戏内容奖励", ("游戏内容奖励", "内容奖励", "玩法奖励", "玩法獎勵"))

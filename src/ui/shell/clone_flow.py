@@ -1018,6 +1018,33 @@ def _publish() -> None:
             _keep_game_in_front()
         except Exception as exc:
             logger.debug(f"clone front check failed: {exc}")
+    try:
+        _resume_after_window_pause()
+    except Exception as exc:
+        logger.debug(f"clone resume check failed: {exc}")
+
+
+def _resume_after_window_pause() -> None:
+    """In the clone: ok paused the run because the game was minimized; once
+    the game window is back (not minimized), start the executor again."""
+    if not _window_pause["at"]:
+        return
+    if not _executor_paused():
+        _window_pause["at"] = 0.0  # started again some other way
+        return
+    import win32gui
+
+    game = _game_window()
+    if game is None:
+        return
+    if win32gui.IsIconic(game):
+        from src.tasks.BaseBD2Task import _set_foreground_attached
+
+        _set_foreground_attached(game)
+        return  # looked at again on the next round
+    _window_pause["at"] = 0.0
+    logger.info("clone: the game was minimized and ok paused the run; the game is back, run started again")
+    data.executor().start()
 
 
 _front_check = {"at": 0.0}
@@ -1094,11 +1121,22 @@ _notices_lock = threading.Lock()
 _notices_hooked = {"on": False}
 
 
+# ok pauses its executor when the game window is minimized or off screen
+# (hwnd_window: 「Paused because game window is minimized or out of screen!」).
+# In the clone nobody can press 开始 again: 4K 12-19 the fishing run stayed
+# paused after the game was minimized there, though the clone had brought the
+# game back within 3 s.  Only a pause of that kind is undone here.
+WINDOW_PAUSE_TEXT = "Paused because game window is minimized or out of screen!"
+_window_pause = {"at": 0.0}
+
+
 def remember_notice(message, title=None, error=False, tray=False, *_rest) -> None:
     """In the clone: a notification the run sent (ok's communicate.notification).
 
     Only the tray ones: those are the ones a task sends with notify=True; the
     small in-window notes (开始/暂停成功) stay in the clone."""
+    if str(message or "") == WINDOW_PAUSE_TEXT:
+        _window_pause["at"] = time.time()
     if not tray or not str(message or "").strip():
         return
     with _notices_lock:

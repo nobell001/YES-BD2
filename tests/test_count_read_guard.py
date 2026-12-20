@@ -29,6 +29,7 @@ ALLOWED = {
     "src/tasks/JunkGearTask.py": 1,  # 背包 a/2000
     "src/tasks/RedemptionTowerTask.py": 1,  # 钥匙 0/10
     "src/tasks/affinity/screen.py": 2,  # 谈心记录 a/b, 0/1
+    "src/tasks/fishing/rods.py": 1,  # 钓竿商店 购买上限 1/1 (only "1/1" = bought)
     "src/tasks/quick_hunt.py": 1,  # 快速狩猎次数 a/b
     "src/utils/pvp_dialog.py": 2,  # 免费鸡尾酒 a/40
 }

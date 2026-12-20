@@ -1238,17 +1238,36 @@ class BaseBD2Task(BaseTask):
         capture_method = getattr(self.executor.device_manager, "capture_method", None)
         return str(capture_method) if capture_method is not None else "<none>"
 
+    def _no_frame_error(self) -> RuntimeError:
+        """No picture from the game: say so, and say when its window is gone
+        (4K 12-19: the game closed mid-fishing ended ~2 min later with only
+        「未能从 BD2 截取画面」)."""
+        try:
+            window = getattr(getattr(self.executor, "interaction", None), "hwnd_window", None)
+            gone = window is not None and getattr(window, "exists", True) is False
+            if not gone:
+                # 4K 12-19 retest: after Alt+F4 the window object still said
+                # it existed; the process list is what tells.
+                from src.utils import game_process
+
+                gone = game_process.game_running() is False
+        except Exception:
+            gone = False
+        if gone:
+            return RuntimeError("未能从 BD2 截取画面：游戏窗口不见了，游戏可能被关掉了。")
+        return RuntimeError("未能从 BD2 截取画面。")
+
     def capture_frame(self, screenshot_name: str | None = None):
         frame = self.next_frame()
         if frame is None:
-            raise RuntimeError("未能从 BD2 截取画面。")
+            raise self._no_frame_error()
         # A run's window that the game set back to another size is set to
         # 1920x1080 again, and looked at anew (player 2026-12-07: 塔洛斯 ran
         # at 1980x1113 and read no turn).
         if game_size.keep_fixed(self):
             frame = self.next_frame()
             if frame is None:
-                raise RuntimeError("未能从 BD2 截取画面。")
+                raise self._no_frame_error()
 
         # Every wait asks the task looking at the game whether a still screen
         # shows the loading ring or a loading word before calling it stuck.
@@ -2714,9 +2733,12 @@ class BaseBD2Task(BaseTask):
         self.sleep(1.0)
         return True
 
-    def _send_game_key(self, code: int, seconds: float) -> bool:
+    def _send_game_key(self, code: int, seconds: float, until: Callable[[], object] | None = None) -> bool:
         """Press ``code`` for ``seconds`` with the game in the foreground; the
-        key is injected, so the takeover guard ignores it."""
+        key is injected, so the takeover guard ignores it.  ``until``: looked
+        at while the key is down, a truthy answer lets it up early (自动钓鱼
+        绿区: up when the cursor is in the far square); ``seconds`` is then
+        the longest the key stays down."""
         self._wait_unlocked()
         sent = []
 
@@ -2732,7 +2754,11 @@ class BaseBD2Task(BaseTask):
                 scan = win32api.MapVirtualKey(code, 0)
                 win32api.keybd_event(code, scan, 0, 0)
                 try:
-                    time.sleep(max(0.0, float(seconds)))
+                    if until is None:
+                        time.sleep(max(0.0, float(seconds)))
+                    else:
+                        # until() takes its own screenshot each time, no extra sleep.
+                        wait_for(until, float(seconds), sleep=lambda _s: None, poll=0.0)
                     # Still in front at key-up: the game had the whole press.
                     held = self._game_in_foreground()
                 finally:
