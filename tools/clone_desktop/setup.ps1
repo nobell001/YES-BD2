@@ -68,7 +68,7 @@ function Write-State($state) {
     $state | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding UTF8
 }
 
-Add-Type -Namespace Bd2Auto -Name ChildSessions -MemberDefinition @'
+Add-Type -IgnoreWarnings -Namespace Bd2Auto -Name ChildSessions -MemberDefinition @'
 [DllImport("wtsapi32.dll")]
 public static extern bool WTSEnableChildSessions(bool enable);
 [DllImport("wtsapi32.dll")]
