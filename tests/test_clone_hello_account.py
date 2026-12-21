@@ -108,6 +108,13 @@ class HelloOnlyAccountTest(unittest.TestCase):
 class TurnOffHelloOnlyTest(unittest.TestCase):
     """「帮我关掉」 (Leo 2026-10-12): writes the value the Settings switch writes."""
 
+    def setUp(self):
+        # Keeping the value for 还原 has its own tests
+        # (test_clone_hello_restore_1221); never touch the real folder here.
+        patcher = mock.patch.object(clone_desktop, "remember_hello_before")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_elevated_writes_the_value(self):
         written = {}
 

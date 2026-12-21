@@ -237,10 +237,23 @@ PVP_SERVER_ERROR_STILL_SECONDS = 2.0
 # 「結束」.  Either one, seen only when the press opened nothing, means the
 # season is settling: 镜中之战 is skipped, not failed.  Reference 1920×1080.
 PVP_SEASON_SETTLING_TOAST_ROI = (480, 100, 960, 300)
-PVP_SEASON_SETTLING_TOAST_WORDS = ("赛季结算",)
-PVP_SEASON_ENDED_ROI = (225, 20, 200, 45)
+# Leo 2026-12-21 「畫面會寫結算中」: 「结算中」 counts as well as 「赛季结算」.
+PVP_SEASON_SETTLING_TOAST_WORDS = ("赛季结算", "结算中")
+# The whole season line at the top left of the pre-battle screen.  A running
+# season reads 「第168赛季 › 还剩1天」 (简中) / 「賽季169 › 剩下6日」 (繁中);
+# while settling the time is gone (#164: 「第168赛季 ›」 alone) or 「结束」.
+# (225,20,200,45) cut the line: real OCR read only 「第168」 on #164's frame.
+PVP_SEASON_ENDED_ROI = (200, 10, 360, 50)
+# First look after 战斗开始 (s).  It was 2 s, and a toast shorter than that
+# was never seen (#164: four presses, no cue in any later frame).
+PVP_BATTLE_START_FIRST_LOOK = 0.3
 PVP_SEASON_ENDED_WORDS = ("结束",)
 PVP_SEASON_SETTLING_NOTE = "镜中之战赛季结算中，无法进行镜中之战"
+# A press of 战斗开始 that starts nothing while the dialog, its cost and the
+# free count stay the same spent nothing: 镜中之战 is skipped, not failed
+# (YES-BD2 #164, v0.5.63 4K, Monday 02:18 UTC+8: four presses, no cue; Leo
+# 2026-12-21 「無法進行的時候跳過就好 不要算失敗」).
+PVP_NOT_STARTED_NOTE = "镜中之战按了「战斗开始」没开打，鸡尾酒没花，先跳过（赛季结算时会这样）"
 PVP_SERVER_ERROR_LOOK_EVERY = 2.0
 PVP_RESULT_WAIT_CAP_FACTOR = 2.0
 # After a timed-out wait, this many result labels read mean the result popup
@@ -429,6 +442,12 @@ def _moved_both_ways(before, after, steps) -> bool:
     return True
 
 
+
+def season_time_gone(text: str) -> bool:
+    """The season line is read but its 「还剩…」/「剩下…」 time is not."""
+    return "赛季" in text and "剩" not in text
+
+
 class PVPTask(BaseBD2Task):
     recover_home_on_failure = True
     start_from_home = True
@@ -605,6 +624,8 @@ class PVPTask(BaseBD2Task):
                 return self._return_home_from_pvp_hub()
             if start_state == "season_settling":
                 return self._leave_season_settling()
+            if start_state == "not_started":
+                return self._leave_season_settling(PVP_NOT_STARTED_NOTE)
             if start_state in ("ap_depleted", "ap_shortage"):
                 # Close the popup before any further stage click or return.
                 if not self._close_ap_shortage_popup():
@@ -1677,7 +1698,9 @@ class PVPTask(BaseBD2Task):
         outcome = self.press_and_confirm(
             "镜中之战「战斗开始」",
             lambda: self._click_screen_reference(
-                *PVP_BATTLE_START_SCREEN_POINT, after_sleep=2.0
+                # Looked at right away: the settlement toast floats only
+                # for a moment, and a 2 s sleep here never saw it (#164).
+                *PVP_BATTLE_START_SCREEN_POINT, after_sleep=PVP_BATTLE_START_FIRST_LOOK
             ),
             started,
             still_before=lambda: self._start_dialog_unchanged(multiplier),
@@ -1694,6 +1717,9 @@ class PVPTask(BaseBD2Task):
                 "开战前画面已关闭，按结算等待继续。"
             )
             return "started"
+        if self._start_dialog_unchanged(multiplier):
+            # Same dialog, same cost, same free count: nothing was spent.
+            return "not_started"
         self.log_warning(
             "镜中之战：按了「战斗开始」后仍停在开战前画面（或认不准），没有开打，不再按，停止。",
             notify=True,
@@ -1715,6 +1741,10 @@ class PVPTask(BaseBD2Task):
         if self._matches_any(battle_text, [PVP_BATTLE_ONGOING_PATTERN]):
             self.info_set("PVP 战斗中 OCR", battle_text)
             return "started"
+        # The short-lived settlement toast (one small box) before the slower
+        # whole-screen read lets it fade.
+        if self._season_settling_toast(frame):
+            return "season_settling"
 
         ap_text = self._ocr_text(frame, name="PVP AP不足")
         if getattr(self, "_background_on", False) and started_toast_read(ap_text):  # 有备案：没读到提示就看主页的自动战斗图标
@@ -1725,7 +1755,8 @@ class PVPTask(BaseBD2Task):
             if multiplier > 1:
                 return "ap_shortage"
             return "ap_depleted"
-        if self._season_settling_toast(frame):
+        if self._settling_words_in(ap_text, "PVP 赛季结算提示（整个画面）"):
+            # 「结算中」 written anywhere else on the screen.
             return "season_settling"
         if getattr(self, "_background_on", False):
             repeat = self._repeat_state_on(frame)
@@ -2807,9 +2838,13 @@ class PVPTask(BaseBD2Task):
         text = self._ocr_text(
             frame, name="PVP 赛季结算提示", roi=PVP_SEASON_SETTLING_TOAST_ROI
         )
-        if not self._matches_any(text, list(PVP_SEASON_SETTLING_TOAST_WORDS)):  # 有备案：没读到就看左上角「结束」，都没有照常认作没开打
+        return self._settling_words_in(text, "PVP 赛季结算提示 OCR")
+
+    def _settling_words_in(self, text: str, info_key: str) -> bool:
+        """「赛季结算」/「结算中」 in ``text`` marks the season as settling."""
+        if not self._matches_any(text, list(PVP_SEASON_SETTLING_TOAST_WORDS)):  # 有备案：没读到就看整个画面和左上角赛季行，都没有就看框没变（没花）才跳过
             return False
-        self.info_set("PVP 赛季结算提示 OCR", text)
+        self.info_set(info_key, text)
         self._season_settling_seen = True
         return True
 
@@ -2822,15 +2857,19 @@ class PVPTask(BaseBD2Task):
         if self._season_settling_toast(frame):
             return True
         text = self._ocr_text(frame, name="PVP 赛季状态", roi=PVP_SEASON_ENDED_ROI)
-        if not self._matches_any(text, list(PVP_SEASON_ENDED_WORDS)):
+        if not (
+            self._matches_any(text, list(PVP_SEASON_ENDED_WORDS))
+            or self._matches_any(text, list(PVP_SEASON_SETTLING_TOAST_WORDS))
+            or season_time_gone(text)
+        ):
             return False
         self.info_set("PVP 赛季状态 OCR", text)
         return True
 
-    def _leave_season_settling(self) -> bool:
-        """Season settling: nothing was spent.  Close any dialog, step back to
-        the hub and go home; 一键日常 lists 镜中之战 as 跳过."""
-        note = PVP_SEASON_SETTLING_NOTE
+    def _leave_season_settling(self, note: str = PVP_SEASON_SETTLING_NOTE) -> bool:
+        """Season settling, or a 战斗开始 that started nothing: nothing was
+        spent.  Close any dialog, step back to the hub and go home; 一键日常
+        lists 镜中之战 as 跳过."""
         self.info_set("状态", f"{note}。")
         self.log_info(f"镜中之战：{note}，跳过，回主页。")
         run_report.add_current_note(note)

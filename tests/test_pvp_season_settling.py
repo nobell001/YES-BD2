@@ -81,6 +81,44 @@ class SettlingCueTest(unittest.TestCase):
         self.assertEqual("started", task._battle_start_state(1))
 
 
+class SettlingSeenRightAwayTest(unittest.TestCase):
+    """YES-BD2 #164 (v0.5.63 4K, Monday 02:18 UTC+8): four presses of 战斗开始,
+    and no settling cue in any frame from 2 s after a press on.  The first
+    look came 2 s after the press, so a shorter toast was never seen; Leo
+    2026-12-21 「畫面會寫結算中」."""
+
+    def test_settling_word_in_the_toast_box(self):
+        for text in ("结算中", "赛季结算中", "赛季结算时无法确认。"):
+            with self.subTest(text=text):
+                task, _infos, _logs = _task({"PVP 赛季结算提示": text})
+                self.assertTrue(task._season_settling_toast(task.capture_frame()))
+
+    def test_settling_word_anywhere_on_screen(self):
+        task, infos, _logs = _task({"PVP AP不足": "第168赛季 结算中 自动战斗 取消 40倍战斗开始 40"})
+        task._season_settling_seen = False
+        self.assertEqual("season_settling", task._battle_start_state(40))
+        self.assertTrue(task._season_settling_seen)
+        self.assertIn("PVP 赛季结算提示（整个画面）", infos)
+
+    def test_daily_quest_toast_is_not_settling(self):
+        # Read on the player's lobby at 02:16 (#164 log): 「结算」 alone is a quest.
+        text = "每日任务 结算格鲁菲餐厅营业额1／1完成！ 第168赛季 未上榜|胜利分 2002"
+        task, _infos, _logs = _task({"PVP AP不足": text, "PVP 赛季结算提示": text})
+        task._season_settling_seen = False
+        self.assertIsNone(task._battle_start_state(40))
+        self.assertFalse(task._season_settling_seen)
+
+    def test_first_look_is_right_after_the_press(self):
+        self.assertLessEqual(pvp_module.PVP_BATTLE_START_FIRST_LOOK, 0.5)
+        task, _infos, _logs = _task({})
+        sleeps = []
+        task._click_screen_reference = lambda *a, **k: sleeps.append(k.get("after_sleep"))
+        task.press_and_confirm = lambda label, press, *a, **k: press() or False
+        task._season_ended_shown = lambda: True
+        self.assertEqual("season_settling", task._press_battle_start(40))
+        self.assertEqual([pvp_module.PVP_BATTLE_START_FIRST_LOOK], sleeps)
+
+
 class SettlingRunTest(unittest.TestCase):
     def test_run_skips_and_goes_home(self):
         task, infos, logs = _task({})

@@ -46,3 +46,10 @@ YES-BD2 #148 (v0.5.55, 1920x1080 简中, 2026-12-17): the 自动战斗 dialog cu
 from the player's 回报 frame (x 555-1365, y 215-865), 1倍, 「战斗开始 🍹 1」.
 The tool read only 「战斗开始」 at 1x and 2x; tests paste it back at that spot
 on a black 1920x1080 frame.
+
+## auto_battle_dialog_season_settling_issue164_1080.jpg
+YES-BD2 #164 (v0.5.63 3840x2160 简中, Monday 2026-12-21 02:18 UTC+8): the
+player's 回报 frame (saved 1920x1080) after 战斗开始 was pressed twice and
+nothing started, during season settlement.  The top-left season line reads
+「第168赛季 ›」 with no 「还剩…」 time (a running season reads 「第168赛季 ›
+还剩1天」).  Not in pages.json: the pre-battle dialog is not a page class.

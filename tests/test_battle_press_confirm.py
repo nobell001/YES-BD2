@@ -95,12 +95,13 @@ class PvpBattleStartTest(unittest.TestCase):
         self.assertEqual(2, seen.starts)
 
     def test_dialog_still_up_after_the_second_press_is_not_a_battle(self):
-        # Used to count as started and wait out the whole result time.
+        # Used to count as started and wait out the whole result time.  Same
+        # dialog, same free count: nothing spent, so 镜中之战 is skipped, not
+        # failed (YES-BD2 #164; Leo 2026-12-21 「無法進行的時候跳過就好」).
         state, seen = self._run()
-        self.assertEqual("failed", state)
+        self.assertEqual("not_started", state)
         self.assertEqual(2, seen.starts)
-        self.assertEqual(1, seen.cancels)
-        self.assertTrue(any("仍停在开战前画面" in m for m in seen.warnings))
+        self.assertFalse(any("仍停在开战前画面" in m for m in seen.warnings))
 
     def test_never_pressed_again_once_the_free_count_moved(self):
         def spent(_n, screen):

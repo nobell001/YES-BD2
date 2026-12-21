@@ -176,12 +176,52 @@ class SellListReopenTest(unittest.TestCase):
         self.assertFalse(trader._reopen_sale_cartridge(entry))
         self.assertEqual(["S11", "S12"], clicks)
 
-    def test_reopen_without_another_cartridge_on_screen_does_nothing(self):
-        trader, _warnings, clicks, _tabs = self._reopen_trader([])
+    def test_reopen_without_another_cartridge_on_screen_goes_by_the_list(self):
+        trader, _warnings, clicks, tabs = self._reopen_trader([])
         trader._confirmed_shop_cartridge_detections = lambda _frame: {"S12": _detection(500)}
 
-        self.assertFalse(trader._reopen_sale_cartridge(CalendarEntry("番茄", "S12:海边天使")))
+        self.assertTrue(trader._reopen_sale_cartridge(CalendarEntry("番茄", "S12:海边天使")))
         self.assertEqual([], clicks)
+        self.assertEqual(["S13", "S12:海边天使"], tabs)
+
+    def test_reopen_of_a_cartridge_half_out_of_view_goes_by_the_list(self):
+        """2K 繁中 2026-12-21: 角色游戏卡2 at the top edge of the cartridge
+        list read name 0.5, so it was never 「on screen」; the re-open gave
+        up and 香草牛排/小麦 were skipped.  The neighbour is selected the way
+        a sale selects its cartridge, then 角色游戏卡2 again."""
+
+        trader, _warnings, clicks, tabs = self._reopen_trader([])
+        trader._confirmed_shop_cartridge_detections = lambda _frame: {"R7": _detection(600)}
+        entry = CalendarEntry("香草牛排", "R2:火晶片")
+
+        self.assertTrue(trader._reopen_sale_cartridge(entry))
+        self.assertEqual([], clicks)
+        self.assertEqual(["R3", "R2:火晶片"], tabs)
+        # Still once per cartridge visit.
+        self.assertFalse(trader._reopen_sale_cartridge(entry))
+        self.assertEqual(["R3", "R2:火晶片"], tabs)
+
+    def test_reopen_by_list_whose_neighbours_cannot_be_selected_selects_this_one_again(self):
+        trader, _warnings, _clicks, tabs = self._reopen_trader([])
+        trader._confirmed_shop_cartridge_detections = lambda _frame: {}
+        answers = {"R3": False, "R1": False, "R2:火晶片": True}
+        trader.select_shop_tab = lambda shop: tabs.append(shop) or answers[shop]
+
+        self.assertFalse(trader._reopen_sale_cartridge(CalendarEntry("小麦", "R2:火晶片")))
+        self.assertEqual(["R3", "R1", "R2:火晶片"], tabs)
+        self.assertFalse(getattr(trader, "_sale_cartridge_lost", False))
+
+    def test_reopen_by_list_that_loses_this_cartridge_skips_the_item(self):
+        trader, warnings, _clicks, tabs = self._reopen_trader([])
+        trader._confirmed_shop_cartridge_detections = lambda _frame: {}
+        answers = {"R3": True, "R2:火晶片": False}
+        trader.select_shop_tab = lambda shop: tabs.append(shop) or answers[shop]
+
+        self.assertFalse(trader._reopen_sale_cartridge(CalendarEntry("小麦", "R2:火晶片")))
+        self.assertEqual(["R3", "R2:火晶片", "R2:火晶片"], tabs)
+        self.assertTrue(trader._sale_cartridge_lost)
+        self.assertTrue(trader._last_sale_unavailable)
+        self.assertTrue(any("没切回" in message for message in warnings))
 
     def test_reopen_whose_first_click_failed_keeps_the_old_answer(self):
         trader, _warnings, clicks, _tabs = self._reopen_trader([False])

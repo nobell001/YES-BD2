@@ -18,6 +18,8 @@ import numpy as np
 from src.tasks import BaseBD2Task as base_module
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.MapTradeTask import MapTradeTask
+from src.tasks.map_trade.models import CalendarEntry
+from src.tasks.map_trade.trader import Trader
 from src.tasks.map_trade.trader_sell import SellFlowMixin
 
 
@@ -146,18 +148,28 @@ class RefusedSaleListStopsWithoutRedoTest(unittest.TestCase):
     def test_the_sell_says_why_and_asks_for_no_redo(self):
         no_redo = []
         warnings = []
-        trader = object.__new__(SellFlowMixin)
+        trader = object.__new__(Trader)
         trader.task = SimpleNamespace(
             drag_client=lambda *a, **k: False,
             drag_refused_why="游戏画面被 StickyNotes.exe（ApplicationFrameWindow）的窗口盖住",
             log_warning=lambda message, **_k: warnings.append(message),
             log_info=lambda *a, **k: None,
             no_redo=no_redo.append,
+            sleep=lambda *_a: None,
         )
-        trader.vision = SimpleNamespace(capture=lambda: np.zeros((1080, 1920, 3), np.uint8))
+        # The list is first read where it opened (2026-12-21: no pull to the
+        # top first): another good on it, 米 not, so the drag down follows.
+        other_card = SimpleNamespace(
+            name="小麦", x=700, y=300, width=60, height=30, confidence=0.99
+        )
+        trader.vision = SimpleNamespace(
+            capture=lambda: np.zeros((1080, 1920, 3), np.uint8),
+            ocr_boxes=lambda *a, **k: [other_card],
+            simplify=lambda text: text,
+        )
         trader._status = lambda *a: None
         trader._sale_list_view = lambda: np.zeros((64, 96), np.int16)
-        entry = SimpleNamespace(item="米", asset=False)
+        entry = CalendarEntry("米", "S1")
         self.assertFalse(trader._sell_selected_entry(entry))
         self.assertIn("StickyNotes.exe", warnings[-1])
         self.assertIn("StickyNotes.exe", trader._last_sale_reason)

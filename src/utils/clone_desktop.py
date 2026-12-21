@@ -39,6 +39,11 @@ END_JUST_CLOSE = "end"
 END_MOVE_TO_DESKTOP = "move"
 # Written by setup.ps1 at the first setup, deleted by 还原.
 SETUP_STATE = DATA_DIR / "setup-state.json"
+# The 「仅允许 Windows Hello 登录」 value found before 「帮我关掉」 turned it
+# off; setup.ps1 -Undo (还原) puts it back and deletes the file (YES-BD2 #161,
+# Leo 2026-12-21).  Its own file: SETUP_STATE existing means 「设定过」
+# (viewer_removed), and 帮我关掉 can come before the first setup.
+HELLO_BEFORE = DATA_DIR / "hello-only-before.txt"
 # One task handed from a start button outside to the tool started in the clone.
 JOB_FILE = DATA_DIR / "pending-run.json"
 # The run in the clone, as the tool outside shows it (Leo, 2026-10-03 13:17:
@@ -782,7 +787,11 @@ def turn_off_hello_only(wait: float = 20.0) -> bool:
     fingerprint and PIN are all unavailable, so two players could not find it
     (Leo 2026-10-12 chose a 「帮我关掉」 button).  Not elevated: one Windows
     confirmation for reg.exe.  True once the setting reads off.
+
+    The value found first is kept in :data:`HELLO_BEFORE` so 还原 can put
+    it back (YES-BD2 #161).
     """
+    remember_hello_before()
     if is_admin():
         try:
             import winreg
@@ -820,6 +829,25 @@ def turn_off_hello_only(wait: float = 20.0) -> bool:
     from src.utils.press_confirm import wait_for
 
     return bool(wait_for(lambda: not hello_only(), wait, sleep=time.sleep, poll=0.5))
+
+
+def remember_hello_before() -> None:
+    """Keep the Hello value from before the first 「帮我关掉」 for 还原.
+
+    Only a value that is on (not 0, not missing) is kept, and only the first
+    one: a second press after a declined Windows confirmation must not
+    overwrite it.  Failing to write it never stops the turn-off itself.
+    """
+    if HELLO_BEFORE.exists():
+        return
+    value = _read_hklm(HELLO_KEY, "DevicePasswordLessBuildVersion")
+    if not isinstance(value, int) or value == 0:
+        return
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        HELLO_BEFORE.write_text(str(value), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def request_job(

@@ -195,7 +195,8 @@ SALE_ITEM_LIST_REGION = (
     1.0,
     975 / FHD_1080.height,
 )
-# The list is taller than the screen (食物, then 料理食材): items further down
+# The list is taller than the screen (since the game's 2026-12-17 update one
+# 料理／食材 section, sorted by today's rate, then 圣石, 装备材料 ...): items further down
 # only show after scrolling (user, 2026-09-26).  It is moved by dragging: after
 # a shop tab switch the list ignored every mouse wheel, posted or real, while
 # a drag still moved it (live 2026-09-26).
@@ -209,7 +210,10 @@ SALE_LIST_DRAG_SECONDS = 0.5
 # after a pull (Leo 「每次點開卡帶 程式都會下拉一下 讓其他種類載入」); with only
 # a few cards the usual spot is empty space, the list did not move and 葡萄,
 # in the section below, was never shown (player v0.3.16 2026-11-15,
-# 剧情游戏卡3 with two 食物 cards).
+# 剧情游戏卡3 with two 食物 cards).  Since the game's 2026-12-17 update the
+# pull at the top often empties the whole list instead (2K 繁中 clone
+# 2026-12-21), so a cartridge's list is searched as it opened first and pulled
+# only when the item was not found that way (_start_sale_search).
 SALE_LIST_PULL_X = 620 / FHD_1080.width
 SALE_LIST_PULL_FROM_Y = 225 / FHD_1080.height
 SALE_LIST_PULL_TO_Y = 765 / FHD_1080.height

@@ -459,10 +459,17 @@ class SaleListPositionTest(unittest.TestCase):
         self.assertTrue(trader._sell_selected_entry(entry))
         self.assertEqual(["bottom", "up"], calls)
 
-    def test_normal_goods_still_start_at_the_top(self):
+    def test_normal_goods_are_searched_where_the_list_opened(self):
+        # No pull to the top first: since the game's 2026-12-17 update a pull
+        # at the top often empties the whole list (2K 繁中 clone 2026-12-21).
         trader, calls = self._trader(lambda direction, _calls: True)
         self.assertTrue(trader._sell_selected_entry(CalendarEntry("苹果", "S6")))
-        self.assertEqual(["top", "down"], calls)
+        self.assertEqual(["down"], calls)
+
+    def test_normal_goods_not_seen_where_the_list_opened_pull_to_the_top_once(self):
+        trader, calls = self._trader(lambda direction, calls: len(calls) > 1)
+        self.assertTrue(trader._sell_selected_entry(CalendarEntry("苹果", "S6")))
+        self.assertEqual(["down", "top", "down"], calls)
 
     def test_not_found_from_the_bottom_searches_from_the_top_as_before(self):
         trader, calls = self._trader(lambda direction, _calls: direction < 0)

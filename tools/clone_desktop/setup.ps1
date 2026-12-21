@@ -24,6 +24,9 @@
     before changing anything when a Windows Firewall profile is off.
 
   -Undo also signs out a running child session and deletes CloneDesktop.exe.
+  When the tool's 「帮我关掉」 turned off 「僅允許 Windows Hello 登入」, it kept
+  the value from before in hello-only-before.txt; -Undo puts it back (only
+  while the setting is still off, i.e. the player has not changed it since).
   Every step is logged to setup.log in the same folder. The values found
   before the first setup are kept in setup-state.json for -Undo. No password
   is stored anywhere: Windows asks for it in its own sign-in box.
@@ -48,6 +51,10 @@ $stateFile = Join-Path $DataDir 'setup-state.json'
 $exe = Join-Path $DataDir 'CloneDesktop.exe'
 $tsKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
 $clientKey = 'HKCU:\Software\Microsoft\Terminal Server Client'
+$helloKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device'
+# Written by the tool (clone_desktop.remember_hello_before) when 「帮我关掉」
+# turned off Windows Hello-only sign-in (YES-BD2 #161).
+$helloBeforeFile = Join-Path $DataDir 'hello-only-before.txt'
 
 function Say([string]$text) {
     Write-Host $text
@@ -106,6 +113,24 @@ function Add-RdpBlockRules {
     Say "防火牆：已加規則擋住其他電腦連進遠端桌面（連接埠 $port，這台電腦自己連自己不受影響）"
 }
 
+function Restore-HelloOnly {
+    if (-not (Test-Path -LiteralPath $helloBeforeFile)) { return }
+    $text = "$(Get-Content -LiteralPath $helloBeforeFile -Raw -Encoding UTF8)".Trim()
+    $before = 0
+    if (-not [int]::TryParse($text, [ref]$before) -or $before -eq 0) {
+        Say "hello-only-before.txt 內容看不懂（$text），Windows Hello 設定保持不動"
+    } else {
+        $now = (Get-ItemProperty -Path $helloKey -Name DevicePasswordLessBuildVersion -ErrorAction SilentlyContinue).DevicePasswordLessBuildVersion
+        if ($now -eq 0) {
+            Set-ItemProperty -Path $helloKey -Name DevicePasswordLessBuildVersion -Value $before -Type DWord
+            Say "「僅允許 Windows Hello 登入」改回原本的設定（DevicePasswordLessBuildVersion = $before）"
+        } else {
+            Say "「僅允許 Windows Hello 登入」關掉後又被改過（現在 = $now），保持不動"
+        }
+    }
+    Remove-Item -LiteralPath $helloBeforeFile -Force
+}
+
 function Invoke-AdminPart {
     $state = Read-State
     if ($Undo) {
@@ -133,6 +158,7 @@ function Invoke-AdminPart {
                 Say "已移除防火牆規則 $name"
             }
         }
+        Restore-HelloOnly
         return
     }
 

@@ -30,6 +30,7 @@ from src.tasks.map_trade.calendar import (
 )
 from src.tasks.map_trade.data import (
     ITEM_ALIASES,
+    SHOP_CARTRIDGE_ORDER,
     SHOP_CARTRIDGE_ROW_INDEX,
     shop_purchase_reference,
 )
@@ -130,6 +131,7 @@ SALE_ITEM_CANDIDATES_POLL_INTERVAL = 0.5
 
 # The reason a planned item is left unsold because its marker went unread.
 UNCONFIRMED_MARKER_REASON = "未确认↑120%标志"
+SALE_LIST_BLANK_REASON = "出售清单一片空白（游戏没载入这张卡带的清单）"
 
 
 def _with_one_extra_digit(longer: int, shorter: int) -> bool:
@@ -811,8 +813,10 @@ class SellFlowMixin:
                     selected_shop = ""
                     continue
                 selected_shop = entry.shop
-                # A new cartridge visit: its list may be re-opened once.
+                # A new cartridge visit: its list may be re-opened once
+                # (twice while the game shows it blank).
                 self._sale_cartridge_reopened = False
+                self._sale_cartridge_blank_retried = False
             if entry.asset and entry.item in CONTRACT_TIERS:
                 entry = self._planned_contract(entry)
                 if entry is None:
@@ -866,6 +870,13 @@ class SellFlowMixin:
             # next run tries again (the 价目表 drops what was sold meanwhile).
             return PhaseDeferred(
                 "未确认↑120%标志，不记为今日已卖，下次再试：" + "、".join(unconfirmed)
+            )
+        blank = [detail for detail in unavailable if SALE_LIST_BLANK_REASON in detail]
+        if blank:
+            # The game never showed the list: the item is still owned at
+            # ↑120% (价目表), so the next run of the day tries again.
+            return PhaseDeferred(
+                "出售清单没载入，不记为今日已卖，下次再试：" + "、".join(blank)
             )
         return True
 
@@ -940,7 +951,13 @@ class SellFlowMixin:
         """
 
         if getattr(self, "_sale_cartridge_reopened", False):
-            return False
+            # A blank list is the game's own fault, never "not owned": one
+            # more switch for it in this cartridge visit.
+            if not getattr(self, "_last_sale_list_blank", False) or getattr(
+                self, "_sale_cartridge_blank_retried", False
+            ):
+                return False
+            self._sale_cartridge_blank_retried = True
         self._sale_cartridge_reopened = True
         try:
             target = shop_purchase_reference(entry.shop).shop_id
@@ -948,20 +965,22 @@ class SellFlowMixin:
             return False
         frame = self.vision.capture()
         confirmed = self._confirmed_shop_cartridge_detections(frame)
-        if target not in confirmed:
-            self._status("重开卡带", f"{entry.item}：画面上没认到本卡带，不切换")
-            return False
-        target_y = confirmed[target].best.result.center[1]
-        others = sorted(
-            (shop_id for shop_id in confirmed if shop_id != target),
-            key=lambda shop_id: abs(confirmed[shop_id].best.result.center[1] - target_y),
-        )
+        others = []
+        if target in confirmed:
+            target_y = confirmed[target].best.result.center[1]
+            others = sorted(
+                (shop_id for shop_id in confirmed if shop_id != target),
+                key=lambda shop_id: abs(confirmed[shop_id].best.result.center[1] - target_y),
+            )
         if not others:
-            self._status("重开卡带", f"{entry.item}：画面上没有别的卡带可切换")
-            return False
+            # The cartridge half out of view at the list's edge (2K 繁中
+            # 2026-12-21: 角色游戏卡2 at the top, name read 0.5) or alone on
+            # screen: the click-and-back above had nothing to work with and
+            # 香草牛排/小麦 were skipped unsold.  Go by the list instead.
+            return self._reopen_sale_cartridge_by_list(entry, target)
         other = others[0]
         self.task.log_info(
-            f"卖：{entry.item}在出售清单里没找到，清单可能只显示了食物；"
+            f"卖：{entry.item}{self._sale_list_missing_words()}；"
             "先点别的卡带再点回来，重新找一遍。"
         )
         self._status("重开卡带", f"{entry.item}：切到{other}再切回{target}")
@@ -984,6 +1003,56 @@ class SellFlowMixin:
         )
         return False
 
+    def _reopen_sale_cartridge_by_list(self, entry: CalendarEntry, target: str) -> bool:
+        """Select the neighbouring cartridge of the list, then this one, both
+        found the way a sale finds its cartridge (scrolled into view)."""
+
+        index = SHOP_CARTRIDGE_ORDER.index(target) if target in SHOP_CARTRIDGE_ORDER else -1
+        neighbours = [
+            SHOP_CARTRIDGE_ORDER[i]
+            for i in (index + 1, index - 1)
+            if index >= 0 and 0 <= i < len(SHOP_CARTRIDGE_ORDER)
+        ]
+        if not neighbours:
+            self._status("重开卡带", f"{entry.item}：没有相邻的卡带可切换")
+            return False
+        self.task.log_info(
+            f"卖：{entry.item}{self._sale_list_missing_words()}，本卡带在画面边上认不全；"
+            "照卡带清单先选相邻的卡带再选回来，重新找一遍。"
+        )
+        for other in neighbours:
+            self._status("重开卡带", f"{entry.item}：照卡带清单切到{other}再切回{target}")
+            if self.select_shop_tab(other):
+                break
+        else:
+            # Neither neighbour could be selected (not unlocked, or not
+            # found): still on this cartridge or lost, so select it again.
+            self._status("重开卡带", f"{entry.item}：相邻的卡带都没选上，照旧判断")
+            self._sell_cartridge_page = None
+            if self.select_shop_tab(entry.shop):
+                return False
+            self._sale_cartridge_lost = True
+            self._last_sale_unavailable = True
+            self._last_sale_reason = "切换卡带重新载入清单后没切回本卡带"
+            return False
+        if self.select_shop_tab(entry.shop):
+            return True
+        self._sell_cartridge_page = None
+        if self.select_shop_tab(entry.shop):
+            return True
+        self._sale_cartridge_lost = True
+        self._last_sale_unavailable = True
+        self._last_sale_reason = "切换卡带重新载入清单后没切回本卡带"
+        self.task.log_warning(
+            f"卖：{entry.item}切到别的卡带后没切回「{self._cartridge_label(entry)}」，跳过它。"
+        )
+        return False
+
+    def _sale_list_missing_words(self) -> str:
+        if getattr(self, "_last_sale_list_blank", False):
+            return "：出售清单一片空白（游戏没载入这张卡带的清单）"
+        return "在出售清单里没找到，清单可能没载入完整"
+
     @staticmethod
     def _cartridge_label(entry: CalendarEntry) -> str:
         try:
@@ -994,7 +1063,8 @@ class SellFlowMixin:
     def _start_sale_search(self, entry: CalendarEntry) -> int:
         """Put the list where this item's search starts; returns the direction.
 
-        Normal goods: from the top, dragging down.  史莱姆 / 招募契约书 sit at
+        Normal goods: from where the list opened, dragging down (pulled to
+        the top only when not found that way).  史莱姆 / 招募契约书 sit at
         the end of their shop's list (Leo 2026-11-10): from the bottom,
         dragging up.  The game puts the list back at the top after every sale
         (Leo by hand, every item), so from the top each slime cost ~30 s.
@@ -1004,7 +1074,16 @@ class SellFlowMixin:
             self._scroll_sale_list_to_end(-1, SALE_LIST_MAX_SCROLLS)
             self._status("出售列表", f"{entry.item}：先滑到清单最底，再往上找")
             return 1
-        self._scroll_sale_list_to_top()
+        # No pull first.  Since the game's 2026-12-17 update a pull at the
+        # top of the list often empties the whole list until another
+        # cartridge is chosen (2K 繁中 clone 2026-12-21, 11 opens: the list
+        # was there for 2.3 s after every click, already at the top, and
+        # blank right after the pull; waiting, the wheel and more drags never
+        # brought it back).  Today's ↑120% goods sort to the top of
+        # 料理／食材, so the list is searched as it opened; the pull to the
+        # top is owed and made only when the item was not found that way
+        # (a list left part way down by the previous cartridge).
+        self._sale_top_pull_owed = True
         return -1
 
     def _sell_selected_entry_here(self, entry: CalendarEntry) -> bool:
@@ -1019,6 +1098,7 @@ class SellFlowMixin:
         self._sale_drag_refused = False
         self._sale_cartridge_lost = False
         reopened_here = False
+        self._sale_top_pull_owed = False
         from_bottom = self._start_sale_search(entry) > 0
         while True:
             if self._sale_drag_refused:
@@ -1038,6 +1118,20 @@ class SellFlowMixin:
                 self._status("出售列表", f"{entry.item}：从最底往上没找到，改从最上面往下找")
                 self._scroll_sale_list_to_top()
                 from_bottom = False
+                continue
+            if (
+                located is None
+                and not from_bottom
+                and getattr(self, "_sale_top_pull_owed", False)
+                and not sold_count
+                and not self._sale_drag_refused
+                and not getattr(self, "_last_sale_name_seen", False)
+                and not getattr(self, "_last_sale_list_blank", False)
+            ):
+                # 有备案：照点开时的位置没找到，清单可能停在上一张卡带的位置，拉到最上面再找一遍
+                self._sale_top_pull_owed = False
+                self._status("出售列表", f"{entry.item}：照点开的位置没找到，拉到最上面再找一遍")
+                self._scroll_sale_list_to_top()
                 continue
             if located is None and self._sale_drag_refused:
                 # Not "item missing": the list could not be moved, and every
@@ -1089,7 +1183,7 @@ class SellFlowMixin:
                     # unavailable (_locate_sale_items), so that flag must not
                     # gate the re-open: it did, and the re-open of v0.4.16
                     # never ran after a real read (found 2026-11-25).
-                    # 有备案：清单可能只载入了「食物」，切别的卡带再切回来后重找一遍
+                    # 有备案：清单可能没载入（一片空白或只有一部分），切别的卡带再切回来后重找一遍
                     from_bottom = self._start_sale_search(entry) > 0
                     wrong_cards.clear()
                     reopened_here = True
@@ -1543,6 +1637,11 @@ class SellFlowMixin:
             located = self._wait_sale_item_candidates(entry)
         if located is not None or self._last_sale_name_seen or not self._last_sale_ocr_output:
             return located
+        if getattr(self, "_last_sale_list_blank", False):
+            # Nothing to drag: a blank list does not move (变化=0.0 both
+            # ways, 2K 2026-12-21).  The caller re-opens the cartridge.
+            self._status("出售列表", f"{entry.item}：出售清单一片空白，先不拖")
+            return None
         for page in range(1, SALE_LIST_MAX_SCROLLS + 1):
             moved = self._drag_sale_list(direction)
             if moved is None:
@@ -1979,6 +2078,8 @@ class SellFlowMixin:
         marker_hits = 0
         self._last_sale_name_seen = False
         self._last_sale_ocr_output = False
+        self._last_sale_list_blank = False
+        saw_list_text = False
 
         for look_number, look in enumerate(SALE_FULL_PAGE_OCR_LOOKS):
             name_boxes: list[object] = []
@@ -1991,6 +2092,7 @@ class SellFlowMixin:
                     continue
                 text = str(getattr(box, "name", ""))
                 normalized = self._normal(text)
+                saw_list_text = saw_list_text or bool(normalized)
                 if self._sale_name_matches(normalized, normalized_names):
                     if self._is_another_goods_name(entry, normalized):
                         continue
@@ -1999,6 +2101,13 @@ class SellFlowMixin:
             if not name_boxes:
                 if not saw_item_name:
                     last_reason = "全画面OCR未识别到商品名"
+                if saw_ocr_output and not saw_list_text and look_number == 0:
+                    # The page read (cartridges, keeper's line, buttons) but
+                    # not one word right of the cartridges: the game showed
+                    # this cartridge's list blank (2K 繁中 2026-12-21, after
+                    # the 价目表; switching cartridges and back loads it).
+                    # Every other look of a blank list is blank too.
+                    break
                 continue
             saw_item_name = True
 
@@ -2123,6 +2232,9 @@ class SellFlowMixin:
         self._last_sale_name_seen = saw_item_name
         self._last_sale_ocr_output = saw_ocr_output
         self._last_sale_page_empty = False
+        self._last_sale_list_blank = saw_ocr_output and not saw_list_text
+        if self._last_sale_list_blank:
+            last_reason = SALE_LIST_BLANK_REASON
         if not saw_ocr_output:
             self._last_sale_unavailable = False
             self._last_sale_reason = "全画面OCR未返回任何文本"

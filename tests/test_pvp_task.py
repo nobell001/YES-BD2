@@ -39,6 +39,7 @@ from src.tasks.PVPTask import (
     PVP_BACK_HOME_REFERENCE_POINT,
     PVP_BATTLE_STUCK_SECONDS,
     PVP_BATTLE_START_SCREEN_POINT,
+    PVP_BATTLE_START_FIRST_LOOK,
     PVP_CARTRIDGE_SLOT_POINT,
     PVP_CLICK_VERIFY_ATTEMPTS,
     PVP_FAILURE_LEAVE_REFERENCE_ROI,
@@ -2893,7 +2894,7 @@ class PVPTaskHelperTest(unittest.TestCase):
             "图标校准点首击打开菜单后不应再点 OCR 标签中心",
         )
         self.assertIn((*PVP_AUTO_BATTLE_CLICK_REFERENCE, 1.0), clicks)
-        self.assertIn((*PVP_BATTLE_START_SCREEN_POINT, 2.0), clicks)
+        self.assertIn((*PVP_BATTLE_START_SCREEN_POINT, PVP_BATTLE_START_FIRST_LOOK), clicks)
 
     def test_start_auto_battle_falls_back_to_ocr_center_when_reference_click_misses_menu(self):
         task = object.__new__(PVPTask)
@@ -2954,7 +2955,7 @@ class PVPTaskHelperTest(unittest.TestCase):
             [PVP_AUTO_BATTLE_MENU_VERIFY_SECONDS, PVP_AUTO_BATTLE_MENU_VERIFY_SECONDS],
             menu_calls,
         )
-        self.assertIn((*PVP_BATTLE_START_SCREEN_POINT, 2.0), clicks)
+        self.assertIn((*PVP_BATTLE_START_SCREEN_POINT, PVP_BATTLE_START_FIRST_LOOK), clicks)
 
     def test_already_on_stage_skips_stage_search(self):
         # Player v0.2.3 1080p 2026-10-20: the pre-battle screen (BATTLE,

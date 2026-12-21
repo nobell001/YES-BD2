@@ -393,8 +393,11 @@ class FreeDiamondTask(_ClaimTaskBase):
             return True
         used = [card for card in seen if card.used_up]
         if used:
+            # The same cards are read again on every scroll: list each reading once.
             counts = "、".join(
-                f"{card.bought}/{card.limit}" if card.limit is not None else "购买完成" for card in used
+                dict.fromkeys(
+                    f"{card.bought}/{card.limit}" if card.limit is not None else "购买完成" for card in used
+                )
             )
             return self._done_already(f"免费钻石礼包今天已经领过（{counts}）")
         if any(card.title is not None and card.button is None for card in seen):

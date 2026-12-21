@@ -153,8 +153,13 @@ class SaleListDragTest(unittest.TestCase):
         def refuse_top():
             trader._sale_drag_refused = True
 
+        def refused_search(_entry):
+            # The list is searched where it opened, then dragged: refused.
+            trader._sale_drag_refused = True
+            return None
+
         trader._scroll_sale_list_to_top = refuse_top
-        trader._find_sale_item_candidates = lambda entry: self.fail("searched without a drag")
+        trader._find_sale_item_candidates = refused_search
         entry = SimpleNamespace(item="黄金罗勒")
         self.assertFalse(trader._sell_selected_entry(entry))
         self.assertFalse(trader._last_sale_unavailable)  # a failure, not "not in shop"

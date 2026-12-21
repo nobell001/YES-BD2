@@ -428,6 +428,8 @@ class FlowTest(unittest.TestCase):
         finally:
             module.run_report.add_current_note = original
         self.assertTrue(notes)
+        # 2K clone 12-21: the note listed 1/1 nine times (three cards, three scrolls).
+        self.assertEqual(1, notes[-1].count("1/1"), notes[-1])
         self.assertFalse([c for c in task.calls if c[0] == "click" and c[1] != "常规礼包"])
 
     def test_left_scrolled_list_is_read_from_the_top_again(self):
