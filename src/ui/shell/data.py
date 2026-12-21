@@ -43,6 +43,7 @@ CHILD_META = {
     "亲密度谈心": ("亲密度谈心", "message-circle-heart", "grow"),
     "领取任务奖励": ("任务奖励", "list-checks", "claim"),
     "领取通行证": ("通行证", "ticket", "claim"),
+    "领取免费钻石": ("免费钻石", "gem", "claim"),
     "领取邮件": ("邮件", "mail", "claim"),
     "领取活动奖励": ("活动奖励", "star", "claim"),
     "制作装备": ("制作装备", "hammer", "week"),

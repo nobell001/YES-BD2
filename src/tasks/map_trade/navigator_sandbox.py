@@ -2253,6 +2253,14 @@ class SandboxNavigationMixin:
                 # Caught before the banner was ever read (live 2K: "被发现了！！"
                 # 3 s after the click): the walk itself was under way.
                 return True, True
+            if field_battle.text_shows_battle(walk_text):
+                # The walk began and ran into a monster before its banner was
+                # read (YES-BD2 #152, v0.5.56, 第7章 蜥蜴人祭壇: 「TURN.1 BATTLE」
+                # 4 s after the press; the wait went on to its end, F was
+                # pressed in the battle and the card was skipped).  The walk's
+                # wait runs from the battle and walks again.
+                self._status("导航状态", "点了传送阵后路上撞到怪进了战斗")
+                return True, False
             if self._auto_move_question_shown(walk_text):
                 # 「是否自动移动前往所选目的地？」 (YES-BD2 #24): its title
                 # 自动移动 is not the walk banner; its 确认 starts the walk.

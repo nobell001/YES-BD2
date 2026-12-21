@@ -126,6 +126,14 @@ def in_battle(boxes) -> bool:
     return bool(TURN_PATTERN.search(text)) and BATTLE_TEXT in text
 
 
+def text_shows_battle(text: str) -> bool:
+    """One line of read text holds the battle's 「TURN.n」 and 「BATTLE」:
+    a field battle started (YES-BD2 #152: read in the walk banner's place
+    right after a press on the area map's circle)."""
+    line = normalize_ocr_text(str(text or ""))
+    return bool(TURN_PATTERN.search(line)) and BATTLE_TEXT in line
+
+
 def pause_menu(boxes) -> bool:
     """The battle's 暂停 menu is open: its 「逃跑」 and one more word of the
     menu (two cues; the field never shows 逃跑)."""

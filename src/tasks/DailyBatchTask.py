@@ -25,6 +25,7 @@ from src.tasks.MapTradeTask import MapTradeTask
 from src.tasks.PVPTask import PVPTask
 from src.tasks.QuickHuntTask import QuickHuntTask
 from src.tasks.RedemptionTowerTask import RedemptionTowerTask
+from src.tasks.FreeDiamondTask import FreeDiamondTask
 from src.tasks.RewardClaimTasks import MailRewardTask, MissionRewardTask, PassRewardTask, VoteRewardTask
 from src.tasks.run_history import day_start_ts
 from src.tasks.steal import with_map_run
@@ -240,6 +241,9 @@ DAILY_BATCH_CHILDREN = (
     DailyBatchChild("领取任务奖励", MissionRewardTask),
     # 收尾：通行证（通行证任务依赖每日任务完成数），再收邮件。
     DailyBatchChild("领取通行证", PassRewardTask),
+    # Leo 2026-12-20 「現在每天可以領一次免費鑽石 但是要進付費商店」: the free
+    # 钻石礼包 in 付费商店; a purchase goes to 商品邮箱, so before the mail.
+    DailyBatchChild("领取免费钻石", FreeDiamondTask),
     DailyBatchChild("领取邮件", MailRewardTask),
     # Red-badged 活动 pages after the mail (Leo 2026-10-03), before the long map run.
     DailyBatchChild("领取活动奖励", EventRewardTask),

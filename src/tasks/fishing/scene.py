@@ -33,6 +33,8 @@ In the scene:
 from __future__ import annotations
 
 import re
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -51,6 +53,16 @@ IDLE_COINS_ROI = (800, 25, 1060, 65)
 # casts 0.33-0.42 s after the card went were lost ~20 % of the time).
 IDLE_SETTLE_SECONDS = 0.8
 COINS_PATTERN = re.compile(r"\d{1,3}(?:[,.]\d{3})+|\d{4,}")
+# The silver coin icon at the pill's left, with the dark pill around it
+# (live 2K 繁中 2026-12-09, 14_idle_before_T2b, x 838-872 y 42-72).  Player
+# 12-20 (桌面分身): with under 1,000 silver the pill reads 「0」 or 「850」,
+# not a coin-style number, and OCR finds no lone 「0」 at all: the run took the
+# idle boat for a line already out, waited 40 s for a bite and went home.
+# The icon is the same on both clients, day and night, and with any number:
+# real frames 0.96-1.00 (top middle, top right after 出航, 码头/背包/商店);
+# with the line out, a result card or the minigame at most 0.64.
+COIN_ICON_FILE = Path(__file__).resolve().parents[3] / "assets" / "fishing" / "coin_pill.png"
+COIN_ICON_MIN = 0.85
 
 # The cast / reel / hit button, bottom right; its keycap SPACE at (1739,1022).
 CAST_POINT = (1740, 894)
@@ -447,6 +459,43 @@ TRAP_LINK_GAP = 16  # live 繁中: title ends ~498, icon centre ~515
 
 def coins_shown(text: str) -> bool:
     return bool(text) and bool(COINS_PATTERN.search(text.replace(" ", "")))
+
+
+@lru_cache(maxsize=1)
+def _coin_icon():
+    import cv2
+
+    try:
+        # np.fromfile: an install path with Chinese in it (cv2.imread fails there).
+        icon = cv2.imdecode(np.fromfile(str(COIN_ICON_FILE), np.uint8), cv2.IMREAD_COLOR)
+    except OSError:
+        return None
+    return icon
+
+
+def coin_icon_shown(frame) -> bool:
+    """The coin pill's silver coin icon along the top (the pill at any
+    number, even 0).  False when it cannot be looked at (the OCR read of the
+    number is the other way to see the pill)."""
+    if frame is None or getattr(frame, "size", 0) == 0 or getattr(frame, "ndim", 0) != 3:
+        return False
+    icon = _coin_icon()
+    if icon is None:
+        return False
+    part, sx, sy = crop(frame, IDLE_COINS_ROI)
+    if part.size == 0:
+        return False
+    import cv2
+
+    part = np.ascontiguousarray(part[..., :3])
+    if abs(sx - 1.0) > 0.01 or abs(sy - 1.0) > 0.01:
+        size = (max(1, int(round(part.shape[1] / sx))), max(1, int(round(part.shape[0] / sy))))
+        part = cv2.resize(part, size, interpolation=cv2.INTER_AREA if sx > 1 else cv2.INTER_LINEAR)
+    if part.shape[0] < icon.shape[0] or part.shape[1] < icon.shape[1]:
+        return False
+    from src.utils.image_utils import template_match_response
+
+    return float(template_match_response(part, icon).max()) >= COIN_ICON_MIN
 
 
 def nothing_selected(text: str) -> bool:

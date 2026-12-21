@@ -511,7 +511,12 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         return self._has(self._words(frame, scene.RESULT_ROI, "钓鱼结果"), scene.RESULT_WORDS)
 
     def idle(self, frame) -> bool:
-        """The scene waits for a cast: the coin pill has slid in top middle."""
+        """The scene waits for a cast: the coin pill has slid in top middle.
+        Its coin icon first: with under 1,000 silver the number is no
+        coin-style 「2,701,657」 and a lone 「0」 is not read at all (player
+        12-20 waited for a bite that never came and went home)."""
+        if scene.coin_icon_shown(frame):
+            return True
         return scene.coins_shown(self._words(frame, scene.IDLE_COINS_ROI, "钓鱼待机"))
 
     def bag_full(self, frame) -> bool:

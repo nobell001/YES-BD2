@@ -106,6 +106,7 @@ TASK_POLICIES: dict[str, SchedulePolicy] = {
     "爛装强化分解": SchedulePolicy("daily"),
     "领取任务奖励": SchedulePolicy("daily"),
     "领取通行证": SchedulePolicy("daily"),
+    "领取免费钻石": SchedulePolicy("daily"),
     "领取邮件": SchedulePolicy("daily"),
     "领取人气投票": SchedulePolicy("daily"),
     "每周跑图": SchedulePolicy("daily"),

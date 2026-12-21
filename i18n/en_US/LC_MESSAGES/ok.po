@@ -5131,3 +5131,12 @@ msgstr "Unlock a fishing spot in the game first: the tool cannot go to a locked 
 
 msgid "未能从 BD2 截取画面：游戏窗口不见了，游戏可能被关掉了。"
 msgstr "Could not capture BD2: the game window is gone, the game may have been closed."
+
+msgid "领取免费钻石"
+msgstr "Free daily diamonds"
+
+msgid "免费钻石"
+msgstr "Free diamonds"
+
+msgid "打开付费商店的常规礼包，只按免费钻石礼包上写着「免费」的按钮（绝不点任何价格按钮）。"
+msgstr "Opens the paid shop's regular packs and presses only the button that reads Free on the free diamond pack (never a price button)."

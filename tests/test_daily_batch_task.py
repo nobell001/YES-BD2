@@ -152,6 +152,9 @@ class DailyBatchTaskTest(unittest.TestCase):
             "跑商",
             "领取任务奖励",
             "领取通行证",
+            # Leo 2026-12-20: the daily free 钻石礼包 in 付费商店, before the
+            # mail (a purchase lands in 商品邮箱).
+            "领取免费钻石",
             "领取邮件",
             # Leo 2026-10-03: the red-badged 活动 pages, after the mail.
             "领取活动奖励",
