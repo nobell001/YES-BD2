@@ -606,18 +606,21 @@ def charge_ring(frame) -> bool:
     return float(warm.mean()) >= CHARGE_MIN_PART
 
 
-def bite_mark(frame, roi=BITE_ROI) -> bool:
-    """A cream 「!」: a tall thin bright warm blob (no other bright warm thing
-    of that shape sits over the water).
+def bite_marks(frame, roi=BITE_ROI) -> list[tuple[int, int, int, int]]:
+    """Every 「!」 in the box, as (x, y, w, h) in reference px: a tall thin
+    bright cream bar WITH its dot under it.
 
     Live 2K 2026-12-09: x 952-966, y 321-369 (12-14 wide, 37-47 tall), seen
-    within ~0.1 s of showing and never on the water while waiting.
+    within ~0.1 s of showing.  Real crops (bite_cn/tw_yes): bar 14x68, a
+    gap of 14, dot 8x11 centred under it.  The dot is the part no bird,
+    hair or lit scenery has (YES-BD2 #167: at 浅岸 something tall and cream
+    sat in the box the whole wait, every cast pressed at 1.6 s).
     """
     if frame is None or getattr(frame, "size", 0) == 0:
-        return False
+        return []
     part, sx, sy = crop(frame, roi)
     if part.size == 0 or part.ndim != 3:
-        return False
+        return []
     import cv2
 
     hsv = cv2.cvtColor(np.ascontiguousarray(part[..., :3]), cv2.COLOR_BGR2HSV)
@@ -626,9 +629,37 @@ def bite_mark(frame, roi=BITE_ROI) -> bool:
     v = hsv[..., 2]
     mask = ((h >= 25) & (h <= 65) & (s >= 25) & (s <= 170) & (v >= 200)).astype(np.uint8)
     count, _labels, stats, _centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    for i in range(1, count):
-        x, y, w, hgt, area = stats[i]
-        w_ref, h_ref = w / sx, hgt / sy
-        if 6 <= w_ref <= 40 and 30 <= h_ref <= 110 and h_ref >= 2.2 * w_ref and area >= 0.45 * w * hgt:
-            return True
-    return False
+    blobs = [
+        (x / sx, y / sy, w / sx, hgt / sy, area / (w * hgt)) for x, y, w, hgt, area in stats[1:count] if w and hgt
+    ]
+    marks = []
+    for x, y, w, hgt, fill in blobs:
+        if not (6 <= w <= 40 and 30 <= hgt <= 110 and hgt >= 2.2 * w and fill >= 0.45):
+            continue
+        middle, bottom = x + w / 2, y + hgt
+        if any(_is_dot_under(dot, middle, bottom, w, hgt) for dot in blobs):
+            marks.append((round(roi[0] + x), round(roi[1] + y), round(w), round(hgt)))
+    return marks
+
+
+def _is_dot_under(dot, middle, bottom, bar_w, bar_h) -> bool:
+    x, y, w, hgt, fill = dot
+    return (
+        2 <= w <= max(14.0, 1.3 * bar_w)
+        and 2 <= hgt <= max(16.0, 0.4 * bar_h)
+        and fill >= 0.35
+        and bottom - 1 <= y <= bottom + 0.5 * bar_h
+        and abs(x + w / 2 - middle) <= 0.6 * bar_w + 2
+    )
+
+
+def same_mark(a, b) -> bool:
+    """Two 「!」 boxes at about the same place (the scenery one again)."""
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    return abs((ax + aw / 2) - (bx + bw / 2)) <= max(aw, bw, 12) and abs((ay + ah / 2) - (by + bh / 2)) <= max(ah, bh) / 2
+
+
+def bite_mark(frame, roi=BITE_ROI, scenery=()) -> bool:
+    """A 「!」 that is not one of the scenery ones (seen before a fish could bite)."""
+    return any(not any(same_mark(mark, old) for old in scenery) for mark in bite_marks(frame, roi))

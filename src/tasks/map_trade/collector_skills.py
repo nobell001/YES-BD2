@@ -646,7 +646,7 @@ class SkillExecutionMixin:
             spec = skill_layout.icon_at_slot(action.icon, slot)
             if self.action_icons.detect(frame, spec).state in skill_layout.SEEN:
                 return False
-        if self._other_skill_in(action) is not None:
+        if self._slot_taken_by(action) is not None:
             return True
         if action.name == SEARCH_ACTION.name:
             return None
@@ -715,12 +715,28 @@ class SkillExecutionMixin:
         """Another collection skill was placed in the slot ``action`` would
         be pressed at (any order, 2026-12-05): its number there is not
         ``action``'s."""
+        return self._collection_skill_in(action) is not None
+
+    def _collection_skill_in(self, action: SkillAction) -> str | None:
+        """The other collection skill placed in the slot ``action`` would be
+        pressed at, if any."""
         here = self._slot_of(action.name) or skill_layout.HOME_SLOT[action.name]
-        return any(
-            slot == here
-            for skill, slot in (getattr(self, "_placement", None) or {}).items()
-            if skill != action.name
-        )
+        for skill, slot in (getattr(self, "_placement", None) or {}).items():
+            if skill != action.name and slot == here:
+                return skill
+        return None
+
+    # YES-BD2 #165 (v0.5.64 简中 1080, 2026-12-21): group 1 held 召集 in slot
+    # 1 and 吸收 in slot 2, no 探查.  The tool placed 召集 in slot 1 (「召集在
+    # 第1格」), saw no 探查 icon, and still pressed 探查's home slot 1 blind:
+    # the game answered 「无可召集的战场怪物」 on every chapter, and the other
+    # groups were never looked at, because only a blacklisted (non-collection)
+    # skill counted as "this slot is taken".  A collection skill placed there
+    # takes the slot just the same.
+    def _slot_taken_by(self, action: SkillAction) -> str | None:
+        """The skill clearly in the slot ``action`` would be pressed at: a
+        blacklisted one seen there, or another collection skill placed there."""
+        return self._other_skill_in(action) or self._collection_skill_in(action)
 
     def _slot_of(self, skill: str) -> str | None:
         return (getattr(self, "_placement", None) or {}).get(skill)
@@ -967,9 +983,9 @@ class SkillExecutionMixin:
         _frame, detection = self._detect_action_icon(action.icon)
         if detection.state in {ActionIconState.AVAILABLE, ActionIconState.USED}:
             return
-        if self._slot_has_number(action):
+        if self._slot_has_number(action) and self._collection_skill_in(action) is None:
             return
-        other = self._other_skill_in(action)
+        other = self._slot_taken_by(action)
         if other is not None:
             raise skill_layout.SkillLayoutWrong(
                 skill_layout.other_skill_message(
@@ -1009,7 +1025,7 @@ class SkillExecutionMixin:
             return None
         if noted is None or not self._slot_has_number(action):
             return None
-        if self._other_skill_in(action) is not None:
+        if self._slot_taken_by(action) is not None:
             return None
         frame = self.vision.capture()
         height, width = frame.shape[:2]
@@ -1352,7 +1368,7 @@ class SkillExecutionMixin:
                     False,
                     message="技能栏第1格上次按下去打开了别的页面，探查图标也没认出来，这次不再按",
                 )
-            other = self._other_skill_in(search_action)
+            other = self._slot_taken_by(search_action)
             if other is not None:
                 found = self._find_elsewhere(search_action)
                 if found is None and self._seek_in_other_groups(
@@ -1507,6 +1523,14 @@ class SkillExecutionMixin:
             self.task.sleep(SEARCH_COUNTDOWN_INTERVAL)
 
     def _read_search_countdown(self, frame) -> int | None:
+        # 2K live test of #165 (2026-12-21): with 召集 in 探查's slot the box
+        # read 召集's count 「13/21」; a single-digit one (「5/21」→521, 「0/21」
+        # →021) would pass as a 3-digit countdown, and 探查 would be taken as
+        # running and never pressed.  A count (with its 「/」) or another
+        # collection skill placed in the slot is no countdown.
+        if self._collection_skill_in(SEARCH_ACTION) is not None:
+            self._status("探查倒计时", "那格是别的采集技能，不读")
+            return None
         text = self.vision.ocr_text(
             frame,
             "探查倒计时",
@@ -1514,6 +1538,9 @@ class SkillExecutionMixin:
             target_height=ocr_size.READ_HEIGHT,
             ocr_scale=SKILL_OCR_UPSCALE,
         )
+        if "/" in text or "／" in text:
+            self._status("探查倒计时", f"{text}（是次数，不是倒计时）")
+            return None
         countdown = re.sub(r"\D", "", text)
         self._status("探查倒计时", countdown or "-")
         if not SEARCH_COUNTDOWN_PATTERN.fullmatch(countdown) or int(countdown) <= 0:
@@ -2122,7 +2149,7 @@ class SkillExecutionMixin:
             # (_siblings_prove_menu): pressed at its slot like a bright one,
             # the game's answer decides (a press on a used skill does nothing).
             # Only with a number under it: no number, not one of the three.
-            other = self._other_skill_in(action)
+            other = self._slot_taken_by(action)
             by_siblings = (
                 action.icon.name in getattr(self, "_menu_missing_icons", ())
                 and action.name not in getattr(self, "_bad_slots", ())

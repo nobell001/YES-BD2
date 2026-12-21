@@ -150,6 +150,9 @@ IDLE_WAIT_SECONDS = 10.0  # for the scene to settle before a cast
 BITE_MAX_SECONDS = 40.0
 BITE_CHECK_SECONDS = 5.0
 BITE_EARLIEST_SECONDS = 1.5
+# The line is still in the air this long after the cast: a 「!」 shape seen
+# then is scenery, not a fish (real bites 2.7-4.95 s; YES-BD2 #167).
+BITE_SCENERY_SECONDS = 0.8
 BITE_EARLY_SECONDS = 2.5
 BITE_LOOKS_EARLY = 3
 BITE_LOOKS = 2  # while waiting: is the line really out?
@@ -1011,12 +1014,18 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             self.log_info(f"{LABEL}：按了抛竿，画面还是待机，再抛一次。")
         return "cast_lost"
 
-    def wait_bite(self) -> str:
-        """"bite", "recast" (the line is not out after all) or "no_bite"."""
+    def wait_bite(self, fresh_cast: bool = True) -> str:
+        """"bite", "recast" (the line is not out after all) or "no_bite".
+
+        fresh_cast: the wait starts at our own cast press, so a 「!」 shape
+        seen while the line flies is scenery.  A line found already out (or
+        cast by a stuck charge let go) may have its real bite up at once."""
         self.info_set("当前阶段", "等鱼上钩")
         started = monotonic()
         check_at = started + BITE_CHECK_SECONDS
         marks = 0
+        scenery: list = []
+        watch_scenery = fresh_cast
         ring = _RingWatch()
         while True:  # 自己等：鱼上钩前浮标一直在动，是游戏在跑不是卡住，最多 BITE_MAX_SECONDS
             frame = self.next_frame()
@@ -1029,16 +1038,27 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 started = monotonic()
                 check_at = started + BITE_CHECK_SECONDS
                 marks = 0
+                scenery = []
+                watch_scenery = False
                 ring = _RingWatch()
                 self.info_set("当前阶段", "等鱼上钩")
                 continue
             # Live 深渊岔口: white sea birds read as the 「!」 ~1 s after the
             # cast (a real bite took 2.7-4 s): two looks in a row, not early.
-            marks = marks + 1 if scene.bite_mark(frame) and now - started >= BITE_EARLIEST_SECONDS else 0
+            # YES-BD2 #167 (浅岸): a 「!」-like shape sat in the box the whole
+            # wait and every cast was pressed at 1.6 s.  What shows while the
+            # line is still flying is scenery: a bite is a NEW 「!」 beside it.
+            if watch_scenery and now - started < BITE_SCENERY_SECONDS:
+                scenery.extend(m for m in scene.bite_marks(frame) if not any(scene.same_mark(m, old) for old in scenery))
+                marks = 0
+            else:
+                marks = marks + 1 if scene.bite_mark(frame, scenery=scenery) and now - started >= BITE_EARLIEST_SECONDS else 0
             # Live 2K round 7 (V1b f14): a 「!」 read 1.83 s after the cast
             # (69 real bites: 2.89-4.95 s) was pressed and the fish lost.
             # That early, one more look.
             if marks >= (BITE_LOOKS_EARLY if now - started < BITE_EARLY_SECONDS else BITE_LOOKS):
+                if scenery:
+                    self.info_set("上钩", f"{now - started:.1f}s（旁边有 {len(scenery)} 个像「!」的景物，没算）")
                 return "bite"
             if now - started > BITE_MAX_SECONDS:
                 return "no_bite"
@@ -1083,6 +1103,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         """One cast: "caught", "escaped", or what went wrong."""
         for _recast in range(CAST_TRIES):
             state = self.settle_idle()
+            fresh_cast = False
             if state == "line_out":
                 state = "cast"
             elif state != "idle":
@@ -1105,10 +1126,11 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                     state = self.settle_idle()
                     if state == "not_idle":
                         return state
+                fresh_cast = state != "line_out"
                 state = "cast" if state == "line_out" else self.cast()
             if state != "cast":
                 return state
-            state = self.wait_bite()
+            state = self.wait_bite(fresh_cast)
             if state == "bite":
                 break
             if state == "no_bite":
