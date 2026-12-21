@@ -1,16 +1,20 @@
 import unittest
 from time import monotonic
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from src.tasks.trigger.AutoLoginTask import (
+    ACCOUNT_MESSAGE,
     TERMS_MESSAGE,
     AutoLoginTask,
     MatchResult,
+    account_prompt_shown,
 )
 
 TERMS_SCREEN = ["同意《棕色尘埃2》使用条款", "全部同意", "开始游戏"]
+ACCOUNT_SCREEN = ["Sign in with Google", "Sign in with Apple", "Sign in with E-mail"]
 
 
 def _box(name):
@@ -53,6 +57,62 @@ class AutoLoginTermsDialogTest(unittest.TestCase):
         task.batch.info_set = lambda key, value: task.batch.info.__setitem__(key, value)
         task._executor = SimpleNamespace(get_task_by_class=lambda _cls: task.batch)
         return task
+
+    def test_provider_choices_require_distinct_providers(self):
+        self.assertTrue(account_prompt_shown("SIGN IN WITH GOOGLE Sign in with E - mail"))
+        for text in (
+            "Google Apple",
+            "Sign in with Apple " * 2,
+            "TOUCH TO START " + " ".join(ACCOUNT_SCREEN),
+        ):
+            self.assertFalse(account_prompt_shown(text))
+
+    def test_manual_login_notifies_once_then_resumes(self):
+        task = self._task(ACCOUNT_SCREEN)
+        with patch("src.tasks.trigger.AutoLoginTask.monotonic") as clock:
+            for second in (0, 1, 4):
+                clock.return_value = second
+                task.run()
+            self.assertFalse(task.warnings)
+            for second in (5, 10, 40):
+                clock.return_value = second
+                task.run()
+            task.texts = []
+            task.run()
+            task.texts = ACCOUNT_SCREEN
+            task.run()
+            self.assertEqual([(f"自动登录：{ACCOUNT_MESSAGE}", True)], task.warnings)
+            self.assertIn("手动登录", task.batch.info["状态"])
+            self.assertFalse(task.clicks)
+            task.texts = ["TOUCH TO START"]
+            task.run()
+            self.assertFalse(task.waiting_on_account())
+            self.assertEqual(["login"], task.clicks)
+
+    def test_brief_provider_page_is_silent(self):
+        task = self._task(ACCOUNT_SCREEN)
+        task.run()
+        task.texts = ["TOUCH TO START"]
+        task.run()
+        self.assertEqual([], task.warnings)
+        self.assertEqual(["login"], task.clicks)
+
+    def test_no_popup_click_in_clearing_and_timeout_only_for_waiting_batch(self):
+        task = self._task(ACCOUNT_SCREEN, state="clearing")
+        task._cancel_with_report = Mock()
+        with patch("src.tasks.trigger.AutoLoginTask.monotonic") as clock:
+            clock.return_value = 1
+            task.run()
+            clock.return_value = 600
+            task.run()
+            task._cancel_with_report.assert_not_called()
+            clock.return_value = 601
+            task.run()
+            task._cancel_with_report.assert_called_once()
+            task.batch._start_after_login = False
+            task.run()
+            task._cancel_with_report.assert_called_once()
+            self.assertFalse(task.clicks)
 
     def test_never_presses_and_tells_why_on_the_second_frame(self):
         task = self._task(TERMS_SCREEN)
