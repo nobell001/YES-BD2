@@ -298,14 +298,15 @@ def busy_in_clone() -> bool:
     if clone_desktop.in_clone():
         return False
     return (
-        launching()
+        _switching
+        or launching()
         or remote_task() is not None
         or clone_desktop.job_waiting(WAIT_SECONDS)
     )
 
 
 # Why an automatic start (打开就自动跑 / 定时启动) cannot go to the 桌面分身
-# by itself; it then runs on the desktop as before (the run is the goal).
+# by itself. A failure leaves the desktop alone.
 AUTO_NOT_SET_UP = "桌面分身还没设定好"
 AUTO_NO_SAVED_SIGN_IN = "桌面分身没有记住登录，没人在电脑前打不了密码"
 AUTO_NOT_ADMIN = "工具没有以管理员身份打开，打开分身要按 Windows 确认"
@@ -443,11 +444,10 @@ def _request_job(
         clone_desktop.request_job(str(task.name), run_mode, **extra)
 
 
-def restart_outdated_clone(window, task, run_mode: str | None = None) -> bool:
-    """Outside: an idle clone with an older tool is closed and opened again for ``task``."""
-    if task is None or not clone_outdated() or busy_in_clone():
-        return False
-    return open_clone(window, task, run_mode)
+def has_clone_target() -> bool:
+    return not clone_desktop.in_clone() and (
+        clone_outdated() or clone_desktop.tool_running_in_clone()
+    )
 
 
 def _end_outdated_clone(window) -> bool:
@@ -458,8 +458,102 @@ def _end_outdated_clone(window) -> bool:
     return False
 
 
-def open_clone(
-    window, task=None, run_mode: str | None = None, auto: dict | None = None, stages: list[int] | None = None
+_switching = False
+
+
+def _confirm_close(window) -> bool:
+    from qfluentwidgets import MessageBox
+
+    box = MessageBox(
+        t("切换到桌面分身"),
+        t("主桌面的游戏还在运行。请先保存进度。确认后会正常关闭游戏，等它退出再启动分身。"),
+        window,
+    )
+    box.yesButton.setText(t("关闭游戏并切换"))
+    box.cancelButton.setText(t("取消"))
+    shell_buttons(box)
+    return bool(box.exec())
+
+
+def _wait_for_exit(window, pids) -> bool:
+    """Keep Qt responsive while the normal close request waits up to 15 s."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QProgressDialog
+
+    from src.utils import game_process
+
+    dialog = QProgressDialog(t("正在等待主桌面游戏退出，请处理游戏内的退出提示…"), "", 0, 0, window)
+    dialog.setWindowTitle(t("桌面分身"))
+    dialog.setCancelButton(None)
+    dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+    dialog.setMinimumDuration(0)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(game_process.close_game, expected_pids=pids)
+        timer = QTimer(dialog)
+        timer.timeout.connect(lambda: dialog.accept() if future.done() else None)
+        timer.start(150)
+        try:
+            accepted = dialog.exec()
+        finally:
+            timer.stop()
+            dialog.deleteLater()
+        return bool(accepted and future.result())
+
+
+def _desktop_ready(window, automatic: bool) -> bool:
+    from src.utils import game_process
+
+    def stop(reason):
+        logger.warning(f"clone: {reason}")
+        message(window, reason, error=True)
+        return False
+
+    try:
+        controller = getattr(getattr(data.og(), "app", None), "start_controller", None)
+        if getattr(controller, "starting", False) or game_process.launcher_running() is not False:
+            return stop("主桌面游戏正在启动或启动器尚未退出，请稍后再切换")
+        opened = game_process.game_opened()
+        if opened is None:
+            return stop("无法确认主桌面游戏状态，已暂停切换")
+        pids, _ = opened
+        if not pids:
+            return True
+        if automatic or window is None:
+            return stop("主桌面游戏还在运行，已暂停自动切换。请手动选择「在桌面分身跑」")
+        if not _confirm_close(window):
+            return False
+        if data.busy() or getattr(controller, "starting", False):
+            return stop("主桌面刚开始运行任务，已暂停切换")
+        if not _wait_for_exit(window, pids) or game_process.game_running() is not False:
+            return stop("未确认游戏退出，已暂停切换。请手动退出游戏后重试")
+        if (
+            data.busy()
+            or getattr(controller, "starting", False)
+            or game_process.launcher_running() is not False
+        ):
+            return stop("主桌面正在启动游戏或执行任务，已暂停切换")
+        logger.info("clone: 主桌面游戏已退出")
+        return True
+    except Exception as exc:
+        logger.warning(f"clone: game handoff failed: {exc}")
+        return stop("无法确认主桌面游戏已退出，请手动检查后重试")
+
+
+def open_clone(window, task=None, run_mode=None, auto=None, stages=None) -> bool:
+    global _switching
+    if clone_desktop.in_clone() or data.busy() or busy_in_clone():
+        return False
+    _switching = True
+    try:
+        return _open_clone(window, task, run_mode, auto, stages)
+    finally:
+        _switching = False
+
+
+def _open_clone(
+    window, task=None, run_mode=None, auto=None, stages=None
 ) -> bool:
     """Open the clone and start the tool in it; with ``task``, it runs that task.
 
@@ -469,11 +563,12 @@ def open_clone(
     if not clone_desktop.ready():
         message(window, "桌面分身还没设定好，请先到「设置」按「第一次设定」", error=True)
         return False
-    if clone_outdated() and not busy_in_clone() and not _end_outdated_clone(window):
+    if not _desktop_ready(window, auto is not None):
+        return False
+    if clone_outdated() and not _end_outdated_clone(window):
         return False
     if (
         task is not None
-        and clone_desktop.viewer_running()
         and hand_to_clone(window, task, run_mode, auto, stages)
     ):
         # Already open with the tool in it: opening the viewer again only

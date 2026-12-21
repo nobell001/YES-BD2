@@ -329,6 +329,9 @@ if __name__ == "__main__":
             from src.config import config
 
             ok_instance = ok.OK(config)
+            from src.compat.clone_start import install_clone_start_guard
+
+            install_clone_start_guard(ok_instance)
 
             # 启动器写的「yes-bd2」捷径直接开工具、跳过更新：改成开启动器
             # （YES-BD2 issue #2，Leo 2026-10-09）。

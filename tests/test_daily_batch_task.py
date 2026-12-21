@@ -1887,8 +1887,7 @@ class CrashRestartTest(unittest.TestCase):
             mock.patch.object(data, "busy", return_value=False),
             mock.patch.object(data, "og", return_value=SimpleNamespace(app=app)),
             mock.patch.object(clone_flow, "busy_in_clone", return_value=False),
-            mock.patch.object(clone_flow, "restart_outdated_clone", return_value=False),
-            mock.patch.object(clone_flow, "hand_to_clone", return_value=False),
+            mock.patch.object(clone_flow, "has_clone_target", return_value=False),
             mock.patch.object(clone_flow, "end_idle_clone", return_value=True),
             mock.patch.object(actions, "bring_game_to_front"),
         ):
