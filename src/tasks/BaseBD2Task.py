@@ -69,7 +69,7 @@ from src.utils.image_utils import (
 )
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.press_confirm import POLL_SECONDS as LOOK_AGAIN_POLL_SECONDS
-from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS, PressOutcome, wait_for
+from src.utils.press_confirm import SERVER_WAIT, SLOW_PC_GRACE_SECONDS, PressOutcome, wait_for
 from src.utils.press_confirm import press_and_confirm as _press_and_confirm
 from src.utils.template_resolution import offline_template_scale
 from src.utils.wait_limits import STUCK_SECONDS, scene, set_loading_reader, set_popup_closer
@@ -111,7 +111,7 @@ FOREGROUND_ATTEMPTS = 3
 FOREGROUND_WAY_WORDS = {
     "alt": "按住 Alt 再换",
     "switch": "用切换窗口的方法",
-    "caption": "点一下游戏视窗的标题栏",
+    "caption": "点一下游戏窗口的标题栏",
 }
 # A locked PC takes no key: wait this long for the player to unlock it.
 LOCKED_WAIT_SECONDS = 30 * 60
@@ -278,6 +278,12 @@ def _item_ran_too_long(task) -> bool:
     return True
 
 
+def _ring_stuck_lately(task) -> bool:
+    """The game's server-wait ring outlasted its wait a moment ago."""
+    at = getattr(task, "_ring_stuck_at", None)
+    return at is not None and monotonic() - at <= server_wait.STUCK_RECENT_SECONDS
+
+
 def _run_watched_tries(task, run, args, kwargs, stepped_in):
     from src.tasks.recovery import recover_to_home
 
@@ -286,7 +292,13 @@ def _run_watched_tries(task, run, args, kwargs, stepped_in):
     redo_failed = getattr(type(task), "failure_retry", None)
     redo_failed = safe_again if redo_failed is None else bool(redo_failed)
     first_why = ""
-    for attempt in (1, 2):
+    # A try that ended because the game's server did not answer is no fault
+    # of the step: it does not use up the one redo (YES-BD2 #171: the second
+    # pass's slow answer took it, the fifth pass then failed for good).
+    tries, attempt = 2, 0
+    task._ring_stuck_at = None
+    while attempt < tries:
+        attempt += 1
         task._frozen_watch = FrozenWatch()
         task._no_redo_why = ""
         try:
@@ -305,16 +317,19 @@ def _run_watched_tries(task, run, args, kwargs, stepped_in):
                     task._why = clock.why()
                 task.log_warning(f"{name}：{clock.why()}，不再重做，换下一项。")
                 return result
-            if result is not False or attempt == 2 or not redo_failed:
-                if result is False and attempt == 2 and first_why:
+            if result is False and redo_failed and tries == 2 and _ring_stuck_lately(task):
+                tries = 3
+            if result is not False or attempt == tries or not redo_failed:
+                if result is False and attempt > 1 and first_why:
                     _keep_first_why(task, first_why)
                 return result
             # A step that could not be confirmed, even after its own
             # remedies, ends the run: once more from 主页 before it counts as
             # failed (Leo 2026-11-05 「你不要一個地方沒辨識到就出錯 明明有很多方法」).
-            first_why = _failure_text(task)
+            why = _failure_text(task)
+            first_why = first_why or why
             task.log_warning(
-                f"{name}：第一次没成功" + (f"（{first_why}）" if first_why else "")
+                f"{name}：第{'一二'[attempt - 1]}次没成功" + (f"（{why}）" if why else "")
                 + "，回主页再做一次。"
             )
             stepped_in = False
@@ -333,7 +348,7 @@ def _run_watched_tries(task, run, args, kwargs, stepped_in):
         again = attempt == 1 and safe_again and not _item_ran_too_long(task)
         if _escape_when_stuck(task):
             why += "，已按 Esc"
-        if attempt == 2 and first_why and first_why != why:
+        if attempt > 1 and first_why and first_why != why:
             why = f"{why}（第一次：{first_why}）"
         task._why = why
         task.log_warning(f"{name}：{why}，" + ("回主页再试一次。" if again else "回主页。"))
@@ -1783,7 +1798,10 @@ class BaseBD2Task(BaseTask):
         it closes the window on top but the ring stays (player log
         15:32:49, live 4K 2026-12-19).  True when the ring was still up."""
         frame = self._ring_frame()
-        if frame is None or not server_wait.ring_shown(frame):
+        # Over a light card only its turning shows (YES-BD2 #171): looked for
+        # after a wait that ran out, not before every click (0.75 s).
+        faint = _ring_stuck_lately(self)
+        if frame is None or not (server_wait.ring_shown(frame) or (faint and self._server_ring_up())):
             return False
         started = monotonic()
         self.info_set("游戏转圈等服务器", f"{label}：等转圈消失再点")
@@ -1791,16 +1809,57 @@ class BaseBD2Task(BaseTask):
             self.sleep(server_wait.LOOK_EVERY_SECONDS)
             waited = monotonic() - started
             frame = self._ring_frame()
-            if frame is None or not server_wait.ring_shown(frame):
+            if frame is None or not (server_wait.ring_shown(frame) or (faint and self._server_ring_up())):
                 self.info_set("游戏转圈等服务器", f"{label}：转圈 {waited:.1f} 秒后消失")
                 if waited >= 1.0:
                     self.log_info(f"{label}：游戏在转圈等服务器，等了 {waited:.1f} 秒才点。")
                 return False
             if waited >= server_wait.WAIT_MAX_SECONDS:
                 note = server_wait.GIVE_UP_NOTE.format(seconds=waited)
+                self._ring_stuck_at = monotonic()
                 self.info_set("游戏转圈等服务器", f"{label}：{note}")
                 self.log_warning(f"{label}：{note}，照样点一下（转圈时游戏不理点击）。")
                 return True
+
+    def _server_ring_up(self) -> bool:
+        """The server-wait ring is up, also over a light page where only its
+        turning shows (up to 0.75 s of looking when it is not plain)."""
+        patches = []
+        for look in range(server_wait.TURN_LOOKS):
+            if look:
+                self.sleep(server_wait.LOOK_EVERY_SECONDS)
+            frame = self._ring_frame()
+            if frame is None:
+                return False
+            if server_wait.ring_shown(frame):
+                return True
+            patches.append(server_wait.ring_patch(frame))
+        return server_wait.turning(patches)
+
+    def _wait_ring_after_press(self, label: str, confirmed: Callable[[], object]) -> str:
+        """After a press that showed nothing yet: the game may be waiting for
+        its server.  Then the result comes when the ring goes and a second
+        press would be ignored (YES-BD2 #171: 通行证 全部获得 ×2, the ring up
+        for 40 s): wait, WAIT_MAX_SECONDS at most, ending on ``confirmed``.
+        "none" / "done" / "gone" / "stuck", see press_confirm."""
+        if not self._server_ring_up():
+            return "none"
+        started = monotonic()
+        self.log_info(f"{label}：按了之后游戏在转圈等服务器，等它的结果，先不补按。")
+        while True:
+            if confirmed():
+                return "done"
+            waited = monotonic() - started
+            if waited >= server_wait.WAIT_MAX_SECONDS:
+                note = server_wait.GIVE_UP_NOTE.format(seconds=waited)
+                self._ring_stuck_at = monotonic()
+                self.info_set("游戏转圈等服务器", f"{label}：{note}")
+                self.log_warning(f"{label}：{note}，转圈时游戏不理点击，不再按。")
+                return "stuck"
+            self.sleep(server_wait.LOOK_EVERY_SECONDS)
+            if not self._server_ring_up():
+                self.log_info(f"{label}：转圈 {monotonic() - started:.1f} 秒后消失。")
+                return "gone"
 
     def press_and_confirm(
         self,
@@ -1818,7 +1877,13 @@ class BaseBD2Task(BaseTask):
         Not confirmed: a known popup that swallowed the press (the 公告 list,
         a season reward overlay) is closed and the press made once more,
         only while the screen from before is still shown.
+
+        The game still waiting for its server: waited out first
+        (``_wait_ring_after_press``); reason SERVER_WAIT when it never ends.
         """
+        ring = getattr(self, "_wait_ring_after_press", None)
+        if callable(ring):
+            options.setdefault("waiting", lambda done: ring(label, done))
         outcome = _press_and_confirm(
             label,
             press,
@@ -1829,6 +1894,8 @@ class BaseBD2Task(BaseTask):
         )
         still_before = options.get("still_before")
         if outcome or still_before is None or options.get("retries", 1) <= 0:
+            return outcome
+        if outcome.reason == SERVER_WAIT:
             return outcome
         if not self.close_known_popup(label, info_only=True):
             return outcome

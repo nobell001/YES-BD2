@@ -11,6 +11,10 @@ through ``press_and_confirm``:
 3. still not confirmed: report it as not confirmed and let the caller decide
    (retry from home, stop, mark the item unfinished).
 
+While the game waits for its server it takes no click, and the result comes
+when the server answers (YES-BD2 #171): ``waiting`` looks for that and waits
+it out before any second press.
+
 A second press is only made while ``still_before()`` says the screen has not
 moved on, so a press that did work late is never repeated.  Presses that can
 spend something (purchases, stamina, battles) pass ``retries=0``.
@@ -59,11 +63,15 @@ def wait_for(
         sleep(poll)
 
 
+SERVER_WAIT = "server-wait"
+
+
 @dataclass(frozen=True)
 class PressOutcome:
     confirmed: bool
     presses: int
     # confirmed | confirmed-after-retry | late | moved-on | not-confirmed
+    # | server-wait (the game still waited for its server: SERVER_WAIT)
     reason: str
 
     def __bool__(self) -> bool:
@@ -83,11 +91,16 @@ def press_and_confirm(
     retries: int = 1,
     poll: float = POLL_SECONDS,
     clock: Callable[[], float] = monotonic,
+    waiting: Callable[[Callable[[], object]], str] | None = None,
 ) -> PressOutcome:
     """Press, confirm on screen, re-press once while nothing changed.
 
     ``still_before`` must say whether the screen from before the press is
     still shown; without it no second press is made.
+
+    ``waiting(confirmed)``: "none" (the game waits for nothing), "done"
+    (confirmed while waiting), "gone" (it stopped waiting) or "stuck" (still
+    waiting after its limit: a press would be ignored, so none is made).
     """
     presses = 0
     for attempt in range(max(0, retries) + 1):
@@ -107,5 +120,12 @@ def press_and_confirm(
         if wait_for(confirmed, timeout, sleep=sleep, poll=poll, clock=clock):
             reason = "confirmed" if presses == 1 else "confirmed-after-retry"
             return PressOutcome(True, presses, reason)
+        state = waiting(confirmed) if waiting is not None else "none"
+        if state == "done" or (
+            state == "gone" and wait_for(confirmed, timeout, sleep=sleep, poll=poll, clock=clock)
+        ):
+            return PressOutcome(True, presses, "late")
+        if state == "stuck":
+            return PressOutcome(False, presses, SERVER_WAIT)
     log(f"{label}：按了{presses}次都没看到结果（未确认）。")
     return PressOutcome(False, presses, "not-confirmed")

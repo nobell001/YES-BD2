@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
-from src.utils import click_jitter
+from src.utils import click_jitter, server_wait
 from src.tasks.task_vision_mixin import (
     LOADING_TEMPLATE,
     REFERENCE_HEIGHT,
@@ -36,7 +36,7 @@ from src.utils.known_popups import (  # noqa: F401 - re-exported for the tasks
     REWARD_DIALOG_TITLES,
 )
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
-from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS
+from src.utils.press_confirm import SERVER_WAIT, SLOW_PC_GRACE_SECONDS
 from src.utils.stop_exc import reraise_if_stopping
 from src.utils.wait_limits import (
     LOADING_MAX_SECONDS,
@@ -613,7 +613,13 @@ class ClaimPageMixin(TaskVisionMixin):
         if not outcome:
             self.info_set(f"{label}结果", "按钮一直亮着，未领到")
             self.log_info(f"{label}：按了领取，按钮一直亮着，没有领到。")
-            self._note_why(f"按了「{'/'.join(button.keywords)}」，按钮一直亮着，没领到")
+            if getattr(outcome, "reason", "") == SERVER_WAIT:
+                self._note_why(
+                    f"按了「{'/'.join(button.keywords)}」，"
+                    + server_wait.GIVE_UP_NOTE.format(seconds=server_wait.WAIT_MAX_SECONDS)
+                )
+            else:
+                self._note_why(f"按了「{'/'.join(button.keywords)}」，按钮一直亮着，没领到")
             self._save_flow_diagnostic(f"{self.claim_log_name}_{label}_claim_unconfirmed")
             return False
         return self._settle_after_claim(label, title_keywords, baseline)

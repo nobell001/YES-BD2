@@ -1,4 +1,4 @@
-"""游戏视窗大小: pick a size, and every newly opened game window gets it."""
+"""游戏窗口大小: pick a size, and every newly opened game window gets it."""
 
 from __future__ import annotations
 

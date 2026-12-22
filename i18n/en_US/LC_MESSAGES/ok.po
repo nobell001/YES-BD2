@@ -752,7 +752,7 @@ msgstr "Kailac Medicine"
 msgid "出错停了"
 msgstr "Stopped on error"
 
-msgid "出问题时把这里的档案传给开发者"
+msgid "出问题时把这里的文件传给开发者"
 msgstr "If something goes wrong, send the files here to the developer"
 
 msgid "分解3星4星角色的UR专用"
@@ -982,7 +982,7 @@ msgstr ""
 msgid "战斗场数"
 msgstr "Battles"
 
-msgid "截图资料夹"
+msgid "截图文件夹"
 msgstr "Screenshots folder"
 
 msgid "手动停止"
@@ -1047,7 +1047,7 @@ msgstr "Sun"
 msgid "日常设定"
 msgstr "Daily Setup"
 
-msgid "日志资料夹"
+msgid "日志文件夹"
 msgstr "Logs folder"
 
 msgid "日本語"
@@ -1212,7 +1212,7 @@ msgstr ""
 msgid "游戏开着时，选好大小按「调整」"
 msgstr "With the game open, pick a size and press \"Resize\""
 
-msgid "游戏视窗大小"
+msgid "游戏窗口大小"
 msgstr "Game window size"
 
 msgid "游戏设置为点击移动时选「鼠标点击舞台」；用 WASD 移动的玩家选「键盘WASD走到舞台」，脚本会用键盘把角色走到红色舞台正中。"
@@ -2638,10 +2638,10 @@ msgstr "Report a problem"
 msgid "图片已复制"
 msgstr "Image copied"
 
-msgid "图片已复制，到留言区或聊天框按 Ctrl+V 贴上"
+msgid "图片已复制，到留言区或聊天框按 Ctrl+V 粘贴"
 msgstr "Image copied; press Ctrl+V in a comment or chat box to paste"
 
-msgid "复制后到留言区或聊天框按 Ctrl+V 贴上。不含账号和电脑用户名"
+msgid "复制后到留言区或聊天框按 Ctrl+V 粘贴。不含账号和电脑用户名"
 msgstr ""
 "After copying, press Ctrl+V in a comment or chat box to paste. No account or"
 " PC user name is included"
@@ -2661,7 +2661,7 @@ msgstr ""
 msgid "已保存到桌面：{name}"
 msgstr "Saved to the desktop: {name}"
 
-msgid "文字已复制，到留言区或聊天框按 Ctrl+V 贴上"
+msgid "文字已复制，到留言区或聊天框按 Ctrl+V 粘贴"
 msgstr "Text copied; press Ctrl+V in a comment or chat box to paste"
 
 msgid "没能保存到桌面"
@@ -2675,7 +2675,7 @@ msgstr ""
 msgid "还没有运行记录"
 msgstr "No runs yet"
 
-msgid "选一次运行，复制图片或文字，到留言区或聊天框按 Ctrl+V 贴上。没失败但觉得不对劲也可以。"
+msgid "选一次运行，复制图片或文字，到留言区或聊天框按 Ctrl+V 粘贴。没失败但觉得不对劲也可以。"
 msgstr ""
 "Pick a run, copy the image or text, and press Ctrl+V in a comment or chat "
 "box. Fine to use even if nothing failed but something felt off."
@@ -3622,7 +3622,7 @@ msgstr ""
 msgid "网络连不上 Server酱，看看电脑有没有连网"
 msgstr "Can't reach ServerChan. Check that the PC is online"
 
-msgid "SendKey 不对，请重新复制贴上"
+msgid "SendKey 不对，请重新复制粘贴"
 msgstr "The SendKey is wrong. Copy and paste it again"
 
 msgid "SendKey 格式不对：要贴 SCT 开头的那一串"
@@ -3687,7 +3687,7 @@ msgstr "Paste it below and press \"Send test\". Done once WeChat gets it"
 msgid "打开 Server酱 网站"
 msgstr "Open ServerChan site"
 
-msgid "贴上 SendKey"
+msgid "粘贴 SendKey"
 msgstr "Paste SendKey"
 
 msgid "只发完成几项、失败原因和用时，不发账号名称和电脑名称。免费版每天 5 则，一天跑一次只用 1 则。"
@@ -3721,7 +3721,7 @@ msgstr ""
 "When Run All Dailies ends, the results can be sent to your own WeChat. Off "
 "by default; it's in Settings."
 
-msgid "打开右边的开关，照着步骤用微信扫码拿到 SendKey，贴上就好。"
+msgid "打开右边的开关，照着步骤用微信扫码拿到 SendKey，粘贴就好。"
 msgstr ""
 "Turn on the switch at the right, follow the steps to get a SendKey by "
 "scanning with WeChat, and paste it."
@@ -3754,7 +3754,7 @@ msgstr ""
 "Back in the tool: Settings on the left → Notifications → Send results to "
 "WeChat, click Setup"
 
-msgid "贴上 SendKey，按「发测试」"
+msgid "粘贴 SendKey，按「发测试」"
 msgstr "Paste the SendKey and press Send test"
 
 msgid "微信收到测试后按「完成」，以后每次跑完都会发"
@@ -3781,7 +3781,7 @@ msgstr "Set them once in the game"
 msgid "微信通知"
 msgstr "WeChat notice"
 
-msgid "跑图设定"
+msgid "跑图设置"
 msgstr "Farming setup"
 
 msgid "跑图前，游戏里先设好这三样（{n}/3）"
@@ -4353,7 +4353,7 @@ msgstr "Trade Run spot"
 msgid "在哪里买卖；选的地方进不去时，自动改去另一处"
 msgstr "Where to buy and sell. If the picked place can't be reached, it goes to the other one."
 
-msgid "看影片"
+msgid "看视频"
 msgstr "Watch video"
 
 msgid "收藏清单更新了"
@@ -4365,7 +4365,7 @@ msgstr "Trade Run changed: the high-price Mushroom, Shrimp and Chicken Breast Pa
 msgid "打开收藏清单"
 msgstr "Open the favorites chart"
 
-msgid "点这里打开，斜线格就是可以取消收藏的。里面也有新规则的影片可以看。"
+msgid "点这里打开，斜线格就是可以取消收藏的。里面也有新规则的视频可以看。"
 msgstr "Click here to open it. Striped cells are the ones you can unfavourite. There is also a video on the new rules."
 
 msgid "正在桌面分身里打"
@@ -5772,7 +5772,7 @@ msgstr "Stops and waits, then goes on by itself once you are done"
 msgid "被盖住也照跑"
 msgstr "Runs even when covered"
 
-msgid "可以看网页、看影片；打字可能会被干扰"
+msgid "可以看网页、看视频；打字可能会被干扰"
 msgstr "Browsing and videos are fine; typing may be disturbed"
 
 msgid "回主页会暂停"
@@ -5903,3 +5903,12 @@ msgstr "About {n} Ability Pills"
 
 msgid "Windows 不让 YES-BD2 操作现在这个游戏窗口，点击和按键都会被挡掉。请完全关掉 YES-BD2，再从桌面图标重新打开（不要从别的程序里启动）；还是这样就重新开机再试。要照样跑，就再按一次开始"
 msgstr "Windows does not let YES-BD2 control this game window, so every click and key is blocked. Quit YES-BD2 completely and open it again from its desktop icon (not from inside another program); if it stays like this, restart the PC and try again. To run anyway, press Start once more"
+
+msgid "上次跑「{name}」时断掉了"
+msgstr "The last run of “{name}” was cut short"
+
+msgid "工具意外关闭，没有正常结束。已记进问题回报，可以发给作者看。"
+msgstr "The tool closed unexpectedly and the run did not finish. It is saved in the problem report, which you can send to the author."
+
+msgid "之后电脑重新开过机，可能是死机、蓝屏或断电，也可能是自己重启。已记进问题回报，可以发给作者看。"
+msgstr "The PC was started again after that: it may have frozen, shown a blue screen or lost power, or been restarted by hand. It is saved in the problem report, which you can send to the author."

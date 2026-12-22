@@ -367,7 +367,7 @@ def run_notify_steps(shell) -> list[Step]:
         Step(
             row,
             "跑完发到微信",
-            "打开右边的开关，照着步骤用微信扫码拿到 SendKey，贴上就好。",
+            "打开右边的开关，照着步骤用微信扫码拿到 SendKey，粘贴就好。",
             before=lambda: shell.navigate("settings"),
         ),
     ]
@@ -435,7 +435,7 @@ def favorites_steps(shell) -> list[Step]:
         Step(
             favorites_row,
             "打开收藏清单",
-            "点这里打开，斜线格就是可以取消收藏的。里面也有新规则的影片可以看。",
+            "点这里打开，斜线格就是可以取消收藏的。里面也有新规则的视频可以看。",
             before=lambda: shell.navigate("trade"),
         ),
     ]

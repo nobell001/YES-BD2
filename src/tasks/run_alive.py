@@ -15,6 +15,14 @@ saves it like any ended run (the 结算 page and 上次运行 show it), and keep
 a 问题摘要 record with the crash log faulthandler wrote (logs/crash-*.log,
 main.py) and the run's last log lines, so the player sees where it broke
 off and can send it.
+
+A task run on its own (推剧情, 自动钓鱼 ...) has no batch report; it gets a
+mark of its own (``begin_single``).  YES-BD2 #172 (v0.5.69, 2026-12-22): the
+log of a 推剧情 stops dead 60 s in, the game was gone too when the tool was
+opened again 4 minutes later, and neither the player nor the zip said why.
+The next start also says when the PC was started again after the run, with
+Windows' record of the bad shutdown (event 41: blue screen code, or power
+lost / frozen).
 """
 
 from __future__ import annotations
@@ -77,6 +85,14 @@ def crash_notice(name: str, between: bool = False) -> str:
     return (
         f"上次{where}工具意外关闭了，没有正常结束"
         "（可能是程序当掉、电脑关机或被别的软件关掉）。已记进问题回报，可以发给作者看。"
+    )
+
+
+def _restart_notice(name: str, between: bool = False) -> str:
+    where = f"跑完「{name}」后" if between else f"跑到「{name}」时"
+    return (
+        f"上次{where}断掉了，之后电脑重新开过机（可能是电脑死机、蓝屏、断电，或自己重启、关机）。"
+        "已记进问题回报，可以发给作者看。"
     )
 
 
@@ -146,6 +162,21 @@ def _remove() -> None:
         logger.debug(f"run mark not removed: {exc!r}")
 
 
+def begin_single(name: str) -> bool:
+    """The mark of a task run on its own; True when it was written.  A batch
+    has its own (run_report), which this never replaces."""
+    from src.tasks import run_report
+
+    if not name or run_report.active():
+        return False
+    now = time.time()
+    row = {"key": name, "name": name, "state": run_report.RUN, "started": now,
+           "finished": None, "duration": None, "note": ""}
+    write({"label": name, "mode": "", "single": True, "started": now, "finished": None,
+           "ended": None, "current": name, "rows": [row], "images": {}}, "")
+    return True
+
+
 def clear() -> None:
     """The run ended: its mark goes (never another copy's, the 桌面分身's)."""
     data = _read()
@@ -181,6 +212,10 @@ def recover(
     alive=_alive,
 ) -> dict | None:
     """End the run a gone process left unfinished; its report, or None."""
+    boot = _boot_time()
+    if boot is not None:
+        # In every log: a zip that stops mid-run tells whether the PC went too.
+        logger.info(f"PC running since {datetime.fromtimestamp(boot):%Y-%m-%d %H:%M:%S}")
     data = _read()
     if data is None:
         return None
@@ -201,12 +236,17 @@ def recover(
         seen = float(data.get("seen") or now)
     except (TypeError, ValueError):
         seen = now
-    report = _ended(copy.deepcopy(report), seen)
-    report_path = str(data.get("report_path") or "")
-    _save_report(report, report_path)
     logs = Path(LOGS) if logs is None else Path(logs)
     if own_started is None:
         own_started = _process_started(os.getpid()) or now
+    last = _last_line(logs, float(report.get("started") or seen), float(own_started))
+    restarted = _pc_restarted(max(seen, last or 0.0))
+    if report.get("single"):
+        # Its mark is written once, at the start: the log says how far it got.
+        seen = max(seen, last or 0.0)
+    report = _ended(copy.deepcopy(report), seen, restarted)
+    if not report.get("single"):  # a single run has no 结算
+        _save_report(report, str(data.get("report_path") or ""))
     try:
         _save_problem(report, logs, float(report.get("started") or 0.0), float(own_started), pid)
     except Exception as exc:
@@ -215,7 +255,27 @@ def recover(
     return report
 
 
-def _ended(report: dict, seen: float) -> dict:
+def _boot_time() -> float | None:
+    try:
+        import psutil
+
+        return float(psutil.boot_time())
+    except Exception:
+        return None
+
+
+def _pc_restarted(last_seen: float) -> bool:
+    """The PC was started again after the run was last seen."""
+    boot = _boot_time()
+    return boot is not None and boot > last_seen
+
+
+def _last_line(logs: Path, since: float, until: float) -> float | None:
+    lines = run_lines(logs, since, until)
+    return lines[-1][0] if lines else None
+
+
+def _ended(report: dict, seen: float, restarted: bool = False) -> dict:
     from src.tasks import run_report
 
     name = ""
@@ -236,7 +296,9 @@ def _ended(report: dict, seen: float) -> dict:
     report["ended"] = run_report.ENDED_ERROR
     report["current"] = None
     report["crashed"] = True
-    report["notice"] = crash_notice(name, between) if name else crash_notice("开始")
+    say = _restart_notice if restarted else crash_notice
+    report["notice"] = say(name, between) if name else say("开始")
+    report["pc_restarted"] = bool(restarted)
     report["crashed_item"] = name
     return report
 
@@ -406,14 +468,15 @@ _EVENT_FIELDS = (
 _EVENT_NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 
 
-def _read_windows_events() -> str:
-    """The newest Application Error events as XML (wevtutil, no window)."""
+def _read_windows_events(
+    log: str = "Application", query: str = WINDOWS_EVENT_QUERY, count: int = WINDOWS_EVENT_COUNT
+) -> str:
+    """The newest events of ``query`` as XML (wevtutil, no window)."""
     if sys.platform != "win32":
         return ""
     try:
         done = subprocess.run(
-            ["wevtutil", "qe", "Application", f"/q:{WINDOWS_EVENT_QUERY}",
-             f"/c:{WINDOWS_EVENT_COUNT}", "/rd:true", "/f:xml"],
+            ["wevtutil", "qe", log, f"/q:{query}", f"/c:{count}", "/rd:true", "/f:xml"],
             capture_output=True,
             timeout=WINDOWS_EVENT_SECONDS,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -422,6 +485,37 @@ def _read_windows_events() -> str:
         logger.info(f"crashed run: Windows event log not read: {exc}")
         return ""
     return done.stdout.decode("utf-8", errors="replace")
+
+
+# The PC itself went away: at its next start Windows writes Kernel-Power 41,
+# with the blue screen's code (0 = no blue screen seen: power lost, reset
+# button, frozen).  Readable without admin too.
+SHUTDOWN_EVENT_QUERY = (
+    "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=41)]]"
+)
+SHUTDOWN_EVENT_COUNT = 5
+
+
+def bad_shutdown(since: float, until: float, xml_text: str | None = None) -> dict | None:
+    """Windows' record that the PC went down without shutting down, written
+    at its start after the run (between ``since`` and ``until``)."""
+    if xml_text is None:
+        xml_text = _read_windows_events("System", SHUTDOWN_EVENT_QUERY, SHUTDOWN_EVENT_COUNT)
+    for event in windows_crashes(xml_text):
+        at = event.get("at")
+        if at is not None and since <= at <= until:
+            return event
+    return None
+
+
+def _shutdown_words(event: dict) -> str:
+    try:
+        code = int(str(event.get("BugcheckCode") or "0"), 0)
+    except ValueError:
+        code = 0
+    if code:
+        return f"Windows 记录：电脑蓝屏，代码 0x{code:08x}"
+    return "Windows 记录：电脑没有正常关机就断了（断电、死机或按了重启键）"
 
 
 def _event_time(text: str) -> float | None:
@@ -502,7 +596,8 @@ def _windows_block(event: dict) -> str:
 
 
 def _save_problem(
-    report: dict, logs: Path, since: float, until: float, pid: int = 0, windows=windows_crash
+    report: dict, logs: Path, since: float, until: float, pid: int = 0,
+    windows=windows_crash, shutdown=bad_shutdown,
 ) -> str | None:
     from src.tasks import problem_report
 
@@ -515,6 +610,12 @@ def _save_problem(
     except Exception as exc:
         logger.info(f"crashed run: Windows event log not read: {exc}")
         native = None
+    down = None
+    if report.get("pc_restarted"):
+        try:
+            down = shutdown(float(report["finished"]), until)
+        except Exception as exc:
+            logger.info(f"crashed run: Windows shutdown record not read: {exc}")
     if cause is not None:
         note = (
             f"{report['notice']} 程序当掉时写了 {crash_name}（附在完整记录最前面）。"
@@ -522,6 +623,8 @@ def _save_problem(
         )
     elif native is not None:
         note = f"{report['notice']} 工具是当掉的。"
+    elif down is not None:
+        note = f"{report['notice']} 工具没有当掉记录，多半是电脑自己断的，不是工具当掉。"
     elif crash_name:
         note = (
             f"{report['notice']} 没有当掉记录：{crash_name} 里只有 Windows 自己处理掉的无害记录，"
@@ -531,6 +634,8 @@ def _save_problem(
         note = f"{report['notice']} 没有当掉记录（crash log），可能是电脑关机或被别的软件关掉。"
     if native is not None:
         note = f"{note}{_windows_words(native)}。"
+    if down is not None:
+        note = f"{note}{_shutdown_words(down)}。"
     problem = {
         "at": report["finished"],
         "how": "error",
@@ -549,6 +654,8 @@ def _save_problem(
         problem["crash_cause"] = _cause_words(cause)
     if native is not None:
         problem["crash_windows"] = _windows_words(native)
+    if down is not None:
+        problem["pc_down"] = _shutdown_words(down)
     rows = report.get("rows") or []
     record = {
         "label": report.get("label"),

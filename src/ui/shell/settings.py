@@ -281,7 +281,7 @@ class SettingsPage(Page):
         )
         self.game_size = GameSizeCard()
         self.size_row = self._row(
-            column, "游戏视窗大小", "游戏开着时，选好大小按「调整」", self.game_size
+            column, "游戏窗口大小", "游戏开着时，选好大小按「调整」", self.game_size
         )
         self.game_size.said.connect(self.size_row.set_sub)
         click, wasd = _move_options()
@@ -394,11 +394,11 @@ class SettingsPage(Page):
                 lambda: actions.start(home_task, self.window()),
             )
         self.logs_button = self._button(
-            "scroll-text", "日志资料夹", "出问题时把这里的档案传给开发者", actions.open_logs
+            "scroll-text", "日志文件夹", "出问题时把这里的文件传给开发者", actions.open_logs
         )
         self.shots_button = self._button(
             "image",
-            "截图资料夹",
+            "截图文件夹",
             "结算页的图和诊断截图都在这里",
             lambda: actions.open_folder("screenshots"),
         )

@@ -65,7 +65,7 @@ SPARE_FAVORITES_NOTE = "斜线格是高价的蘑菇、虾、袋装鸡胸肉，�
 # Leo's video on the 2026-11-19 跑商 changes (Leo 2026-11-19 「收藏清單 加個
 # 超連結連到我的新影片」).  Opens in the player's browser; nothing is fetched.
 TRADE_VIDEO_URL = "https://www.bilibili.com/video/BV1qQst6BE4e/"
-TRADE_VIDEO_LABEL = "看影片"
+TRADE_VIDEO_LABEL = "看视频"
 
 
 def open_trade_video() -> None:

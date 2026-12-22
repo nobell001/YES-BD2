@@ -80,7 +80,7 @@ class WalkThroughTest(unittest.TestCase):
         second.before()
         shell.navigate.assert_called_with("trade")
         self.assertIs(shell.pages.get.return_value.favorites_row, second.target())
-        for words in ("斜线", "影片"):
+        for words in ("斜线", "视频"):
             self.assertIn(words, second.body)
 
 

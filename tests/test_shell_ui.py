@@ -1282,5 +1282,29 @@ class SummaryNoticeTest(unittest.TestCase):
                 self.assertEqual(not notice, pane.fault.isHidden())
 
 
+class ProblemRowHintTest(unittest.TestCase):
+    """回报问题's hover text follows the tool's language (2K, 繁體, 2026-12-22)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_how_a_run_ended_is_translated(self):
+        from src.tasks import problem_report
+        from src.ui.shell import problem_page
+        from src.ui.traditional import to_traditional
+
+        record = {
+            "label": "自动搓粉",
+            "ended": problem_report.FAILED,
+            "finished": 1_791_000_100.0,
+            "problem": {"task": "自动搓粉"},
+        }
+        with mock.patch.object(widgets, "ui_text", to_traditional):
+            row = problem_page.RunRow(record)
+            self.addCleanup(row.deleteLater)
+            self.assertEqual("有項目失敗 · 停在「自動搓粉」", row.toolTip().replace("\n", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

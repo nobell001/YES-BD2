@@ -45,7 +45,8 @@ PASS_ENTRY_POINT = (1659, 262)
 PASS_TITLE_KEYWORDS = ("通行证",)
 # Left column listing every active pass card (each caption ends in 通行证);
 # three show at once, a fourth sits below them or after scrolling.
-PASS_LIST_EXTENDED_ROI = (315, 265, 220, 440)
+# A fifth card (five passes on, YES-BD2 #171) has its caption at y 775.
+PASS_LIST_EXTENDED_ROI = (315, 265, 220, 535)
 PASS_LIST_SCROLL_POINT = (425 / 1920, 430 / 1080)
 PASS_LIST_SCROLL_ROUNDS = 2
 # A caption containing this is a purchase control, never a pass card.

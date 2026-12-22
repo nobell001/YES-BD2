@@ -54,7 +54,7 @@ PAGE_SUB = "选一次运行，推荐按「一键回报到 GitHub」，存好文�
 
 def run_line(record: dict) -> str:
     """'手动停止 · 停在「每周跑图」' under a run's title."""
-    ended = problem_image.ended_text(record)
+    ended = t(problem_image.ended_text(record))
     problem = record.get("problem") or {}
     if problem.get("task"):
         return tf("{ended} · 停在「{task}」", ended=ended, task=t(problem["task"]))
@@ -250,7 +250,7 @@ class ReportActions(QWidget):
         if report_upload.enabled():
             self.note.set_text("会先匿名上传这次的完整记录，图片里有代号。不含账号和电脑用户名")
         else:
-            self.note.set_text("复制后到留言区或聊天框按 Ctrl+V 贴上。不含账号和电脑用户名")
+            self.note.set_text("复制后到留言区或聊天框按 Ctrl+V 粘贴。不含账号和电脑用户名")
 
     def _done(self, text: str, ms: int = FEEDBACK_MS) -> None:
         self.note.set_text(text)
@@ -335,14 +335,14 @@ class ReportActions(QWidget):
             QGuiApplication.clipboard().setImage(self.image())
             self.copy_image.set_label("图片已复制")
             self.copy_image.set_icon_name("check")
-            self._done(self._said("图片已复制，到留言区或聊天框按 Ctrl+V 贴上", why))
+            self._done(self._said("图片已复制，到留言区或聊天框按 Ctrl+V 粘贴", why))
 
         self._press(self.copy_image, act)
 
     def _copy_text(self) -> None:
         def act(why: str) -> None:
             problem_image.copy_text(self._record)
-            self._done(self._said("文字已复制，到留言区或聊天框按 Ctrl+V 贴上", why))
+            self._done(self._said("文字已复制，到留言区或聊天框按 Ctrl+V 粘贴", why))
 
         self._press(self.copy_text, act)
 
@@ -692,6 +692,9 @@ class ProblemPage(Page):
         self._records: list[dict] = []
         self._shown_key = None
         self._chosen = ""
+        # Nothing looked at since the page was opened (filled in the background,
+        # Page.warm, or left for another page): the newest run comes first.
+        self._just_opened = True
         self._rows: list[RunRow] = []
 
         self.empty = Card()
@@ -758,9 +761,17 @@ class ProblemPage(Page):
         preview = self.actions.preview
         preview.set_room(max(self.LEAST_PICTURE, self.room_under(preview, under)))
 
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not event.spontaneous():  # another page, not a minimized window
+            self._just_opened = True
+
     def refresh(self) -> None:
         records = problem_report.records()
         key = tuple(record.get("path") for record in records)
+        newest_first = self._just_opened
+        if self.isVisible():
+            self._just_opened = False
         if key == self._shown_key:
             return
         self._shown_key = key
@@ -783,7 +794,10 @@ class ProblemPage(Page):
             self.list_layout.addWidget(row)
             self._rows.append(row)
         paths = [record.get("path") for record in records]
-        self._choose(self._chosen if self._chosen in paths else (paths[0] if paths else ""))
+        # A run that ends while the page is open does not take away the one being
+        # looked at; one that ended before is what a player comes here for.
+        keep = self._chosen in paths and not newest_first
+        self._choose(self._chosen if keep else (paths[0] if paths else ""))
 
     def _choose(self, path: str) -> None:
         changed = path != self._chosen
@@ -809,8 +823,8 @@ class ProblemPage(Page):
         started, finished = record.get("started"), record.get("finished")
         took = finished - started if started and finished else None
         self.run_took.set_text(fmt_clock(took) if took is not None else "")
-        why, fix = why_text(record), problem_image.fix_text(record)
-        ended = problem_image.ended_text(record)
+        why, fix = why_text(record), t(problem_image.fix_text(record))
+        ended = t(problem_image.ended_text(record))
         if not why and record.get("ended") != problem_report.DONE:
             why = ended
         self.fault.setProperty("alert", "bad" if state_of(record) == "fail" else "info")

@@ -45,7 +45,7 @@ _TURBO = re.compile(r"^SCT[0-9A-Za-z]{6,}$")
 _SC3 = re.compile(r"^sctp(\d+)t[0-9A-Za-z]{4,}$")
 
 NO_NETWORK = "网络连不上 Server酱，看看电脑有没有连网"
-BAD_KEY = "SendKey 不对，请重新复制贴上"
+BAD_KEY = "SendKey 不对，请重新复制粘贴"
 BAD_SHAPE = "SendKey 格式不对：要贴 SCT 开头的那一串"
 OUT_OF_QUOTA = "今天的免费次数用完了（每天 5 则），明天会恢复"
 SERVER_SAID = "Server酱 回复：{message}"

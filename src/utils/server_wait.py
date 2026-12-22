@@ -26,6 +26,9 @@ The ring is found by colour and light only, no OCR, either way:
 
 from __future__ import annotations
 
+from itertools import combinations
+
+import cv2
 import numpy as np
 
 # Centre on a 16:9 picture as shares of its width and height (1920x1080:
@@ -57,6 +60,23 @@ RAYS = 72
 ARC_OVER_SIDES_MIN = 40  # grey levels the arc stands above both sides on a ray
 CENTRE_OVER_INNER_MIN = 50
 RAY_SHARE_MIN = 0.35  # the arc is never a full circle
+
+# Turning: what changes between two pictures, on a 1080-high picture.  The
+# #171 pictures: band 0.09-0.41, disk 0.01-0.15, page around it 0.00-0.13.
+PATCH_REACH = 44  # px each side of the centre
+TURN_DIFF_MIN = 12  # grey levels a pixel must change
+TURN_BAND_MIN = 0.07
+TURN_DISK_RADII = (5, 14)
+TURN_OUTSIDE_RADII = (30, 42)
+TURN_ELSEWHERE_MAX = 0.6  # of the band's own share: more = the scene moves
+TURN_SECTORS = 12
+TURN_SECTOR_SHARE = 0.12
+TURN_SECTORS_MIN = 3  # the arc moved, not one sparkle on the band
+TURN_LOOKS = 4  # pictures, LOOK_EVERY_SECONDS apart
+TURN_PAIRS_MIN = 2
+# After a wait that ran out, the next presses look for the faint ring too
+# (it costs TURN_LOOKS pictures) for this long.
+STUCK_RECENT_SECONDS = 60.0
 
 # How long a click waits for the ring to go (Leo 2026-12-19 「那就改 但也不能
 # 無限等下去吧」): the general stuck limit, 10 s.
@@ -143,3 +163,53 @@ def ring_shown(frame) -> bool:
         return True
     share = shape_share(frame)
     return share is not None and share >= RAY_SHARE_MIN
+
+
+def ring_patch(frame):
+    """The picture around the ring's place at 1080 scale, kept for
+    turning; None when the frame cannot hold it."""
+    if frame is None or getattr(frame, "ndim", 0) != 3 or frame.shape[2] < 3:
+        return None
+    height, width = frame.shape[:2]
+    cx, cy, scale = _rings(height, width)
+    reach = PATCH_REACH * scale
+    x0, x1 = round(cx - reach), round(cx + reach)
+    y0, y1 = round(cy - reach), round(cy + reach)
+    if x0 < 0 or y0 < 0 or x1 > width or y1 > height or reach < 8:
+        return None
+    side = 2 * PATCH_REACH
+    patch = np.ascontiguousarray(frame[y0:y1, x0:x1, :3])
+    if patch.shape[:2] == (side, side):
+        return patch.copy()
+    way = cv2.INTER_AREA if patch.shape[0] > side else cv2.INTER_LINEAR
+    return cv2.resize(patch, (side, side), interpolation=way)
+
+
+def _arc_moved(before, after) -> bool:
+    changed = cv2.absdiff(before, after).max(axis=2) > TURN_DIFF_MIN
+    yy, xx = np.mgrid[0 : 2 * PATCH_REACH, 0 : 2 * PATCH_REACH] + 0.5 - PATCH_REACH
+    radius = np.hypot(yy, xx)
+
+    def share(radii):
+        return float(changed[(radius >= radii[0]) & (radius < radii[1])].mean())
+
+    band = share(ARC_RADII)
+    if band < TURN_BAND_MIN:
+        return False
+    if max(share(TURN_DISK_RADII), share(TURN_OUTSIDE_RADII)) > TURN_ELSEWHERE_MAX * band:
+        return False
+    in_band = (radius >= ARC_RADII[0]) & (radius < ARC_RADII[1])
+    sector = ((np.arctan2(yy, xx) + np.pi) / (2 * np.pi) * TURN_SECTORS).astype(int) % TURN_SECTORS
+    moved = sum(
+        float(changed[in_band & (sector == index)].mean()) >= TURN_SECTOR_SHARE
+        for index in range(TURN_SECTORS)
+    )
+    return moved >= TURN_SECTORS_MIN
+
+
+def turning(patches) -> bool:
+    """The arc turns in these pictures (ring_patch, oldest first) while
+    everything beside it holds still."""
+    patches = [patch for patch in patches if patch is not None]
+    pairs = sum(_arc_moved(before, after) for before, after in combinations(patches, 2))
+    return pairs >= TURN_PAIRS_MIN

@@ -6,7 +6,7 @@ cartridge numbers and buttons were never recognised, and 跑图 slid the
 cartridge bar and clicked the map's back button for minutes on end.  Leo
 (2026-10-09) chose 「提醒但照跑」, then asked for it to be solved, not only
 warned about (the player's window was 1467x824).  So a run first sets the
-game to 1920x1080 itself, the way 首页「游戏视窗大小」「调整」 does, and
+game to 1920x1080 itself, the way 首页「游戏窗口大小」「调整」 does, and
 warns only when that cannot be done (a screen smaller than 1920x1080).
 
 A player on 2026-11-27: 「开自动会自己把窗口变成全屏，能不能窗口」.  On a
@@ -63,7 +63,7 @@ _last_failed_fix = {"at": 0.0}
 _to_restore: dict = {}
 _restore_ids = itertools.count(1)
 
-# The size the player last set with 首页「游戏视窗大小」「调整」; a PC setting,
+# The size the player last set with 首页「游戏窗口大小」「调整」; a PC setting,
 # shared by every game account.
 SAVED_SIZE_FILE = Path(__file__).resolve().parents[2] / "configs" / "game_window_size.json"
 
@@ -218,7 +218,7 @@ def message(size: tuple[int, int], reason: str = "") -> str:
         return f"{head}没能自动调成 1920×1080：{reason}这次照常执行。"
     why = f"没能自动调成 1920×1080（{reason}）。" if reason else ""
     return (
-        f"{head}{why}建议把游戏改成全屏，或在「设置」的「游戏视窗大小」"
+        f"{head}{why}建议把游戏改成全屏，或在「设置」的「游戏窗口大小」"
         "按「调整」。这次照常执行。"
     )
 

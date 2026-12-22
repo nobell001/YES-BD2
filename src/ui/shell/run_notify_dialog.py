@@ -90,7 +90,7 @@ class RunNotifyDialog(Floating):
 
         self.edit = QLineEdit(self.panel)
         self.edit.setAlignment(Qt.AlignCenter)
-        self.edit.setPlaceholderText(t("贴上 SendKey"))
+        self.edit.setPlaceholderText(t("粘贴 SendKey"))
         # Shown while typing, dots once the box is left (the key is a password).
         self.edit.setEchoMode(QLineEdit.PasswordEchoOnEdit)
         self.edit.setText(key)

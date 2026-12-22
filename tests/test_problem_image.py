@@ -119,6 +119,45 @@ class PictureTest(unittest.TestCase):
             self.assertTrue(page._rows[0]._selected)
             self.assertTrue(page.actions.copy_image.isEnabled())
 
+    def test_page_opens_on_the_run_that_just_ended(self):
+        """2K 2026-12-22: filled in the background when the tool started, it still
+        showed that run seven runs later."""
+        from src.ui.shell.problem_page import ProblemPage
+
+        with tempfile.TemporaryDirectory() as folder:
+            problem_report.set_root(folder)
+            self.addCleanup(problem_report.set_root, None)
+            day = Path(folder) / "2026-10-09"
+            day.mkdir()
+
+            def run_ends(index):
+                body = record(ended="fail", finished=FINISHED + index)
+                (day / f"0{index}.json").write_text(json.dumps(body), encoding="utf-8")
+
+            def chosen():
+                return Path(page._chosen).stem
+
+            run_ends(0)
+            page = ProblemPage()
+            self.addCleanup(page.deleteLater)
+            page.refresh()  # Page.warm
+            run_ends(1)
+            page.show()
+            self.assertEqual("01", chosen())
+            # While it is open, a new run does not take away the one being looked at.
+            run_ends(2)
+            page.refresh()
+            self.assertEqual("01", chosen())
+            # The player's own pick stays when they come back, until another run ended.
+            page._choose(page._rows[2].path)
+            page.hide()
+            page.show()
+            self.assertEqual("00", chosen())
+            page.hide()
+            run_ends(3)
+            page.show()
+            self.assertEqual("03", chosen())
+
 
 class ScrubTest(unittest.TestCase):
     def test_no_user_name_in_a_record(self):

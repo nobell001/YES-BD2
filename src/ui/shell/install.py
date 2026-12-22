@@ -10,7 +10,7 @@ before the window is first shown.
 from __future__ import annotations
 
 from ok import Logger
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 
@@ -30,6 +30,13 @@ LATER_PAGES_DELAY_MS = 100
 # (Shell._warm_next_page), so their first opening is as quick as the next ones.
 WARM_PAGES_START_MS = 1200
 WARM_PAGES_GAP_MS = 120
+
+# A task run on its own that broke off (run_alive): why, as far as known.
+SINGLE_CLOSED = "工具意外关闭，没有正常结束。已记进问题回报，可以发给作者看。"
+SINGLE_RESTARTED = (
+    "之后电脑重新开过机，可能是死机、蓝屏或断电，也可能是自己重启。"
+    "已记进问题回报，可以发给作者看。"
+)
 
 
 class LaterPages(dict):
@@ -229,9 +236,29 @@ class Shell(QObject):
             # Closing the tool mid-run is no 「意外关闭」.
             app.aboutToQuit.connect(guarded("run mark on quit", run_alive.note_quit))
         report = guarded("crashed run", run_alive.recover)()
+        if report and report.get("single"):
+            # No 结算 of its own: the notice says it, the 问题回报 has the rest.
+            guarded("crashed run notice", self._tell_single_cut_short)(report)
+            return
         home = self.pages.get("home")
         if report and home is not None and hasattr(home, "show_report"):
             home.show_report(report)
+
+    def _tell_single_cut_short(self, report: dict) -> None:
+        """Stays until closed: the player may be away when the tool opens."""
+        from qfluentwidgets import InfoBar, InfoBarPosition
+
+        from src.ui.shell.widgets import t, tf
+
+        name = t(str(report.get("label") or ""))
+        InfoBar.warning(
+            tf("上次跑「{name}」时断掉了", name=name),
+            t(SINGLE_RESTARTED if report.get("pc_restarted") else SINGLE_CLOSED),
+            orient=Qt.Orientation.Vertical,
+            parent=self.window,
+            position=InfoBarPosition.TOP,
+            duration=-1,
+        )
 
     def _warm_next_page(self) -> None:
         """Fill the next page nobody opened yet, one per turn, while the

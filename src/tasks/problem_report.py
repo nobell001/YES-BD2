@@ -963,6 +963,20 @@ class run_scope:
         self.result = None
         # How it ended when the caller knows better than the result (SETUP).
         self.ended = None
+        self.marked = False
+
+    def _mark_alone(self) -> None:
+        """A task run on its own is marked while it runs, as a batch is: the
+        tool or the PC going away mid-run is told at the next start (YES-BD2
+        #172)."""
+        if getattr(self.task, "child_tasks", None):
+            return  # the batch's own report is the mark
+        try:
+            from src.tasks import run_alive
+
+            self.marked = run_alive.begin_single(str(getattr(self.task, "name", "") or ""))
+        except Exception as exc:  # never let the mark break a run
+            logger.error(f"run mark failed: {exc}")
 
     def __enter__(self):
         self.outer = depth() == 0 and self.keep and _ring is not None
@@ -970,6 +984,7 @@ class run_scope:
         if self.outer:
             _attach()
             begin(self.task)
+            self._mark_alone()
         elif depth() > 1:
             _forget_give_up()  # the next task of a batch starts clean
         return self
@@ -978,6 +993,10 @@ class run_scope:
         _depth.value = max(0, depth() - 1)
         if not self.outer:
             return False
+        if self.marked:
+            from src.tasks import run_alive
+
+            run_alive.clear()
         from ok.task.exceptions import FinishedException, TaskDisabledException
 
         if kind is not None and issubclass(kind, FinishedException):

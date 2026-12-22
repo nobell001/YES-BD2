@@ -18,7 +18,7 @@ from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
 from src.utils import click_jitter
-from src.tasks.BaseBD2Task import HOME_KEY, KEY_TAP_SECONDS, BaseBD2Task
+from src.tasks.BaseBD2Task import HOME_KEY, KEY_TAP_SECONDS, BaseBD2Task, _ring_stuck_lately
 from src.tasks.main_story import screen as story_screen
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
@@ -800,6 +800,24 @@ def _recover_to_home(task, attempts: int) -> bool:
                 task.log_warning(f"恢复主页：撞到怪进了战斗，{left}，回不到主页。", notify=True)
                 _keep_failure_picture(task, navigator)
                 return False
+            continue
+        ring_up = getattr(task, "_server_ring_up", None)
+        if (
+            _ring_stuck_lately(task)
+            and not escape_stopped
+            and escape_presses < ESCAPE_STEPS_MAX
+            and callable(getattr(task, "tap_escape", None))
+            and callable(ring_up)
+            and ring_up()
+        ):
+            # The game still waits for its server: it takes no click and no
+            # H, only Esc (YES-BD2 #138, #171: back, the house and H did
+            # nothing for 28 s, Esc went home at once).
+            escape_presses += 1
+            task.log_info("恢复主页：游戏还在转圈等服务器，点返回和按 H 都没用，按 Esc 离开这一页。")
+            before = navigator.vision.capture()
+            if task.tap_escape(after_sleep=0.5) and _wait_after_back(task, navigator, before):
+                return True
             continue
         frame = navigator.vision.capture()
         # Capped: taps that did not bring 主页 were not on a notice, and the
