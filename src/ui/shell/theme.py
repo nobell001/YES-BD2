@@ -37,6 +37,12 @@ _LAV_SOFT = "#EFEDF6"
 
 # 淡紫, with the exact colours of the approved draft (Leo, 2026-10-05).
 LIGHT = {
+    "glass": "#F6F4FC",
+    "hero": "#E9E5F8",
+    "hero_body": "#F8F6FE",
+    "hero_tone": "#7467C4",
+    "hero_line": "#5B4FB0",
+    "bad_ink": "#BF5F78",
     "bg": "#F4F3F9",
     # The sidebar is a rounded panel on the ground (painted by the sidebar).
     "side": "#EEECF6",
@@ -46,6 +52,7 @@ LIGHT = {
     "card_line": "#FFFFFF",
     "inset": "#F6F5FA",
     "line": "#EEECF6",
+    "side_hair": "#DDD9EC",
     "line2": "#DEDBEA",
     "track": "#EEECF6",
     # oink-ui style (Leo 2026-11-09): sunken wells for switch tracks, option
@@ -80,6 +87,7 @@ LIGHT = {
     # the violet (Leo, 2026-10-05)
     "ok": "#2E7A70",
     "ok_soft": "#E4F1EF",
+    "notice": "#F0812A",
     "warn": "#B98012",
     "warn_soft": "#FAF0D7",
     "bad": "#D4788C",
@@ -97,21 +105,21 @@ LIGHT = {
     "shadow": "#4A3F8C",
     # sidebar: icons sit in round outlines; the selected page is a white
     # pill whose icon circle is filled violet
-    "nav_icon": "#4F4B60",
-    "nav_on": "#FFFFFF",
+    "nav_icon": "#4A4759",
+    "nav_on": _LAV,
     "nav_on_line": "transparent",
-    "nav_on_ink": "#1F1D29",
+    "nav_on_ink": "#FFFFFF",
     "nav_on_icon": "#FFFFFF",
     "nav_on_circle": _LAV,
     "ring": "#DEDBEA",
     # counts on the right of the sidebar sit in small soft chips
-    "badge": _LAV_SOFT,
+    "badge": "transparent",
     "badge_ink": "#5C596B",
     "badge_on": _LAV_SOFT,
     "badge_on_ink": "#5B4FB0",
-    "badge_run": _LAV_SOFT,
+    "badge_run": "transparent",
     "badge_run_ink": _LAV,
-    "badge_ok": "#E4F1EF",
+    "badge_ok": "transparent",
     # 必看 on 使用说明: the dusty rose, a step deeper so the small text reads
     # (Leo 2026-10-22 「沒那麼違和的紅字」)
     "badge_must": "#FAEBEF",
@@ -141,7 +149,7 @@ LIGHT = {
     "slime_blue": "#4C8FD6",
     "slime_red": "#D2605C",
     # task icons: violet line icons on a soft violet circle (the draft)
-    **{f"kind_{kind}": _LAV for kind in KINDS},
+    **{f"kind_{kind}": "#5B4FB0" for kind in KINDS},
     **{f"kind_{kind}_bg": _LAV_SOFT for kind in KINDS},
 }
 
@@ -152,15 +160,22 @@ _NIGHT_CARD = "#23222E"
 _NIGHT_SOFT = "#2C2A3B"
 
 DARK = {
+    "glass": "#211F2E",
+    "hero": "#2B283F",
+    "hero_body": "#454064",
+    "hero_tone": "#12101E",
+    "hero_line": "#B4ABF6",
+    "bad_ink": "#E597A8",
     "bg": "#16151D",
     # The sidebar is a lighter rounded panel on the ground.
-    "side": "#2B2A37",
+    "side": "#1E1D27",
     "side_line": "transparent",
     "card": _NIGHT_CARD,
     # cards float without an outline, as in the draft
     "card_line": _NIGHT_CARD,
     "inset": "#1E1D27",
     "line": "#2B2A37",
+    "side_hair": "#33313F",
     "line2": "#383646",
     "track": "#2B2A37",
     "well": "#1A1922",
@@ -168,8 +183,8 @@ DARK = {
     "raised": "#3A3849",
     "knob": "#FFFFFF",
     # buttons sit a step lighter than the card in the dark look
-    "fill": "#33313F",
-    "fill_hover": "#3F3D4D",
+    "fill": "#1A1922",
+    "fill_hover": "#3A3849",
     "inverse": "#ECEAF4",
     "on_inverse": "#1F1D29",
     "hair": _mix("#FFFFFF", _NIGHT_CARD, 0.08),
@@ -189,6 +204,7 @@ DARK = {
     "run_bar": _NIGHT,
     "ok": "#93CFC5",
     "ok_soft": "#1F3534",
+    "notice": "#F5903D",
     "warn": "#E3B04B",
     "warn_soft": _mix("#E3B04B", _NIGHT_CARD, 0.16),
     "bad": "#D4788C",
@@ -205,20 +221,20 @@ DARK = {
     "shadow": "#000000",
     # sidebar: the selected page is a card-coloured pill whose icon circle
     # is filled violet
-    "nav_icon": "#C6C3D5",
-    "nav_on": _NIGHT_CARD,
+    "nav_icon": "#B5B2C4",
+    "nav_on": _NIGHT,
     "nav_on_line": "transparent",
-    "nav_on_ink": "#ECEAF4",
+    "nav_on_ink": "#FFFFFF",
     "nav_on_icon": "#FFFFFF",
     "nav_on_circle": _NIGHT,
     "ring": "#383646",
-    "badge": _NIGHT_SOFT,
+    "badge": "transparent",
     "badge_ink": "#9B98AD",
     "badge_on": _NIGHT_SOFT,
     "badge_on_ink": "#B4ABF6",
-    "badge_run": _NIGHT_SOFT,
+    "badge_run": "transparent",
     "badge_run_ink": "#B4ABF6",
-    "badge_ok": "#1F3534",
+    "badge_ok": "transparent",
     "badge_must": _mix("#D4788C", _NIGHT_CARD, 0.18),
     "badge_must_ink": "#E597A8",
     "box": _NIGHT_CARD,
@@ -243,31 +259,31 @@ DARK = {
     "slime_blue": "#6BA6E6",
     "slime_red": "#E07B77",
     # task icons: violet line icons on a soft violet circle (the draft)
-    **{f"kind_{kind}": "#9A8FEA" for kind in KINDS},
+    **{f"kind_{kind}": "#B4ABF6" for kind in KINDS},
     **{f"kind_{kind}_bg": _NIGHT_SOFT for kind in KINDS},
 }
 
 # One design language (Leo 2026-11-09: 「統一的設計語言」, no 「拼裝感」).
 # Every control reads its height, corner, gap and text size from here, so a
 # newly added part sits in the same system as the old ones:
-# - controls that sit side by side share one height: sm 28, md 32, lg 38
+# - controls that sit side by side share one height: sm 28, md 34, lg 40
 #   (buttons, steppers, selects, segmented rows, key caps);
-# - anything a finger presses is fully round (a pill or a circle); boxes
-#   that hold content use the card / box corners; small squares (key caps,
-#   check boxes) use the small corner;
+# - corners step down with the size of the thing (Leo 2026-12-22 「嚴禁一貫
+#   大圓角」): the banner 20, panels 14, controls and boxes 9, small squares
+#   (key caps, check boxes, the chosen option of a row) 6;
 # - gaps on a 4 px grid; text sizes from the short scale below;
 # - colours only from LIGHT / DARK (no hex in a page), soft fills and
 #   hairlines instead of outlines, violet only for the chosen / main thing.
 SIZES = {
     "control_sm": 28,
-    "control_md": 32,
-    "control_lg": 38,
-    "corner_small": 8,
+    "control_md": 34,
+    "control_lg": 40,
+    "corner_small": 6,
     # the 回报到 GitHub card and its buttons (Leo 2026-12-15 「你一定要用這種圓角風格的嗎」)
     "corner_report": 4,
-    "check": 22,
-    "toggle_w": 44,
-    "toggle_h": 26,
+    "check": 20,
+    "toggle_w": 42,
+    "toggle_h": 24,
     "toggle_sm_w": 36,
     "toggle_sm_h": 22,
     "slider_track": 6,
@@ -276,10 +292,10 @@ SIZES = {
     "gap_sm": 8,
     "gap_md": 12,
     "gap_lg": 16,
-    "text_xs": 11,
-    "text_sm": 12,
-    "text_md": 13,
-    "text_lg": 14,
+    "text_xs": 12,
+    "text_sm": 13,
+    "text_md": 14,
+    "text_lg": 15,
 }
 
 
@@ -290,14 +306,13 @@ def size(name: str) -> int:
 
 # Corners and how icons and the sidebar are drawn (both themes).
 SHAPES = {
-    "card": 20,
-    "button": 0,
-    "inset": 14,
-    "scale": 2.6,
-    "round_icons": True,
-    "side_inset": 10,
+    "hero": 20,
+    "card": 14,
+    "button": 9,
+    "inset": 9,
+    "scale": 1.5,
     # total opacity of the card shadow, split over its layers
-    "shadow": 0.11,
+    "shadow": 0.10,
 }
 
 
@@ -318,7 +333,7 @@ def corner(base: float, cap: float | None = None) -> float:
 
 def seg_item_radius(height: float) -> float:
     """Corner of the chosen option's pill in a segmented row (as in the style sheet)."""
-    return min(13.0, height / 2) if shape("button") == 0 else 4.0
+    return min(float(size("corner_small")), height / 2)
 
 
 def body_weight() -> QFont.Weight:
@@ -330,8 +345,9 @@ def body_weight() -> QFont.Weight:
 
 # Chinese below this size is never bold: the strokes of a dense character
 # (the three bars of 精) have no pixel between them and run together
-# (Leo 2026-10-27, 「不行就不要粗體」).  MaaEnd uses no bold at all.
-BOLD_MIN_PX = 20
+# (Leo 2026-10-27, 「不行就不要粗體」).  From here up the bundled SemiBold
+# face is used, a drawn weight of its own.
+BOLD_MIN_PX = 18
 
 
 def strong(font: QFont, digits: bool = False) -> QFont:
@@ -341,6 +357,12 @@ def strong(font: QFont, digits: bool = False) -> QFont:
     if size <= 0:
         size = round(font.pointSizeF() * 96 / 72)
     font.setBold(digits or size >= BOLD_MIN_PX)
+    return font
+
+
+def thin(font: QFont) -> QFont:
+    """The big thin numbers (digits only; the ExtraLight face has no Chinese)."""
+    font.setWeight(QFont.Weight.ExtraLight)
     return font
 
 
@@ -447,47 +469,50 @@ def style_sheet() -> str:
     t = tokens()
     z = SIZES
     inset = int(shape("inset"))
-    pill = shape("button") == 0
-    # Pill buttons in 淡紫: the corner is half of each button height.
-    button, button_lg, button_sm = (16, 19, 14) if pill else (shape("button"),) * 3
-    seg, seg_item = (16, 13) if pill else (shape("button"), 4)
-    side_bg = "transparent" if shape("side_inset") else t["side"]
+    button = int(shape("button"))
+    small = z["corner_small"]
     # Plain text is Regular, see body_weight().
     body_weight = " font-weight: 400;"
-    secondary = (
-        f"background: {t['fill']}; color: {t['ink']}; border: none;"
-        if pill
-        else f"background: {t['card']}; color: {t['ink']}; border: 1px solid {t['line2']};"
-    )
     return f"""
 QWidget#shellPage, QWidget#shellView {{ background: {t["bg"]}; }}
 QAbstractScrollArea[shell="true"] {{ background: {t["bg"]}; border: none; }}
-QWidget#shellSide {{ background: {side_bg}; border-right: 1px solid {t["side_line"]}; }}
+QWidget#shellSide {{ background: {t["side"]}; border: none; }}
 QLabel {{ color: {t["ink"]}; background: transparent;{body_weight} }}
-QLabel[role="h1"] {{ font-size: 23px; font-weight: 700; }}
-QLabel[role="h2"] {{ font-size: 15px; }}
-QLabel[role="h3"] {{ font-size: 14px; }}
-QLabel[role="sub"] {{ color: {t["ink2"]}; font-size: 13px; }}
-QLabel[role="muted"] {{ color: {t["ink3"]}; font-size: 12px; }}
+QLabel[role="h1"] {{ font-size: 25px; font-weight: 600; }}
+QLabel[role="bigdate"] {{ font-size: 34px; font-weight: 200; }}
+QLabel[role="h2"] {{ font-size: 18px; font-weight: 600; }}
+QLabel[role="h3"] {{ font-size: 15px; }}
+QLabel[role="sub"] {{ color: {t["ink2"]}; font-size: 14px; }}
+QLabel[role="muted"] {{ color: {t["ink3"]}; font-size: 13px; }}
 QLabel[role="muted"][tone="bad"] {{ color: {t["badge_must_ink"]}; }}
-QLabel[role="eyebrow"] {{ color: {t["ink3"]}; font-size: 12px; }}
+QLabel[role="eyebrow"] {{ color: {t["ink3"]}; font-size: 13px; }}
 QLabel[role="guide"] {{ font-size: 16px; }}
 QLabel[role="guide_note"] {{ color: {t["ink2"]}; font-size: 15px; }}
 QLabel[role="card_title"] {{ font-size: 17px; }}
 QLabel[role="card_desc"] {{ color: {t["ink2"]}; font-size: 13px; }}
 QLabel[role="pill"][tone="must"] {{ color: {t["badge_must_ink"]}; background: {t["badge_must"]}; border-color: {t["badge_must"]}; }}
-QLabel[role="big"] {{ font-size: 26px; font-weight: 700; }}
-QLabel[role="huge"] {{ font-size: 30px; font-weight: 700; }}
-QLabel[role="stat"] {{ font-size: 40px; font-weight: 300; }}
+QLabel[role="big"] {{ font-size: 26px; font-weight: 600; }}
+QLabel[role="huge"] {{ font-size: 30px; font-weight: 600; }}
+QLabel[role="thin"] {{ font-size: 68px; font-weight: 200; }}
+QLabel[role="thin_unit"] {{ color: {t["ink3"]}; font-size: 26px; font-weight: 400; }}
+QLabel[role="accent"] {{ color: {t["tag_ink"]}; }}
+QLabel[role="stat"] {{ font-size: 40px; font-weight: 200; }}
+QWidget#statLine {{ background: {t["line2"]}; }}
+QLabel[role="stat"][tone="ok"] {{ color: {t["ok"]}; }}
+QLabel[role="stat"][tone="bad"] {{ color: {t["badge_must_ink"]}; }}
+QLabel[role="clock"] {{ font-size: 20px; font-weight: 200; }}
+QLabel[role="rose"] {{ color: {t["badge_must_ink"]}; font-size: 15px; }}
 QLabel[role="big"][tone="ok"] {{ color: {t["ok"]}; }}
 QLabel[role="big"][tone="bad"] {{ color: {t["bad"]}; }}
 QLabel[role="big"][tone="warn"] {{ color: {t["warn"]}; }}
 QLabel[role="big"][tone="run"] {{ color: {t["run"]}; }}
+QLabel[role="off"] {{ color: {t["ink3"]}; font-size: 15px; }}
+QLabel[role="week"] {{ color: {t["tag_ink"]}; font-size: 13px; }}
 QLabel[role="ok"] {{ color: {t["ok"]}; }}
 QLabel[role="bad"] {{ color: {t["bad"]}; }}
 QLabel[role="warn"] {{ color: {t["warn"]}; }}
 QLabel[role="pill"] {{ color: {t["ink2"]}; background: {t["pill"]}; border: 1px solid {t["pill_line"]};
-    border-radius: 11px; padding: 2px 10px; font-size: 12px; }}
+    border-radius: {small}px; padding: 2px 10px; font-size: 13px; }}
 QLabel[role="pill"][tone="ok"] {{ color: {t["ok"]}; background: {t["ok_soft"]}; border-color: {t["ok_soft"]}; }}
 QLabel[role="pill"][tone="run"] {{ color: {t["pill_run_ink"]}; background: {t["pill_run"]}; border-color: {t["pill_run"]}; }}
 QLabel[role="pill"][tone="warn"] {{ color: {t["warn"]}; background: {t["warn_soft"]}; border-color: {t["warn_soft"]}; }}
@@ -499,7 +524,7 @@ QFrame[alert="bad"] {{ background: {t["bad_soft"]}; border: none; border-radius:
 QFrame[alert="ok"] {{ background: {t["ok_soft"]}; border: none; border-radius: {inset}px; }}
 QFrame[alert="info"] {{ background: {t["accent_soft"]}; border: none; border-radius: {inset}px; }}
 QLabel[role="tag"] {{ color: {t["tag_ink"]}; background: {t["tag"]}; border-radius: 3px;
-    padding: 0px 5px; font-size: 11px; }}
+    padding: 0px 5px; font-size: 12px; }}
 
 QFrame[card="true"] {{ background: transparent; border: none; }}
 QFrame[box="true"] {{ background: {t["box"]}; border: 1px solid {t["box_line"]}; border-radius: {inset}px; }}
@@ -507,6 +532,7 @@ QFrame[inset="true"] {{ background: {t["inset"]}; border: none; border-radius: {
 QFrame[inset="true"][outlined="true"] {{ border: 1px solid transparent; }}
 QFrame[inset="true"][outlined="true"][bad="true"] {{ border: 1px solid {t["bad"]}; }}
 QFrame[sep="true"] {{ background: {t["line"]}; border: none; max-height: 1px; min-height: 1px; }}
+#shellSide QFrame[sep="true"] {{ background: {t["side_hair"]}; }}
 
 QPushButton {{ font-size: {z["text_md"]}px; border-radius: {button}px; min-height: {z["control_md"]}px;
     max-height: {z["control_md"]}px;
@@ -514,11 +540,11 @@ QPushButton {{ font-size: {z["text_md"]}px; border-radius: {button}px; min-heigh
 QPushButton[kind="primary"] {{ background: {t["primary"]}; color: {t["on_primary"]}; border: none; }}
 QPushButton[kind="primary"]:hover {{ background: {t["primary_hover"]}; }}
 QPushButton[kind="primary"]:disabled {{ background: {t["line2"]}; color: {t["ink3"]}; }}
-QPushButton[kind="secondary"] {{ {secondary} }}
-QPushButton[kind="secondary"]:hover {{ background: {t["fill_hover"] if pill else t["inset"]}; }}
+QPushButton[kind="secondary"] {{ background: {t["fill"]}; color: {t["ink"]}; border: none; }}
+QPushButton[kind="secondary"]:hover {{ background: {t["fill_hover"]}; }}
 QPushButton[kind="secondary"]:disabled {{ color: {t["ink3"]}; }}
-QPushButton[kind="ghost"] {{ background: {t["accent_soft"] if pill else "transparent"}; color: {t["ghost_ink"]};
-    border: 1px solid {"transparent" if pill else t["ghost_line"]}; }}
+QPushButton[kind="ghost"] {{ background: {t["accent_soft"]}; color: {t["ghost_ink"]};
+    border: 1px solid transparent; }}
 QPushButton[kind="ghost"]:hover {{ background: {rgba("ink", 0.06)}; }}
 QPushButton[kind="ghost"]:disabled {{ color: {t["ink3"]}; }}
 QPushButton[kind="danger"] {{ background: {t["card"]}; color: {t["bad"]}; border: 1px solid {t["line2"]}; }}
@@ -531,28 +557,34 @@ QPushButton[kind="flat"]:hover {{ color: {t["ink"]}; }}
 QPushButton[kind="chip"] {{ background: transparent; color: {t["ink2"]}; border: 1px solid transparent; padding: 0px 8px; }}
 QPushButton[kind="chip"]:hover {{ background: {t["accent_soft"]}; color: {t["accent"]}; border: 1px solid {t["accent"]}; }}
 QPushButton[size="lg"] {{ min-height: {z["control_lg"]}px; max-height: {z["control_lg"]}px; font-size: {z["text_lg"]}px; padding: 0px 18px;
-    border-radius: {button_lg}px; }}
+    border-radius: {button}px; }}
 QPushButton[size="sm"] {{ min-height: {z["control_sm"]}px; max-height: {z["control_sm"]}px; font-size: {z["text_sm"]}px; padding: 0px 10px;
-    border-radius: {button_sm}px; }}
-QPushButton[tall="xl"] {{ min-height: 50px; max-height: 50px; font-size: 16px; padding: 0px 22px;
-    border-radius: 16px; }}
+    border-radius: {button}px; }}
+QPushButton[tall="sm"] {{ min-height: {z["control_sm"] - 2}px; max-height: {z["control_sm"] - 2}px;
+    font-size: {z["text_sm"]}px; padding: 0px 10px; }}
+QPushButton[tall="xl"] {{ min-height: 46px; max-height: 46px; font-size: 17px; padding: 0px 22px;
+    border-radius: 12px; }}
+QPushButton[tall="lg"] {{ min-height: 40px; max-height: 40px; font-size: 15px; padding: 0px 18px;
+    border-radius: 11px; }}
 QPushButton[tall="xl_second"] {{ min-height: 42px; max-height: 42px; font-size: 14px; padding: 0px 18px;
-    border-radius: 14px; }}
+    border-radius: 12px; }}
 QPushButton[corner="small"] {{ border-radius: {z["corner_report"]}px; }}
 QFrame[alert][corner="small"] {{ border-radius: {z["corner_report"]}px; }}
 
-QFrame[segmented="true"] {{ background: {t["well"]}; border: none; border-radius: {seg}px; }}
-QPushButton[seg="true"] {{ background: transparent; color: {t["ink2"]}; border: none; border-radius: {seg_item}px;
+QFrame[segmented="true"] {{ background: {t["well"]}; border: none; border-radius: {button}px; }}
+QPushButton[seg="true"] {{ background: transparent; color: {t["ink3"]}; border: none; border-radius: {small}px;
     min-height: {z["control_md"] - 6}px; max-height: 999px; padding: 0px 12px; font-size: {z["text_sm"]}px; }}
+QPushButton[seg="true"][segSmall="true"] {{ min-height: {z["control_sm"] - 6}px; padding: 0px 9px; }}
+QPushButton[seg="true"][segIcon="true"] {{ padding: 0px 6px; }}
 QPushButton[seg="true"]:hover {{ color: {t["ink"]}; }}
-QPushButton[seg="true"]:checked {{ background: transparent; color: {t["ink"]};
+QPushButton[seg="true"]:checked {{ background: transparent; color: {t["tag_ink"]};
     border: 1px solid transparent; }}
 QPushButton[seg="true"][segAccent="true"]:checked {{ color: {t["on_accent"]}; }}
 
-QFrame[stepper="true"] {{ background: {t["well"]}; border: none; border-radius: {z["control_md"] // 2}px; }}
+QFrame[stepper="true"] {{ background: {t["well"]}; border: none; border-radius: {button}px; }}
 QPushButton[kind="stepper"] {{ background: transparent; border: none; padding: 0px;
     min-width: {z["control_md"] - 6}px; max-width: {z["control_md"] - 6}px; min-height: {z["control_md"] - 6}px;
-    max-height: {z["control_md"] - 6}px; border-radius: {(z["control_md"] - 6) // 2}px; }}
+    max-height: {z["control_md"] - 6}px; border-radius: {small}px; }}
 QPushButton[kind="stepper"]:hover {{ background: {t["raised"]}; }}
 QLineEdit#stepperEdit {{ background: transparent; border: none; color: {t["ink"]}; font-size: {z["text_lg"]}px;
     selection-background-color: {t["accent_soft"]}; selection-color: {t["ink"]}; }}

@@ -22,7 +22,8 @@ class ReportStatHeightTest(unittest.TestCase):
         self.app.processEvents()
         for value in (page.stat_tasks, page.stat_done, page.stat_fail, page.stat_runs):
             card = value.parentWidget()
-            self.assertGreaterEqual(card.height(), card.sizeHint().height() + 4)
+            self.assertGreaterEqual(card.height(), card.sizeHint().height())
+            self.assertGreaterEqual(value.height(), value.sizeHint().height())
         page.close()
 
 

@@ -105,12 +105,8 @@ class CardsTest(unittest.TestCase):
             self.assertEqual([None, False, True, False], data.child_recent_days(card))
 
 
-class _Page:
-    pass
-
-
-class TaskPageTest(unittest.TestCase):
-    """任务设定: one row 每日结算, its items' switches and settings in it."""
+class HomeTest(unittest.TestCase):
+    """今天: one row 每日结算, its items' settings beside it."""
 
     @classmethod
     def setUpClass(cls):
@@ -129,11 +125,11 @@ class TaskPageTest(unittest.TestCase):
     def setUp(self):
         from ok import og
 
-        from src.ui.shell import task_page
+        from src.ui.shell import actions, clone_flow, home
 
         self.tasks = {key: self._task(key) for key in ORDER}
         self.tasks["快速狩猎"] = self._task("快速狩猎", {"狩猎场难度": "极难"})
-        self.batch = SimpleNamespace(config={}, name=data.DAILY_BATCH)
+        self.batch = SimpleNamespace(config={}, name=data.DAILY_BATCH, info={})
         children = lambda batch: [  # noqa: E731
             data.Child(key, self.tasks[key], key, key, "mail", "claim", bool(self.batch.config.get(key, True)))
             for key in ORDER
@@ -144,12 +140,13 @@ class TaskPageTest(unittest.TestCase):
             mock.patch.object(data, "done_today", lambda name: False),
             mock.patch.object(data, "last_run", lambda name: None),
             mock.patch.object(data, "recent_days", lambda name: [None] * 7),
-            mock.patch.object(task_page.actions, "can_start", lambda: True),
+            mock.patch.object(clone_flow, "available", lambda: False),
+            mock.patch.object(actions, "can_start", lambda: True),
             mock.patch.object(og, "app", SimpleNamespace(tr=lambda text: text), create=True),
         ):
             patch.start()
             self.addCleanup(patch.stop)
-        self.page = task_page.TaskPage("t", "任务设定", batch_name=data.DAILY_BATCH)
+        self.page = home.HomePage(lambda *_a: None, lambda *_a: None)
         self.addCleanup(self.page.deleteLater)
 
     def test_one_row_one_switch_for_every_item(self):
@@ -158,31 +155,30 @@ class TaskPageTest(unittest.TestCase):
         self.assertIn("每日结算", self.page._rows)
         for key in data.SETTLE_PARTS:
             self.assertNotIn(key, self.page._rows)
-        self.assertFalse(hasattr(self.page, "_part_toggles"))
-        self.page.include_toggle.setChecked(False)
+        self.page.pane.include.setChecked(False)
         self.assertTrue(all(self.batch.config[key] is False for key in data.SETTLE_PARTS))
-        self.page.include_toggle.setChecked(True)
+        self.page.pane.include.setChecked(True)
         self.assertTrue(all(self.batch.config[key] is True for key in data.SETTLE_PARTS))
 
     def test_an_item_asked_for_opens_the_card_with_its_settings(self):
         self.page.select("快速狩猎")
         self.assertEqual("每日结算", self.page._selected)
-        self.assertIs(self.page.form, self.page._part_forms["快速狩猎"])
+        self.assertIs(self.page.form, self.page.pane.forms["快速狩猎"])
 
     def test_run_once_runs_all_its_items(self):
-        from src.ui.shell import task_page
+        from src.ui.shell import actions
         from src.utils import scheduled_start
 
         self.batch.config["领取任务奖励"] = False
         self.page.select("每日结算")
         self.addCleanup(scheduled_start.set_run_tasks, None)
-        with mock.patch.object(task_page.actions, "start", return_value=True) as start:
-            self.page.run_one.click()
+        with mock.patch.object(actions, "start", return_value=True) as start:
+            self.page._rows["每日结算"].play.click()
         start.assert_called_once()
         self.assertEqual(list(data.SETTLE_PARTS), scheduled_start.take_run_tasks())
         # Refused (another run going): nothing left for the next run.
-        with mock.patch.object(task_page.actions, "start", return_value=False):
-            self.page.run_one.click()
+        with mock.patch.object(actions, "start", return_value=False):
+            self.page._rows["每日结算"].play.click()
         self.assertIsNone(scheduled_start.take_run_tasks())
 
 

@@ -822,7 +822,11 @@ class FakeGame:
 
 def fake_task(game, clock, count=3, sell=True, home=True, spot=None, **options):
     task = object.__new__(task_file.FishingTask)
-    task.config = {task_file.COUNT_KEY: count, task_file.SELL_KEY: sell, task_file.HOME_KEY: home, **options}
+    task.config = {task_file.SELL_KEY: sell, task_file.HOME_KEY: home, **options}
+    task.rounds_limit = count
+    task._start_after_login = False
+    task.notes = []
+    task.notification = lambda message, **_k: task.notes.append(message)
     if spot is not None:
         task.config[task_file.SPOT_KEY] = spot
     task.drag_client = game.drag
@@ -882,6 +886,37 @@ class FishingRunTest(unittest.TestCase):
                 self.assertEqual(0, game.misses)
                 self.assertEqual(0, game.frozen_presses)
                 self.assertEqual("home", game.state)
+
+    def test_hours_are_up(self):
+        """Leo 2026-12-22: no number of casts; 「钓几小时」 ends after the fish it is on."""
+        options = {task_file.STOP_KEY: task_file.STOP_HOURS, task_file.HOURS_KEY: 1}
+        with mock.patch.object(task_file, "fish_hours", return_value=0.5 / 60):  # half a minute
+            ok, task, game = self.run_task(count=None, options=options)
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertGreater(task.rounds, 1)
+        self.assertEqual(task.rounds, task.info["钓鱼"])
+        self.assertRegex(task.info["收竿"], r"^\d\d:\d\d$")
+        self.assertEqual("home", game.state)
+        self.assertEqual([task.info["状态"]], task.notes)
+
+    def test_stops_when_the_bag_is_full(self):
+        options = {task_file.STOP_KEY: task_file.STOP_FULL, task_file.NOTIFY_KEY: False}
+        ok, task, game = self.run_task(count=None, bag_full_after=2, options=options)
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertEqual((2, 0), (task.rounds, task.sales))
+        self.assertIn("背包满了", task.info["状态"])
+        self.assertEqual("home", game.state)
+        self.assertEqual([], task.notes)  # 停下来通知我 is off
+
+    def test_the_hours_go_on_after_a_login(self):
+        task = fake_task(FakeGame(Clock()), Clock(), count=0)
+        task.config[task_file.STOP_KEY] = task_file.STOP_HOURS
+        task._carry_counts, task._fish_until = (5, 4, 1, 0), 777.0
+        task._enter_with_retry = lambda: False
+        task._wait_for_login = lambda keep_counts: True
+        with mock.patch.object(task_file, "monotonic", lambda: 500.0):
+            task._run()
+        self.assertEqual((5, 777.0), (task.rounds, task._fish_until))
 
     def test_never_presses_before_the_card_or_while_it_fades(self):
         # Live bug A: taps 1.2 s after the last hit were lost, the next cast
@@ -1747,10 +1782,12 @@ class SceneTest(unittest.TestCase):
         self.assertFalse(scene.nothing_selected("1 > 17"))
         self.assertFalse(scene.nothing_selected(""))
 
-    def test_count_setting_is_kept_in_range(self):
-        self.assertEqual(task_file.DEFAULT_COUNT, task_file.fish_count("x"))
-        self.assertEqual(1, task_file.fish_count(0))
-        self.assertEqual(task_file.COUNT_LIMIT, task_file.fish_count(10**6))
+    def test_stop_settings_are_kept_in_range(self):
+        self.assertEqual(task_file.HOURS_DEFAULT, task_file.fish_hours("x"))
+        self.assertEqual(1, task_file.fish_hours(0))
+        self.assertEqual(task_file.HOURS_LIMIT, task_file.fish_hours(10**6))
+        self.assertEqual(task_file.STOP_NEVER, task_file.stop_mode(None))
+        self.assertEqual(task_file.STOP_FULL, task_file.stop_mode(task_file.STOP_FULL))
 
 
 if __name__ == "__main__":

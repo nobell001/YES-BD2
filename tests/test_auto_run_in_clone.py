@@ -383,28 +383,27 @@ class SwitchUiTest(unittest.TestCase):
         QApplication.processEvents()
         return page
 
-    def test_home_box_works_only_while_the_one_above_is_ticked(self):
-        # Leo 「要上面那個勾選才可以勾 不然就文字變淡」.
+    def test_home_choice_shows_only_while_opening_runs(self):
+        # Leo 「要上面那個勾選才可以勾」: 在桌面分身跑 belongs to 打开就跑.
         page = self._home()
-        self.assertFalse(page.autorun_clone.isHidden())
-        self.assertFalse(page.autorun_clone.isEnabled())
-        page.autorun_box.setChecked(True)
-        self.assertTrue(page.autorun_clone.isEnabled())
-        self.assertFalse(page.autorun_clone.isChecked())
-        # Same left edge as the box above.
-        self.assertEqual(page.autorun_box.x(), page.autorun_clone.x())
-        page.autorun_clone.setChecked(True)
+        self.assertFalse(page.auto_chip.isHidden())
+        self.assertTrue(page.auto_clone_chip.isHidden())
+        page.auto_chip.click()
+        self.assertTrue(self.batch.config["打开工具时自动开始"])
+        self.assertFalse(page.auto_clone_chip.isHidden())
+        self.assertFalse(page.auto_clone_chip.isChecked())
+        page.auto_clone_chip.click()
         self.assertEqual(AUTO_WHERE_CLONE, self.batch.config[AUTO_WHERE_KEY])
-        page.autorun_clone.setChecked(False)
+        page.auto_clone_chip.click()
         self.assertEqual(AUTO_WHERE_HERE, self.batch.config[AUTO_WHERE_KEY])
-        page.autorun_box.setChecked(False)
-        self.assertFalse(page.autorun_clone.isEnabled())
+        page.auto_chip.click()
+        self.assertTrue(page.auto_clone_chip.isHidden())
 
     def test_home_hides_it_without_the_clone(self):
         self.available = False
         self.batch.config["打开工具时自动开始"] = True
         page = self._home()
-        self.assertTrue(page.autorun_clone.isHidden())
+        self.assertTrue(page.auto_clone_chip.isHidden())
 
     def _dialog(self):
         from src.utils.scheduled_start import Settings, Slot

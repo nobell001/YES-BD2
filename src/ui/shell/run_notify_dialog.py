@@ -16,8 +16,7 @@ from PySide6.QtWidgets import QLineEdit, QWidget
 from src.ui.shell import theme
 from src.ui.shell.floating import Floating, Panel
 from src.ui.shell.progress_button import ProgressButton
-from src.ui.shell.run_confirm import HeroIcon
-from src.ui.shell.widgets import Button, Text, hbox, set_prop, t, vbox
+from src.ui.shell.widgets import Button, HeadTile, Text, hbox, set_prop, t, vbox
 from src.utils import run_notify
 
 PANEL_WIDTH = 460
@@ -71,7 +70,7 @@ class RunNotifyDialog(Floating):
         column = self.column
 
         head = hbox(None, (0, 0, 0, 0), 12)
-        head.addWidget(HeroIcon("send", 40))
+        head.addWidget(HeadTile("send", 40))
         titles = vbox(None, (0, 0, 0, 0), 2)
         titles.addWidget(Text("跑完发到微信", "h2"))
         titles.addWidget(Text("一键完成日常跑完，把结果发到你自己的微信", "sub", wrap=True))
@@ -90,6 +89,7 @@ class RunNotifyDialog(Floating):
         column.addWidget(self.site_button, 0, Qt.AlignLeft)
 
         self.edit = QLineEdit(self.panel)
+        self.edit.setAlignment(Qt.AlignCenter)
         self.edit.setPlaceholderText(t("贴上 SendKey"))
         # Shown while typing, dots once the box is left (the key is a password).
         self.edit.setEchoMode(QLineEdit.PasswordEchoOnEdit)

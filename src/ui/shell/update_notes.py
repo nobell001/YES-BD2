@@ -16,6 +16,7 @@ from pathlib import Path
 
 NOTES_FILE = Path(__file__).resolve().parents[3] / "assets" / "update_notes.json"
 _VERSION = re.compile(r"^v?(\d+(?:\.\d+)*)$")
+_TITLED = re.compile(r"^([^：:，,。；！？]{2,20})：\s*(.+)$")
 _BULLET = re.compile(r"^\s*[•·\-*]\s*")
 
 
@@ -65,6 +66,13 @@ def notes_between(
         if low < key <= high:
             notes.extend(note for note in versions[key] if note not in notes)
     return notes
+
+
+def title_and_change(line: str) -> tuple[str, str]:
+    """「哪里改了：原本怎样、现在怎样」 as its two parts; no title for a plain
+    sentence (Leo 2026-12-22 「你只是寫出動了甚麼東西，但沒有寫具體變化」)."""
+    match = _TITLED.match(line)
+    return (match.group(1), match.group(2)) if match else ("", line)
 
 
 def split_lines(text: str) -> list[str]:

@@ -13,7 +13,15 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication, QWidget
 
 from src.ui.shell import about_page, update_notes
-from src.ui.shell.about_page import CREDITS, NOTICE, AboutPage, souseha_url
+from src.ui.shell.about_page import (
+    CREDITS,
+    NOTICE,
+    AboutHero,
+    CreditsDialog,
+    LegalCard,
+    NotesDialog,
+    souseha_url,
+)
 from src.ui.shell.widgets import Text
 
 CATALOG_ROOT = Path(__file__).resolve().parents[1] / "i18n"
@@ -96,15 +104,16 @@ class AboutPageTest(unittest.TestCase):
         card = _FakeUpdateCard()
         window = SimpleNamespace(about_tab=SimpleNamespace(update_card=card))
         item = _FakeItem()
-        sidebar = SimpleNamespace(items={"about": item})
-        page = AboutPage(window, sidebar)
+        sidebar = SimpleNamespace(items={"settings": item})
+        page = AboutHero(window, sidebar)
         self.assertIs(page.update_card, card)
         self.assertTrue(page.isAncestorOf(card))
         page.check_for_updates()
         self.assertEqual(card.checks, 1)
         card.update_available_changed.emit(True)
         self.assertTrue(item.badge)
-        self.assertTrue(page.update_pill.text())
+        self.assertTrue(page.update_chip.text())
+        self.assertFalse(page.update_chip.isHidden())
         card.update_available_changed.emit(False)
         self.assertEqual(item.badge, "")
 
@@ -137,12 +146,16 @@ class AboutPageTest(unittest.TestCase):
         with mock.patch.object(update_notes, "NOTES_FILE", path), mock.patch(
             "ok.ui.qt.util.pyappify_startup.get_startup_version_change", return_value=change
         ):
-            page = AboutPage(window)
+            page = AboutHero(window)
         page.resize(1200, 900)
         page.show()
         self.app.processEvents()
-        box = page.notes_box
-        self.assertEqual("v0.1.17 → v0.1.18", box.title.text())
+        box = NotesDialog(*page.notes())
+        self.addCleanup(box.close)
+        box.resize(1200, 900)
+        box.show()
+        self.app.processEvents()
+        self.assertEqual("v0.1.17 → v0.1.18", box.sub.text())
         self.assertEqual(65, len(box.rows))
         self.assertEqual("改动0", box.rows[0].text())
         # every line has its own dot; the list scrolls inside a fixed height
@@ -155,15 +168,29 @@ class AboutPageTest(unittest.TestCase):
         card.version_combo.text = "v0.1.19"
         card._set_notes("• 新一\n• 新二")
         self.assertFalse(card.notes_edit.isVisible())
-        self.assertEqual("v0.1.18 → v0.1.19", box.title.text())
-        self.assertEqual(["新一", "新二"], [row.text() for row in box.rows])
+        self.assertEqual(("v0.1.18 → v0.1.19", ["新一", "新二"]), page.notes())
         card.version_combo.text = "v0.1.17"
         card._set_notes("• 甲")
-        self.assertEqual("v0.1.18 → v0.1.17", box.title.text())
-        self.assertEqual(65, len(box.rows))
+        self.assertEqual("v0.1.18 → v0.1.17", page.notes()[0])
+        self.assertEqual(65, len(page.notes()[1]))
         card._set_notes("")
-        self.assertEqual("v0.1.17 → v0.1.18", box.title.text())
+        self.assertEqual("v0.1.17 → v0.1.18", page.notes()[0])
         page.close()
+
+    def test_a_note_shows_what_changed_over_how(self):
+        box = NotesDialog("v0.5.69", ["报表直接标出结果：以前要读文字。", "修正卡住的问题。"])
+        self.addCleanup(box.close)
+        self.assertEqual(1, len(box.heads))
+        self.assertEqual("报表直接标出结果", box.heads[0].text())
+        self.assertEqual(["以前要读文字。", "修正卡住的问题。"], [row.text() for row in box.rows])
+
+    def test_a_measure_queued_before_closing_does_nothing(self):
+        import shiboken6
+
+        box = NotesDialog("v0.5.69", ["修正卡住的问题。"])
+        self.addCleanup(box.close)
+        shiboken6.delete(box.scroll)
+        box._place()
 
     def test_without_an_update_the_box_shows_this_version(self):
         path = self._notes_file()
@@ -172,19 +199,25 @@ class AboutPageTest(unittest.TestCase):
         with mock.patch.object(update_notes, "NOTES_FILE", path), mock.patch(
             "ok.ui.qt.util.pyappify_startup.get_startup_version_change", return_value=None
         ):
-            page = AboutPage(window)
-        self.assertEqual("v0.1.18", page.notes_box.title.text())
-        self.assertEqual(65, len(page.notes_box.rows))
+            page = AboutHero(window)
+        self.assertEqual("v0.1.18", page.notes()[0])
+        self.assertEqual(65, len(page.notes()[1]))
 
     def test_source_checkout_has_no_update_controls_but_a_github_row(self):
-        page = AboutPage(SimpleNamespace(about_tab=None))
+        page = AboutHero(SimpleNamespace(about_tab=None))
         self.assertIsNone(page.update_card)
         self.assertTrue(page.check_button.isHidden())
         self.assertEqual(about_page.PROJECT_URL, "https://github.com/nobell001/YES-BD2")
-        urls = [row.url for row in page.findChildren(about_page.LinkRow)]
-        self.assertEqual(len(urls), len(CREDITS) + 1)
-        self.assertIn(about_page.PROJECT_URL, urls)
-        self.assertNotIn("", urls)
+        with mock.patch.object(about_page, "open_url") as opened:
+            page.github_chip.click()
+        opened.assert_called_once_with(about_page.PROJECT_URL)
+        dialog = CreditsDialog()
+        self.addCleanup(dialog.close)
+        self.assertEqual([credit.url for credit in CREDITS], [tile.url for tile in dialog.tiles])
+        self.assertNotIn("", [tile.url for tile in dialog.tiles])
+        with mock.patch.object(about_page, "open_url") as opened:
+            dialog.tiles[0].click()
+        opened.assert_called_once_with(CREDITS[0].url)
 
     def test_bilibili_icon_opens_leos_home_page(self):
         # Leo 2026-12-08: a small B站 icon, nothing more, beside the tool's name.
@@ -192,16 +225,10 @@ class AboutPageTest(unittest.TestCase):
 
         self.assertTrue((icons.ICON_DIR / "bilibili.svg").is_file())
         with mock.patch.object(about_page, "BILIBILI_URL", "https://space.bilibili.com/1"):
-            page = AboutPage(SimpleNamespace(about_tab=None))
-        icon = page.bilibili_icon
-        self.assertIsInstance(icon, about_page.LinkIcon)
-        self.assertEqual("https://space.bilibili.com/1", icon.url)
-        self.assertLessEqual(icon.width(), 32)
-        with mock.patch.object(about_page, "open_url") as opened:
-            from PySide6.QtCore import QPoint, Qt
-            from PySide6.QtTest import QTest
-
-            QTest.mouseClick(icon, Qt.LeftButton, Qt.NoModifier, QPoint(10, 10))
+            page = AboutHero(SimpleNamespace(about_tab=None))
+        with mock.patch.object(about_page, "BILIBILI_URL", "https://space.bilibili.com/1"):
+            with mock.patch.object(about_page, "open_url") as opened:
+                page.bilibili_chip.click()
         opened.assert_called_once_with("https://space.bilibili.com/1")
         page.close()
 
@@ -210,26 +237,18 @@ class AboutPageTest(unittest.TestCase):
 
     def test_bilibili_icon_hidden_without_a_url(self):
         with mock.patch.object(about_page, "BILIBILI_URL", ""):
-            page = AboutPage(SimpleNamespace(about_tab=None))
-        self.assertIsNone(page.bilibili_icon)
-        self.assertEqual([], page.findChildren(about_page.LinkIcon))
+            page = AboutHero(SimpleNamespace(about_tab=None))
+        self.assertIsNone(page.bilibili_chip)
         page.close()
 
-    def test_scam_notice_sits_right_under_the_version_cards(self):
-        # Leo 2026-12-08 「多一個備註在稍微顯眼處」: an amber box, second on the page.
-        page = AboutPage(SimpleNamespace(about_tab=None))
-        widgets = [
-            page.body.itemAt(i).widget() for i in range(page.body.count())
-        ]
-        widgets = [w for w in widgets if w is not None]
-        at = widgets.index(page.scam_box.parentWidget())
-        self.assertTrue(widgets[at - 1].isAncestorOf(page.check_button))  # the two cards
-        self.assertIs(page.notes_label, widgets[at + 1])  # 更新内容 comes after
-        self.assertEqual("warn", page.scam_box.property("alert"))
-        self.assertEqual(about_page.SCAM_NOTICE, page.scam_text.text())
+    def test_scam_notice_is_on_the_page(self):
+        # Leo 2026-12-08 「多一個備註在稍微顯眼處」.
+        card = LegalCard()
+        self.assertEqual(about_page.SCAM_NOTICE, card.scam_text.text())
         for words in ("Github", "攻略网", "电商平台", "被骗", "中毒", "开源并永久免费"):
-            self.assertIn(words, page.scam_text.text())
-        page.close()
+            self.assertIn(words, card.scam_text.text())
+        for line in NOTICE:
+            self.assertIn(line, card.notice_text.text())
 
     def test_scam_notice_keeps_leos_traditional_words(self):
         catalog = gettext.translation("ok", CATALOG_ROOT, languages=["zh_TW"])
@@ -259,7 +278,7 @@ class AboutPageTest(unittest.TestCase):
         )
         card = UpdateCard("v0.1.34", launcher)
         window = SimpleNamespace(about_tab=SimpleNamespace(update_card=card))
-        page = AboutPage(window)
+        page = AboutHero(window)
         page.resize(1200, 900)
         page.show()
         self.app.processEvents()
@@ -271,10 +290,10 @@ class AboutPageTest(unittest.TestCase):
 
         card._apply_versions((True, [{"version": "v0.1.35"}, {"version": "v0.1.34"}]))
         self.app.processEvents()
-        self.assertTrue(page.update_pill.isVisible())
+        self.assertTrue(page.update_chip.isVisible())
         self.assertTrue(page.apply_button.isVisible())
         self.assertEqual(card.update_button.text(), page.apply_button.text())
-        self.assertTrue(page.switch_label.isVisible())
+        self.assertTrue(card.version_combo.isVisible())
         with mock.patch.object(card, "update_to_selected_version") as update:
             card.update_button.clicked.disconnect()
             card.update_button.clicked.connect(update)

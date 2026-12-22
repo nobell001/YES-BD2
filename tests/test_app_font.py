@@ -31,17 +31,36 @@ class AppFontTest(unittest.TestCase):
 
     def test_windows_ui_fonts_come_before_noto(self):
         # Noto has no pixel-fitting data: uneven strokes at small sizes (2026-10-27).
-        self.assertEqual("Segoe UI", APP_FONT_FAMILIES[0])
-        self.assertEqual("Microsoft JhengHei UI", font_families("zh_TW")[1])
-        self.assertEqual("Microsoft JhengHei UI", font_families("en_US")[1])
-        self.assertEqual("Microsoft YaHei UI", font_families("zh_CN")[1])
-        self.assertEqual("Yu Gothic UI", font_families("ja_JP")[1])
-        self.assertEqual("Malgun Gothic", font_families("ko_KR")[1])
+        # The tool's own round font covers every language it speaks
+        # (Leo 2026-12-22); Windows' fonts are for what it lacks.
+        self.assertEqual("YES-BD2 Round", APP_FONT_FAMILIES[0])
+        self.assertEqual("Segoe UI", APP_FONT_FAMILIES[1])
+        self.assertEqual("Microsoft JhengHei UI", font_families("zh_TW")[2])
+        self.assertEqual("Microsoft JhengHei UI", font_families("en_US")[2])
+        self.assertEqual("Microsoft YaHei UI", font_families("zh_CN")[2])
+        self.assertEqual("Yu Gothic UI", font_families("ja_JP")[2])
+        self.assertEqual("Malgun Gothic", font_families("ko_KR")[2])
         for name in ("zh_TW", "zh_CN", "en_US", "ja_JP", "ko_KR"):
             families = font_families(name)
             self.assertIn("Noto Sans TC", families)
             self.assertIn("Noto Sans SC", families)
             self.assertLess(families.index("Microsoft JhengHei UI"), families.index("Noto Sans TC"))
+
+    def test_round_font_is_fitted_to_the_pixel_grid(self):
+        """Without this data the strokes of small text come out uneven on
+        Windows (2K check 2026-12-22): tools/hint_round_font.py adds it."""
+        import struct
+        from pathlib import Path
+
+        fonts = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+        for style in ("Regular", "SemiBold"):
+            data = (fonts / f"YesBD2Round-{style}.ttf").read_bytes()
+            tables = {}
+            for entry in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16):
+                name, _check, _start, length = struct.unpack(">4sIII", data[entry : entry + 16])
+                tables[name] = length
+            for name in (b"fpgm", b"prep", b"cvt "):
+                self.assertGreater(tables.get(name, 0), 0, f"{style} has no {name!r}")
 
     def test_no_widget_asks_for_noto_by_name(self):
         """Uneven strokes (Leo 2026-10-27): only the font stack may name Noto,

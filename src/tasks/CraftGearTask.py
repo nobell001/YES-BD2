@@ -49,7 +49,11 @@ RESULT_CONFIRM_POINT = (958, 799)
 LABEL = "制作装备"
 
 _CJK = "一-鿿"
-CRAFT_RESULT_PATTERN = re.compile(r"已分解在制作的(\d+)个装备中.*?目标强化值的(\d+)个装备")
+# 简中 「已分解在制作的1个装备中，已达到目标强化值的1个装备」, 繁中 「製作的1900個
+# 裝備中，已分解達到目標強化值的1900個裝備」 (read as 件, 2K 2026-12-22).
+CRAFT_RESULT_PATTERN = re.compile(
+    r"制作的(\d[\d,]*)[个件]装备中[^制]*?目标强化值的(\d[\d,]*)[个件]装备"
+)
 
 
 def n_first_cell(boxes) -> tuple[int, int] | None:
@@ -77,7 +81,7 @@ def is_n_recipe(boxes) -> bool:
 def parse_craft_result(text: str) -> tuple[int, int] | None:
     """(crafted, dismantled) from the 强化结果 dialog."""
     match = CRAFT_RESULT_PATTERN.search(normalize_ocr_text(text))
-    return (int(match.group(1)), int(match.group(2))) if match else None
+    return tuple(int(number.replace(",", "")) for number in match.groups()) if match else None
 
 
 class NGearCraftMixin:

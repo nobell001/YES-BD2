@@ -1,18 +1,11 @@
-"""选服装: the 魔兽 team editor's look, for costumes (Leo 2026-12-04
-「選希望角色的介面UI就用我之前魔獸的那個」).
+"""Costumes to pick from, on the 无限抽抽乐 page itself (Leo 2026-12-22 design).
 
-The 魔兽追踪者 「编辑队伍」 dialog (removed 2026-11-08, mockup
-/mnt/project-files/ui-redesign/2026-10-06-魔獸戰/淡紫_19_編輯隊伍.png): the
-chosen ones on top as portraits with a ×, then a search box, star and
-element filters and every portrait of the built-in list, by star.  Here a
-tile is one costume (each with its own picture, as the result page shows
-it), a click adds or takes it out; nothing changes until 确定.
-
-The same dialog picks the 范围 (player 2026-12-06, Leo 「做」): no five cap
-there (dozens are the point), no slots on top, ticks in the list, and
-「全选这些」 adds every costume the filters show (e.g. all fire ones).  Both
-pickers offer 5★ costumes only (Leo 2026-12-06 「大家要抽的都只有5星 ，3 4星都
-是垃圾」), so the star filter is left out.
+Every portrait of the built-in list with a search box and the element
+filters (Leo 2026-12-22 「抽抽樂原本的選屬性沒了」「要改回來」); a click adds a
+costume or takes it out and is kept at once.  The same panel serves both ways
+to stop: the five wanted ones, and the 范围 (player 2026-12-06, Leo 「做」) with
+no cap, where 「全选这些」 adds every costume the filters show.  Both offer 5★
+costumes only (Leo 2026-12-06 「大家要抽的都只有5星 ，3 4星都是垃圾」).
 """
 
 from __future__ import annotations
@@ -20,20 +13,20 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import lru_cache
 
-from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
-from src.ui.shell import icons, theme
+from src.ui.shell import icons, motion, theme
 from src.ui.shell.widgets import (
     Button,
-    Segmented,
+    Card,
+    Heading,
     Text,
-    clear_layout,
+    attach_hint,
     grid_container,
     hbox,
     set_prop,
-    shell_buttons,
     t,
     tf,
     vbox,
@@ -46,7 +39,6 @@ ELEMENTS = (
     ("light", "sun", "光"),
     ("dark", "moon", "暗"),
 )
-STARS = {"all": "全部", "5": "5★", "4": "4★", "3": "3★"}
 MAX_CHOSEN = 5  # Leo 2026-12-04 「想要服裝最多5套」 (infinite_gacha.MAX_WANTED)
 POOL_STAR = 5  # the picker offers 5★ only (Leo 2026-12-06 「3 4星都是垃圾」)
 
@@ -87,16 +79,22 @@ def by_id() -> dict[str, Entry]:
     return {entry.id: entry for entry in entries()}
 
 
-@lru_cache(maxsize=512)
+_portraits: dict[str, QPixmap] = {}
+
+
 def portrait(costume_id: str) -> QPixmap:
     from src.tasks.fiend_hunt import character_files
 
-    return QPixmap(str(character_files.portrait_file(costume_id)))
+    pixmap = _portraits.get(costume_id)
+    if pixmap is None:
+        pixmap = QPixmap(str(character_files.portrait_file(costume_id)))
+        _portraits[costume_id] = pixmap
+    return pixmap
 
 
-def warm_up(batch: int = 12) -> None:
-    """Read the portraits a few at a time while the page is idle, so the
-    picker opens without reading ~190 files first (Leo 2026-12-04 「彈出很卡」)."""
+def warm_up(done: Callable[[], None] | None = None, batch: int = 12) -> None:
+    """Read the portraits a few at a time while the page is idle (~190 files;
+    Leo 2026-12-04 「彈出很卡」); ``done`` after each few, to show them."""
     from PySide6.QtCore import QTimer
 
     ids = [entry.id for entry in entries()]
@@ -104,6 +102,8 @@ def warm_up(batch: int = 12) -> None:
     def step(start: int = 0) -> None:
         for costume_id in ids[start : start + batch]:
             portrait(costume_id)
+        if done is not None:
+            done()
         if start + batch < len(ids):
             QTimer.singleShot(15, lambda: step(start + batch))
 
@@ -184,92 +184,78 @@ def _centred(painter: QPainter, rect: QRectF, mark: QPixmap) -> None:
     )
 
 
-class ChosenSlot(QAbstractButton):
-    """A chosen costume: portrait, its name and a × (a click takes it out)."""
+class Slot(QAbstractButton):
+    """One of the five places: a wanted costume with its name (a click takes
+    it out), or a dashed square with a plus."""
 
-    SIZE = 80
-
-    def __init__(self, entry: Entry, on_remove: Callable[[str], None]):
-        super().__init__()
-        self.entry = entry
-        self._hover = False
-        self.setFixedSize(self.SIZE, self.SIZE + 22)
+    def __init__(self, on_remove: Callable[[str], None], on_add: Callable[[], None], parent=None):
+        super().__init__(parent)
+        self.entry: Entry | None = None
+        self._hover = motion.HoverFade(self, self.update)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(tf("把 {name} 移出", name=entry.label))
-        self.clicked.connect(lambda: on_remove(entry.id))
+        self.setFocusPolicy(Qt.NoFocus)
+        self.clicked.connect(lambda: on_remove(self.entry.id) if self.entry else on_add())
+        self.set_entry(None)
 
-    def enterEvent(self, event):
-        self._hover = True
+    def set_entry(self, entry: Entry | None) -> None:
+        self.entry = entry
+        attach_hint(self, tf("把 {name} 移出", name=entry.label) if entry else t("选择服装"))
         self.update()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self._hover = False
-        self.update()
-        super().leaveEvent(event)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(1, 1, self.SIZE - 2, self.SIZE - 2)
-        _face(painter, rect, portrait(self.entry.id), 10, False, _back(self.entry.element))
-        painter.setPen(QPen(theme.color("primary"), 2))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(rect, 10, 10)
-        cross = QRectF(self.SIZE - 24, 4, 20, 20)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(theme.color("bad") if self._hover else theme.color("shot", 0.47))
-        painter.drawEllipse(cross)
-        _centred(painter, cross, icons.pixmap("x", theme.color("on_primary"), 14, 2.4))
-        font = QFont(painter.font())
-        font.setPixelSize(12)
+        hover = float(self._hover.value) if self.isEnabled() else 0.0
+        corner = float(theme.shape("button"))
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        if self.entry is None:
+            colour = theme.color("tag_ink") if hover > 0.5 else theme.color("ink3")
+            edge = colour if hover > 0.5 else theme.color("ink", 0.2)
+            painter.setPen(QPen(edge, 1.4, Qt.DashLine))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(rect, corner, corner)
+            _centred(painter, rect, icons.pixmap("plus", colour, 20))
+            return
+        _face(painter, rect, portrait(self.entry.id), corner, False, _back(self.entry.element))
+        path = QPainterPath()
+        path.addRoundedRect(rect, corner, corner)
+        painter.setClipPath(path)
+        strip = QRectF(rect.left(), rect.bottom() - 24, rect.width(), 24)
+        painter.fillRect(strip, QColor(0, 0, 0, 120))
+        font = theme.body_font(self.font())
+        font.setPixelSize(theme.size("text_sm"))
         painter.setFont(font)
-        painter.setPen(theme.color("ink"))
-        painter.drawText(
-            QRectF(-6, self.SIZE + 2, self.SIZE + 12, 18),
-            Qt.AlignCenter,
-            painter.fontMetrics().elidedText(t(self.entry.costume.name), Qt.ElideRight, self.SIZE + 12),
+        painter.setPen(theme.color("on_primary"))
+        words = strip.adjusted(6, 0, -6, 0)
+        name = painter.fontMetrics().elidedText(
+            t(self.entry.costume.name), Qt.ElideRight, int(words.width())
         )
-
-
-class EmptySlot(QAbstractButton):
-    """A free place; a click opens the picker where the page has one."""
-
-    SIZE = ChosenSlot.SIZE
-
-    def __init__(self, on_click: Callable[[], None] | None = None):
-        super().__init__()
-        self.setFixedSize(self.SIZE, self.SIZE + 22)
-        if on_click is not None:
-            self.setCursor(Qt.PointingHandCursor)
-            self.setToolTip(t("选择服装"))
-            self.clicked.connect(on_click)
-        else:
-            self.setFocusPolicy(Qt.NoFocus)
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(1, 1, self.SIZE - 2, self.SIZE - 2)
-        painter.setPen(QPen(theme.color("ink", 0.18), 1.2, Qt.DashLine))
-        painter.setBrush(theme.color("ink", 0.03))
-        painter.drawRoundedRect(rect, 10, 10)
-        _centred(painter, rect, icons.pixmap("plus", theme.color("ink3"), 20))
+        painter.drawText(words, Qt.AlignCenter, name)
+        if hover > 0:
+            painter.setOpacity(hover)
+            cross = QRectF(rect.right() - 25, rect.top() + 5, 20, 20)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(theme.color("bad"))
+            painter.drawEllipse(cross)
+            _centred(painter, cross, icons.pixmap("x", theme.color("on_primary"), 14, 2.4))
 
 
 class CostumeTile(QAbstractButton):
-    """A costume to add: portrait, costume name and an element dot; chosen ones ticked."""
+    """A costume to add: its portrait, ringed and with a corner while chosen."""
 
-    SIZE = 76
+    MARGIN = 4  # room for the ring
 
     def __init__(self, entry: Entry, on_click: Callable[[str], None]):
         super().__init__()
         self.entry = entry
         self.chosen = False
-        self._hover = False
+        self._hover = motion.HoverFade(self, self.update)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(self.SIZE, self.SIZE + 20)
-        self.setToolTip(entry.label)
+        self.setFocusPolicy(Qt.NoFocus)
+        policy = self.sizePolicy()
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        attach_hint(self, entry.label)
         self.clicked.connect(lambda: on_click(entry.id))
 
     def set_chosen(self, chosen: bool) -> None:
@@ -277,41 +263,37 @@ class CostumeTile(QAbstractButton):
             self.chosen = chosen
             self.update()
 
-    def enterEvent(self, event):
-        self._hover = True
-        self.update()
-        super().enterEvent(event)
+    def hasHeightForWidth(self) -> bool:
+        return True
 
-    def leaveEvent(self, event):
-        self._hover = False
-        self.update()
-        super().leaveEvent(event)
+    def heightForWidth(self, width: int) -> int:
+        return width
+
+    def sizeHint(self) -> QSize:
+        return QSize(70, 70)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(2, 2, self.SIZE - 4, self.SIZE - 4)
-        _face(painter, rect, portrait(self.entry.id), 8, self.chosen, _back(self.entry.element))
-        if self.chosen or self._hover:
-            painter.setPen(QPen(theme.color("primary"), 2))
+        room = self.MARGIN
+        rect = QRectF(self.rect()).adjusted(room, room, -room, -room)
+        corner = float(theme.shape("button"))
+        # Read after the page's entrance (warm_up): only the wash until then.
+        face = _portraits.get(self.entry.id) or QPixmap()
+        _face(painter, rect, face, corner, False, _back(self.entry.element))
+        hover = float(self._hover.value) if self.isEnabled() else 0.0
+        if self.chosen or hover > 0:
+            painter.setPen(QPen(theme.color("primary", 1.0 if self.chosen else hover), 2))
             painter.setBrush(Qt.NoBrush)
-            painter.drawRoundedRect(rect, 8, 8)
+            painter.drawRoundedRect(rect.adjusted(-3, -3, 3, 3), corner + 3, corner + 3)
         if self.chosen:
-            _centred(painter, rect, icons.pixmap("check", theme.color("on_primary"), 26, 2.6))
-        colour = element_colour(self.entry.element)
-        if colour is not None:
-            painter.setPen(QPen(theme.color("card"), 1.5))
-            painter.setBrush(colour)
-            painter.drawEllipse(QRectF(rect.left() + 4, rect.top() + 4, 10, 10))
-        font = QFont(painter.font())
-        font.setPixelSize(12)
-        painter.setFont(font)
-        painter.setPen(theme.color("ink2") if self.chosen else theme.color("ink"))
-        painter.drawText(
-            QRectF(-4, self.SIZE, self.SIZE + 8, 18),
-            Qt.AlignCenter,
-            painter.fontMetrics().elidedText(t(self.entry.costume.name), Qt.ElideRight, self.SIZE + 8),
-        )
+            path = QPainterPath()
+            path.addRoundedRect(rect, corner, corner)
+            painter.setClipPath(path)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(theme.color("primary"))
+            top = rect.topRight()
+            painter.drawPolygon(QPolygonF([top - QPointF(22, 0), top, top + QPointF(0, 22)]))
 
 
 class ElementChip(QAbstractButton):
@@ -324,7 +306,8 @@ class ElementChip(QAbstractButton):
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedSize(34, 34)
-        self.setToolTip(t(word))
+        self.setFocusPolicy(Qt.NoFocus)
+        attach_hint(self, t(word))
         self.toggled.connect(lambda _on: on_toggle())
 
     def paintEvent(self, _event):
@@ -345,60 +328,91 @@ class ElementChip(QAbstractButton):
 
 
 class ChosenRow(QWidget):
-    """The chosen costumes as slots (the page shows these too)."""
+    """The five places, equal squares across the panel."""
 
-    def __init__(
-        self,
-        on_remove: Callable[[str], None],
-        empty_slots: int = 0,
-        parent=None,
-        on_add: Callable[[], None] | None = None,
-    ):
+    GAP = 10
+    WIDEST = 104
+
+    def __init__(self, on_remove: Callable[[str], None], on_add: Callable[[], None], parent=None):
         super().__init__(parent)
-        self._on_remove = on_remove
-        self._empty = empty_slots  # places in all (Leo 2026-12-04: at most 5)
-        self._on_add = on_add
-        self.box, self.grid = grid_container(ChosenSlot.SIZE, 12)
-        column = vbox(self, (0, 0, 0, 0), 0)
-        column.addWidget(self.box)
+        self.slots = [Slot(on_remove, on_add, self) for _ in range(MAX_CHOSEN)]
+        policy = self.sizePolicy()
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
 
     def show_chosen(self, chosen: list[str]) -> None:
-        clear_layout(self.grid)
         known = by_id()
-        shown = 0
-        for costume_id in chosen:
-            entry = known.get(costume_id)
-            if entry is not None:
-                self.grid.addWidget(ChosenSlot(entry, self._on_remove))
-                shown += 1
-        # "+" for every free place up to the limit; none once it is full.
-        for _ in range(max(0, self._empty - shown)):
-            self.grid.addWidget(EmptySlot(self._on_add))
-        self.grid.invalidate()
+        shown = [known[c] for c in chosen if c in known]
+        for index, slot in enumerate(self.slots):
+            slot.set_entry(shown[index] if index < len(shown) else None)
+
+    def _side(self, width: int) -> int:
+        count = len(self.slots)
+        return max(40, min(self.WIDEST, (width - self.GAP * (count - 1)) // count))
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._side(width)
+
+    def sizeHint(self) -> QSize:
+        width = MAX_CHOSEN * 92 + self.GAP * (MAX_CHOSEN - 1)
+        return QSize(width, self.heightForWidth(width))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(MAX_CHOSEN * 40 + self.GAP * (MAX_CHOSEN - 1), 40)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        side = self._side(self.width())
+        for index, slot in enumerate(self.slots):
+            slot.setGeometry(index * (side + self.GAP), 0, side, side)
 
 
 class MiniFaces(QAbstractButton):
-    """Many chosen costumes as small faces in rows (the 范围 on the page); a
-    click opens the picker.  Past ``rows`` rows the last face is 「+N」."""
+    """The 范围: many chosen costumes as small faces in rows; a click takes one
+    out.  Past ``rows`` rows the last face is 「+N」."""
 
     SIZE = 40
     GAP = 6
 
-    def __init__(self, on_click: Callable[[], None] | None = None, rows: int = 2, parent=None):
+    def __init__(self, on_remove: Callable[[str], None], rows: int = 3, parent=None):
         super().__init__(parent)
+        self._on_remove = on_remove
         self.ids: list[str] = []
         self.rows = rows
         policy = self.sizePolicy()
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
-        if on_click is not None:
-            self.setCursor(Qt.PointingHandCursor)
-            self.clicked.connect(on_click)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+
+    def _shown(self) -> list[str]:
+        room = self._per_row(self.width()) * self._shown_rows(self.width())
+        return self.ids if len(self.ids) <= room else self.ids[: max(0, room - 1)]
+
+    def id_at(self, x: float, y: float) -> str | None:
+        """The costume whose face lies there (None: a gap or 「+N」)."""
+        step = self.SIZE + self.GAP
+        column, row = int(x // step), int(y // step)
+        if x % step >= self.SIZE or y % step >= self.SIZE or column >= self._per_row(self.width()):
+            return None
+        index = row * self._per_row(self.width()) + column
+        shown = self._shown()
+        return shown[index] if 0 <= index < len(shown) else None
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        costume_id = self.id_at(event.position().x(), event.position().y())
+        if event.button() == Qt.LeftButton and costume_id is not None:
+            self._on_remove(costume_id)
 
     def show_ids(self, ids: list[str]) -> None:
         known = by_id()
         self.ids = [c for c in ids if c in known]
-        self.setToolTip("、".join(known[c].label for c in self.ids[:40]) + (" …" if len(self.ids) > 40 else ""))
+        names = "、".join(known[c].label for c in self.ids[:40])
+        attach_hint(self, names + (" …" if len(self.ids) > 40 else ""))
         self.updateGeometry()
         self.update()
 
@@ -416,18 +430,15 @@ class MiniFaces(QAbstractButton):
         rows = self._shown_rows(width)
         return rows * self.SIZE + max(0, rows - 1) * self.GAP
 
-    def sizeHint(self):
-        from PySide6.QtCore import QSize
-
+    def sizeHint(self) -> QSize:
         return QSize(8 * (self.SIZE + self.GAP), self.heightForWidth(8 * (self.SIZE + self.GAP)))
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         per = self._per_row(self.width())
-        room = per * self._shown_rows(self.width())
         known = by_id()
-        shown = self.ids if len(self.ids) <= room else self.ids[: max(0, room - 1)]
+        shown = self._shown()
         for index, costume_id in enumerate(shown):
             x, y = (index % per) * (self.SIZE + self.GAP), (index // per) * (self.SIZE + self.GAP)
             entry = known[costume_id]
@@ -446,69 +457,47 @@ class MiniFaces(QAbstractButton):
             painter.drawText(rect, Qt.AlignCenter, f"+{len(self.ids) - len(shown)}")
 
 
-class CostumePicker(QWidget):
-    """The dialog's body; ``chosen`` holds the costumes as edited.
+class CostumePicker(Card):
+    """「选服装」: ``chosen`` holds the costumes as picked, ``changed`` tells each
+    change.  ``limit``: at most this many (Leo's five); None = as many as the
+    player likes (the 范围)."""
 
-    ``limit``: at most this many (the 「全部都要有」 list, Leo's five);
-    None = as many as the player likes (the 范围)."""
+    changed = Signal(list)
 
-    def __init__(self, chosen: list[str], parent=None, limit: int | None = MAX_CHOSEN):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.limit = limit
-        # Only 5★ are listed (Leo 2026-12-06 「大家要抽的都只有5星」).  A 3★/4★
-        # one picked before stays among the five until taken out by hand; the
-        # 范围 keeps 5★ only.
-        self.only_star = POOL_STAR
-        self.saved = list(chosen)
-        self.chosen = self._cut([c for c in chosen if self._keeps(c)])
+        self.limit: int | None = MAX_CHOSEN
+        self.saved: list[str] = []
+        self.chosen: list[str] = []
         self.full_hint = False
-        self.setMinimumWidth(820)
-        column = vbox(self, (0, 0, 0, 0), 14)
+        column = vbox(self, (18, 12, 18, 14), 10)
+        self.head = Heading("list-checks", "选服装")
+        self.all_button = Button("全选这些", "ghost", size="sm", on_click=self.add_shown)
+        self.clear_button = Button("清空", "ghost", size="sm", on_click=self.clear)
+        self.reset_button = Button("还原", "ghost", size="sm", on_click=self.reset)
+        for button in (self.all_button, self.clear_button, self.reset_button):
+            self.head.add(button)
+        column.addWidget(self.head)
+        self.note = Text("", "muted", wrap=True)
+        set_prop(self.note, "tone", "bad")
+        self.note.hide()
+        column.addWidget(self.note)
 
-        top = hbox(None, (0, 0, 0, 0), 12)
-        top.addWidget(Text("选择想要的服装" if limit is not None else "选择范围", "h2"))
-        top.addStretch(1)
-        column.addLayout(top)
-
-        self.slots_box = QWidget()
-        self.slots_box.setObjectName("costumeSlots")
-        soft = theme.color("ink", 0.04)
-        self.slots_box.setStyleSheet(
-            "QWidget#costumeSlots { background: rgba(%d, %d, %d, %d); border-radius: 12px; }"
-            % (soft.red(), soft.green(), soft.blue(), soft.alpha())
-        )
-        slots_column = vbox(self.slots_box, (16, 12, 16, 12), 8)
-        line = hbox(None, (0, 0, 0, 0), 8)
-        self.count = Text("", "muted")
-        line.addWidget(self.count, 1)
-        if limit is None:
-            line.addWidget(Button("全选这些", "ghost", "list-checks", size="sm", on_click=self.add_shown))
-        line.addWidget(Button("清空", "ghost", "trash-2", size="sm", on_click=self.clear))
-        line.addWidget(Button("还原", "ghost", "rotate-ccw", size="sm", on_click=self._reset))
-        slots_column.addLayout(line)
-        self.row = ChosenRow(self.toggle, empty_slots=limit or 0)
-        slots_column.addWidget(self.row)
-        # The 范围 holds dozens: they are ticked in the list, not shown twice.
-        self.row.setVisible(limit is not None)
-        column.addWidget(self.slots_box)
-
-        filters = hbox(None, (0, 0, 0, 0), 10)
-        from qfluentwidgets import SearchLineEdit
-
-        self.search = SearchLineEdit()
-        self.search.setPlaceholderText(t("输入角色或服装名（中文或英文）"))
-        self.search.setClearButtonEnabled(True)
-        self.search.setFixedWidth(260)
-        self.search.textChanged.connect(lambda _text: self._filter())
-        filters.addWidget(self.search)
-        filters.addStretch(1)
-        self.stars = Segmented(list(STARS), "all", labels=STARS)
-        self.stars.changed.connect(lambda _value: self._filter())
-        filters.addWidget(self.stars)
-        self.stars.setVisible(self.only_star is None)
+        filters = hbox(None, (0, 0, 0, 0), 8)
         self.elements = [ElementChip(key, icon, word, self._filter) for key, icon, word in ELEMENTS]
         for chip in self.elements:
             filters.addWidget(chip)
+        from qfluentwidgets import SearchLineEdit
+
+        self.search = SearchLineEdit()
+        self.search.setAlignment(Qt.AlignCenter)
+        self.search.setPlaceholderText(t("角色或服装名"))
+        self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(120)
+        self.search.setMaximumWidth(230)
+        self.search.textChanged.connect(lambda _text: self._filter())
+        filters.addWidget(self.search, 1)
+        filters.setAlignment(self.search, Qt.AlignRight)
         column.addLayout(filters)
 
         from qfluentwidgets import ScrollArea
@@ -517,142 +506,99 @@ class CostumePicker(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(ScrollArea.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        self.scroll.viewport().setStyleSheet("background: transparent;")
-        self.scroll.setMinimumHeight(330)
-        self.grid_holder = QWidget()
-        self.grid_holder.setStyleSheet("background: transparent;")
-        self.grid_column = vbox(self.grid_holder, (0, 0, 8, 0), 0)
+        self.scroll.enableTransparentBackground()
+        self.scroll.setMinimumHeight(200)
+        holder = QWidget()
+        holder.setObjectName("costumeHolder")
+        holder.setStyleSheet("QWidget#costumeHolder { background: transparent; }")
+        inner = vbox(holder, (0, 0, 8, 0), 0)
+        container, grid = grid_container(66, spacing=0)
         self.tiles: list[CostumeTile] = []
-        self.groups: dict[int, QWidget] = {}
-        self._build_grid()
-        self.scroll.setWidget(self.grid_holder)
+        for entry in entries():
+            if entry.star == POOL_STAR:
+                tile = CostumeTile(entry, self.toggle)
+                grid.addWidget(tile)
+                self.tiles.append(tile)
+        inner.addWidget(container)
+        self.none = Text("没有符合的服装", "muted")
+        self.none.hide()
+        inner.addWidget(self.none)
+        inner.addStretch(1)
+        self.scroll.setWidget(holder)
         column.addWidget(self.scroll, 1)
+
+    def open(self, chosen: list[str], limit: int | None = MAX_CHOSEN) -> None:
+        """Pick for one of the two ways; 还原 comes back to ``chosen``.
+
+        A 3★/4★ one picked before stays among the five until it is taken out
+        by hand; the 范围 keeps 5★ only."""
+        self.limit = limit
+        self.saved = list(chosen)
+        self.chosen = self._cut([c for c in chosen if self._keeps(c)])
+        self.full_hint = False
+        self.all_button.setVisible(limit is None)
         self._show()
 
-    def _offered(self, costume_id: str) -> bool:
-        entry = by_id().get(costume_id)
-        return entry is not None and (self.only_star is None or entry.star == self.only_star)
-
     def _keeps(self, costume_id: str) -> bool:
-        return self._offered(costume_id) if self.limit is None else costume_id in by_id()
+        entry = by_id().get(costume_id)
+        return entry is not None and (self.limit is not None or entry.star == POOL_STAR)
 
     def _cut(self, ids: list[str]) -> list[str]:
         return ids if self.limit is None else ids[: self.limit]
 
     def add_shown(self) -> None:
         """「全选这些」: every costume the search and filters show now."""
+        chosen = list(self.chosen)
         for tile in self.tiles:
-            if tile.entry.id not in self.chosen and self._matches(tile.entry):
-                if self.limit is not None and len(self.chosen) >= self.limit:
-                    break
-                self.chosen.append(tile.entry.id)
-        self._show()
+            if tile.entry.id not in chosen and self._matches(tile.entry):
+                chosen.append(tile.entry.id)
+        self._change(self._cut(chosen))
 
     def toggle(self, costume_id: str) -> None:
         if costume_id in self.chosen:
-            self.chosen.remove(costume_id)
-            self.full_hint = False
+            self._change([c for c in self.chosen if c != costume_id])
         elif self.limit is not None and len(self.chosen) >= self.limit:
             self.full_hint = True  # Leo 2026-12-04 「想要服裝最多5套」
+            self._show()
         else:
-            self.chosen.append(costume_id)
-            self.full_hint = False
-        self._show()
+            self._change([*self.chosen, costume_id])
 
     def clear(self) -> None:
-        self.chosen = []
-        self.full_hint = False
-        self._show()
+        self._change([])
 
-    def _reset(self) -> None:
-        self.chosen = self._cut([c for c in self.saved if self._keeps(c)])
+    def reset(self) -> None:
+        self._change(self._cut([c for c in self.saved if self._keeps(c)]))
+
+    def _change(self, chosen: list[str]) -> None:
         self.full_hint = False
+        moved = chosen != self.chosen
+        self.chosen = chosen
         self._show()
+        if moved:
+            self.changed.emit(list(chosen))
 
     def _show(self) -> None:
-        self.row.show_chosen(self.chosen)
-        if self.limit is None:
-            self.count.set_text(tf("已选 {n} 套 · 点服装加入或移出；结果里有够多张是范围里的就停", n=len(self.chosen)))
-            set_prop(self.count, "tone", "")
-        elif getattr(self, "full_hint", False):
-            self.count.set_text(tf("最多选 {max} 套：先点上面的头像移出一套，再加新的", max=MAX_CHOSEN))
-            set_prop(self.count, "tone", "bad")
-        else:
-            self.count.set_text(
-                tf("已选 {n}/{max} 套 · 点头像移出，点下面的服装加入；结果里全部都有才停", n=len(self.chosen), max=MAX_CHOSEN)
-            )
-            set_prop(self.count, "tone", "")
+        self.note.setVisible(self.full_hint)
+        if self.full_hint:
+            self.note.set_text(tf("最多选 {max} 套，先移出一套再加新的", max=MAX_CHOSEN))
         chosen = set(self.chosen)
         for tile in self.tiles:
             tile.set_chosen(tile.entry.id in chosen)
+        self.clear_button.setEnabled(bool(self.chosen))
+        self.reset_button.setEnabled(self.chosen != self.saved)
 
     def _matches(self, entry: Entry) -> bool:
         text = self.search.text().strip().lower()
-        star = self.stars.value() or "all"
         elements = {chip.key for chip in self.elements if chip.isChecked()}
-        if star != "all" and entry.star != int(star):
-            return False
         if elements and entry.element not in elements:
             return False
         return all(part in entry.words for part in text.split())
 
-    def _build_grid(self) -> None:
-        """Every costume of the list, once, by star."""
-        rows = tuple(e for e in entries() if self.only_star is None or e.star == self.only_star)
-        for star in sorted({e.star for e in rows}, reverse=True):
-            group = QWidget()
-            group_column = vbox(group, (0, 0, 0, 0), 0)
-            head = hbox(None, (2, 8, 0, 6), 8)
-            head.addWidget(Text(f"{star}★", "h3"))
-            head.addStretch(1)
-            group_column.addLayout(head)
-            container, grid = grid_container(CostumeTile.SIZE, spacing=10)
-            for entry in (e for e in rows if e.star == star):
-                tile = CostumeTile(entry, self.toggle)
-                grid.addWidget(tile)
-                self.tiles.append(tile)
-            group_column.addWidget(container)
-            self.grid_column.addWidget(group)
-            self.groups[star] = group
-        self.none = Text("没有符合的服装", "muted")
-        self.none.hide()
-        self.grid_column.addWidget(self.none)
-        self.grid_column.addStretch(1)
-
     def _filter(self) -> None:
-        shown = {star: False for star in self.groups}
-        wanted = {}
+        found = False
         for tile in self.tiles:
-            wanted[tile] = self._matches(tile.entry)
-            shown[tile.entry.star] |= wanted[tile]
-        for group in self.groups.values():
-            group.hide()
-        for tile, match in wanted.items():
+            match = self._matches(tile.entry)
+            found |= match
             if tile.isHidden() == match:
                 tile.setHidden(not match)
-        for star, group in self.groups.items():
-            group.setHidden(not shown[star])
-        self.none.setHidden(any(shown.values()))
-
-
-def pick_costumes(chosen: list[str], parent, limit: int | None = MAX_CHOSEN) -> list[str] | None:
-    """Show the picker; the chosen costumes, or None if cancelled."""
-    from qfluentwidgets import MessageBoxBase
-
-    box = MessageBoxBase(parent)
-    # The dialog's blurred drop shadow re-rendered the whole dialog on every
-    # scroll frame (about twice the cost of the tiles themselves, 2x screens).
-    box.widget.setGraphicsEffect(None)
-    picker = CostumePicker(chosen, box, limit=limit)
-    # Inside Fluent's dialog the tool's style sheet doesn't reach: the 清空/
-    # 还原 buttons and the star chips drew black on Windows (Leo's test copy
-    # 2026-12-04).  Give the picker the tool's sheet itself.
-    picker.setStyleSheet(theme.style_sheet())
-    box.viewLayout.addWidget(picker)
-    box.yesButton.setText(t("确定"))
-    box.cancelButton.setText(t("取消"))
-    shell_buttons(box)
-    if not box.exec():
-        return None
-    return list(picker.chosen)
+        self.none.setHidden(found)

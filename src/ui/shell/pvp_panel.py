@@ -13,11 +13,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QWidget
+from PySide6.QtWidgets import QWidget
 
 from src.ui.shell import theme
-from src.ui.shell.widgets import Button, Slider, Text, tf
+from src.ui.shell.widgets import Button, OptionRow, Slider, Text, hbox, tf, vbox
 
 MULTIPLIER_KEY = "竞技场战斗倍数"
 COUNT_KEY = "战斗场数"
@@ -37,48 +36,41 @@ class PvpPanel(QWidget):
         super().__init__(parent)
         self.task = task
         self._on_change = on_change
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(12)
-        grid.setColumnStretch(1, 1)
-
-        # The two bars line up: label | slider + number | MAX (场数 only).
+        column = vbox(self, (0, 0, 0, 0), 0)
         self.multiplier = Slider(self)
         self.multiplier.setRange(1, FREE_COCKTAILS)
         self.multiplier.setSuffix("倍")
         self.multiplier.setStops(MULTIPLIER_CHOICES)
         self.multiplier.valueChanged.connect(self._set_multiplier)
-        grid.addWidget(Text("战斗倍数", "sub"), 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        grid.addWidget(self.multiplier, 0, 1, Qt.AlignVCenter)
+        column.addWidget(OptionRow("战斗倍数", self.multiplier, grow=True))
 
         self.count = Slider(self)
         self.count.setSuffix("场")
         self.count.valueChanged.connect(self._set_count)
+        column.addWidget(OptionRow("战斗场数", self.count, grow=True))
+        Slider.same_box_width((self.multiplier, self.count))
+
+        # How many of the day's free cocktails this run uses, and MAX.
+        end = QWidget()
+        row = hbox(end, (0, 0, 0, 0), 12)
+        self.cups_text = Text("", "h3")
+        row.addWidget(self.cups_text)
         self.max_button = Button("MAX", "flat", parent=self)  # hover fade + press dip
         self.max_button.setCheckable(True)
         self.max_button.clicked.connect(self._toggle_max)
-        grid.addWidget(Text("战斗场数", "sub"), 1, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        grid.addWidget(self.count, 1, 1, Qt.AlignVCenter)
-        grid.addWidget(self.max_button, 1, 2, Qt.AlignVCenter)
-
-        Slider.same_box_width((self.multiplier, self.count))
-        # How many of the day's free cocktails this run uses (Leo: no bar, 狀態條不好看).
-        self.cups_text = Text("", "h3")
-        grid.addWidget(Text("免费鸡尾酒", "sub"), 2, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        grid.addWidget(self.cups_text, 2, 1, 1, 2, Qt.AlignRight | Qt.AlignVCenter)
+        row.addWidget(self.max_button)
+        column.addWidget(OptionRow("免费鸡尾酒", end))
         self._restyle()
         theme.on_theme_changed(self, self._restyle)
         self.sync()
 
     def _restyle(self) -> None:
-        # The shared design language: a 32 px pill on the ``fill`` token, the
-        # primary colour once on.
+        # On the ``fill`` token, the primary colour once on.
         tk = theme.tokens()
         height = theme.size("control_md")
         self.max_button.setStyleSheet(
             f"QPushButton {{ min-height: {height}px; max-height: {height}px;"
-            f" border-radius: {height // 2}px; padding: 0px 14px;"
+            f" border-radius: {theme.shape('button')}px; padding: 0px 14px;"
             f" font-size: {theme.size('text_md')}px;"
             f" background: {tk['fill']}; color: {tk['ink']}; border: none; }}"
             f"QPushButton:hover {{ background: {tk['fill_hover']}; }}"

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QGridLayout, QWidget
 from src.tasks.main_story import preset_icons
 from src.ui.shell import theme
 from src.ui.shell.floating import Panel
-from src.ui.shell.widgets import Button, Text, hbox, t, tf, vbox
+from src.ui.shell.widgets import Button, Text, attach_hint, hbox, t, tf, vbox
 
 TILE = QColor(58, 61, 65)  # the game's name bar behind the picture
 COLUMNS = 6  # as the game's picker
@@ -119,7 +119,7 @@ class ColorDot(QWidget):
         self._on_click = on_click
         self.setFixedSize(30, 30)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(t(preset_icons.COLOR_WORDS[color]) if color else t("任何颜色"))
+        attach_hint(self, t(preset_icons.COLOR_WORDS[color]) if color else t("任何颜色"))
 
     def set_current(self, current: bool) -> None:
         self.current = current

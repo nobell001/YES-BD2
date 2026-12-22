@@ -115,7 +115,7 @@ class LaunchFailureTest(unittest.TestCase):
     def test_sign_in_failure_points_to_the_clone_page(self):
         # It used to say the tool did not open in the clone (Leo 2026-10-14).
         text = clone_flow.launch_failure_text("failed 沒有登入分身")
-        self.assertIn("「桌面分身」页", text)
+        self.assertIn("「使用说明」的「桌面分身」", text)
         self.assertIn("登录失败", text)
         self.assertNotIn("没能自动打开工具", text)
 
@@ -128,34 +128,10 @@ class LaunchFailureTest(unittest.TestCase):
         self.assertIn('"failed noconnect " + reason', source)
 
 
-class _Box:
-    """Stand-in for qfluentwidgets.MessageBox: records the text, answers yes."""
-
-    shown = []
-    answer = True
-
-    def __init__(self, title, text, parent):
-        self.text = text
-        self.yesButton = types.SimpleNamespace(setText=lambda value: setattr(self, "yes", value))
-        self.cancelButton = types.SimpleNamespace(
-            setText=lambda value: None, hide=lambda: setattr(self, "no_cancel", True)
-        )
-        self.no_cancel = False
-        _Box.shown.append(self)
-
-    def exec(self):
-        return _Box.answer
-
-
 class AskAndStartTest(unittest.TestCase):
-    def setUp(self):
-        _Box.shown = []
-        _Box.answer = True
-
     def _ask(self, service, *, hello=False, fixed=True):
-        widgets = types.SimpleNamespace(MessageBox=_Box)
         with (
-            mock.patch.dict(sys.modules, {"qfluentwidgets": widgets}),
+            mock.patch.object(clone_flow.ask_box, "ask", return_value=True) as ask,
             mock.patch.object(clone_flow.data, "busy", return_value=False),
             mock.patch.object(clone_desktop, "viewer_removed", return_value=False),
             mock.patch.object(clone_desktop, "ready", return_value=True),
@@ -165,18 +141,18 @@ class AskAndStartTest(unittest.TestCase):
             mock.patch.object(clone_desktop, "turn_off_hello_only", return_value=True),
             mock.patch.object(clone_flow, "open_clone", return_value=True) as open_clone,
             mock.patch.object(clone_flow, "message") as message,
-            # The stand-in box has no real buttons to restyle.
-            mock.patch.object(clone_flow, "shell_buttons"),
         ):
             started = clone_flow.ask_and_start(object(), object())
-        return started, _Box.shown[-1], enable, open_clone, message
+        _window, _title, text, yes, no = ask.call_args.args
+        box = types.SimpleNamespace(text=text, yes=yes, no=no)
+        return started, box, enable, open_clone, message
 
     def test_missing_service_explains_and_stops(self):
         started, box, enable, open_clone, _message = self._ask("missing")
         self.assertFalse(started)
         self.assertIn("远程桌面服务", box.text)
         self.assertEqual("知道了", box.yes)
-        self.assertTrue(box.no_cancel)
+        self.assertEqual("", box.no)
         enable.assert_not_called()
         open_clone.assert_not_called()
 

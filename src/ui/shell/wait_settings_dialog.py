@@ -11,8 +11,7 @@ from PySide6.QtWidgets import QWidget
 
 from src.ui.shell import theme
 from src.ui.shell.floating import Floating, Panel
-from src.ui.shell.run_confirm import HeroIcon
-from src.ui.shell.widgets import Button, Slider, Text, hbox, t, tf, vbox
+from src.ui.shell.widgets import Button, HeadTile, Slider, Text, hbox, t, tf, vbox
 from src.utils import wait_settings
 
 PANEL_WIDTH = 520
@@ -29,7 +28,7 @@ class WaitSettingsDialog(Floating):
         column = self.column
 
         head = hbox(None, (0, 0, 0, 0), 12)
-        head.addWidget(HeroIcon("clock", 40), 0, Qt.AlignTop)
+        head.addWidget(HeadTile("clock", 40), 0, Qt.AlignTop)
         titles = vbox(None, (0, 0, 0, 0), 2)
         titles.addWidget(Text("网络慢时的等待", "h2"))
         titles.addWidget(

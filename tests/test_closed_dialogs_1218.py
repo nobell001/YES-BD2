@@ -17,14 +17,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QWidget
 
-from src.ui.shell import data, floating
-from src.ui.shell.run_confirm import RunConfirm
+from src.ui.shell import floating
+from src.ui.shell.widgets import Text
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-def _children():
-    return [data.Child(k, None, k, k, "mail", "claim", True, False) for k in "abcd"]
+class Window(floating.Floating):
+    """Any window over the tool."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.picked = "a"
+        self.column.addWidget(Text("字" * 80, "body", wrap=True))
 
 
 class ClosedDialogTest(unittest.TestCase):
@@ -38,34 +43,33 @@ class ClosedDialogTest(unittest.TestCase):
         self.window.show()
         self.addCleanup(self.window.deleteLater)
 
-    def _confirm(self, accept=True):
-        dialog = RunConfirm(_children(), dict.fromkeys("abcd", False), {}, False, self.window)
+    def _ask(self, accept=True):
+        dialog = Window(self.window)
         QTimer.singleShot(20, dialog.accept if accept else dialog.reject)
         result = dialog.exec()
-        # What ask() reads right after exec() is still there.
-        return result, dialog.mode, dict(dialog.ticks)
+        # What the caller reads right after exec() is still there.
+        return result, dialog.picked
 
-    def test_closed_run_confirm_is_not_kept_under_the_window(self):
+    def test_closed_window_is_not_kept_under_the_window(self):
         for accept in (True, False, True):
-            result, mode, ticks = self._confirm(accept)
+            result, picked = self._ask(accept)
             self.assertEqual(bool(result), accept)
-            self.assertTrue(mode)
-            self.assertEqual(set(ticks), set("abcd"))
+            self.assertEqual("a", picked)
         QApplication.processEvents()
         QApplication.sendPostedEvents(None, 0)
-        self.assertEqual([], self.window.findChildren(RunConfirm))
+        self.assertEqual([], self.window.findChildren(Window))
 
     def test_closed_window_never_lays_itself_out(self):
         calls = []
-        original = RunConfirm.content_height
+        original = Window.content_height
 
         def counted(dialog, width):
             calls.append(width)
             return original(dialog, width)
 
-        RunConfirm.content_height = counted
-        self.addCleanup(setattr, RunConfirm, "content_height", original)
-        dialog = RunConfirm(_children(), dict.fromkeys("abcd", False), {}, False, self.window)
+        Window.content_height = counted
+        self.addCleanup(setattr, Window, "content_height", original)
+        dialog = Window(self.window)
         dialog.show()
         QApplication.processEvents()
         self.assertTrue(calls)  # measured while open
@@ -81,7 +85,7 @@ class ClosedDialogTest(unittest.TestCase):
 
     def test_picture_and_report_guide_are_deleted_when_closed(self):
         from src.ui.shell import problem_page
-        from src.ui.shell.home import PictureDialog
+        from src.ui.shell.live_view import PictureDialog
 
         for make in (lambda: PictureDialog("", self.window), lambda: problem_page.GithubGuide(self.window)):
             dialog = make()

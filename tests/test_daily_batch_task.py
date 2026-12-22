@@ -231,9 +231,6 @@ class DailyBatchTaskTest(unittest.TestCase):
 
     def test_the_allow_switch_is_gone(self):
         # Leo 2026-11-05 「直接移除他」.
-        from src.ui.shell.task_page import BATCH_OPTION_LABELS
-
-        self.assertNotIn("启用", BATCH_OPTION_LABELS)
         task = DailyBatchTask(SimpleNamespace(scene=None), SimpleNamespace())
         self.assertNotIn("启用", task.default_config)
         self.assertNotIn("启用", task.config_type)

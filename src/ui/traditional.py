@@ -40,7 +40,19 @@ def _converter(profile: str = "s2twp"):
 # Taiwan words OpenCC's s2twp gets wrong (GitHub issue #4's 账号 came out as
 # 賬號, live 2026-10-09).
 # 全屏 stays 全屏 in s2twp; Taiwan says 全螢幕 (2K live check 2026-11-13).
-TAIWAN_FIXES = (("賬號", "帳號"), ("賬戶", "帳戶"), ("全屏", "全螢幕"))
+TAIWAN_FIXES = (
+    ("賬號", "帳號"),
+    ("賬戶", "帳戶"),
+    ("全屏", "全螢幕"),
+    # The accepted 2026-12-22 design's words: 這台桌面, 這週, 打開就跑.
+    ("臺", "台"),
+    ("這周", "這週"),
+    ("本周", "本週"),
+    ("開啟就跑", "打開就跑"),
+)
+# s2twp picks an office word for these; kept as the tool says them (下次刷新,
+# 跑過的項目, 點擊隨機偏移).  Only where the source has the word itself.
+KEPT_WORDS = (("刷新", "重新整理", "刷新"), ("项目", "專案", "項目"), ("点击", "點選", "點擊"))
 
 
 @lru_cache(maxsize=4096)
@@ -51,6 +63,9 @@ def to_traditional(text: str) -> str:
     converted = converter.convert(text)
     for wrong, right in TAIWAN_FIXES:
         converted = converted.replace(wrong, right)
+    for source, wrong, right in KEPT_WORDS:
+        if source in text:
+            converted = converted.replace(wrong, right)
     return converted
 
 

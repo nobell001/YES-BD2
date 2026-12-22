@@ -1,5 +1,4 @@
-"""跑图 技能间隔: a small 「1.2s」 by the skill counts opens a small window,
-and players who had the tool before are shown the new place once (Leo
+"""跑图 技能间隔: a slider by the skill counts, and players who had the tool before are shown the new place once (Leo
 2026-10-20)."""
 
 import json
@@ -16,8 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.MapCollectionTask import MAP_NOTICE_KEY, MapCollectionTask
-from src.ui.shell import new_setting_notice
-from src.ui.shell.skill_interval_dialog import SkillIntervalDialog, seconds_text
+from src.ui.shell import data, map_page, new_setting_notice
 
 
 def _load(saved: dict | None) -> MapCollectionTask:
@@ -67,7 +65,7 @@ class NoticeTest(unittest.TestCase):
             self.assertFalse(new_setting_notice.show_pending(mock.Mock()))
         self.assertFalse(tasks["MapCollectionTask"].config[MAP_NOTICE_KEY])
 
-    def test_tour_points_at_the_sidebar_then_the_small_button(self):
+    def test_tour_points_at_the_sidebar_then_the_slider(self):
         shell = mock.Mock()
         first, second = new_setting_notice.skill_interval_steps(shell)
         self.assertIs(shell.sidebar.items.get.return_value, first.target())
@@ -75,20 +73,98 @@ class NoticeTest(unittest.TestCase):
         shell.navigate.assert_called_once_with("map")
 
 
-class DialogTest(unittest.TestCase):
+class PageTest(unittest.TestCase):
+    """The settings on the 跑图 page are the task's own."""
+
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_value_moves_in_tenths_and_resets_to_the_default(self):
-        dialog = SkillIntervalDialog(1.5, (0.5, 2.0), 1.2)
-        self.assertEqual(1.5, dialog.value())
-        self.assertEqual("1.5s", dialog.value_text.text())
-        dialog.slider.setValue(dialog.slider.maximum())
-        self.assertEqual(2.0, dialog.value())
-        dialog._reset()
-        self.assertEqual(1.2, dialog.value())
-        self.assertEqual("0.5s", seconds_text(0.5))
+    def setUp(self):
+        self.task = _load(None)
+        self.batch = SimpleNamespace(name=data.DAILY_BATCH, config={map_page.BATCH_KEY: True})
+        cards = [
+            data.CardProgress("a", "S1", 1, "血骑士", True, 3, 3, True),
+            data.CardProgress("b", "S2", 2, "苍蓝魔女", True, 3, 1, False),
+            data.CardProgress("c", "R1", 1, "杰登之门", False, 2, 0, False, "character"),
+        ]
+        progress = data.MapProgress(
+            cards, {"吸收": 21, "召集": 3, "压制": 0}, {"吸收": 21, "召集": 21, "压制": 80}
+        )
+        tasks = {map_page.TASK_NAME: self.task, data.DAILY_BATCH: self.batch}
+        for name, value in (
+            ("task_by_name", tasks.get),
+            ("map_progress", lambda: progress),
+            ("current_task", lambda: None),
+        ):
+            patcher = mock.patch.object(data, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.page = map_page.MapPage()
+        self.addCleanup(self.page.deleteLater)
+        self.page.refresh()
+
+    def test_interval_moves_in_tenths_and_resets_to_the_default(self):
+        page = self.page
+        self.assertEqual("1.2 秒", page.interval_value.full_text())
+        self.assertFalse(page.interval_reset.isEnabled())
+        page.interval_slider.setValue(1.53)
+        self.assertEqual(1.5, self.task.config[map_page.INTERVAL_KEY])
+        self.assertEqual("1.5 秒", page.interval_value.full_text())
+        page.interval_slider.setValue(99)
+        self.assertEqual(2.0, self.task.config[map_page.INTERVAL_KEY])
+        page.interval_reset.click()
+        self.assertEqual(1.2, self.task.config[map_page.INTERVAL_KEY])
+        self.assertEqual(1.2, page.interval_slider.value())
+
+    def test_banner_counts_and_chips_write_the_settings(self):
+        page = self.page
+        self.assertEqual("1", page.banner.number.text())
+        self.assertEqual("/ 3", page.banner.number._of)
+        self.assertTrue(page.batch_chip.isChecked())
+        page.batch_chip.click()
+        self.assertFalse(self.batch.config[map_page.BATCH_KEY])
+        page.steal_chip.click()
+        self.assertTrue(self.task.config[map_page.STEAL_IN_MAP_RUN_KEY])
+        page.refresh()
+        self.assertTrue(page.steal_chip.isChecked())
+        self.assertFalse(page.batch_chip.isChecked())
+
+    def test_cartridges_and_limit(self):
+        page = self.page
+        page._tiles["S2"].clicked.emit("S2")
+        self.assertEqual("1,R1", self.task.config[map_page.RANGE_KEY])
+        self.assertFalse(page._tiles["S2"]._in_range)
+        self.assertFalse(page.reset_range.isHidden())
+        page.reset_range.click()
+        self.assertEqual("全部", self.task.config[map_page.RANGE_KEY])
+        self.assertTrue(page.reset_range.isHidden())
+        page.limit.button("3").click()
+        self.assertEqual(3, self.task.config[map_page.LIMIT_KEY])
+
+    def test_used_up_skills_say_so(self):
+        self.assertEqual("今天的次数用完了", self.page.skill_foot.full_text())
+        self.assertEqual("21 / 21", self.page.meters["吸收"].value.full_text())
+
+    def test_a_long_name_breaks_into_even_lines(self):
+        card = data.CardProgress("d", "S19", 19, "被遗忘的战争", True, 3, 0, False)
+        tile = map_page.CartridgeTile(card)
+        self.addCleanup(tile.deleteLater)
+        _left, lines, room, _size = tile._name_box(88)
+        self.assertEqual(2, lines)
+        self.assertLess(room, 62)
+        self.assertGreater(tile.heightForWidth(88), tile.heightForWidth(200) - 80)
+
+    def test_a_very_long_name_gets_smaller_letters_not_a_third_line(self):
+        """「ナイトメア・ウィンター」 was cut under its second line.  And the
+        height never raises: an error inside a layout takes the tool down."""
+        for name in ("ナイトメア・ウィンター", "Homunculus", "Beauty Impossible"):
+            tile = map_page.CartridgeTile(data.CardProgress("d", "E2", 2, name, False, 2, 0, False))
+            self.addCleanup(tile.deleteLater)
+            _left, lines, _room, size = tile._name_box(88)
+            self.assertLessEqual(lines, 2)
+            self.assertLessEqual(size, 13)
+            self.assertGreater(tile.heightForWidth(88), 40)
 
 
 if __name__ == "__main__":

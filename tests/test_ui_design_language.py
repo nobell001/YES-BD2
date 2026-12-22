@@ -20,9 +20,8 @@ KNOWN = {
     "accounts_ui.py": 2,
     "fiend_team.py": 5,
     "game_status.py": 9,
-    "home.py": 1,
+    "live_view.py": 1,
     "problem_image.py": 13,
-    "run_confirm.py": 1,
     "schedule_week.py": 6,
 }
 

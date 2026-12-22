@@ -1,9 +1,9 @@
 """跑商's 收藏清单: a chart of which shop goods to favourite, for the player to
 copy into the game (Leo 2026-11-13: 「只是讓玩家去看而已」).
 
-The 买 card shows one row with an expand tile; pressed, a card under the three
-steps opens with every shop cartridge drawn as a grid of cells, four to a row
-as in the game's shop.  A violet cell is a product to favourite.  Nothing here
+The 买 card shows one row; pressed, a window that can be dragged opens with
+every shop cartridge drawn as a grid of cells, four to a row as in the game's
+shop.  A violet cell is a product to favourite.  Nothing here
 is clickable but the row: the tool buys whatever is favourited in the game.
 """
 
@@ -11,24 +11,39 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPoint,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QVariantAnimation,
+    Signal,
+)
+from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QWidget
+from qfluentwidgets import ScrollArea
 
 from src.tasks.map_trade.data import (
     SHOP_PRODUCT_COUNTS,
     SHOP_SPARE_FAVORITE_POINTS,
     SHOP_UNFAVORITED_POINTS,
 )
-from src.ui.shell import icons, motion, theme
+from src.ui.shell import data, icons, motion, theme
 from src.ui.shell.widgets import (
     Button,
     Card,
-    IconTile,
-    Inset,
+    HeadTile,
+    IconLabel,
+    MiniButton,
     Picture,
     Text,
+    attach_hint,
+    draw_fitted,
     hbox,
+    mix,
     t,
     vbox,
 )
@@ -99,19 +114,16 @@ def _paint_cell(painter: QPainter, rect: QRectF, lit: bool, spare: bool = False)
     painter.restore()
 
 
-class ExpandTile(QWidget):
-    """The filled arrow on the 收藏清单 row.  Its ring pulses until the chart
-    has been opened once (Leo 2026-11-13: 「要做個圖示提醒用戶展開」)."""
+class ExpandMark(QWidget):
+    """The arrows at the end of the 收藏清单 row.  A ring pulses around them
+    until the chart has been opened once (Leo 2026-11-13: 「要做個圖示提醒用戶
+    展開」)."""
 
-    TILE = 30
-    MARGIN = 5
+    SIDE = 34
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        side = self.TILE + 2 * self.MARGIN
-        self.setFixedSize(side, side)
-        self._open = False
-        self._turn = motion.Tween(self, self.update, 220)
+        self.setFixedSize(self.SIDE, self.SIDE)
         self._pulse = QVariantAnimation(self)
         self._pulse.setStartValue(0.0)
         self._pulse.setEndValue(1.0)
@@ -121,12 +133,9 @@ class ExpandTile(QWidget):
         self._pulse.valueChanged.connect(lambda _value: self.update())
         self._reminding = True
 
-    def set_open(self, on: bool) -> None:
-        self._open = on
-        if on:
-            self._reminding = False
-            self._pulse.stop()
-        self._turn.go(1.0 if on else 0.0)
+    def seen(self) -> None:
+        self._reminding = False
+        self._pulse.stop()
         self.update()
 
     def showEvent(self, event):
@@ -141,110 +150,114 @@ class ExpandTile(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        tile = QRectF(self.MARGIN, self.MARGIN, self.TILE, self.TILE)
-        corner = theme.corner(9, 10)
+        middle = QRectF(self.rect()).center()
         if self._reminding and self._pulse.state() == QVariantAnimation.Running:
             beat = float(self._pulse.currentValue() or 0.0)
-            grow = (self.MARGIN - 1) * beat
+            reach = 9 + 7 * beat
             painter.setPen(QPen(theme.color("primary", 0.7 * (1.0 - beat)), 2))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRoundedRect(
-                tile.adjusted(-grow, -grow, grow, grow), corner + grow, corner + grow
-            )
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(theme.color("primary"))
-        painter.drawRoundedRect(tile, corner, corner)
-        # The arrow turns over as the chart opens.
-        painter.translate(tile.center())
-        painter.rotate(180 * float(self._turn.value))
-        icons.paint(painter, QRectF(-9, -9, 18, 18), "chevron-down", theme.color("on_primary"), 2.2)
+            painter.drawEllipse(middle, reach, reach)
+        icon = QRectF(middle.x() - 8, middle.y() - 8, 16, 16)
+        icons.paint(painter, icon, "maximize-2", theme.color("ink2"), 2.0)
 
 
-class FavoritesRow(QWidget):
-    """收藏清单 inside the 买 card: the shop's cartridge, the name, and the
-    expand tile.  The whole row is the button."""
+class Shelf(QWidget):
+    """A row of the 买 card that opens something: a picture, two lines and a
+    mark at the end.  The whole row is the button."""
 
     clicked = Signal()
 
-    def __init__(self, picture: str | None, parent=None):
+    def __init__(self, picture: QWidget, title: str, sub: str, mark: QWidget, parent=None):
         super().__init__(parent)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
-        self._hover = motion.HoverFade(self, self.update)
-        self._open = False
-        gap = theme.size("gap_sm")
-        row = hbox(self, (gap + 4, gap, gap - 2, gap), theme.size("gap_md"))
-        self.picture = Picture(picture, fixed=QSize(52, 44), radius=6)
-        row.addWidget(self.picture)
+        self.hover = motion.HoverFade(self, self.update)
+        self._on = motion.Tween(self, self.update, 180, 0.0)
+        row = hbox(self, (12, 8, 8, 8), 12)
+        row.addWidget(picture)
         texts = vbox(None, (0, 0, 0, 0), 1)
-        texts.addStretch(1)
-        texts.addWidget(Text("收藏清单", "h3", elide=True))
-        texts.addWidget(Text("看要收藏哪些商品", "muted", wrap=True))
+        texts.addStretch(1)  # the row can be taller than its two lines
+        texts.addWidget(Text(title, "h3", elide=True))
+        texts.addWidget(Text(sub, "muted", elide=True))
         texts.addStretch(1)
         row.addLayout(texts, 1)
-        self.arrow = ExpandTile()
-        row.addWidget(self.arrow)
-
-    def set_picture(self, picture: str | None) -> None:
-        """The cartridge of the place the run trades at (跑商地点)."""
-        if picture != getattr(self, "_picture_path", None):
-            self._picture_path = picture
-            self.picture.set_path(picture)
+        row.addWidget(mark)
 
     def set_open(self, on: bool) -> None:
-        self._open = on
-        self.arrow.set_open(on)
-        self.update()
+        self._on.go(1.0 if on else 0.0)
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.LeftButton and self.isEnabled():
             self.clicked.emit()
         super().mouseReleaseEvent(event)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        corner = theme.size("corner_small") + 4
-        body = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        if self._open:
-            painter.setBrush(theme.color("accent_soft"))
-            painter.setPen(QPen(theme.color("primary"), 1.5))
-        else:
-            painter.setBrush(theme.color("fill", self._hover.value))
-            painter.setPen(QPen(theme.color("hair2"), 1))
-        painter.drawRoundedRect(body, corner, corner)
+        painter.setPen(Qt.NoPen)
+        ground = mix(theme.color("inset"), theme.color("row_on"), float(self._on.value))
+        hover = float(self.hover.value) if self.isEnabled() else 0.0
+        painter.setBrush(mix(ground, theme.color("well"), hover))
+        corner = float(theme.shape("button"))
+        painter.drawRoundedRect(QRectF(self.rect()), corner, corner)
+
+
+class FavoritesRow(Shelf):
+    """收藏清单 inside the 买 card: the cartridge of the place the run trades at."""
+
+    def __init__(self, picture: str | None, parent=None):
+        shown, arrow = Picture(picture, fixed=QSize(56, 48), radius=6), ExpandMark()
+        super().__init__(shown, "收藏清单", "看要收藏哪些商品", arrow, parent)
+        self.picture, self.arrow = shown, arrow
+
+    def set_picture(self, picture: str | None) -> None:
+        if picture != getattr(self, "_picture_path", None):
+            self._picture_path = picture
+            self.picture.set_path(picture)
+
+    def set_open(self, on: bool) -> None:
+        super().set_open(on)
+        if on:
+            self.arrow.seen()
 
 
 class CartridgeChart(QWidget):
-    """One cartridge: its name on the left, its goods as a grid of squares."""
+    """One cartridge: its picture and name on the left, its goods as a grid
+    of squares."""
 
-    CELL = 16
+    CELL = 13
     GAP = 8  # between the name and the grid
+    PICTURE = QSize(40, 28)
 
     def __init__(self, code: str, label_width: int, parent=None):
         super().__init__(parent)
         self._cells = chart_cells(code)
         self._spare = chart_spare(code)
         self._label = chart_label(code)
-        self._label_width = label_width
+        self._label_width = max(label_width, self.PICTURE.width())
+        self._pixmap = QPixmap(data.cartridge_picture(code) or "")
         rows = max(1, math.ceil(len(self._cells) / COLUMNS))
-        self.setFixedSize(label_width + self.GAP + COLUMNS * self.CELL + 1, rows * self.CELL + 1)
+        self.setFixedSize(
+            self._label_width + self.GAP + COLUMNS * self.CELL + 1,
+            max(self.PICTURE.height() + 17, rows * self.CELL + 1),
+        )
 
     @classmethod
     def label_font(cls, base: QFont) -> QFont:
         font = QFont(base)
         font.setPixelSize(12)
-        return theme.strong(font, digits=True)
+        return theme.body_font(font)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        size = self.PICTURE
+        if not self._pixmap.isNull():
+            box = QRectF(0, 0, size.width(), size.height())
+            draw_fitted(painter, box, self._pixmap, self.devicePixelRatioF())
         painter.setFont(self.label_font(self.font()))
         painter.setPen(theme.color("ink2"))
-        painter.drawText(
-            QRectF(0, 0, self._label_width, self.CELL + 1),
-            Qt.AlignLeft | Qt.AlignVCenter,
-            self._label,
-        )
+        words = QRectF(0, size.height() + 1, self._label_width, 16)
+        painter.drawText(words, Qt.AlignLeft | Qt.AlignVCenter, self._label)
         left = self._label_width + self.GAP + 0.5
         for index, lit in enumerate(self._cells):
             x = left + (index % COLUMNS) * self.CELL
@@ -264,14 +277,24 @@ class LegendCell(QWidget):
         _paint_cell(painter, QRectF(0.5, 0.5, 14, 14), self._lit, self._spare)
 
 
-class FavoritesCard(Card):
-    """The opened 收藏清单: a reminder about the cooking skill, then the charts."""
+class FavoritesWindow(Card):
+    """收藏清单 as a small window over the page: dragged by its top, it stays
+    while the player copies the stars into the game (Leo 2026-12-22 「收藏清單
+    改成懸浮視窗」)."""
 
-    def __init__(self, parent=None):
+    closed = Signal()
+
+    def __init__(self, parent: QWidget):
         super().__init__(parent)
-        column = vbox(self, (18, 16, 18, 18), 12)
-        head = hbox(None, (0, 0, 0, 0), 10)
-        head.addWidget(IconTile("star", 30, 17, kind="trade"))
+        self.setStyleSheet(theme.style_sheet())
+        theme.on_theme_changed(self, lambda: self.setStyleSheet(theme.style_sheet()))
+        self._grab: QPoint | None = None
+        self._moved = False
+        self._shown = motion.Tween(self, self._fade, 160, 0.0)
+        column = vbox(self, (18, 12, 14, 16), 9)
+        self.head = QWidget()
+        head = hbox(self.head, (0, 0, 0, 0), 10)
+        head.addWidget(HeadTile("star"))
         head.addWidget(Text("收藏清单", "h2"))
         head.addWidget(Text("照着在游戏商店里点星星", "muted", elide=True), 1)
         for lit, spare, words in (
@@ -281,41 +304,124 @@ class FavoritesCard(Card):
         ):
             head.addWidget(LegendCell(lit, spare))
             head.addWidget(Text(words, "muted"))
-        column.addLayout(head)
+        self.close_button = MiniButton("x", "关闭", self.close_now, 28, "ink2")
+        head.addWidget(self.close_button)
+        self.head.setCursor(Qt.SizeAllCursor)
+        self.head.installEventFilter(self)
+        column.addWidget(self.head)
         # Leo 2026-11-13: 「裡面也要提醒用戶把料理技能放在任一個格子上」.
-        remind = Inset()
-        line = hbox(remind, (12, 9, 12, 9), 10)
-        line.addWidget(IconTile("chef-hat", 28, 16, kind="trade"))
-        line.addWidget(Text("出发前请把料理技能放在任一个技能格上", "sub", wrap=True), 1)
-        column.addWidget(remind)
+        column.addLayout(self._note("chef-hat", "出发前请把料理技能放在任一个技能格上"))
         # Leo's trade sheet of 2026-11-19 (「高價的收藏可以取消掉 要列出來」):
         # these may go once the bag clearly has more than cooking needs.
-        spare = Inset()
-        line = hbox(spare, (12, 9, 12, 9), 10)
-        line.addWidget(IconTile("info", 28, 16, kind="trade"))
-        line.addWidget(Text(SPARE_FAVORITES_NOTE, "sub", wrap=True), 1)
+        note = self._note("info", SPARE_FAVORITES_NOTE)
         self.video_button = Button(
             TRADE_VIDEO_LABEL, "secondary", "play", size="sm", on_click=open_trade_video
         )
-        self.video_button.setToolTip(TRADE_VIDEO_URL)
-        line.addWidget(self.video_button, 0, Qt.AlignVCenter)
-        column.addWidget(spare)
-        from qfluentwidgets import FlowLayout
+        attach_hint(self.video_button, TRADE_VIDEO_URL)
+        note.addWidget(self.video_button, 0, Qt.AlignVCenter)
+        column.addLayout(note)
 
         metrics = QFontMetrics(CartridgeChart.label_font(self.font()))
         sheet = QWidget()
-        flow = FlowLayout(sheet, needAni=False)
-        flow.setContentsMargins(0, 0, 0, 0)
-        flow.setHorizontalSpacing(26)
-        flow.setVerticalSpacing(16)
+        strips = hbox(sheet, (0, 4, 0, 0), 26)
         for codes in SHEET:
             if not codes:
                 continue
             width = max(metrics.horizontalAdvance(chart_label(code)) for code in codes) + 2
-            strip = QWidget()
-            charts = vbox(strip, (0, 0, 0, 0), 10)
+            charts = vbox(None, (0, 0, 0, 0), 10)
             for code in codes:
                 charts.addWidget(CartridgeChart(code, width))
             charts.addStretch(1)
-            flow.addWidget(strip)
-        column.addWidget(sheet)
+            strips.addLayout(charts)
+        strips.addStretch(1)
+        self.sheet = ScrollArea()
+        self.sheet.setWidgetResizable(True)
+        self.sheet.setFrameShape(QFrame.NoFrame)
+        self.sheet.setWidget(sheet)
+        self.sheet.enableTransparentBackground()  # the card shows through
+        column.addWidget(self.sheet, 1)
+        self.hide()
+
+    @staticmethod
+    def _note(icon_name: str, words: str):
+        line = hbox(None, (0, 0, 0, 0), 8)
+        line.addWidget(IconLabel(icon_name, 16, "tag_ink"), 0, Qt.AlignVCenter)
+        line.addWidget(Text(words, "sub", wrap=True), 1)
+        return line
+
+    # ------------------------------------------------------------ open, close
+
+    def open_now(self) -> None:
+        self._fit()
+        self.show()
+        self.raise_()
+        self.setFocus()
+        self._shown.go(1.0)
+
+    def close_now(self) -> None:
+        if self.isVisible():
+            self.hide()
+            self._shown.go(0.0, animate=False)
+            self.closed.emit()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.close_now()
+            return
+        super().keyPressEvent(event)
+
+    def _fade(self) -> None:
+        shown = float(self._shown.value)
+        if shown >= 1.0 or not self.isVisible():
+            self.setGraphicsEffect(None)
+            return
+        effect = self.graphicsEffect()
+        if not isinstance(effect, QGraphicsOpacityEffect):
+            effect = QGraphicsOpacityEffect(self)
+            self.setGraphicsEffect(effect)
+        effect.setOpacity(shown)
+
+    # ------------------------------------------------------------ place
+
+    def _fit(self) -> None:
+        """As big as the chart when the tool's window has the room; in the
+        middle, or where the player left it."""
+        room = self.parentWidget().size()
+        column = self.layout()
+        margins = column.contentsMargins()
+        sheet = self.sheet.widget().sizeHint()
+        edge = self.contentsMargins()  # the card's shadow
+        beside = margins.left() + margins.right() + edge.left() + edge.right()
+        width = min(max(sheet.width() + beside + 14, 640), room.width() - 24)
+        above = margins.top() + margins.bottom() + edge.top() + edge.bottom()
+        above += column.spacing() * (column.count() - 1)
+        for index in range(column.count()):
+            item = column.itemAt(index)
+            if item.widget() is not self.sheet:
+                tall = item.heightForWidth(width - beside) if item.hasHeightForWidth() else 0
+                above += max(tall, item.sizeHint().height())
+        height = min(above + sheet.height() + 6, room.height() - 60)
+        self.resize(width, height)
+        if not self._moved:
+            self.move((room.width() - width) // 2, max(44, (room.height() - height) // 2))
+        else:
+            self._put(self.pos())
+
+    def _put(self, spot: QPoint) -> None:
+        room = self.parentWidget().size()
+        self.move(
+            max(80 - self.width(), min(room.width() - 80, spot.x())),
+            max(0, min(room.height() - 60, spot.y())),
+        )
+
+    def eventFilter(self, watched, event):
+        if watched is self.head:
+            if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+                self._grab = event.globalPosition().toPoint() - self.pos()
+                self.raise_()
+            elif event.type() == QEvent.MouseMove and self._grab is not None:
+                self._moved = True
+                self._put(event.globalPosition().toPoint() - self._grab)
+            elif event.type() == QEvent.MouseButtonRelease:
+                self._grab = None
+        return super().eventFilter(watched, event)

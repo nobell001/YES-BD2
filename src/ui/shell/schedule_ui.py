@@ -35,11 +35,11 @@ from qfluentwidgets import ComboBox, FlowLayout, ScrollArea
 
 from src.ui.shell import icons, motion, theme
 from src.ui.shell.floating import Floating
-from src.ui.shell.run_confirm import HeroIcon
 from src.ui.shell.safe import guarded
 from src.ui.shell.widgets import (
     Button,
     CheckBox,
+    HeadTile,
     Text,
     hbox,
     mix,
@@ -583,7 +583,7 @@ class TaskPickDialog(Floating):
         self._account = slot.account if slot.account in ids else ""
         column = self.column
         head = hbox(None, (0, 0, 0, 0), 12)
-        head.addWidget(HeroIcon("list-checks", 40), 0, Qt.AlignTop)
+        head.addWidget(HeadTile("list-checks", 40), 0, Qt.AlignTop)
         titles = vbox(None, (0, 0, 0, 0), 2)
         titles.addWidget(Text("这个时段要跑什么", "h2"))
         when = f"{slot.hour:02d}:{slot.minute:02d}"
@@ -812,7 +812,7 @@ class ItemSettingsDialog(Floating):
         self.task = next(iter(self.tasks.values()), None)
         column = self.column
         head = hbox(None, (0, 0, 0, 0), 12)
-        head.addWidget(HeroIcon("settings", 40), 0, Qt.AlignTop)
+        head.addWidget(HeadTile("settings", 40), 0, Qt.AlignTop)
         titles = vbox(None, (0, 0, 0, 0), 2)
         titles.addWidget(Text(item.name, "h2"))
         titles.addWidget(Text("只在这个时段这样跑，任务本身的设定不变", "sub", wrap=True))

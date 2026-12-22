@@ -1,27 +1,28 @@
 """今日报表: everything that ran this game day, re-runs side by side (Leo 2026-10-05).
 
-One row per task in the order it first ran; under it every run of the day
-(time, which start it came from, result, why it failed).  The pictures kept
-today (what the free gacha drew, what the mail gave) sit underneath.
+One line per run, the re-runs of a task under its first one: time, task,
+which start it came from, what came of it (why it failed, what 跑商 sold and
+cooked), how long.  The pictures kept today stand beside the list.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QGridLayout, QWidget
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtWidgets import QBoxLayout, QGridLayout, QWidget
 
 from src.tasks import run_log, run_report
 from src.ui.shell import data, theme
-from src.ui.shell.page import Page
-from src.ui.shell.trade_line import TradeLine
+from src.ui.shell.page import PAGE_GAP, ListScroll, Page
+from src.ui.shell.trade_line import GoodsIcon
 from src.ui.shell.widgets import (
+    SHADOW_MARGINS,
     Card,
+    FlowRow,
+    IconLabel,
     Picture,
     Separator,
-    StateIcon,
     Text,
     clear_layout,
     empty_state,
@@ -29,6 +30,7 @@ from src.ui.shell.widgets import (
     fmt_duration,
     grid_container,
     hbox,
+    set_prop,
     t,
     tf,
     vbox,
@@ -36,11 +38,18 @@ from src.ui.shell.widgets import (
 from src.utils import accounts
 
 STATE_TEXT = {run_log.DONE: "完成", run_log.FAIL: "失败", run_log.SKIP: "跳过"}
+MARKS = {
+    run_log.DONE: ("check", "ok"),
+    run_log.FAIL: ("x", "bad"),
+    run_log.SKIP: ("minus", "skip"),
+}
 PICTURE_KINDS = (
     ("settle", "一键进行领到的", "每日结算"),
-    ("gacha", "抽到的", "白嫖抽抽乐"),
     ("mail", "邮件领到的", "领取邮件"),
 )
+# 抽抽乐 is drawn by 每日结算's 一键进行 now (Leo 2026-12-22 「抽抽樂已經合併進
+# 一件進行裡面了」): a picture its own task still keeps stands with those.
+PICTURES_OF = {"settle": ("settle", "gacha"), "mail": ("mail",)}
 
 
 def via_text(via: str) -> str:
@@ -98,100 +107,91 @@ def today_pictures(day: str) -> dict[str, list[str]]:
     return found
 
 
-class RunDot(QWidget):
-    """One run on the day's line: a dot in the run's colour with a soft ring,
-    and the line down to the next run (oink-ui Timeline, Leo 2026-11-09)."""
+class TradePictures(FlowRow):
+    """「卖了 … 做了 …」 of a 跑商 run in one line of small pictures; the name
+    and how many are behind each (Leo 2026-10-10)."""
 
-    COLOURS = {run_log.DONE: ("ok", "ok_soft"), run_log.FAIL: ("bad", "bad_soft")}
-    SIZE = 22
+    ICON = 24
 
-    def __init__(self, state: str, last: bool, parent=None):
-        super().__init__(parent)
-        self._state = state
-        self._last = last
-        self.setFixedWidth(self.SIZE)
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        centre = QPointF(self.SIZE / 2, self.SIZE / 2)
-        if not self._last:
-            painter.fillRect(
-                QRectF(self.SIZE / 2 - 0.5, self.SIZE / 2 + 8, 1, self.height()),
-                theme.color("hair2"),
-            )
-        dot, ring = self.COLOURS.get(self._state, ("warn", "warn_soft"))
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(theme.color(ring))
-        painter.drawEllipse(centre, 8.5, 8.5)
-        painter.setBrush(theme.color(dot))
-        painter.drawEllipse(centre, 4.5, 4.5)
+    def __init__(self, trade: dict, parent=None):
+        super().__init__(4, parent)
+        for label, goods, picture in (
+            ("卖了", trade.get("sold"), data.item_picture),
+            ("做了", trade.get("cooked"), data.dish_picture),
+        ):
+            goods = [entry for entry in goods or [] if entry]
+            if goods:
+                self.add(Text(label, "sub"))
+            for name, quantity in goods:
+                self.add(GoodsIcon(name, picture(name), quantity, self.ICON))
 
 
-class TaskRuns(QWidget):
-    """A task: its overall state and name, then its runs on a time line:
-    time, a coloured dot, where it started from and how long it took."""
+def has_goods(trade: dict | None) -> bool:
+    return any(entry for key in ("sold", "cooked") for entry in (trade or {}).get(key) or [])
 
-    def __init__(self, name: str, runs: list[dict], parent=None):
-        super().__init__(parent)
-        layout = hbox(self, (8, 8, 8, 8), 10)
-        layout.addWidget(StateIcon(task_state(runs), 17), 0, Qt.AlignTop)
-        texts = vbox(None, (0, 0, 0, 0), 6)
-        head = hbox(None, (0, 0, 0, 0), 8)
-        head.addWidget(Text(name, "h3", elide=True), 1)
-        if len(runs) > 1:
-            head.addWidget(Text(tf("跑了 {n} 次", n=len(runs)), "muted"))
-        texts.addLayout(head)
-        lines = QGridLayout()
-        lines.setContentsMargins(0, 0, 0, 0)
-        lines.setHorizontalSpacing(8)
-        lines.setVerticalSpacing(0)
-        lines.setColumnStretch(2, 1)
-        for index, run in enumerate(runs):
-            state = run.get("state") or run_log.SKIP
-            when = Text(data.clock_text(run.get("finished")), "muted")
-            when.setFixedSize(when.fontMetrics().horizontalAdvance("00:00") + 4, RunDot.SIZE)
-            lines.addWidget(when, index, 0, Qt.AlignTop)
-            lines.addWidget(RunDot(state, index == len(runs) - 1), index, 1)
-            detail = vbox(None, (0, 0, 0, 10 if index < len(runs) - 1 else 0), 2)
-            what = Text(
-                f"{via_text(run.get('via', ''))} · {t(STATE_TEXT.get(state, '跳过'))}", None
-            )
-            what.setFixedHeight(RunDot.SIZE)
-            detail.addWidget(what)
-            note = str(run.get("note") or "")
-            if note:
-                detail.addWidget(Text(note, "bad" if state == run_log.FAIL else "muted", wrap=True))
-            if run.get("fps_tools"):
-                detail.addWidget(Text(fps_line(run["fps_tools"]), "warn", wrap=True))
-            if run.get("trade"):
-                trade = TradeLine()
-                trade.set_trade(run["trade"])
-                detail.addWidget(trade)
-            lines.addLayout(detail, index, 2)
-            took = Text(
-                fmt_clock(run["duration"]) if run.get("duration") is not None else "", "muted"
-            )
-            took.setFixedHeight(RunDot.SIZE)
-            lines.addWidget(took, index, 3, Qt.AlignTop | Qt.AlignRight)
-        texts.addLayout(lines)
-        layout.addLayout(texts, 1)
+
+class RunCells:
+    """One run as a line of the day's table: time, task (only on the task's
+    first line), where it started from, what came of it (a mark, and words only
+    when there is more to say), how long."""
+
+    HEIGHT = 34
+
+    def __init__(self, grid: QGridLayout, row: int, name: str, run: dict):
+        state = run.get("state") or run_log.SKIP
+        when = Text(data.clock_text(run.get("finished")), "sub")
+        self.name = Text(name, "h3", elide=True)
+        via = Text(via_text(run.get("via", "")), "sub")
+        took = run.get("duration")
+        took = Text(fmt_clock(took) if took is not None else "", "sub")
+        for column, widget in enumerate((when, self.name, via)):
+            grid.addWidget(widget, row, column, Qt.AlignVCenter if column != 1 else Qt.Alignment())
+        grid.addWidget(self._result(run, state), row, 3)
+        grid.addWidget(took, row, 4, Qt.AlignVCenter | Qt.AlignRight)
+        grid.setRowMinimumHeight(row, self.HEIGHT)
+
+    @staticmethod
+    def _result(run: dict, state: str) -> QWidget:
+        # Leo 2026-12-22 「報表的完成改成綠勾勾」: the mark says 完成 by itself.
+        cell = QWidget()
+        line = hbox(cell, (0, 3, 0, 3), 8)
+        icon, tone = MARKS.get(state, MARKS[run_log.SKIP])
+        mark = IconLabel(icon, 18, tone, 2.6)
+        mark.setAccessibleName(t(STATE_TEXT.get(state, STATE_TEXT[run_log.SKIP])))
+        line.addWidget(mark, 0, Qt.AlignVCenter)
+        column = vbox(None, (0, 0, 0, 0), 2)
+        line.addLayout(column, 1)
+        column.addStretch(1)
+        note = str(run.get("note") or "")
+        if note or state != run_log.DONE:
+            words = note or STATE_TEXT.get(state, STATE_TEXT[run_log.SKIP])
+            column.addWidget(Text(words, "rose" if state == run_log.FAIL else "sub", wrap=True))
+        if has_goods(run.get("trade")):
+            column.addWidget(TradePictures(run["trade"]))
+        if run.get("fps_tools"):
+            column.addWidget(Text(fps_line(run["fps_tools"]), "warn", wrap=True))
+        column.addStretch(1)
+        return cell
 
 
 class ReportPage(Page):
     interval = 3000
+    # Narrower than this the pictures go under the list.
+    BESIDE = 860
 
     def __init__(self):
         super().__init__("shellReport", "今日报表")
+        self.put_sub_beside()
         self._shown_key = None
         self._week_seconds = 0.0
 
-        boxes, grid = grid_container(120, 12, 4, 104)
-        self.stat_tasks = self._stat(grid, "跑过的项目", "")
-        self.stat_done = self._stat(grid, "完成", "ok")
-        self.stat_fail = self._stat(grid, "失败", "bad")
-        self.stat_runs = self._stat(grid, "执行次数", "")
-        self.body.addWidget(boxes)
+        self.stats = Card()
+        stats = hbox(self.stats, (26, 9, 26, 9), 0)
+        self.stat_tasks = self._stat(stats, "跑过的项目")
+        self.stat_done = self._stat(stats, "完成", "ok")
+        self.stat_fail = self._stat(stats, "失败")
+        self.stat_runs = self._stat(stats, "执行次数")
+        self.body.addWidget(self.stats)
 
         self.empty = Card()
         empty_state(
@@ -202,47 +202,75 @@ class ReportPage(Page):
         )
         self.body.addWidget(self.empty)
 
-        # The runs on the left, today's pictures beside them (seen without
-        # scrolling past every task).
-        columns = hbox(None, (0, 0, 0, 0), 16)
+        # The runs on the left, today's pictures beside them.
+        self.columns = hbox(None, (0, 0, 0, 0), PAGE_GAP)
         left = vbox(None, (0, 0, 0, 0), 0)
         self.list_card = Card()
-        self.list_layout = vbox(self.list_card, (14, 8, 14, 8), 0)
+        inside = vbox(self.list_card, (20, 6, 8, 6), 0)
+        self.scroll = ListScroll()
+        inside.addWidget(self.scroll)
+        self.lines = QGridLayout(self.scroll.holder)
+        self.lines.setContentsMargins(0, 0, 10, 0)
+        self.lines.setHorizontalSpacing(14)
+        self.lines.setVerticalSpacing(2)
+        self.lines.setColumnStretch(1, 3)
+        self.lines.setColumnStretch(3, 6)
+        self.lines.setColumnMinimumWidth(1, 110)
         left.addWidget(self.list_card)
         left.addStretch(1)
-        columns.addLayout(left, 3)
+        self.columns.addLayout(left, 19)
         self.side = QWidget()
-        side = vbox(self.side, (0, 0, 0, 0), 16)
-        columns.addWidget(self.side, 2)
-        self.body.addLayout(columns)
+        side = vbox(self.side, (0, 0, 0, 0), PAGE_GAP)
+        self.columns.addWidget(self.side, 10)
+        self.body.addLayout(self.columns, 1)
+        self.runs: list[RunCells] = []
 
         self.picture_cards = {}
         for kind, title, sub in PICTURE_KINDS:
             card = Card()
-            column = vbox(card, (16, 14, 16, 16), 10)
-            head = hbox(None, (0, 0, 0, 0), 8)
+            column = vbox(card, (18, 12, 18, 14), 9)
+            head = hbox(None, (0, 0, 0, 0), 10)
             head.addWidget(Text(title, "h2"))
-            head.addWidget(Text(tf("{task} · 点图看大图", task=t(sub)), "muted"), 1)
+            head.addWidget(Text(tf("{task} · 点图看大图", task=t(sub)), "sub", elide=True), 1)
             column.addLayout(head)
-            box, picture_grid = grid_container(150, 10, 2, 96)
+            box, picture_grid = grid_container(140, 8, 2, 88)
             column.addWidget(box)
             side.addWidget(card)
             self.picture_cards[kind] = (card, picture_grid)
         side.addStretch(1)
-        self.body.addStretch(1)
+        self.column.installEventFilter(self)
 
     @staticmethod
-    def _stat(grid, label: str, tone: str) -> Text:
-        card = Card()
-        column = vbox(card, (16, 12, 16, 12), 2)
-        column.addWidget(Text(label, "muted"))
-        value = Text("0", "big")
+    def _stat(row, label: str, tone: str = "") -> Text:
+        if row.count():
+            line = QWidget()
+            line.setObjectName("statLine")
+            line.setFixedWidth(1)
+            line.setAttribute(Qt.WA_StyledBackground, True)
+            row.addWidget(line)
+            row.addSpacing(24)
+        value = Text("0", "stat")
         value.animate_changes()
         if tone:
             value.setProperty("tone", tone)
-        column.addWidget(value)
-        grid.addWidget(card)
+        row.addWidget(value, 0, Qt.AlignVCenter)
+        row.addSpacing(14)
+        row.addWidget(Text(label, "h3", elide=True), 1, Qt.AlignVCenter)
         return value
+
+    def eventFilter(self, watched, event):
+        # The column was laid out anew: where the list starts is known now.
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest):
+            QTimer.singleShot(0, self, self._arrange)
+        return super().eventFilter(watched, event)
+
+    def _arrange(self) -> None:
+        beside = self.column.width() >= self.BESIDE
+        way = QBoxLayout.LeftToRight if beside else QBoxLayout.TopToBottom
+        if self.columns.direction() != way:
+            self.columns.setDirection(way)
+        # Stacked, the page scrolls anyway: then the list shows whole.
+        self.scroll.set_room(self.room_under(self.scroll, 6 + SHADOW_MARGINS[3]) if beside else None)
 
     def refresh(self) -> None:
         day = run_log.day_key()
@@ -262,30 +290,41 @@ class ReportPage(Page):
             return
         self._shown_key = key
         groups = run_log.group_by_task(entries)
+        states = [task_state(runs) for _name, runs in groups]
+        failed = states.count(run_log.FAIL)
         self.stat_tasks.set_text(str(len(groups)))
-        self.stat_done.set_text(
-            str(sum(1 for _name, runs in groups if task_state(runs) == run_log.DONE))
-        )
-        self.stat_fail.set_text(
-            str(sum(1 for _name, runs in groups if task_state(runs) == run_log.FAIL))
-        )
+        self.stat_done.set_text(str(states.count(run_log.DONE)))
+        self.stat_fail.set_text(str(failed))
+        set_prop(self.stat_fail, "tone", "bad" if failed else None)
         self.stat_runs.set_text(str(len(entries)))
         self.empty.setVisible(not groups)
         self.list_card.setVisible(bool(groups))
-        clear_layout(self.list_layout)
-        for index, (name, runs) in enumerate(groups):
-            if index:
-                self.list_layout.addWidget(Separator())
-            self.list_layout.addWidget(TaskRuns(name, runs))
+        self._fill_lines(groups)
         any_picture = False
         for kind, (card, grid) in self.picture_cards.items():
-            shown = self._fill_pictures(grid, pictures.get(kind) or [])
+            paths = [path for own in PICTURES_OF[kind] for path in pictures.get(own) or []]
+            shown = self._fill_pictures(grid, paths)
             card.setVisible(shown)
             any_picture = any_picture or shown
         self.side.setVisible(any_picture)
 
+    def _fill_lines(self, groups) -> None:
+        clear_layout(self.lines)
+        # A grid never forgets a row it once had: its least height goes here.
+        for row in range(self.lines.rowCount()):
+            self.lines.setRowMinimumHeight(row, 0)
+        self.runs = []
+        row = 0
+        for index, (name, runs) in enumerate(groups):
+            if index:
+                self.lines.addWidget(Separator(), row, 0, 1, 5)
+                row += 1
+            for number, run in enumerate(runs):
+                self.runs.append(RunCells(self.lines, row, name if not number else "", run))
+                row += 1
+
     def _fill_pictures(self, grid, paths: list[str]) -> bool:
-        from src.ui.shell.home import PictureDialog
+        from src.ui.shell.live_view import PictureDialog
 
         clear_layout(grid)
         shown = 0

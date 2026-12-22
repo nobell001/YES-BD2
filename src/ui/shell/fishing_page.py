@@ -1,22 +1,43 @@
-"""自动钓鱼: how many casts, selling (一般 fish; 稀有 on a switch), 鱼饵, one start button.
+"""自动钓鱼: when to stop, where to fish, which rods to buy, what to sell, one start.
 
-Leo 2026-12-09 「開發釣魚功能 用桌面分身」: its own page in the sidebar, like
-无限抽抽乐.  开始钓鱼 runs FishingTask (src/tasks/FishingTask.py) from
-主页, the 码头 or the fishing scene; 「在桌面分身跑」 hands it to the tool in
-the clone (src/ui/shell/clone_flow.py), like 塔洛斯's.
+Leo 2026-12-09 「開發釣魚功能 用桌面分身」: its own page in the sidebar.
+开始钓鱼 runs FishingTask (src/tasks/FishingTask.py) from 主页, the 码头 or the
+fishing scene, here or in the clone (src/ui/shell/clone_flow.py).
+Leo 2026-12-22 「釣魚釣幾次不需要」: it fishes until the player stops it, for
+some hours, or until the bag is full.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import SimpleNamespace
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QGridLayout, QSizePolicy, QWidget
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QAbstractButton, QFrame, QSizePolicy, QWidget
 
-from src.ui.shell import actions, clone_flow, data
-from src.ui.shell.page import Page, pill, set_pill
-from src.ui.shell.story_page import Chip, SmallCard
-from src.ui.shell.widgets import Button, Card, Select, Stepper, Text, Toggle, hbox, t, tf, vbox
+from src.ui.shell import actions, clone_flow, data, icons, motion, start_place, theme
+from src.ui.shell.hero import ART_DIR, TALL, ChipButton, Hero, StartBox
+from src.ui.shell.page import PAGE_GAP, Page
+from src.ui.shell.trade_assets import StepRow, hold
+from src.ui.shell.widgets import (
+    Card,
+    CheckBox,
+    Heading,
+    InfoTip,
+    MiniButton,
+    Segmented,
+    SwitchRow,
+    Text,
+    Toggle,
+    attach_hint,
+    fade,
+    hbox,
+    mix,
+    t,
+    tf,
+    vbox,
+)
 
 TASK = "FishingTask"
 
@@ -27,49 +48,343 @@ def _keys():
     return task_file
 
 
-class _FlowGrid(QWidget):
-    """Cards in as many columns (up to ``most``) as the width holds: three
-    columns pushed the page wider than the window in English / Japanese and
-    in a narrow window (12-19 language check), two made the Chinese page
-    longer than it needs to be."""
+class LakeHero(Hero):
+    """The banner with the chosen spot's own picture in a big circle at the
+    right (不换: a map pin)."""
 
-    def __init__(self, cards, most: int):
-        super().__init__()
-        self._cards = list(cards)
-        self._most = max(1, most)
-        self._columns = 0
-        self._layout = QGridLayout(self)
-        self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(12)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self._place(self._most)
+    WIDEST = 626  # how far the picture reaches in from the right
+    LEAST = 330  # narrower than this it stays away
+    WORDS = 340  # the words' room beside it
 
-    def _need(self) -> int:
-        return max((card.minimumSizeHint().width() for card in self._cards), default=1)
+    def __init__(self, title: str):
+        self.spot = 0
+        super().__init__(title, "", TALL)
+        self.figure.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
-    def columns_for(self, width: int) -> int:
-        spacing = self._layout.spacing()
-        return max(1, min(self._most, (width + spacing) // (self._need() + spacing)))
+    def set_spot(self, index: int) -> None:
+        """0: 不换; else 1.. in the order of the game's spots."""
+        if index != self.spot:
+            self.spot = index
+            self.change_ground()
 
-    def _place(self, columns: int) -> None:
-        if columns == self._columns:
+    def ground_key(self) -> tuple:
+        return (self.spot, self._reach())
+
+    def _reach(self) -> int:
+        used = 24 + self.WORDS + 40
+        if not self.number.isHidden():
+            used += self.number.sizeHint().width() + 20
+        reach = min(self.WIDEST, int(card_width(self)) - used)
+        return reach if reach >= self.LEAST else 0
+
+    def _fit_figure(self) -> None:
+        """The empty place that keeps the words off the picture."""
+        side = 22 + 20 + (self.start.sizeHint().width() if self.start is not None else 0)
+        room = max(0, self._reach() - side)
+        self.figure.setFixedSize(room, 10)
+        self.figure.setVisible(room > 0)
+
+    def set_number(self, value, of: str = "") -> None:
+        super().set_number(value, of)
+        self._fit_figure()
+
+    def paint_ground(self, painter: QPainter, box: QRectF) -> None:
+        painter.fillRect(box, theme.color("hero"))
+        reach = self._reach()
+        if not reach:
             return
-        self._columns = columns
-        for card in self._cards:
-            self._layout.removeWidget(card)
-        for column in range(self._most):
-            self._layout.setColumnStretch(column, 1 if column < columns else 0)
-        for index, card in enumerate(self._cards):
-            self._layout.addWidget(card, index // columns, index % columns)
+        high = float(self.top.height())
+        radius, middle = 356.0, QPointF(box.right() - reach + 356.0, 110.0)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(theme.color("primary", 0.45), 1.25))
+        painter.drawEllipse(middle, radius + 16, radius + 16)
+        painter.setPen(QPen(theme.color("primary", 0.25), 1.25, Qt.DashLine))
+        painter.drawEllipse(middle, radius + 36, radius + 36)
+        circle, top = QPainterPath(), QPainterPath()
+        circle.addEllipse(middle, radius, radius)
+        top.addRect(QRectF(box.left(), 0, box.width(), high))
+        painter.setClipPath(circle.intersected(top))
+        area = QRectF(box.right() - reach, 0, reach, high)
+        picture = QPixmap(str(ART_DIR / f"lake-{self.spot}.jpg")) if self.spot else QPixmap()
+        if picture.isNull():
+            painter.fillRect(area, mix(theme.color("hero"), theme.color("primary"), 0.12))
+            pin = QRectF(box.right() - reach + (reach - 222) / 2 - 28, high / 2 - 28, 56, 56)
+            icons.paint(painter, pin, "map-pin", theme.color("tag_ink"), 1.3)
+            return
+        # The part around the horizon, where the shores are.
+        share = area.height() / area.width()
+        tall = picture.width() * share
+        start = (picture.height() - tall) * 0.45
+        painter.drawPixmap(area, picture, QRectF(0, start, picture.width(), tall))
 
-    def minimumSizeHint(self):
-        hint = super().minimumSizeHint()
-        hint.setWidth(min(hint.width(), self._need()))
-        return hint
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._place(self.columns_for(event.size().width()))
+def card_width(card: Card) -> float:
+    margins = card.contentsMargins()
+    return card.width() - margins.left() - margins.right()
+
+
+class RodBar(QAbstractButton):
+    """One price tier: taller = dearer, violet while its rod will be bought."""
+
+    HEIGHT = 92
+
+    def __init__(self, high: int, hint: str, parent=None):
+        super().__init__(parent)
+        self._high = high
+        self.setCheckable(True)  # checked: the tier whose rods show below
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setFixedHeight(self.HEIGHT)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._buy = motion.Tween(self, self.update, 200, 0.0)
+        self._hover = motion.HoverFade(self, self.update)
+        attach_hint(self, t(hint))
+
+    def set_buy(self, on: bool) -> None:
+        if float(self._buy.target) != float(on):
+            self._buy.go(1.0 if on else 0.0)
+
+    def sizeHint(self) -> QSize:
+        return QSize(80, self.HEIGHT)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        buy, corner = float(self._buy.value), float(theme.shape("button"))
+        high = self._high - 4 + 3 * float(self._hover.value)
+        box = QRectF(4, self.height() - 4 - high, self.width() - 8, high)
+        path = QPainterPath()
+        path.addRoundedRect(box, corner, corner)
+        painter.fillPath(path, mix(theme.color("well"), theme.color("primary"), buy))
+        if buy < 1.0:
+            painter.save()
+            painter.setClipPath(path)
+            painter.setOpacity(1.0 - buy)
+            painter.setPen(QPen(theme.color("well2"), 6))
+            x = box.left() - box.height()
+            while x < box.right():
+                painter.drawLine(QPointF(x, box.bottom()), QPointF(x + box.height(), box.top()))
+                x += 17
+            painter.restore()
+        if self.isChecked():
+            painter.setPen(QPen(theme.color("primary"), 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(box.adjusted(-3, -3, 3, 3), corner + 3, corner + 3)
+
+
+class RodCard(Card):
+    """「自动买更好的钓竿」: the four prices, each bought or not, and which of its
+    rods (Leo 12-19 「每個檔位也可以選擇要不要買」「那你其他檔位的 不能選嗎」)."""
+
+    HIGH = (34, 48, 64, 84)
+
+    def __init__(self, config: Callable, save: Callable, parent=None):
+        super().__init__(parent)
+        self._config, self._save = config, save
+        keys = _keys()
+        self.prices = tuple(keys.rods.TIER_PRICES)
+        self._rod = {}  # price -> the rod to go back to when it is ticked again
+        column = vbox(self, (18, 12, 18, 14), 12)
+        head = Heading(
+            "fish",
+            "自动买更好的钓竿",
+            "银币够时从钓鱼场景的商店买下面各级选好的钓竿，买好就换上；只买比身上最好的更高级的",
+        )
+        self.toggle = head.add(Toggle(False))
+        self.toggle.toggled.connect(lambda on: save(keys.BUY_ROD_KEY, bool(on)))
+        column.addWidget(head)
+        self.block = QWidget()
+        inner = vbox(self.block, (0, 0, 0, 0), 10)
+        row = hbox(None, (0, 0, 0, 0), 0)
+        self.bars: dict[int, RodBar] = {}
+        self.ticks: dict[int, CheckBox] = {}
+        for price, high in zip(self.prices, self.HIGH):
+            tier = vbox(None, (0, 0, 0, 0), 6)
+            bar = RodBar(high, "选这一级买哪一支")
+            bar.clicked.connect(lambda _on=False, price=price: self.show_tier(price))
+            tick = CheckBox(f"{price:,}")
+            attach_hint(tick, tf("{price} 银币的钓竿", price=f"{price:,}"))
+            tick.toggled.connect(lambda on, price=price: self._tick(price, on))
+            self.bars[price], self.ticks[price] = bar, tick
+            tier.addWidget(bar)
+            tier.addWidget(tick, 0, Qt.AlignHCenter)
+            row.addLayout(tier, 1)
+        inner.addLayout(row)
+        line = hbox(None, (0, 4, 0, 0), 10)
+        line.addWidget(Text("买哪一支", "h3"))
+        self.price = Text("", "muted")
+        line.addWidget(self.price)
+        line.addStretch(1)
+        inner.addLayout(line)
+        self.picks: dict[int, Segmented] = {}
+        for price in self.prices:
+            pick = Segmented(keys.ROD_TIER_CHOICES[price][1:], stretch=True)
+            pick.changed.connect(lambda name, price=price: self._pick(price, name))
+            pick.hide()
+            self.picks[price] = pick
+            inner.addWidget(pick)
+        column.addWidget(self.block)
+        column.addStretch(1)
+        self.tier = self.prices[1]
+        self.show_tier(self.tier)
+
+    def show_tier(self, price: int) -> None:
+        self.tier = price
+        for one, bar in self.bars.items():
+            bar.setChecked(one == price)
+            self.picks[one].setVisible(one == price)
+        self.price.set_text(f"{price:,}")
+
+    def _tick(self, price: int, on: bool) -> None:
+        keys = _keys()
+        name = self._rod.get(price) or keys.ROD_TIER_CHOICES[price][1]
+        self._save(keys.ROD_TIER_KEYS[price], name if on else keys.NO_ROD)
+        self.show_tier(price)
+        self.refresh()
+
+    def _pick(self, price: int, name: str) -> None:
+        self._save(_keys().ROD_TIER_KEYS[price], name)
+        self.refresh()
+
+    def refresh(self) -> None:
+        keys, config = _keys(), self._config() or {}
+        on = bool(config.get(keys.BUY_ROD_KEY, False))
+        self.toggle.set_checked_quietly(on)
+        # Off: its tiers fade and take no presses (Leo 12-19 「都要淡化」).
+        fade(self.block, on)
+        for price in self.prices:
+            choices = keys.ROD_TIER_CHOICES[price]
+            name = str(config.get(keys.ROD_TIER_KEYS[price], keys.ROD_TIER_DEFAULTS[price]))
+            if name not in choices:
+                name = keys.ROD_TIER_DEFAULTS[price]
+            buy = name != keys.NO_ROD
+            if buy:
+                self._rod[price] = name
+            self.bars[price].set_buy(buy)
+            self.ticks[price].set_checked_quietly(buy)
+            self.picks[price].set_value(self._rod.get(price, choices[1]))
+            self.picks[price].setEnabled(buy)
+
+
+class BaitRange(QWidget):
+    """「少于 20 就买」 to 「买到 100」 on one track with two knobs.
+
+    Finer at the small end: half way along is a quarter of the most."""
+
+    changed = Signal(int, int)
+    EDGE = 10
+
+    def __init__(self, most: int, parent=None):
+        super().__init__(parent)
+        self._most = most
+        self.low, self.high = 20, 100
+        self._held: str | None = None
+        self.setFixedHeight(50)
+        self.setMinimumWidth(180)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self._knob = "high"  # the arrow keys move this one
+
+    def set_values(self, low: int, high: int) -> None:
+        if (low, high) != (self.low, self.high):
+            self.low, self.high = low, high
+            self.update()
+
+    def _x(self, value: int) -> float:
+        share = (max(0, min(self._most, value)) / self._most) ** 0.5
+        return self.EDGE + (self.width() - 2 * self.EDGE) * share
+
+    def value_at(self, x: float) -> int:
+        share = max(0.0, min(1.0, (x - self.EDGE) / max(1, self.width() - 2 * self.EDGE)))
+        value = self._most * share * share
+        step = 5 if value < 100 else 10 if value < 300 else 50
+        return min(self._most, int(round(value / step) * step))
+
+    def move(self, knob: str, value: int) -> None:
+        """One knob pushes the other along rather than passing it."""
+        low, high = self.low, self.high
+        if knob == "low":
+            low = max(0, min(self._most - 1, value))
+            high = max(high, low + 1)
+        else:
+            high = max(1, min(self._most, value))
+            low = min(low, high - 1)
+        if (low, high) != (self.low, self.high):
+            self.low, self.high = low, high
+            self.update()
+            self.changed.emit(low, high)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton:
+            return
+        x = event.position().x()
+        near_low = abs(x - self._x(self.low)) < abs(x - self._x(self.high))
+        self._held = self._knob = "low" if near_low else "high"
+        self.move(self._held, self.value_at(x))
+
+    def mouseMoveEvent(self, event):
+        if self._held:
+            self.move(self._held, self.value_at(event.position().x()))
+
+    def mouseReleaseEvent(self, _event):
+        self._held = None
+
+    def keyPressEvent(self, event):
+        steps = {Qt.Key_Left: -1, Qt.Key_Down: -1, Qt.Key_Right: 1, Qt.Key_Up: 1}
+        if event.key() in steps:
+            value = self.low if self._knob == "low" else self.high
+            self.move(self._knob, value + steps[event.key()])
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        live = self.isEnabled()
+        left, right, y = self._x(self.low), self._x(self.high), self.height() - 12.0
+        bar = float(theme.size("slider_track"))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(theme.color("well2"))
+        painter.drawRoundedRect(QRectF(5, y - bar / 2, self.width() - 10, bar), bar / 2, bar / 2)
+        on = theme.color("primary")
+        if not live:
+            on = mix(theme.color("well2"), theme.color("ink3"), 0.35)
+        painter.setBrush(on)
+        painter.drawRect(QRectF(left, y - bar / 2, right - left, bar))
+        for x in (left, right):
+            painter.setPen(QPen(on, 4))
+            painter.setBrush(theme.color("knob" if live else "raised"))
+            painter.drawEllipse(QPointF(x, y), 7, 7)
+        font = theme.body_font(self.font())
+        font.setPixelSize(theme.size("text_sm"))
+        painter.setFont(font)
+        metrics = QFontMetrics(font)
+        less, more = tf("少于 {n} 就买", n=self.low), tf("买到 {n}", n=self.high)
+        less_wide, more_wide = metrics.horizontalAdvance(less), metrics.horizontalAdvance(more)
+        # Over their knobs, inside the track and never on each other.
+        most = max(0.0, self.width() - more_wide)
+        more_at = max(0.0, min(most, right - more_wide / 2))
+        less_at = max(0.0, min(left - less_wide / 2, more_at - less_wide - 14))
+        more_at = min(most, max(more_at, less_at + less_wide + 14))
+        painter.setPen(theme.color("ink2") if live else theme.color("ink3"))
+        painter.drawText(QPointF(less_at, metrics.ascent() + 2), less)
+        painter.setPen(theme.color("tag_ink") if live else theme.color("ink3"))
+        painter.drawText(QPointF(more_at, metrics.ascent() + 2), more)
+
+
+class HourSteps(QFrame):
+    """「−  +」 for the big number of hours."""
+
+    def __init__(self, on_step: Callable[[int], None], parent=None):
+        super().__init__(parent)
+        self.setProperty("segmented", True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        row = hbox(self, (4, 4, 4, 4), 2)
+        self.less = MiniButton("minus", on_click=lambda: on_step(-1), colour="ink2")
+        self.more = MiniButton("plus", on_click=lambda: on_step(1), colour="ink2")
+        row.addWidget(self.less)
+        row.addWidget(self.more)
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
 
 
 class FishingPage(Page):
@@ -78,189 +393,139 @@ class FishingPage(Page):
     def __init__(self, parent=None):
         super().__init__("shellFishing", "自动钓鱼", "", parent)
         keys = _keys()
-
-        card = Card()
-        column = vbox(card, (22, 20, 22, 20), 14)
-        head = hbox(None, (0, 0, 0, 0), 10)
-        head.addWidget(Text("钓鱼", "h2"))
-        head.addStretch(1)
-        self.count_pill = pill()
-        head.addWidget(self.count_pill)
-        column.addLayout(head)
-
-        self.count = Stepper()
-        self.count.setRange(1, keys.COUNT_LIMIT)
-        self.count.setSingleStep(10)
-        self.count.valueChanged.connect(lambda value: self._save(keys.COUNT_KEY, int(value)))
-        self.sell = Toggle(True)
-        self.sell.setToolTip(t("背包满了先把一般鱼卖掉再继续钓（稀有、传说鱼看下面的开关；上锁的鱼永远不卖）；关掉就停在那里"))
-        self.sell.toggled.connect(lambda on: self._save(keys.SELL_KEY, bool(on)))
-        # Leo 12-10: options like the injection tool he showed (清背包, 鱼饵).
-        self.sell_rare = Toggle(False)
-        self.sell_rare.setToolTip(t("卖鱼时一般鱼之外也卖没上锁的稀有鱼（两颗蓝贝壳）"))
-        self.sell_rare.toggled.connect(lambda on: self._save(keys.SELL_RARE_KEY, bool(on)))
-        # Leo 12-10 「傳說魚也可能是會滿出來的 你應該開放讓用戶選擇」「且上鎖的不要去動就好」.
-        self.sell_legend = Toggle(False)
-        self.sell_legend.setToolTip(t("卖鱼时也卖没上锁的传说鱼（三颗彩色贝壳，美人鱼也是传说）；想留的鱼先在游戏里上锁"))
-        self.sell_legend.toggled.connect(lambda on: self._save(keys.SELL_LEGEND_KEY, bool(on)))
-        self.clear_first = Toggle(False)
-        self.clear_first.setToolTip(t("开始钓之前先卖一次鱼（照卖鱼的设定）"))
-        self.clear_first.toggled.connect(lambda on: self._save(keys.CLEAR_FIRST_KEY, bool(on)))
-        self.bait = Toggle(False)
-        self.bait.setToolTip(t("面鱼饵的效果（上钩快 1 秒，15 分钟）没了就在抛竿前用一份；用完就照常钓"))
-        self.bait.toggled.connect(lambda on: self._save(keys.BAIT_KEY, bool(on)))
-        # Leo 12-11 「可以設定成自動買魚餌 最大量 最少量」.
-        self.buy_bait = Toggle(False)
-        self.buy_bait.setToolTip(t("面鱼饵少于下面的最少量时，从钓鱼场景的商店用银币（一份 300）买到最多量"))
-        self.buy_bait.toggled.connect(lambda on: self._save(keys.BUY_BAIT_KEY, bool(on)))
-        self.bait_min = Stepper()
-        self.bait_min.setRange(0, keys.BAIT_LIMIT)
-        self.bait_min.setSingleStep(10)
-        self.bait_min.setToolTip(t("剩下的面鱼饵少于这个数就去买"))
-        self.bait_min.valueChanged.connect(lambda value: self._save(keys.BAIT_MIN_KEY, int(value)))
-        self.bait_max = Stepper()
-        self.bait_max.setRange(1, keys.BAIT_LIMIT)
-        self.bait_max.setSingleStep(10)
-        self.bait_max.setToolTip(t("买到这么多份（一次最多买 100 份，不够下次再补）"))
-        self.bait_max.valueChanged.connect(lambda value: self._save(keys.BAIT_MAX_KEY, int(value)))
-        # Leo 12-11 自动买钓竿, 12-19 「每個檔位也可以選擇要不要買」「那你其他檔位的 不能選嗎」.
-        self.buy_rod = Toggle(False)
-        self.buy_rod.setToolTip(t("银币够时从钓鱼场景的商店买下面各级选好的钓竿，买好就换上；只买比身上最好的更高级的"))
-        self.buy_rod.toggled.connect(lambda on: self._save(keys.BUY_ROD_KEY, bool(on)))
-        self.buy_rod.toggled.connect(self._show_rod_tiers)
-        self.rod_tiers = {}
-        for price in keys.rods.TIER_PRICES:
-            select = Select()
-            for name in keys.ROD_TIER_CHOICES[price]:
-                select.addItem(t(name), userData=name)
-            select.setMinimumWidth(170)
-            select.setToolTip(t("这一级买哪一支，或不买"))
-            select.currentIndexChanged.connect(
-                lambda index, price=price: self._save(keys.ROD_TIER_KEYS[price], keys.ROD_TIER_CHOICES[price][index])
-                if 0 <= index < len(keys.ROD_TIER_CHOICES[price])
-                else None
+        self.banner = self.set_hero(LakeHero("钓到你按停止"))
+        self.stop_at = self.banner.add_chip(Segmented(keys.STOP_CHOICES))
+        self.stop_at.changed.connect(lambda mode: self._save(keys.STOP_KEY, mode))
+        self.hour_steps = self.banner.add_chip(HourSteps(self._step_hours))
+        self.tip = self.banner.add_chip(InfoTip())
+        self.tip.set_hint(
+            "\n".join(
+                t(line)
+                for line in (
+                    "从主页、码头或钓鱼场景都能开始",
+                    "只看画面，不改游戏",
+                    "卡住会自己恢复接着钓",
+                    "上锁的鱼永远不卖",
+                )
             )
-            self.rod_tiers[price] = select
-        self.home = Toggle(True)
-        self.home.setToolTip(t("钓完从船上回码头再回主页"))
-        self.home.toggled.connect(lambda on: self._save(keys.HOME_KEY, bool(on)))
+        )
+        self.where = self.banner.add_chip(ChipButton("桌面分身", "monitor"))
+        self.until = self.banner.add_chip(ChipButton("", "clock"))
+        self.landed = self.banner.add_chip(ChipButton("", "fish"))
+        self.start_box = self.banner.set_start(StartBox("开始钓鱼", self.toggle, self.toggle))
+        self.start_button = self.start_box.button
         # Where to fish (Leo 2026-12-09 「每張圖都要釣」): 不换 or one spot.
-        self.spot = Select()
-        for name in keys.SPOT_CHOICES:
-            self.spot.addItem(t(name), userData=name)
-        self.spot.setMinimumWidth(150)
-        self.spot.setToolTip(t("在哪个钓场钓；不换＝从码头出航就是烟波湖，在钓场开始就留在那里"))
-        self.spot.currentIndexChanged.connect(
-            lambda index: self._save(keys.SPOT_KEY, keys.SPOT_CHOICES[index]) if 0 <= index < len(keys.SPOT_CHOICES) else None
-        )
-        self.rod_cards = [SmallCard("coins", tf("{price} 银币的钓竿", price=f"{price:,}"), self.rod_tiers[price]) for price in keys.rods.TIER_PRICES]
-        column.addWidget(SmallCard("map-pin", "钓场", self.spot))
+        strip = self.banner.add_strip((24, 14, 22, 14))
+        self.spot = Segmented(keys.SPOT_CHOICES, stretch=True)
+        self.spot.changed.connect(lambda name: self._save(keys.SPOT_KEY, name))
         # Leo 12-19 「程式介面要寫 記得先將地圖解鎖」: a locked spot cannot be picked on the game's map.
-        self.spot_note = Text("钓场要先在游戏里解锁才能选（没解锁的钓场工具也去不了）", "muted", wrap=True)
-        column.addWidget(self.spot_note)
-        column.addWidget(
-            _FlowGrid(
-                [
-                    SmallCard("fish", "钓几次", self.count, "次"),
-                    SmallCard("coins", "背包满了先卖鱼", self.sell),
-                    SmallCard("house", "钓完回主页", self.home),
-                    SmallCard("gem", "卖鱼也卖稀有鱼", self.sell_rare),
-                    SmallCard("star", "卖鱼也卖传说鱼", self.sell_legend),
-                    SmallCard("trash-2", "开始前先清背包", self.clear_first),
-                    SmallCard("sparkles", "自动用鱼饵", self.bait),
-                    SmallCard("shopping-cart", "自动买鱼饵", self.buy_bait),
-                    SmallCard("circle-minus", "鱼饵最少量", self.bait_min, "份"),
-                    SmallCard("plus", "鱼饵最多量", self.bait_max, "份"),
-                    SmallCard("shopping-cart", "自动买更好的钓竿", self.buy_rod),
-                ],
-                3,
+        attach_hint(
+            self.spot,
+            t("在哪个钓场钓；不换＝从码头出航就是烟波湖，在钓场开始就留在那里")
+            + "\n"
+            + t("钓场要先在游戏里解锁才能选（没解锁的钓场工具也去不了）"),
+        )
+        strip.addWidget(self.spot)
+
+        self.rods = RodCard(self._config, self._save)
+        rules = Card()
+        column = vbox(rules, (18, 8, 18, 12), 0)
+        pair, sides = hold(StepRow, least=(205, 205), share=(1.0, 1.0), spacing=24)
+        left, right = QWidget(), QWidget()
+        lefts, rights = vbox(left), vbox(right)
+        sides.addWidget(left)
+        sides.addWidget(right)
+        column.addWidget(pair)
+        column.addStretch(1)
+        self.rows: dict[str, SwitchRow] = {}
+
+        def add(layout, key, title, icon_name, hint, line=True) -> None:
+            self.rows[key] = SwitchRow(
+                title,
+                lambda: bool((self._config() or {}).get(key, False)),
+                lambda on: self._save(key, on),
+                hint,
+                line=line,
+                icon_name=icon_name,
             )
-        )
-        column.addWidget(_FlowGrid(self.rod_cards, 4))
+            layout.addWidget(self.rows[key])
 
-        self.start_button = Button("开始钓鱼", "primary", "play", "lg", on_click=self.start)
-        self.start_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        column.addWidget(self.start_button)
-        self.start_clone = Button("在桌面分身跑", "secondary", "monitor", on_click=self.start_in_clone)
-        self.start_clone.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.start_clone.setToolTip(
-            t("纯后台执行：游戏在独立的分身窗口里跑，缩小也照跑；你照常用电脑，鼠标键盘不会被抢")
+        # Leo 12-10: options like the injection tool he showed (清背包, 鱼饵).
+        add(
+            lefts,
+            keys.SELL_KEY,
+            "背包满了先卖鱼",
+            "coins",
+            "背包满了先把一般鱼卖掉再继续钓（稀有、传说鱼看下面的开关；上锁的鱼永远不卖）；关掉就停在那里",
+            line=False,
         )
-        self.start_clone.setVisible(clone_flow.available())
-        column.addWidget(self.start_clone)
-        self.note = Text("从主页、码头或钓鱼场景都能开始", "muted", wrap=True)
-        self.note.setAlignment(Qt.AlignHCenter)
-        column.addWidget(self.note)
-        self.body.addWidget(card)
+        add(
+            rights,
+            keys.SELL_RARE_KEY,
+            "也卖稀有鱼",
+            "gem",
+            "卖鱼时一般鱼之外也卖没上锁的稀有鱼（两颗蓝贝壳）",
+            line=False,
+        )
+        # Leo 12-10 「傳說魚也可能是會滿出來的 你應該開放讓用戶選擇」「且上鎖的不要去動就好」.
+        add(
+            lefts,
+            keys.SELL_LEGEND_KEY,
+            "也卖传说鱼",
+            "star",
+            "卖鱼时也卖没上锁的传说鱼（三颗彩色贝壳，美人鱼也是传说）；想留的鱼先在游戏里上锁",
+        )
+        add(rights, keys.CLEAR_FIRST_KEY, "开始前先清背包", "trash-2", "开始钓之前先卖一次鱼（照卖鱼的设定）")
+        add(
+            lefts,
+            keys.BAIT_KEY,
+            "自动用鱼饵",
+            "sparkles",
+            "面鱼饵的效果（上钩快 1 秒，15 分钟）没了就在抛竿前用一份；用完就照常钓",
+        )
+        add(rights, keys.HOME_KEY, "停下后回主页", "house", "钓完从船上回码头再回主页")
+        add(
+            lefts,
+            keys.NOTIFY_KEY,
+            "停下来通知我",
+            "bell",
+            "自己停下来时（时间到、背包满、卡住）发一个通知",
+        )
+        # Leo 12-11 「可以設定成自動買魚餌 最大量 最少量」.
+        add(
+            rights,
+            keys.BUY_BAIT_KEY,
+            "自动买鱼饵",
+            "shopping-cart",
+            "\n".join(
+                t(line)
+                for line in (
+                    "面鱼饵少于下面的最少量时，从钓鱼场景的商店用银币（一份 300）买到最多量",
+                    "一次最多买 100 份，不够下次再补",
+                )
+            ),
+        )
+        self.bait = BaitRange(keys.BAIT_LIMIT)
+        self.bait.changed.connect(self._save_bait)
+        rights.addWidget(self.bait)
+        lefts.addStretch(1)
+        rights.addStretch(1)
 
-        chips = hbox(None, (4, 2, 4, 0), 22)
-        chips.addWidget(Chip("eye", t("只看画面，不改游戏")))
-        chips.addWidget(Chip("refresh-cw", t("卡住会自己恢复接着钓")))
-        chips.addWidget(Chip("shield", t("上锁的鱼永远不卖")))
-        chips.addStretch(1)
-        self.body.addLayout(chips)
+        cards, row = hold(StepRow, least=(330, 485), share=(1.0, 1.2), spacing=PAGE_GAP)
+        row.addWidget(self.rods)
+        row.addWidget(rules)
+        self.body.addWidget(cards)
         self.body.addStretch(1)
-        self._load()
+        start_place.changes.changed.connect(lambda _place: self.isVisible() and self.refresh())
+        self.refresh()
+
+    # ---- settings -------------------------------------------------------
 
     def task(self):
         return data.task_by_class_name(TASK)
 
     def _config(self):
         return getattr(self.task(), "config", None)
-
-    def _show_rod_tiers(self, on: bool) -> None:
-        """With 自动买更好的钓竿 off its tier cards fade and take no presses
-        (Leo 12-19 「取消後 那格介面應該都要淡化 或反白才對」)."""
-        for card in getattr(self, "rod_cards", ()):
-            card.setEnabled(bool(on))
-            effect = card.graphicsEffect()
-            if effect is None:
-                effect = QGraphicsOpacityEffect(card)
-                card.setGraphicsEffect(effect)
-            effect.setOpacity(1.0 if on else 0.4)
-
-    def _load(self) -> None:
-        keys = _keys()
-        config = self._config()
-        if config is None:
-            return
-        self.count.blockSignals(True)
-        self.count.setValue(keys.fish_count(config.get(keys.COUNT_KEY, keys.DEFAULT_COUNT)))
-        self.count.blockSignals(False)
-        self.sell.blockSignals(True)
-        self.sell.setChecked(bool(config.get(keys.SELL_KEY, True)))
-        self.sell.blockSignals(False)
-        self.home.blockSignals(True)
-        self.home.setChecked(bool(config.get(keys.HOME_KEY, True)))
-        self.home.blockSignals(False)
-        for toggle, key in (
-            (self.sell_rare, keys.SELL_RARE_KEY),
-            (self.sell_legend, keys.SELL_LEGEND_KEY),
-            (self.clear_first, keys.CLEAR_FIRST_KEY),
-            (self.bait, keys.BAIT_KEY),
-            (self.buy_bait, keys.BUY_BAIT_KEY),
-            (self.buy_rod, keys.BUY_ROD_KEY),
-        ):
-            toggle.blockSignals(True)
-            toggle.setChecked(bool(config.get(key, False)))
-            toggle.blockSignals(False)
-        low, high = keys.FishingTask._bait_limits(SimpleNamespace(config=config))
-        for stepper, value in ((self.bait_min, low), (self.bait_max, high)):
-            stepper.blockSignals(True)
-            stepper.setValue(value)
-            stepper.blockSignals(False)
-        for price, select in self.rod_tiers.items():
-            choices = keys.ROD_TIER_CHOICES[price]
-            name = str(config.get(keys.ROD_TIER_KEYS[price], keys.ROD_TIER_DEFAULTS[price]))
-            select.blockSignals(True)
-            select.setCurrentIndex(choices.index(name) if name in choices else choices.index(keys.ROD_TIER_DEFAULTS[price]))
-            select.blockSignals(False)
-        self._show_rod_tiers(self.buy_rod.isChecked())
-        spot = str(config.get(keys.SPOT_KEY, keys.NO_SPOT))
-        index = keys.SPOT_CHOICES.index(spot) if spot in keys.SPOT_CHOICES else 0
-        self.spot.blockSignals(True)
-        self.spot.setCurrentIndex(index)
-        self.spot.blockSignals(False)
 
     def _save(self, key: str, value) -> None:
         config = self._config()
@@ -269,21 +534,19 @@ class FishingPage(Page):
         config[key] = value
         self.refresh()
 
-    def start(self) -> None:
-        task = self.task()
-        if task is None:
-            return
-        actions.start(task, self.window())
+    def _save_bait(self, low: int, high: int) -> None:
+        keys = _keys()
+        self._save(keys.BAIT_MIN_KEY, low)
+        self._save(keys.BAIT_MAX_KEY, high)
 
-    def start_in_clone(self) -> None:
-        task = self.task()
-        if task is None or data.busy() or clone_flow.busy_in_clone():
-            return
-        if not clone_flow.ready_to_go():
-            clone_flow.ask_and_start(self.window(), task)
-        else:
-            clone_flow.open_clone(self.window(), task)
-        self.refresh()
+    def hours(self) -> int:
+        return _keys().fish_hours((self._config() or {}).get(_keys().HOURS_KEY))
+
+    def _step_hours(self, by: int) -> None:
+        keys = _keys()
+        self._save(keys.HOURS_KEY, max(1, min(keys.HOURS_LIMIT, self.hours() + by)))
+
+    # ---- run ------------------------------------------------------------
 
     def remote(self):
         task = self.task()
@@ -294,26 +557,78 @@ class FishingPage(Page):
             return None
         return remote
 
-    def refresh(self) -> None:
+    def running(self) -> bool:
         task = self.task()
-        running = task is not None and task.enabled and data.current_task() is task
+        return task is not None and bool(task.enabled) and data.current_task() is task
+
+    def toggle(self) -> None:
+        task = self.task()
+        if task is None:
+            return
+        if self.remote() is not None:
+            clone_flow.log_remote_press("stop", "自动钓鱼页")
+            clone_flow.remote_control("stop")
+        elif self.running():
+            actions.stop(task)
+        elif self.start_box.in_clone():
+            if not data.busy() and not clone_flow.busy_in_clone():
+                start_place.start_in_clone(self.window(), task)
+        else:
+            actions.start(task, self.window(), here=True)
+        self.refresh()
+
+    def _show_settings(self, busy: bool) -> str:
+        keys = _keys()
+        config = self._config() or {}
+        mode = keys.stop_mode(config.get(keys.STOP_KEY))
+        self.stop_at.set_value(mode)
+        spot = str(config.get(keys.SPOT_KEY, keys.NO_SPOT))
+        spot = spot if spot in keys.SPOT_CHOICES else keys.NO_SPOT
+        self.spot.set_value(spot)
+        self.banner.set_spot(keys.SPOT_CHOICES.index(spot))
+        self.rods.refresh()
+        for row in self.rows.values():
+            row.refresh()
+        # 背包满就停: there is no sale when it fills up.
+        sells = mode != keys.STOP_FULL
+        if self.rows[keys.SELL_KEY].isEnabled() != sells:
+            fade(self.rows[keys.SELL_KEY], sells)
+        low, high = keys.FishingTask._bait_limits(SimpleNamespace(config=config))
+        self.bait.set_values(low, high)
+        self.bait.setVisible(bool(config.get(keys.BUY_BAIT_KEY, False)))
+        self.stop_at.setVisible(not busy)
+        self.hour_steps.setVisible(not busy and mode == keys.STOP_HOURS)
+        self.tip.setVisible(not busy)
+        return mode
+
+    def refresh(self) -> None:
+        keys = _keys()
+        task = self.task()
         remote = self.remote()
+        running = self.running()
         busy = running or remote is not None
-        self.set_sub(t("从主页进入钓鱼，自动抛竿、等鱼上钩、拉竿，钓到设定的次数"))
-        if running:
-            total = _keys().fish_count(task.config.get(_keys().COUNT_KEY))
-            set_pill(self.count_pill, tf("已钓 {n}/{total}", n=getattr(task, "rounds", 0), total=total))
+        mode = self._show_settings(busy)
+        info = getattr(remote if remote is not None else task, "info", None) or {}
+        in_clone = self.start_box.in_clone()
+        self.start_box.set_busy(busy)
+        self.where.setVisible(remote is not None)
+        until = str(info.get("收竿") or "") if busy else ""
+        self.until.set_text(tf("{time} 收竿", time=until))
+        self.until.setVisible(bool(until))
+        landed = str(info.get("钓到") or "") if busy else ""
+        self.landed.set_text(tf("钓到 {n}", n=t(landed)))
+        self.landed.setVisible(bool(landed))
+        if busy:
+            self.banner.set_title("正在钓鱼")
+            self.banner.set_number(str(info.get("钓鱼") or 0))
+        elif mode == keys.STOP_HOURS:
+            self.banner.set_title("小时后收竿")
+            self.banner.set_number(self.hours())
         else:
-            set_pill(self.count_pill, t("主页就能开始"))
-        self.count.setEnabled(not busy)
-        self.sell.setEnabled(not busy)
-        self.home.setEnabled(not busy)
-        self.start_button.setEnabled(not busy and task is not None and actions.can_start())
-        self.start_clone.setVisible(clone_flow.available() and not busy)
-        self.start_clone.setEnabled(task is not None and actions.can_start() and not clone_flow.busy_in_clone())
-        if remote is not None:
-            self.start_button.setText(t("正在桌面分身里钓"))
-        elif running:
-            self.start_button.setText(t("正在钓鱼"))
-        else:
-            self.start_button.setText(t("开始钓鱼"))
+            full = mode == keys.STOP_FULL
+            self.banner.set_title("背包满了就收竿" if full else "钓到你按停止")
+            self.banner.set_number(None)
+        self.start_button.set_label("停止" if busy else "开始钓鱼")
+        self.start_button.set_icon_name("square" if busy else "play")
+        free = actions.can_start() and not (in_clone and clone_flow.busy_in_clone())
+        self.start_button.setEnabled(task is not None and (busy or free))

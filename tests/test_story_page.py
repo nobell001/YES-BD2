@@ -1,5 +1,4 @@
-"""推主线 page: the mockup Leo saw (cards, the switch on the hero card's right,
-the 它会做 card of the step at work lit)."""
+"""推剧情 page: one press starts it, the chip of the step at work is lit."""
 
 import os
 import unittest
@@ -7,7 +6,8 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from src.ui.shell import story_page  # noqa: E402
 from src.ui.shell.story_page import DOES, NOTES, StoryPage, lit_card  # noqa: E402
@@ -38,17 +38,32 @@ class StoryPageTest(unittest.TestCase):
                 mock.patch.object(story_page.data, "current_task", return_value=task), \
                 mock.patch("src.tasks.BaseBD2Task.task_info_snapshot", return_value={"状态": "主线引导"}):
             page.refresh()
-        self.assertEqual([card.is_on() for card in page.features], [False, False, True, False])
-        self.assertEqual(page.switch.property("kind"), "danger")
+        self.assertEqual([chip._lit for chip in page.features], [False, False, True, False])
         self.assertIn("停止", page.switch.text())
+        self.assertEqual("推剧情中", page.banner.title.full_text())
+        self.assertIn("主线引导", page.now.full_text())
 
     def test_off_nothing_lit_and_the_switch_starts_it(self):
         page = StoryPage()
         with mock.patch.object(story_page.data, "task_by_class_name", return_value=mock.Mock()), \
                 mock.patch.object(story_page.data, "busy", return_value=False):
             page.refresh()
-        self.assertFalse(any(card.is_on() for card in page.features))
-        self.assertEqual(page.switch.property("kind"), "primary")
+        self.assertFalse(any(chip._lit for chip in page.features))
+        self.assertIn("开始", page.switch.text())
+        self.assertEqual(story_page.IDLE, page.banner.title.full_text())
+
+    def test_one_press_starts_it(self):
+        """Leo 2026-12-22 「開始要按兩下不直覺」: no window in between."""
+        task = mock.Mock(paused=False)
+        page = StoryPage()
+        with mock.patch.object(story_page.data, "task_by_class_name", return_value=task), \
+                mock.patch.object(story_page.data, "busy", return_value=False), \
+                mock.patch.object(story_page.actions, "can_start", return_value=True), \
+                mock.patch.object(story_page.start_place, "in_clone", return_value=False), \
+                mock.patch.object(story_page.actions, "start") as start:
+            page.refresh()
+            page.switch.click()
+        start.assert_called_once_with(task, page.window(), here=True)
 
 
 class StoryPageWidthTest(unittest.TestCase):
@@ -72,9 +87,6 @@ class StoryPageWidthTest(unittest.TestCase):
             self.app.processEvents()
 
     def _cut_off(self, page):
-        from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QWidget
-
         edge = page.viewport().width()
         return [
             widget
@@ -91,9 +103,8 @@ class StoryPageWidthTest(unittest.TestCase):
             with self.subTest(width=width):
                 self.assertEqual([], self._cut_off(page))
                 self.assertLessEqual(page.view.width(), width)
-                self.assertEqual(width < 1100, page.hero.stacked())
-                if width == 1100:
-                    self.assertFalse(page.under.stacked())
+                beside = page.preset_card.mapTo(page.view, QPoint(0, 0)).x() > 300
+                self.assertEqual(width == 1100, beside)
 
     def test_longer_words_stack_sooner_and_still_fit(self):
         """English / Japanese names are longer than the Chinese ones."""
@@ -109,11 +120,6 @@ class StoryPageWidthTest(unittest.TestCase):
                 self._at(page, width)
                 with self.subTest(width=width):
                     self.assertEqual([], self._cut_off(page))
-
-    def test_a_step_asks_for_the_room_its_words_need(self):
-        short = story_page.FeatureCard("map", "E", "走", "")
-        wide = story_page.FeatureCard("map", "E", "自己寻路走到下一站再继续", "")
-        self.assertGreater(wide.minimumSizeHint().width(), short.minimumSizeHint().width() + 50)
 
 
 class StoryBarCardTest(unittest.TestCase):
@@ -144,7 +150,7 @@ class StoryBarCardTest(unittest.TestCase):
         with mock.patch.object(story_page.data, "task_by_class_name", return_value=None):
             page.refresh()
         self.assertFalse(page.bar_card.toggle.isChecked())
-        self.assertIn("F10", page.bar_card.line.text())
+        self.assertIn("F10", page.bar_card.note.full_text())
         page.bar_card.toggle.click()
         self.assertTrue(self.bar.story_shown())
 

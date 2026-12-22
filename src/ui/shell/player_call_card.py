@@ -22,11 +22,10 @@ from __future__ import annotations
 import time
 
 import shiboken6
+from ok.util.logger import Logger
 from PySide6.QtCore import QObject, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
-
-from ok.util.logger import Logger
 
 from src.ui.shell import data, theme
 from src.ui.shell.floating import Panel

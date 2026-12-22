@@ -29,6 +29,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontInfo,
     QFontMetrics,
     QIcon,
     QImage,
@@ -47,6 +48,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLayoutItem,
+    QLineEdit,
     QPushButton,
     QSizePolicy,
     QStyle,
@@ -402,6 +404,49 @@ class Text(QLabel):
             self.setText(shown)
 
 
+class NameLabel(QLabel):
+    """A name on one line: smaller letters when it is long, cut with 「…」 only
+    when those do not fit either (日文's 「アカウント 1」, 「Salmon Wasabi Sushi」)."""
+
+    SMALLEST = 11  # px
+
+    def __init__(self, role: str = "h3", parent=None):
+        super().__init__(parent)
+        self._name = ""
+        self.setTextFormat(Qt.PlainText)
+        self.setProperty("role", role)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+
+    def set_name(self, name: str) -> None:
+        if name != self._name:
+            self._name = name
+            self._fit()
+
+    def name(self) -> str:
+        return self._name
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        room = max(20, self.width())
+        if self.styleSheet():
+            self.setStyleSheet("")
+        self.ensurePolished()
+        font = QFont(self.font())
+        size = QFontInfo(font).pixelSize()
+        while size > self.SMALLEST and QFontMetrics(font).horizontalAdvance(self._name) > room:
+            size -= 1
+            font.setPixelSize(size)
+        if font != self.font():
+            self.setStyleSheet(f"font-size: {size}px;")
+        shown = QFontMetrics(font).elidedText(self._name, Qt.ElideRight, room)
+        if self.text() != shown:
+            self.setText(shown)
+
+
 class _Rise(QGraphicsEffect):
     """Draws its label faded and a few px low while a new value comes in."""
 
@@ -563,28 +608,13 @@ class Button(QPushButton):
             self._refresh_icon()
 
 
-def shell_buttons(box) -> None:
-    """Put the tool's own buttons on a Fluent ``MessageBox``/``MessageBoxBase``
-    in place of its teal and grey ones (2026-10-22 check: they matched
-    nothing else in the tool).  Call after setting the buttons' texts; a
-    button hidden by then stays away.  A press clicks the Fluent button, so
-    the box's own checks and answers stay as they were."""
-    for fluent, kind in ((box.yesButton, "primary"), (box.cancelButton, "secondary")):
-        if fluent.isHidden():
-            continue
-        own = Button(fluent.text(), kind, on_click=fluent.click)
-        own.setStyleSheet(theme.style_sheet())
-        box.buttonLayout.addWidget(own, 1)
-        fluent.hide()
-
-
 # ---------------------------------------------------------------- icons
 
 
 class IconTile(QWidget):
-    """A small rounded square with a line icon (task icons in lists).
+    """A small square with a line icon (task icons in lists).
 
-    ``kind`` is one of :data:`theme.KINDS`; every kind is violet in the round look.
+    ``kind`` is one of :data:`theme.KINDS`; every kind is violet.
     """
 
     def __init__(
@@ -627,22 +657,142 @@ class IconTile(QWidget):
             bg, fg = theme.color("inset"), theme.color("ink3")
         else:
             fg, bg = theme.kind_colours(self._kind)
-        if theme.shape("round_icons"):
-            # 淡紫 / 深色: a violet line icon on a soft violet circle.
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(bg)
-            painter.drawEllipse(QRectF(0, 0, self._size, self._size))
-        else:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(bg)
-            radius = 5 if self._size >= 30 else 4
-            painter.drawRoundedRect(QRectF(0, 0, self._size, self._size), radius, radius)
+        radius = float(theme.shape("button") if self._size >= 28 else theme.size("corner_small"))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(bg)
+        painter.drawRoundedRect(QRectF(0, 0, self._size, self._size), radius, radius)
         # Hovered: the line icon grows by up to 16 % inside its tile.
         grow = 1.0 + 0.16 * (self._hover.value if self._hover else 0.0)
         side = self._icon_size * grow
         offset = (self._size - side) / 2
         box = QRectF(offset, offset, side, side)
         icons.paint(painter, box, self._icon, fg, 1.9)
+
+
+class HeadTile(QWidget):
+    """The filled violet square in front of a section's title."""
+
+    def __init__(self, icon_name: str, size: int = 30, parent=None):
+        super().__init__(parent)
+        self._icon = icon_name
+        self.setFixedSize(size, size)
+
+    def set_icon(self, name: str) -> None:
+        if name != self._icon:
+            self._icon = name
+            self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(theme.color("primary"))
+        corner = self.width() / 3
+        painter.drawRoundedRect(QRectF(self.rect()), corner, corner)
+        side = self.width() * 0.54
+        offset = (self.width() - side) / 2
+        box = QRectF(offset, offset, side, side)
+        icons.paint(painter, box, self._icon, theme.color("on_primary"), 2.0)
+
+
+class Heading(QWidget):
+    """A section's title: the violet square, the words, an optional ⓘ, and
+    room at the right for what belongs to it (``row``)."""
+
+    def __init__(self, icon_name: str, text: str, hint: str = "", parent=None):
+        super().__init__(parent)
+        self.row = hbox(self, (0, 0, 0, 0), 10)
+        self.tile = HeadTile(icon_name)
+        self.row.addWidget(self.tile)
+        self.label = Text(text, "h2")
+        self.row.addWidget(self.label)
+        self.tip = InfoTip(hint)
+        self.row.addWidget(self.tip)
+        self.row.addStretch(1)
+
+    def set_text(self, text: str) -> None:
+        self.label.set_text(text)
+
+    def set_icon(self, name: str) -> None:
+        self.tile.set_icon(name)
+
+    def add(self, widget: QWidget) -> QWidget:
+        """At the right end."""
+        self.row.addWidget(widget, 0, Qt.AlignVCenter)
+        return widget
+
+
+class InfoTip(QWidget):
+    """The small ⓘ that holds an explanation until the mouse rests on it."""
+
+    SIZE = 22
+
+    def __init__(self, hint: str = "", parent=None):
+        super().__init__(parent)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self._hover = motion.HoverFade(self, self.update)
+        self.set_hint(hint)
+
+    def set_hint(self, hint: str) -> None:
+        self.setVisible(attach_hint(self, t(hint) if hint else ""))
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        ink = mix(theme.color("ink3", 0.65), theme.color("tag_ink"), float(self._hover.value))
+        icons.paint(painter, QRectF(3.5, 3.5, 15, 15), "info", ink, 2.0)
+
+
+class MiniButton(QAbstractButton):
+    """A small line icon that lights up violet under the mouse; what it does
+    is its hover note."""
+
+    def __init__(
+        self,
+        icon_name: str,
+        hint: str = "",
+        on_click: Callable | None = None,
+        size: int = 26,
+        colour: str = "tag_ink",
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._icon = icon_name
+        self._colour = colour
+        # Degrees the icon leans to one side, hanging from its top.
+        self.lean = 0.0
+        self.setFixedSize(size, size)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self._hover = motion.HoverFade(self, self.update)
+        if hint:
+            attach_hint(self, t(hint))
+        if on_click is not None:
+            self.clicked.connect(lambda *_: on_click())
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        hover = float(self._hover.value) if self.isEnabled() else 0.0
+        if hover > 0:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(theme.color("primary", hover))
+            corner = float(theme.size("corner_small"))
+            painter.drawRoundedRect(QRectF(self.rect()), corner, corner)
+        ink = mix(theme.color(self._colour), theme.color("on_primary"), hover)
+        if not self.isEnabled():
+            ink = theme.color("ink3", 0.4)
+        side = self.width() * 0.56
+        offset = (self.width() - side) / 2
+        self.hang(painter)
+        icons.paint(painter, QRectF(offset, offset, side, side), self._icon, ink, 2.1)
+
+    def hang(self, painter: QPainter) -> None:
+        """Turn ``painter`` by :attr:`lean` around the icon's top."""
+        if self.lean:
+            painter.translate(self.width() / 2, self.height() * 0.24)
+            painter.rotate(self.lean)
+            painter.translate(-self.width() / 2, -self.height() * 0.24)
 
 
 class IconLabel(QWidget):
@@ -887,9 +1037,7 @@ class Toggle(QAbstractButton):
         painter.setBrush(track)
         radius = self._h / 2
         painter.drawRoundedRect(QRectF(0, 0, self._w, self._h), radius, radius)
-        # A thumb with room around it (Leo 2026-11-09: the first one, 3 px in
-        # from the edge, 「裡面那顆太大」).
-        inset = 4
+        inset = 3
         knob_h = self._h - inset * 2
         knob_w = knob_h  # round at rest, stretches into a pill while held
         held = float(self._held.value) * 4
@@ -1028,6 +1176,17 @@ class KeyCap(QAbstractButton):
         painter.drawText(rect, Qt.AlignCenter, self.text())
 
 
+class NumberEdit(QLineEdit):
+    """A box for numbers only: no input method in it, so with 注音 on the
+    number keys still type numbers.  ``WA_InputMethodEnabled`` does nothing
+    here, ``QLineEdit`` answers ``ImEnabled`` itself (2K, 2026-12-22)."""
+
+    def inputMethodQuery(self, query, *argument):
+        if query == Qt.ImEnabled:
+            return False
+        return super().inputMethodQuery(query, *argument)
+
+
 class Stepper(QFrame):
     """A number between a − and a + on one rounded well (oink-ui NumberInput,
     Leo 2026-11-09); the number itself can also be typed.  Takes the calls
@@ -1045,9 +1204,7 @@ class Stepper(QFrame):
         layout = hbox(self, (3, 3, 3, 3), 0)
         self._minus = Button("", "stepper", "minus", "sm", self, on_click=lambda: self._nudge(-1))
         self._plus = Button("", "stepper", "plus", "sm", self, on_click=lambda: self._nudge(1))
-        from PySide6.QtWidgets import QLineEdit
-
-        self._edit = QLineEdit(self)
+        self._edit = NumberEdit(self)
         self._edit.setObjectName("stepperEdit")
         self._edit.setAlignment(Qt.AlignCenter)
         self._edit.setFrame(False)
@@ -1210,7 +1367,7 @@ class _SliderTrack(QWidget):
         on = theme.color("primary")
         if not enabled:
             well.setAlphaF(0.6)
-            on = theme.color("ink3")
+            on = mix(theme.color("well2"), theme.color("ink3"), 0.35)
         painter.setPen(Qt.NoPen)
         painter.setBrush(well)
         top = mid - bar / 2
@@ -1239,8 +1396,8 @@ class _SliderTrack(QWidget):
         painter.setBrush(shade)
         painter.drawEllipse(QPointF(x, mid + 1), radius, radius)
         painter.setBrush(theme.color("knob" if enabled else "raised"))
-        painter.setPen(QPen(theme.color("hair2"), 1))
-        painter.drawEllipse(centre, radius - 0.5, radius - 0.5)
+        painter.setPen(QPen(on, 4))
+        painter.drawEllipse(centre, radius - 2, radius - 2)
 
 
 class Slider(QWidget):
@@ -1274,19 +1431,24 @@ class Slider(QWidget):
         self.box.setAttribute(Qt.WA_StyledBackground, True)
         self.box.setFixedHeight(theme.size("control_md"))
         inner = hbox(self.box, (10, 0, 10, 0), theme.size("gap_xs"))
-        from PySide6.QtWidgets import QLineEdit
-
-        self._edit = QLineEdit(self.box)
+        self._edit = NumberEdit(self.box)
         self._edit.setObjectName("stepperEdit")
-        self._edit.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._edit.setAlignment(Qt.AlignCenter)
         self._edit.setFrame(False)
         self._edit.setFocusPolicy(Qt.ClickFocus)
         self._edit.editingFinished.connect(self._typed)
         self.edit = self._edit  # the number box, typeable
         self._unit = Text("", "muted", self.box)
         self._unit.hide()
-        inner.addWidget(self._edit, 1)
+        # The number and its unit together in the middle of the box; a click
+        # beside them still starts typing.
+        inner.addStretch(1)
+        inner.addWidget(self._edit)
         inner.addWidget(self._unit)
+        inner.addStretch(1)
+        self.box.setFocusPolicy(Qt.ClickFocus)
+        self.box.setFocusProxy(self._edit)
+        self._edit.textChanged.connect(lambda _text: self._fit_edit())
         layout.addWidget(self.box)
         self.setFixedHeight(theme.size("control_md"))
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
@@ -1384,7 +1546,8 @@ class Slider(QWidget):
         if self._special:
             samples.append(self._special)
         widest = max(metrics.horizontalAdvance(sample) for sample in samples) + 6
-        self._edit.setMinimumWidth(widest)
+        self._edit_most = widest
+        self._fit_edit()
         unit = 0
         if self._suffix:
             unit_font = QFont(self.font())
@@ -1393,6 +1556,13 @@ class Slider(QWidget):
             unit += theme.size("gap_xs") + 2
         self._box_width = max(theme.size("control_md") + 8, widest + unit + 20 + 2)
         self.box.setFixedWidth(max(self._box_width, self._box_floor))
+
+    def _fit_edit(self) -> None:
+        """The input is as wide as what it holds: the unit follows the number."""
+        font = QFont(self.font())
+        font.setPixelSize(theme.size("text_lg"))
+        wide = QFontMetrics(font).horizontalAdvance(self._edit.text()) + 6
+        self._edit.setFixedWidth(max(14, min(wide, self._edit_most)))
 
     def _range(self) -> float:
         return float(self._high - self._low) or 1.0
@@ -1482,7 +1652,7 @@ class Slider(QWidget):
 
 
 class Select(Button):
-    """A rounded button that shows the chosen option with a chevron; a click
+    """A button that shows the chosen option with a chevron; a click
     opens the list (oink-ui Select, Leo 2026-11-09).  Takes the calls the
     pages used on Fluent's ComboBox: ``addItem``, ``currentIndex``,
     ``setCurrentIndex``, ``currentText``, ``itemData`` and
@@ -1505,11 +1675,11 @@ class Select(Button):
         painter.setPen(Qt.NoPen)
         painter.setBrush(theme.color("fill_hover" if hot else "fill"))
         body = QRectF(self.rect())
-        painter.drawRoundedRect(body, body.height() / 2, body.height() / 2)
+        painter.drawRoundedRect(body, theme.shape("button"), theme.shape("button"))
         painter.setPen(theme.color("ink" if self.isEnabled() else "ink3"))
         painter.setFont(theme.body_font(self.font()))
         painter.drawText(
-            body.adjusted(14, 0, -36, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text()
+            body.adjusted(14, 0, -32, 0), Qt.AlignCenter, self.text()
         )
         size = 14
         rect = QRectF(self.width() - size - 14, (self.height() - size) / 2, size, size)
@@ -1590,6 +1760,7 @@ class Segmented(QFrame):
     """A row of options, one selected (for short drop-down settings)."""
 
     changed = Signal(str)
+    _icons: dict[str, str] = {}
 
     def __init__(
         self,
@@ -1598,14 +1769,20 @@ class Segmented(QFrame):
         parent=None,
         labels: dict[str, str] | None = None,
         accent: bool = False,
+        stretch: bool = False,
+        icon_names: dict[str, str] | None = None,
+        hints: dict[str, str] | None = None,
+        small: bool = False,
     ):
         super().__init__(parent)
         self.setProperty("segmented", True)
+        self._icons = dict(icon_names or {})
         # accent: the chosen option is filled violet, for a choice that
         # changes how a run plays (Leo 2026-10-06, 服装技能).
         self._accent = accent
         self.setAttribute(Qt.WA_StyledBackground, True)
-        layout = hbox(self, (3, 3, 3, 3), 2)
+        pad = 2 if small else 3
+        layout = hbox(self, (pad, pad, pad, pad), 2)
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
         self._buttons: dict[str, QPushButton] = {}
@@ -1613,6 +1790,8 @@ class Segmented(QFrame):
             button = QPushButton(t((labels or {}).get(option, option)), self)
             button.setProperty("seg", True)
             button.setProperty("segAccent", accent)
+            button.setProperty("segIcon", not button.text())
+            button.setProperty("segSmall", small)
             if accent:
                 # White text on violet: Windows' ClearType colours the edges
                 # for a light ground and the right side of 「10」 looked cut
@@ -1624,14 +1803,32 @@ class Segmented(QFrame):
             button.setCursor(Qt.PointingHandCursor)
             button.setFocusPolicy(Qt.NoFocus)
             button.clicked.connect(lambda _checked=False, value=option: self._clicked(value))
+            if option in self._icons:
+                button.setIconSize(QSize(16, 16))
+            if hints and option in hints:
+                attach_hint(button, t(hints[option]))
             self._group.addButton(button)
-            layout.addWidget(button)
+            layout.addWidget(button, 1 if stretch else 0)
             self._buttons[option] = button
             button.toggled.connect(lambda on, b=button: on and self._slide_to(b))
         # The chosen option's pill is painted here and slides between options.
         self._pill = motion.Tween(self, self.update, 380, QRectF(), QEasingCurve.OutBack)
         self.set_value(current)
-        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.setSizePolicy(
+            QSizePolicy.Expanding if stretch else QSizePolicy.Maximum, QSizePolicy.Fixed
+        )
+        self._refresh_icons()
+
+    def _refresh_icons(self) -> None:
+        for option, name in self._icons.items():
+            button = self._buttons[option]
+            colour = "tag_ink" if button.isChecked() else "ink3"
+            button.setIcon(icons.icon(name, theme.color(colour), 16, 2.0))
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.StyleChange, QEvent.PaletteChange):
+            self._refresh_icons()
 
     def _checked(self) -> QPushButton | None:
         return next((b for b in self._buttons.values() if b.isChecked()), None)
@@ -1643,8 +1840,22 @@ class Segmented(QFrame):
         self._last = button
         start = self._pill.value
         self._pill.go(QRectF(button.geometry()), animate=not start.isEmpty())
+        self._refresh_icons()
 
     _last: QPushButton | None = None
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._settle()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._settle()
+
+    def _settle(self) -> None:
+        # A row that just appeared, or changed size, had other button places
+        # when the slide began: the pill would stop between two options.
+        self._pill.go(QRectF(), animate=False)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -1929,12 +2140,16 @@ class Bar(QWidget):
 
 
 class WeekDots(QWidget):
-    """Seven squares, oldest first: done (green), failed (red) or no run."""
+    """The last seven days as small bars, oldest first: done (violet), failed
+    (rose) or no run (empty)."""
+
+    BAR, GAP, HIGH = 7, 3, 18
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._days: list = [None] * 7
-        self.setFixedSize(7 * 12 + 6 * 4, 12)
+        self.setFixedSize(7 * self.BAR + 6 * self.GAP, self.HIGH)
+        attach_hint(self, t("最近 7 天"))
 
     def set_days(self, days: list) -> None:
         if days != self._days:
@@ -1945,14 +2160,11 @@ class WeekDots(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
+        colours = {True: "primary", False: "bad"}
         for index, day in enumerate(self._days[-7:]):
-            if day is True:
-                painter.setBrush(theme.color("ok"))
-            elif day is False:
-                painter.setBrush(theme.color("bad"))
-            else:
-                painter.setBrush(theme.color("track"))
-            painter.drawRoundedRect(QRectF(index * 16, 0, 12, 12), theme.corner(3), theme.corner(3))
+            painter.setBrush(theme.color(colours.get(day, "track")))
+            x = index * (self.BAR + self.GAP)
+            painter.drawRoundedRect(QRectF(x, 0, self.BAR, self.HIGH), 2.5, 2.5)
 
 
 # ---------------------------------------------------------------- pictures
@@ -2008,7 +2220,7 @@ def draw_fitted(painter: QPainter, rect: QRectF, pixmap: QPixmap, ratio: float) 
     painter.drawPixmap(at, scaled)
 
 
-def _grey(image: QImage) -> QImage:
+def grey_image(image: QImage) -> QImage:
     grey = image.convertToFormat(QImage.Format_ARGB32)
     for y in range(grey.height()):
         for x in range(grey.width()):
@@ -2086,7 +2298,7 @@ class Picture(QWidget):
         source = self._pixmap
         if self._dim:
             if self._grey.isNull():
-                self._grey = QPixmap.fromImage(_grey(self._pixmap.toImage()))
+                self._grey = QPixmap.fromImage(grey_image(self._pixmap.toImage()))
             source = self._grey
             painter.setOpacity(0.5)
         size = source.size().scaled(self.size(), Qt.KeepAspectRatio)
@@ -2223,6 +2435,254 @@ def grid_container(
     policy.setHeightForWidth(True)
     container.setSizePolicy(policy)
     return container, grid
+
+
+class FlowRow(QWidget):
+    """Small parts one after another, going on to a new line when full."""
+
+    def __init__(self, spacing: int = 6, parent=None):
+        super().__init__(parent)
+        self._space = spacing
+        self._parts: list[QWidget] = []
+        policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def add(self, widget: QWidget) -> QWidget:
+        widget.setParent(self)
+        self._parts.append(widget)
+        widget.installEventFilter(self)
+        widget.show()
+        self._place(self.width(), move=True)
+        self.updateGeometry()
+        return widget
+
+    def parts(self) -> list[QWidget]:
+        return list(self._parts)
+
+    def eventFilter(self, _watched, event):
+        if event.type() in (QEvent.ShowToParent, QEvent.HideToParent, QEvent.LayoutRequest):
+            self._place(self.width(), move=True)
+            self.updateGeometry()
+        return False
+
+    def event(self, event):
+        # A part that asks for another size (new words) sends this up.
+        if event.type() == QEvent.LayoutRequest:
+            self._place(self.width(), move=True)
+            self.updateGeometry()
+        return super().event(event)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._place(width, move=False)
+
+    def sizeHint(self) -> QSize:
+        shown = [part.sizeHint() for part in self._parts if not part.isHidden()]
+        width = sum(size.width() for size in shown) + self._space * max(0, len(shown) - 1)
+        return QSize(width, max((size.height() for size in shown), default=0))
+
+    def minimumSizeHint(self) -> QSize:
+        shown = [
+            part.minimumSizeHint().expandedTo(part.minimumSize()).boundedTo(part.maximumSize())
+            for part in self._parts
+            if not part.isHidden()
+        ]
+        return QSize(
+            max((size.width() for size in shown), default=0),
+            self._place(self.width(), move=False),
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place(self.width(), move=True)
+        self.updateGeometry()
+
+    def _place(self, width: int, move: bool) -> int:
+        lines: list[list] = [[]]
+        used = 0
+        for part in self._parts:
+            if part.isHidden():
+                continue
+            size = part.sizeHint().expandedTo(part.minimumSize()).boundedTo(part.maximumSize())
+            if lines[-1] and used + size.width() > width:
+                lines.append([])
+                used = 0
+            lines[-1].append((part, size))
+            used += size.width() + self._space
+        y = 0
+        for line in lines:
+            if not line:
+                continue
+            high = max(size.height() for _part, size in line)
+            x = 0
+            for part, size in line:
+                if move:
+                    wide = min(size.width(), max(width - x, 1))
+                    part.setGeometry(x, y + (high - size.height()) // 2, wide, size.height())
+                x += size.width() + self._space
+            y += high + self._space
+        return max(0, y - self._space)
+
+
+class OptionRow(QWidget):
+    """One setting on one line: its name (with an ⓘ) and its control."""
+
+    HEIGHT = 42
+
+    def __init__(
+        self,
+        title: str,
+        control: QWidget | None = None,
+        hint: str = "",
+        icon_name: str = "",
+        unit: str = "",
+        line: bool = True,
+        grow: bool = False,
+        parent=None,
+    ):
+        """``grow``: the control (a slider) takes the free width.  ``line``:
+        a hairline above, as between the rows of a list."""
+        super().__init__(parent)
+        self._line = line
+        self.row = hbox(self, (0, 4, 0, 4), 12)
+        self.setMinimumHeight(self.HEIGHT)
+        if icon_name:
+            self.row.addWidget(IconLabel(icon_name, 18, "tag_ink"))
+        words = hbox(None, (0, 0, 0, 0), 4)
+        self.label = Text(title, "h3", wrap=True)
+        self.label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        words.addWidget(self.label)
+        self.tip = InfoTip(hint)
+        words.addWidget(self.tip)
+        words.addStretch(1)
+        self.row.addLayout(words, 2 if grow else 1)
+        self.control = control
+        if control is not None:
+            self.row.addWidget(control, 3 if grow else 0, Qt.AlignVCenter)
+        if unit:
+            self.row.addWidget(Text(unit, "muted"))
+
+    def under(self, control: QWidget) -> None:
+        """A wide control on a line of its own below the name."""
+        self.control = control
+        layout = self.layout()
+        words = QWidget()
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.layout() is not None:
+                words.setLayout(item.layout())
+        inner = vbox(None, (0, 4, 0, 6), 6)
+        inner.addWidget(words)
+        inner.addWidget(control)
+        layout.addLayout(inner, 1)
+
+    def set_line(self, on: bool) -> None:
+        if on != self._line:
+            self._line = on
+            self.update()
+
+    def paintEvent(self, _event):
+        if self._line:
+            QPainter(self).fillRect(QRectF(0, 0, self.width(), 1), theme.color("line"))
+
+
+class SwitchRow(QWidget):
+    """One on/off setting on one line: name, ⓘ, switch.  ``read`` / ``write``
+    are where it is kept; ``off_hint`` replaces the ⓘ's words while it is off.
+    ``set_note`` puts a line under the name when there is something to say."""
+
+    HEIGHT = 46
+
+    def __init__(
+        self,
+        title: str,
+        read: Callable[[], bool],
+        write: Callable[[bool], None],
+        hint: str = "",
+        off_hint: str = "",
+        line: bool = True,
+        icon_name: str = "",
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._read, self._write, self._line = read, write, line
+        self._hints = (hint, off_hint or hint)
+        row = hbox(self, (0, 5, 0, 5), 12)
+        self.setMinimumHeight(self.HEIGHT)
+        if icon_name:
+            row.addWidget(IconLabel(icon_name, 18, "tag_ink"))
+        words = vbox(None, (0, 0, 0, 0), 0)
+        words.addStretch(1)
+        name = hbox(None, (0, 0, 0, 0), 4)
+        self.label = Text(title, "h3", wrap=True)
+        self.label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        name.addWidget(self.label)
+        self.tip = InfoTip(hint)
+        name.addWidget(self.tip)
+        name.addStretch(1)
+        words.addLayout(name)
+        self.note = Text("", "muted", wrap=True)
+        self.note.hide()
+        words.addWidget(self.note)
+        words.addStretch(1)
+        row.addLayout(words, 1)
+        self.toggle = Toggle(read())
+        self.toggle.toggled.connect(self._switched)
+        row.addWidget(self.toggle, 0, Qt.AlignVCenter)
+        self.refresh()
+
+    def _switched(self, on: bool) -> None:
+        self._write(bool(on))
+        self.refresh()
+
+    def set_note(self, text: str) -> None:
+        self.note.set_text(text)
+        self.note.setVisible(bool(text))
+
+    def refresh(self) -> None:
+        on = bool(self._read())
+        self.toggle.set_checked_quietly(on)
+        self.tip.set_hint(self._hints[0] if on else self._hints[1])
+
+    def paintEvent(self, _event):
+        if self._line:
+            QPainter(self).fillRect(QRectF(0, 0, self.width(), 1), theme.color("line"))
+
+
+def fade(widget: QWidget, on: bool) -> None:
+    """``widget`` as it is (on), or pale and taking no presses (off)."""
+    from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+    widget.setEnabled(on)
+    if on:
+        widget.setGraphicsEffect(None)
+    elif widget.graphicsEffect() is None:
+        effect = QGraphicsOpacityEffect(widget)
+        effect.setOpacity(0.4)
+        widget.setGraphicsEffect(effect)
+
+
+def fade_in(widget: QWidget, ms: int = 220) -> None:
+    """New contents of a part that stays: they come up a little from below."""
+    if not widget.isVisible():
+        return
+    effect = _Rise(widget)
+    widget.setGraphicsEffect(effect)
+
+    def step() -> None:
+        if widget.graphicsEffect() is not effect:
+            return
+        if tween.value >= 1.0:
+            widget.setGraphicsEffect(None)  # drawn exactly as before again
+            return
+        effect.progress = float(tween.value)
+        effect.update()
+
+    tween = motion.Tween(widget, step, ms, 0.0)
+    tween.go(1.0)
 
 
 def clear_layout(layout: QLayout) -> None:

@@ -12,7 +12,7 @@ from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from src.ui.shell import data, theme
-from src.ui.shell.widgets import Text, draw_fitted, hbox, t, vbox
+from src.ui.shell.widgets import Text, attach_hint, draw_fitted, hbox, t, vbox
 
 ICON_SIZE = 30
 
@@ -38,7 +38,7 @@ class GoodsIcon(QWidget):
         super().__init__(parent)
         self._pixmap = QPixmap(path or "")
         self.setFixedSize(size, size)
-        self.setToolTip(t(name) + (f" ×{quantity:,}" if isinstance(quantity, int) else ""))
+        attach_hint(self, t(name) + (f" ×{quantity:,}" if isinstance(quantity, int) else ""))
 
     def paintEvent(self, _event):
         painter = QPainter(self)

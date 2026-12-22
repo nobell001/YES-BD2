@@ -60,7 +60,7 @@ class TalosPageTest(unittest.TestCase):
             ),
             mock.patch.object(data, "task_by_class_name", lambda name: self.task),
             mock.patch.object(data, "current_task", lambda: None),
-            mock.patch.object(actions, "start", lambda task, window: self.started.append(task)),
+            mock.patch.object(actions, "start", lambda task, window, here=False: self.started.append(task)),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -68,13 +68,14 @@ class TalosPageTest(unittest.TestCase):
         self.page.refresh()
 
     def ticked(self):
-        return {stage for stage, tile in self.page.tiles.items() if tile.check.isChecked()}
+        return {stage for stage, tile in self.page.tiles.items() if tile.isChecked()}
 
     def test_not_cleared_ticked_to_begin_with(self):
         self.assertEqual({3, 5, 6, 7, 8, 9}, self.ticked())
-        self.assertIn("6", self.page.start_button.text())
-        self.assertEqual("上次没打下来", self.page.tiles[7].word.text())
-        self.assertIn("第 1 回合输了", self.page.tiles[7].toolTip())
+        self.assertEqual("6", self.page.banner.number.text())
+        self.assertEqual("关要打", self.page.banner.title.full_text())
+        self.assertEqual("上次没打下来", self.page.tiles[7].word())
+        self.assertIn("第 1 回合输了", self.page.tiles[7]._why)
 
     def test_untouched_ticks_leave_the_choice_to_the_list(self):
         self.page.start()
@@ -83,7 +84,7 @@ class TalosPageTest(unittest.TestCase):
     def test_a_new_install_says_it_has_not_looked_yet(self):
         self.progress = stages.Progress("x", known=False)
         self.page.refresh()
-        self.assertEqual("还没看过", self.page.tiles[1].word.text())
+        self.assertEqual("还没看过", self.page.tiles[1].word())
         self.assertEqual(set(range(1, 10)), self.ticked())
         self.assertIn("先看", self.page.count.text())
 
@@ -93,8 +94,8 @@ class TalosPageTest(unittest.TestCase):
         self.assertIn("已打完 1/9", self.page.count.text())
 
     def test_ticked_stages_are_the_run(self):
-        self.page.tiles[1].check.toggle()  # replay a cleared one
-        self.page.tiles[9].check.toggle()  # and leave 9 out
+        self.page.tiles[1].toggle()  # replay a cleared one
+        self.page.tiles[9].toggle()  # and leave 9 out
         self.page.refresh()
         self.assertEqual({1, 3, 5, 6, 7, 8}, self.ticked())
         self.page.start()
@@ -103,32 +104,36 @@ class TalosPageTest(unittest.TestCase):
 
     def test_nothing_ticked_cannot_start(self):
         for stage in list(self.ticked()):
-            self.page.tiles[stage].check.toggle()
+            self.page.tiles[stage].toggle()
         self.page.refresh()
         self.assertFalse(self.page.start_button.isEnabled())
         self.page.start()
         self.assertEqual([], self.started)
 
+    def test_all_or_none_at_once(self):
+        self.page.pick_all.click()
+        self.assertEqual(set(range(1, 10)), self.ticked())
+        self.assertEqual("全不选", self.page.pick_all.text())
+        self.page.pick_all.click()
+        self.assertEqual(set(), self.ticked())
+        self.assertFalse(self.page.start_button.isEnabled())
+
     def test_after_a_run_the_ticks_follow_what_is_cleared(self):
-        self.page.tiles[1].check.toggle()
+        self.page.tiles[1].toggle()
         with mock.patch.object(data, "current_task", lambda: self.task):
             self.task.enabled = True
             self.task.stage_picker.current = 3
             self.page.refresh()
             self.assertFalse(self.page.start_button.isEnabled())
-            self.assertEqual("正在打", self.page.tiles[3].word.text())
+            self.assertEqual("正在打", self.page.tiles[3].word())
         self.task.enabled = False
         self.progress.cleared |= {1, 3, 5}
         self.page.refresh()
         self.assertEqual({6, 7, 8, 9}, self.ticked())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TalosInCloneTest(TalosPageTest):
-    """Leo 2026-11-19 「這個也要能在桌面分身跑」: 「在桌面分身跑」 under 开始打,
+    """Leo 2026-11-19 「這個也要能在桌面分身跑」: 桌面分身 over 开始打,
     the ticks go with the job, a run there shows here."""
 
     def setUp(self):
@@ -141,7 +146,7 @@ class TalosInCloneTest(TalosPageTest):
             (flow, "busy_in_clone", lambda: False),
             (flow, "ready_to_go", lambda: True),
             (flow, "remote_task", lambda: None),
-            (flow, "open_clone", lambda window, task, stages=None: self.opened.append((task, stages))),
+            (flow, "open_clone", lambda window, task, run_mode=None, stages=None: self.opened.append((task, stages))),
             (actions, "can_start", lambda: True),
             (data, "busy", lambda: False),
         ):
@@ -152,10 +157,16 @@ class TalosInCloneTest(TalosPageTest):
         self.addCleanup(self.page.close)
         self.page.refresh()
 
-    def test_the_clone_start_is_under_the_start(self):
-        self.assertTrue(self.page.start_clone.isVisible())
-        self.assertTrue(self.page.start_clone.isEnabled())
-        self.assertIn("在桌面分身跑", self.page.start_clone.text())
+    def test_the_start_goes_where_the_switch_says(self):
+        self.assertTrue(self.page.start_box.where.isVisible())
+        place = talos_page.start_place
+        with mock.patch.object(place, "place", return_value=place.CLONE):
+            self.page.start_button.click()
+        self.assertEqual([(self.task, None)], self.opened)
+        self.assertEqual([], self.started)
+        with mock.patch.object(place, "place", return_value=place.HERE):
+            self.page.start_button.click()
+        self.assertEqual([self.task], self.started)
 
     def test_untouched_ticks_go_as_the_list_choice(self):
         self.page.start_in_clone()
@@ -163,7 +174,7 @@ class TalosInCloneTest(TalosPageTest):
         self.assertEqual([], self.started)  # nothing runs on this desktop
 
     def test_ticked_stages_go_to_the_clone(self):
-        self.page.tiles[9].check.toggle()
+        self.page.tiles[9].toggle()
         self.page.start_in_clone()
         self.assertEqual([(self.task, [3, 5, 6, 7, 8])], self.opened)
 
@@ -175,10 +186,10 @@ class TalosInCloneTest(TalosPageTest):
             mock.patch.object(talos_page.clone_flow, "ready_to_go", lambda: False),
             mock.patch.object(
                 talos_page.clone_flow, "ask_and_start",
-                lambda window, task, stages=None: asked.append((task, stages)),
+                lambda window, task, run_mode=None, stages=None: asked.append((task, stages)),
             ),
         ):
-            self.page.tiles[9].check.toggle()
+            self.page.tiles[9].toggle()
             self.page.start_in_clone()
         self.assertEqual([(self.task, [3, 5, 6, 7, 8])], asked)
         self.assertEqual([], self.opened)
@@ -194,14 +205,12 @@ class TalosInCloneTest(TalosPageTest):
             mock.patch.object(clone_flow.clone_desktop, "viewer_removed", lambda: False),
             mock.patch.object(clone_flow.clone_desktop, "ready", lambda: True),
             mock.patch.object(clone_flow.clone_desktop, "turn_off_hello_only", lambda: True),
-            mock.patch("qfluentwidgets.MessageBox") as box,
-            mock.patch.object(clone_flow, "shell_buttons", lambda box: None),
+            mock.patch.object(clone_flow.ask_box, "ask", return_value=True),
             mock.patch.object(
                 clone_flow, "open_clone",
-                lambda window, task, run_mode=None, auto=None, stages=None: opened.append(stages) or True,
+                lambda window, task, run_mode=None, auto=None, stages=None, items=None: opened.append(stages) or True,
             ),
         ):
-            box.return_value.exec.return_value = True
             clone_flow.ask_and_start(None, self.task, stages=[3, 5])
         self.assertEqual([[3, 5]], opened)
 
@@ -212,13 +221,14 @@ class TalosInCloneTest(TalosPageTest):
         with mock.patch.object(talos_page.clone_flow, "remote_task", lambda: remote):
             self.page.refresh()
             self.assertFalse(self.page.start_button.isEnabled())
-            self.assertIn("桌面分身", self.page.start_button.text())
-            self.assertFalse(self.page.start_clone.isVisible())
+            self.assertIn("桌面分身", self.page.banner.title.full_text())
+            self.assertFalse(self.page.start_box.where.isVisible())
 
     def test_hidden_without_clone_support(self):
         with mock.patch.object(talos_page.clone_flow, "available", lambda: False):
-            self.page.refresh()
-            self.assertFalse(self.page.start_clone.isVisible())
+            page = talos_page.TalosPage()
+            page.refresh()
+            self.assertTrue(page.start_box.where.isHidden())
 
 
 class CloneJobStagesTest(unittest.TestCase):
@@ -253,3 +263,7 @@ class CloneJobStagesTest(unittest.TestCase):
         other = SimpleNamespace()
         clone_flow._take_stages(other, [1])  # a task without stages: untouched
         self.assertFalse(hasattr(other, "chosen_stages"))
+
+
+if __name__ == "__main__":
+    unittest.main()

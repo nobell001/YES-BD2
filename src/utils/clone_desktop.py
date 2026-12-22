@@ -49,7 +49,6 @@ JOB_FILE = DATA_DIR / "pending-run.json"
 # The run in the clone, as the tool outside shows it (Leo, 2026-10-03 13:17:
 # everything is watched and operated on the real desktop).
 STATUS_FILE = DATA_DIR / "clone-status.json"
-LIVE_FILE = DATA_DIR / "clone-live.jpg"
 # "pause", "resume" or "stop" from the tool outside, done once by the tool inside.
 CONTROL_FILE = DATA_DIR / "clone-control.txt"
 MODES = ("normal", "clone")
@@ -856,16 +855,20 @@ def request_job(
     by_player: bool = True,
     scheduled: dict | None = None,
     stages: list[int] | None = None,
+    items: list[str] | None = None,
 ) -> None:
     """``by_player`` False: 打开就自动跑 handed it over, not a press (a job
     file without the key is a press, as before).  ``scheduled``: 定时启动
     started it; the slot's own items and settings go with it, since the
     tool in the clone is another process.  ``stages``: the 塔洛斯 stages
-    ticked on the page (left out: the stages not cleared)."""
+    ticked on the page (left out: the stages not cleared).  ``items``: the
+    only items 一键日常 does this once."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     job = {"task": task, "run_mode": run_mode, "at": time.time()}
     if stages is not None:
         job["stages"] = [int(stage) for stage in stages]
+    if items is not None:
+        job["items"] = [str(item) for item in items]
     if not by_player:
         job["by_player"] = False
     if scheduled is not None:

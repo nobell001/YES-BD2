@@ -1,0 +1,96 @@
+diff -ru a/hint-multi-stroke/lib/hltt-programs/mid-size/loop.js b/hint-multi-stroke/lib/hltt-programs/mid-size/loop.js
+--- a/hint-multi-stroke/lib/hltt-programs/mid-size/loop.js	2026-12-22 10:39:47.505078203 +0000
++++ b/hint-multi-stroke/lib/hltt-programs/mid-size/loop.js	2026-12-22 10:39:47.515953023 +0000
+@@ -17,7 +17,7 @@
+         yield dOpt.set(-255);
+         yield jLoop.set(0);
+         yield (0, hltt_next_stmt_1.While)((0, hltt_next_expr_1.lt)(jLoop, N), function* () {
+-            yield (0, hltt_next_stmt_1.If)((0, hltt_next_expr_1.and)((0, hltt_next_expr_1.lt)(pAlloc.part(jLoop), (0, hltt_next_expr_1.add)(2, (0, hltt_next_expr_1.mul)(scalar, pA.part(jLoop)))), (0, hltt_next_expr_1.or)((0, hltt_next_expr_1.and)((0, hltt_next_expr_1.odd)((0, hltt_next_expr_1.i2f)(jLoop)), (0, hltt_next_expr_1.gt)(pC.part(jLoop), dOpt)), (0, hltt_next_expr_1.and)((0, hltt_next_expr_1.not)((0, hltt_next_expr_1.odd)((0, hltt_next_expr_1.i2f)(jLoop))), (0, hltt_next_expr_1.gteq)(pC.part(jLoop), dOpt))))).Then(function* () {
++            yield (0, hltt_next_stmt_1.If)((0, hltt_next_expr_1.and)((0, hltt_next_expr_1.and)((0, hltt_next_expr_1.lt)(pAlloc.part(jLoop), (0, hltt_next_expr_1.add)(2, (0, hltt_next_expr_1.mul)(scalar, pA.part(jLoop)))), (0, hltt_next_expr_1.or)((0, hltt_next_expr_1.not)((0, hltt_next_expr_1.odd)((0, hltt_next_expr_1.i2f)(jLoop))), (0, hltt_next_expr_1.lt)(pAlloc.part(jLoop), (0, hltt_next_expr_1.sub)(pA.part(jLoop), 0.1)))), (0, hltt_next_expr_1.or)((0, hltt_next_expr_1.and)((0, hltt_next_expr_1.odd)((0, hltt_next_expr_1.i2f)(jLoop)), (0, hltt_next_expr_1.gt)(pC.part(jLoop), dOpt)), (0, hltt_next_expr_1.and)((0, hltt_next_expr_1.not)((0, hltt_next_expr_1.odd)((0, hltt_next_expr_1.i2f)(jLoop))), (0, hltt_next_expr_1.gteq)(pC.part(jLoop), dOpt))))).Then(function* () {
+                 yield jOpt.set(jLoop);
+                 yield dOpt.set(pC.part(jLoop));
+             });
+diff -ru a/hint-multi-stroke/lib/hltt-programs/middle-midsize.js b/hint-multi-stroke/lib/hltt-programs/middle-midsize.js
+--- a/hint-multi-stroke/lib/hltt-programs/middle-midsize.js	2026-12-22 10:39:47.505895752 +0000
++++ b/hint-multi-stroke/lib/hltt-programs/middle-midsize.js	2026-12-22 10:39:47.518318727 +0000
+@@ -61,9 +61,50 @@
+     yield visPosTop.set((0, hint_programs_stroke_adjust_1.VisFloorT)(commons_1.ConsideredDark)(hltt_next_expr_1.gc.cur(zTop), frTop));
+     yield bottomSeize.set((0, hltt_next_expr_1.sub)(hltt_next_expr_1.gc.cur(zBot), visPosBottom));
+     yield topSeize.set((0, hltt_next_expr_1.sub)(visPosTop, hltt_next_expr_1.gc.cur(zTop)));
+-    yield (0, balance_1.BalanceStrokes)(N, bottomSeize, topSeize, forceRoundBottom, forceRoundTop, gapOcc, inkOcc, gaps, inks, aGapDist, aInkDist, fStrokeBalanced);
++    yield SameInks(N, gaps, inks, (0, hint_programs_stroke_adjust_1.AdjustStrokeDistT)(4)((0, hltt_next_expr_1.sub)(hltt_next_expr_1.gc.orig((0, macros_1.midTop)(pZMids, 0)), hltt_next_expr_1.gc.orig((0, macros_1.midBot)(pZMids, 0)))));
++    yield (0, hltt_next_stmt_1.If)((0, hltt_next_expr_1.gteq)(inks.part(0), 3)).Then((0, balance_1.BalanceStrokes)(N, bottomSeize, topSeize, forceRoundBottom, forceRoundTop, gapOcc, inkOcc, gaps, inks, aGapDist, aInkDist, fStrokeBalanced));
+     yield (0, move_1.MovePointsForMiddleHintT)(Tb, Tt)(N, zBot, zTop, visPosBottom, gaps, inks, pZMids);
+ }));
++// Every stroke of a group ``full`` pixels thick where the gaps have room for it, else
++// all as thick as the thinnest one; the gap above takes the rest.
++const SameInks = (0, hltt_next_1.Func)(hltt_next_type_system_1.Int, (0, hltt_next_type_system_1.Store)(hltt_next_type_system_1.Frac), (0, hltt_next_type_system_1.Store)(hltt_next_type_system_1.Frac), hltt_next_type_system_1.Frac).def(function* ($, N, pGap, pInk, full) {
++    const j = $.Local(hltt_next_type_system_1.Int);
++    const least = $.Local(hltt_next_type_system_1.Frac);
++    const { add, sub, lt, gteq, and } = hltt_next_expr_1;
++    yield (0, hltt_next_stmt_1.If)(lt(full, 2.5)).Then(function* () {
++        yield j.set(0);
++        yield (0, hltt_next_stmt_1.While)(lt(j, N), function* () {
++            const below = pGap.part(j), above = pGap.part(add(j, 1)), ink = pInk.part(j);
++            yield (0, hltt_next_stmt_1.If)(and(lt(ink, full), and(gteq(above, 2), gteq(above, below)))).Then(function* () {
++                yield above.set(sub(above, 1));
++                yield ink.set(add(ink, 1));
++            });
++            yield (0, hltt_next_stmt_1.If)(and(lt(ink, full), gteq(below, 2))).Then(function* () {
++                yield below.set(sub(below, 1));
++                yield ink.set(add(ink, 1));
++            });
++            yield (0, hltt_next_stmt_1.If)(and(lt(ink, full), gteq(above, 2))).Then(function* () {
++                yield above.set(sub(above, 1));
++                yield ink.set(add(ink, 1));
++            });
++            yield j.set(add(j, 1));
++        });
++    });
++    yield j.set(0);
++    yield least.set(3);
++    yield (0, hltt_next_stmt_1.While)((0, hltt_next_expr_1.lt)(j, N), function* () {
++        yield least.set((0, hltt_next_expr_1.min)(least, pInk.part(j)));
++        yield j.set((0, hltt_next_expr_1.add)(j, 1));
++    });
++    yield (0, hltt_next_stmt_1.If)((0, hltt_next_expr_1.lt)(full, 1.5)).Then(function* () {
++        yield j.set(0);
++        yield (0, hltt_next_stmt_1.While)((0, hltt_next_expr_1.lt)(j, N), function* () {
++            yield pGap.part((0, hltt_next_expr_1.add)(j, 1)).set((0, hltt_next_expr_1.add)(pGap.part((0, hltt_next_expr_1.add)(j, 1)), (0, hltt_next_expr_1.sub)(pInk.part(j), least)));
++            yield pInk.part(j).set(least);
++            yield j.set((0, hltt_next_expr_1.add)(j, 1));
++        });
++    });
++});
+ const splitGapInkArrayData = (0, hltt_next_1.Func)(hltt_next_type_system_1.Int, (0, hltt_next_type_system_1.Store)(hltt_next_type_system_1.Frac), (0, hltt_next_type_system_1.Store)(hltt_next_type_system_1.Frac), (0, hltt_next_type_system_1.Store)(hltt_next_type_system_1.Frac)).def(function* ($, N, p, pGap, pInk) {
+     const j = $.Local(hltt_next_type_system_1.Int);
+     yield j.set(0);
+diff -ru a/hint-multi-stroke/lib/hltt-programs/simple.js b/hint-multi-stroke/lib/hltt-programs/simple.js
+--- a/hint-multi-stroke/lib/hltt-programs/simple.js	2026-12-22 10:39:47.505951108 +0000
++++ b/hint-multi-stroke/lib/hltt-programs/simple.js	2026-12-22 10:39:47.520256068 +0000
+@@ -10,7 +10,7 @@
+     const distOrig = $.Local(hltt_next_type_system_1.Frac);
+     const drTop = $.Local(hltt_next_type_system_1.Frac);
+     const drBot = $.Local(hltt_next_type_system_1.Frac);
+-    yield distOrig.set((0, hltt_next_expr_1.sub)(hltt_next_expr_1.gc.orig(z2), hltt_next_expr_1.gc.orig(z1)));
++    yield distOrig.set((0, require("@chlorophytum/hint-programs-stroke-adjust").AdjustStrokeDistT)(2)((0, hltt_next_expr_1.sub)(hltt_next_expr_1.gc.orig(z2), hltt_next_expr_1.gc.orig(z1))));
+     yield drBot.set((0, hltt_next_expr_1.abs)((0, hltt_next_expr_1.sub)(hltt_next_expr_1.gc.cur(z1), hltt_next_expr_1.round.gray(hltt_next_expr_1.gc.cur(z1)))));
+     yield drTop.set((0, hltt_next_expr_1.abs)((0, hltt_next_expr_1.sub)(hltt_next_expr_1.gc.cur(z2), hltt_next_expr_1.round.gray(hltt_next_expr_1.gc.cur(z2)))));
+     yield (0, hltt_next_stmt_1.If)((0, hltt_next_expr_1.or)(forceRoundTop, (0, hltt_next_expr_1.and)((0, hltt_next_expr_1.not)(forceRoundBottom), (0, hltt_next_expr_1.lt)(drTop, drBot))))
+diff -ru a/hint-programs-stroke-adjust/lib/phase-control.js b/hint-programs-stroke-adjust/lib/phase-control.js
+--- a/hint-programs-stroke-adjust/lib/phase-control.js	2026-12-22 10:39:47.507320449 +0000
++++ b/hint-programs-stroke-adjust/lib/phase-control.js	2026-12-22 10:39:47.530281423 +0000
+@@ -12,6 +12,11 @@
+     yield ceilDist.set((0, hltt_next_expr_1.ceiling)(d));
+     const kPhase = $.Local(hltt_next_type_system_1.Frac);
+     yield kPhase.set((0, hltt_next_expr_1.sub)(1, (0, hltt_next_expr_1.div)(1, (0, hltt_next_expr_1.max)(1, (0, hltt_next_expr_1.mul)(1 / rate, (0, hltt_next_expr_1.i2f)((0, hltt_next_expr_1.mppem)()))))));
+-    yield $.Return((0, hltt_next_expr_1.add)(1, (0, hltt_next_expr_1.mul)((0, hltt_next_expr_1.sub)(d, 1), kPhase)));
++    const { If } = require("@chlorophytum/hltt-next-stmt");
++    const px = $.Local(hltt_next_type_system_1.Frac);
++    yield px.set((0, hltt_next_expr_1.add)(1, (0, hltt_next_expr_1.mul)((0, hltt_next_expr_1.sub)(d, 1), kPhase)));
++    yield If((0, hltt_next_expr_1.lt)(d, 3.1)).Then(px.set(2));
++    yield If((0, hltt_next_expr_1.lt)((0, hltt_next_expr_1.i2f)((0, hltt_next_expr_1.mppem)()), 24.5)).Then(px.set(1));
++    yield $.Return(px);
+ }));
+ //# sourceMappingURL=phase-control.js.map
+\ No newline at end of file

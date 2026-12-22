@@ -35,6 +35,7 @@ gives 34.
 from __future__ import annotations
 
 import random
+from datetime import datetime, timedelta
 from time import monotonic, perf_counter
 
 from qfluentwidgets import FluentIcon
@@ -53,7 +54,17 @@ from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 from src.utils.stop_exc import reraise_if_stopping
 
 LABEL = "自动钓鱼"
-COUNT_KEY = "钓鱼次数"
+# When to stop (Leo 2026-12-22: 「釣魚釣幾次不需要」): fish until the player stops
+# it, for so many hours, or until the bag is full.
+STOP_KEY = "什么时候停"
+STOP_NEVER = "一直钓"
+STOP_HOURS = "钓几小时"
+STOP_FULL = "背包满就停"
+STOP_CHOICES = (STOP_NEVER, STOP_HOURS, STOP_FULL)
+HOURS_KEY = "钓鱼小时数"
+HOURS_DEFAULT = 3
+HOURS_LIMIT = 24
+NOTIFY_KEY = "停下来通知我"
 # Where to fish: a spot of scene.SPOTS by its 简中 name, or stay where the
 # run starts (from the 码头 that is 烟波湖, the one the map picks itself).
 SPOT_KEY = "钓场"
@@ -99,8 +110,6 @@ REOPEN_COUNTDOWN_SECONDS = 10  # a closed game is opened again after this (停�
 BAG_SETTLE_TRIES = 3
 BAG_SETTLE_SECONDS = 0.35
 BAIT_LOOK_SECONDS = 60.0  # no dialog came: the effect is on, look again later
-DEFAULT_COUNT = 30
-COUNT_LIMIT = 999
 
 SPACE = 0x20
 ESC = 0x1B
@@ -235,12 +244,16 @@ FISHING_ROW_SCROLLS = 4  # 2K 繁中: the row's cards on screen after 2 scrolls 
 SAIL_WAIT_SECONDS = 20.0  # 出航 → the scene, ~5 s live (a loading screen)
 
 
-def fish_count(value) -> int:
+def stop_mode(value) -> str:
+    return value if value in STOP_CHOICES else STOP_NEVER
+
+
+def fish_hours(value) -> int:
     try:
-        count = int(value)
+        hours = int(value)
     except (TypeError, ValueError):
-        count = DEFAULT_COUNT
-    return max(1, min(COUNT_LIMIT, count))
+        hours = HOURS_DEFAULT
+    return max(1, min(HOURS_LIMIT, hours))
 
 
 class _RingWatch:
@@ -340,12 +353,13 @@ class _HoldWatch:
 class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
     recover_home_on_failure = False
     start_from_home = False
+    rounds_limit: int | None = None  # a test run ends after so many fish
     login_wait_label = LABEL  # the auto-login's 「等…」 line while this run waits
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = LABEL
-        self.description = "从主页或码头进入钓鱼，自动抛竿、等鱼上钩、玩拉竿小游戏，钓到设定的次数；背包满了先卖鱼。"
+        self.description = "从主页或码头进入钓鱼，自动抛竿、等鱼上钩、玩拉竿小游戏；背包满了先卖鱼。"
         self.icon = FluentIcon.GAME
         self.group_name = "小游戏"
         self.group_icon = FluentIcon.GAME
@@ -354,7 +368,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self.default_config.update(self._claim_default_config())
         self.default_config.update(
             {
-                COUNT_KEY: DEFAULT_COUNT,
+                STOP_KEY: STOP_NEVER,
+                HOURS_KEY: HOURS_DEFAULT,
                 SELL_KEY: True,
                 SELL_RARE_KEY: False,
                 SELL_LEGEND_KEY: False,
@@ -364,6 +379,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 BAIT_MIN_KEY: BAIT_MIN_DEFAULT,
                 BAIT_MAX_KEY: BAIT_MAX_DEFAULT,
                 HOME_KEY: True,
+                NOTIFY_KEY: True,
                 SPOT_KEY: NO_SPOT,
                 BUY_ROD_KEY: False,
                 **{key: ROD_TIER_DEFAULTS[price] for price, key in ROD_TIER_KEYS.items()},
@@ -371,7 +387,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         )
         self.config_description.update(
             {
-                COUNT_KEY: "钓几次就停（每次拉竿算一次，鱼跑掉也算）。",
+                STOP_KEY: "一直钓＝钓到你按停止；钓几小时＝时间到，这条鱼钓完就收竿；背包满就停＝不卖鱼，满了就收竿。",
+                HOURS_KEY: "选「钓几小时」时钓多久。",
                 SELL_KEY: "背包满了先把一般鱼卖掉再继续钓（稀有、传说鱼看下面的开关；上锁的鱼永远不卖）；关掉就停在那里。",
                 SELL_RARE_KEY: "卖鱼时一般鱼之外也卖没上锁的稀有鱼（两颗蓝贝壳）。",
                 SELL_LEGEND_KEY: "卖鱼时也卖没上锁的传说鱼（三颗彩色贝壳，美人鱼也是传说）。想留的鱼先在游戏里上锁，上锁的永远不卖。",
@@ -381,6 +398,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 BAIT_MIN_KEY: "剩下的面鱼饵少于这个数就去买。",
                 BAIT_MAX_KEY: "一次买到这么多份（一次最多买 100 份，不够下次再补）。",
                 HOME_KEY: "钓完从船上回码头再回主页。",
+                NOTIFY_KEY: "自己停下来时（时间到、背包满、卡住）发一个通知。",
                 SPOT_KEY: "在哪个钓场钓；不换＝从码头出航就是烟波湖，在钓场开始就留在那里。",
                 BUY_ROD_KEY: "银币够时从钓鱼场景的商店买下面各级选好的钓竿，买好就在钓鱼包里换上；只买比身上最好的钓竿更高级的，同级和更低的不买。",
                 **{key: f"{price:,} 银币那一级买哪一支，或不买" + ("（默认不买）。" if ROD_TIER_DEFAULTS[price] == NO_ROD else "。") for price, key in ROD_TIER_KEYS.items()},
@@ -388,7 +406,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         )
         self.config_type.update(
             {
-                COUNT_KEY: {"min": 1, "max": COUNT_LIMIT, "step": 1},
+                STOP_KEY: {"type": "drop_down", "options": list(STOP_CHOICES)},
+                HOURS_KEY: {"min": 1, "max": HOURS_LIMIT, "step": 1},
                 BAIT_MIN_KEY: {"min": 0, "max": BAIT_LIMIT, "step": 1},
                 BAIT_MAX_KEY: {"min": 1, "max": BAIT_LIMIT, "step": 1},
                 SPOT_KEY: {"type": "drop_down", "options": list(SPOT_CHOICES)},
@@ -565,13 +584,22 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
 
     def run(self):
         try:
-            return self._run()
+            done = self._run()
+            if not self._start_after_login:
+                self._tell_stopped()
+            return done
         except RuntimeError as exc:
             # 4K 12-19: the game closed mid-run (Alt+F4) and fishing ended ~2
             # min later with 「未能从 BD2 截取画面」, nothing opened it again.
             if not self._game_gone() or not self._reopen_game(exc):
                 raise
             return True
+
+    def _tell_stopped(self) -> None:
+        """「停下来通知我」: the run ended by itself (停止 never gets here)."""
+        if self.config.get(NOTIFY_KEY, True):
+            message = str(self.info.get("状态") or f"{LABEL}：停下来了")
+            self.notification(message, title=LABEL, tray=True)
 
     def next_frame(self):
         """A frame; when none comes and the game process is gone, raise at
@@ -630,7 +658,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         return True
 
     def _run(self):
-        total = fish_count(self.config.get(COUNT_KEY, DEFAULT_COUNT))
+        mode = stop_mode(self.config.get(STOP_KEY))
         carried = getattr(self, "_carry_counts", None)
         self._carry_counts = None
         self._start_after_login = False
@@ -639,8 +667,15 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if carried:
             # Back after the auto-login: the fish before the title screen count.
             self.rounds, self.caught, self.escaped, self.unread = carried
-            self.log_info(f"{LABEL}：自动登录完成，接着钓（之前已钓 {self.rounds}/{total} 次）。")
-        self.info_set("钓鱼", f"{self.rounds}/{total}")
+            self.log_info(f"{LABEL}：自动登录完成，接着钓（之前已钓 {self.rounds} 次）。")
+            until = getattr(self, "_fish_until", None)  # the hours go on running
+        else:
+            until = None
+            if mode == STOP_HOURS:
+                until = monotonic() + fish_hours(self.config.get(HOURS_KEY)) * 3600.0  # 自己等：玩家选的钓鱼小时数，不是等画面
+        self._fish_until = until
+        self.info_set("钓鱼", self.rounds)
+        self._say_until()
         if not self._enter_with_retry():
             return self._wait_for_login(keep_counts=bool(carried))
         if self.config.get(CLEAR_FIRST_KEY, False):
@@ -664,7 +699,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             no_bar = 0
             return self._recover(why, recovers)
 
-        while self.rounds < total:
+        full = False
+        while not self._time_is_up():
             if not self._renew_sail_if_ending():
                 if recover_or_stop("出航时间快用完，回码头重新出航没成功"):
                     continue
@@ -674,6 +710,9 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             outcome = self.fish_once()
             why = None
             if outcome == "bag_full":
+                if mode == STOP_FULL:
+                    full = True
+                    break
                 if not self.config.get(SELL_KEY, True):
                     return self._stop("背包满了，没有设定卖鱼，停在这里。")
                 if self.sell_fish():
@@ -732,7 +771,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 self.unread += 1
             else:
                 self.escaped += 1
-            self.info_set("钓鱼", f"{self.rounds}/{total}")
+            self.info_set("钓鱼", self.rounds)
             unread = f"，没看到结果 {self.unread}" if self.unread else ""
             self.info_set("钓到", f"{self.caught}（跑掉 {self.escaped}{unread}）")
             self.info_set("命中", f"蓝 {self.presses['blue']} 黄 {self.presses['yellow']}")
@@ -744,7 +783,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             + (f"；回主页重进 {self.recoveries} 次" if self.recoveries else "")
         )
         message = (
-            f"{LABEL}：钓完 {self.rounds} 次，钓到 {self.caught} 条（跑掉 {self.escaped}"
+            f"{LABEL}：{'背包满了，' if full else ''}钓完 {self.rounds} 次，钓到 {self.caught} 条（跑掉 {self.escaped}"
             f"{f'，没看到结果 {self.unread}' if self.unread else ''}；"
             f"蓝 {self.presses['blue']} 黄 {self.presses['yellow']}；按键延迟 {self.timing.delay * 1000:.0f}ms{extras}）。"
         )
@@ -753,6 +792,20 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if self.config.get(HOME_KEY, True) and not self.leave_to_home():
             self.log_warning(f"{LABEL}：钓完了，但没能回到主页（停在钓鱼画面）。")
         return True
+
+    def _time_is_up(self) -> bool:
+        if self.rounds_limit is not None and self.rounds >= self.rounds_limit:
+            return True
+        until = getattr(self, "_fish_until", None)
+        return until is not None and monotonic() >= until
+
+    def _say_until(self) -> None:
+        """The clock time the hours end, for the page."""
+        if self._fish_until is None:
+            self.info.pop("收竿", None)
+            return
+        left = max(0.0, self._fish_until - monotonic())
+        self.info_set("收竿", (datetime.now() + timedelta(seconds=left)).strftime("%H:%M"))
 
     def _sail_left(self) -> float | None:
         """Seconds of this sail left: from the run's own clock (set when it

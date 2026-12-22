@@ -3,9 +3,8 @@
 Leo 2026-11-10: the 卖 card says how many 招募书 and 史莱姆 to keep.  Typed
 numbers, no sliders; nothing is filled in for the player and an empty box
 means "not sold"; a 0 means "sell all" and gets a warning.  Each row has its
-own switch, and its boxes slide away when the switch is off.  Leo 2026-11-14:
-a switched-off row still shows the pictures of what it sells, beside the
-switch, the way the intro video draws the page.
+own switch, and its boxes slide away when the switch is off; the pictures of
+what it sells stay (Leo 2026-11-14).
 """
 
 from __future__ import annotations
@@ -14,10 +13,8 @@ from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Si
 from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QFrame,
-    QGraphicsOpacityEffect,
     QLayout,
     QLayoutItem,
-    QLineEdit,
     QSizePolicy,
     QWidget,
 )
@@ -27,13 +24,14 @@ from src.ui.shell.widgets import (
     SHADOW_MARGINS,
     Button,
     Card,
-    IconLabel,
-    Inset,
+    InfoTip,
+    NumberEdit,
     Text,
     Toggle,
     attach_hint,
     draw_fitted,
     hbox,
+    mix,
     set_prop,
     t,
     vbox,
@@ -145,18 +143,27 @@ class BalancedFlow(_ItemsLayout):
 
 
 class StepRow(_ItemsLayout):
-    """买 / 做料理 / 卖 next to each other, all as tall as the tallest (Leo
-    2026-11-10 「卡片看起來不等高 要等高」); one under the other when the
-    window is too narrow for the three.
+    """Cards next to each other, all as tall as the tallest (Leo 2026-11-10
+    「卡片看起來不等高 要等高」); one under the other when the window is too
+    narrow for them.
 
     ``least`` is each card's narrowest width, ``share`` how the width beyond
-    that is split (做料理 and 卖 hold more than 买)."""
+    that is split.  ``fill``: the card at this place (a long list) goes down
+    to the end of the page, the others stay as tall as they need."""
 
-    def __init__(self, parent=None, least=(230, 340, 350), share=(1.0, 3.0, 2.4), spacing=14):
+    def __init__(
+        self,
+        parent=None,
+        least=(230, 340, 350),
+        share=(1.0, 3.0, 2.4),
+        spacing=14,
+        fill: int | None = None,
+    ):
         super().__init__(parent)
         self._least = tuple(least)
         self._share = tuple(share)
         self._space = spacing
+        self._fill = fill
 
     def minimumSize(self) -> QSize:
         return QSize(max(self._least), 0)
@@ -189,77 +196,17 @@ class StepRow(_ItemsLayout):
                     item.setGeometry(QRect(rect.x(), y, rect.width(), height))
                 y += height + self._space
             return y - self._space - rect.y()
-        height = max(_height_of(item, width) for item, width in zip(self._items, widths))
+        heights = [_height_of(item, width) for item, width in zip(self._items, widths)]
+        height = max(heights)
         if not test_only:
             x = rect.x()
-            for item, width in zip(self._items, widths):
-                item.setGeometry(QRect(x, rect.y(), width, height))
+            for index, (item, width) in enumerate(zip(self._items, widths)):
+                tall = height
+                if self._fill is not None:
+                    tall = max(height, rect.height()) if index == self._fill else heights[index]
+                item.setGeometry(QRect(x, rect.y(), width, tall))
                 x += width + self._space
         return height
-
-
-class SideOrStack(_ItemsLayout):
-    """Two groups side by side with a hairline between them (Leo 2026-11-10:
-    额外料理 「放在5星料理的右邊 中間稍微隔開」), or the second under the
-    first when one row is too narrow for both.  Takes exactly: first group,
-    the hairline, second group."""
-
-    def __init__(self, parent=None, gap: int = 16, row_gap: int = 12):
-        super().__init__(parent)
-        self._gap = gap
-        self._row_gap = row_gap
-
-    def side_by_side(self, width: int) -> bool:
-        if len(self._items) < 3:
-            return False
-        first, _line, second = self._items[:3]
-        need = first.sizeHint().width() + second.sizeHint().width() + 2 * self._gap + 1
-        return width >= need
-
-    def minimumSize(self) -> QSize:
-        widths = [item.minimumSize().width() for item in self._items] or [0]
-        return QSize(max(widths), 0)
-
-    def sizeHint(self) -> QSize:
-        widths = [item.sizeHint().width() for item in self._items] or [0]
-        return QSize(max(widths), self.heightForWidth(max(widths)))
-
-    def _layout(self, rect: QRect, test_only: bool) -> int:
-        if len(self._items) < 3:
-            return 0
-        first, line, second = self._items[:3]
-        if self.side_by_side(rect.width()):
-            left = first.sizeHint().width()
-            right_x = rect.x() + left + 2 * self._gap + 1
-            right = rect.right() + 1 - right_x
-            height = max(_height_of(first, left), _height_of(second, right))
-            if not test_only:
-                first.setGeometry(QRect(rect.x(), rect.y(), left, height))
-                line.setGeometry(QRect(rect.x() + left + self._gap, rect.y() + 2, 1, height - 4))
-                second.setGeometry(QRect(right_x, rect.y(), right, height))
-            return height
-        top = _height_of(first, rect.width())
-        bottom = _height_of(second, rect.width())
-        if not test_only:
-            first.setGeometry(QRect(rect.x(), rect.y(), rect.width(), top))
-            line.setGeometry(QRect(rect.x(), rect.y(), 0, 0))
-            second.setGeometry(
-                QRect(rect.x(), rect.y() + top + self._row_gap, rect.width(), bottom)
-            )
-        return top + self._row_gap + bottom
-
-
-class VLine(QWidget):
-    """A vertical hairline."""
-
-    def sizeHint(self) -> QSize:
-        return QSize(1, 1)
-
-    def minimumSizeHint(self) -> QSize:
-        return QSize(0, 0)
-
-    def paintEvent(self, _event):
-        QPainter(self).fillRect(self.rect(), theme.color("line2"))
 
 
 # ---------------------------------------------------------------- keep box
@@ -276,34 +223,26 @@ class KeepBox(QFrame):
 
     def __init__(
         self,
-        picture: str | None = None,
         name: str = "",
-        accent: str | None = None,
         steppers: bool = False,
         digits: int = 7,
         parent=None,
     ):
         super().__init__(parent)
-        self._pixmap = QPixmap(picture) if picture else QPixmap()
-        self._accent = accent
         self._digits = digits
         self.setFixedHeight(theme.size("control_md"))
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        row = hbox(self, (4 if steppers else 8, 3, 4 if steppers else 10, 3), 2)
-        self._icon_room = 0
-        if not self._pixmap.isNull():
-            self._icon_room = theme.size("control_md") - 6
-            row.addSpacing(self._icon_room + 2)
+        row = hbox(self, (4 if steppers else 8, 3, 4 if steppers else 8, 3), 2)
         self._minus = self._plus = None
         if steppers:
             self._minus = Button(
                 "", "stepper", "minus", "sm", self, on_click=lambda: self._nudge(-1)
             )
             row.addWidget(self._minus)
-        self.edit = QLineEdit(self)
+        self.edit = NumberEdit(self)
         self.edit.setObjectName("stepperEdit")
         self.edit.setFrame(False)
-        self.edit.setAlignment((Qt.AlignCenter if steppers else Qt.AlignRight) | Qt.AlignVCenter)
+        self.edit.setAlignment(Qt.AlignCenter)
         self.edit.setMaxLength(digits)
         self.edit.setPlaceholderText(t("不卖"))
         self.edit.setFocusPolicy(Qt.ClickFocus)
@@ -315,7 +254,7 @@ class KeepBox(QFrame):
             self._plus = Button("", "stepper", "plus", "sm", self, on_click=lambda: self._nudge(1))
             row.addWidget(self._plus)
         if name:
-            self.setToolTip(t(name))
+            attach_hint(self, t(name))
         self._pause = QTimer(self)
         self._pause.setSingleShot(True)
         self._pause.setInterval(600)
@@ -331,7 +270,7 @@ class KeepBox(QFrame):
             metrics.horizontalAdvance("0" * self._digits),
             metrics.horizontalAdvance(self.edit.placeholderText()),
         )
-        width = room + 26 + self._icon_room
+        width = room + 26
         if self._minus is not None:
             width += 2 * (theme.size("control_md") - 6)
         return QSize(width, theme.size("control_md"))
@@ -402,14 +341,13 @@ class KeepBox(QFrame):
         return super().eventFilter(watched, event)
 
     def mousePressEvent(self, event):
-        # Anywhere on the box (the picture too) starts typing.
+        # Anywhere on the box starts typing.
         self.edit.setFocus(Qt.MouseFocusReason)
         super().mousePressEvent(event)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
         if not self.isEnabled():
             painter.setOpacity(0.5)
         body = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -424,25 +362,6 @@ class KeepBox(QFrame):
         painter.setPen(edge)
         painter.setBrush(theme.color("card"))
         painter.drawRoundedRect(body, corner, corner)
-        if self._accent and zero <= 0.01 and not self.edit.hasFocus():
-            # The slime's own colour along the bottom edge, inside the corners.
-            clip = QPainterPath()
-            clip.addRoundedRect(body, corner, corner)
-            painter.save()
-            painter.setClipPath(clip)
-            painter.fillRect(
-                QRectF(body.x() + self._icon_room + 8, body.bottom() - 1.5, body.width(), 2),
-                theme.color(self._accent),
-            )
-            painter.restore()
-        if not self._pixmap.isNull():
-            side = self._icon_room
-            draw_fitted(
-                painter,
-                QRectF(5, (self.height() - side) / 2, side, side),
-                self._pixmap,
-                self.devicePixelRatioF(),
-            )
 
 
 class ZeroNote(QWidget):
@@ -572,17 +491,14 @@ class ZeroNote(QWidget):
 
 
 class ContractPile(QWidget):
-    """Item pictures overlapped: the three 招募书 one box covers, and the
-    pictures a switched-off row shows beside its switch.  ``fade`` (0..1) is
-    how much of it shows."""
+    """Item pictures overlapped: what one row sells."""
 
-    SIDE = 26
-    STEP = 17
+    SIDE = 30
+    STEP = 19
 
     def __init__(self, pictures: list[str | None], parent=None):
         super().__init__(parent)
         self._pixmaps = [QPixmap(path) for path in pictures if path]
-        self.fade = 1.0
         count = max(1, len(self._pixmaps))
         self.setFixedSize(self.SIDE + self.STEP * (count - 1), self.SIDE + 2)
 
@@ -590,138 +506,44 @@ class ContractPile(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        painter.setOpacity(
-            max(0.0, min(1.0, float(self.fade))) * (1.0 if self.isEnabled() else 0.5)
-        )
+        painter.setOpacity(1.0 if self.isEnabled() else 0.5)
         for index, pixmap in enumerate(self._pixmaps):
             box = QRectF(index * self.STEP, 1, self.SIDE, self.SIDE)
             draw_fitted(painter, box, pixmap, self.devicePixelRatioF())
 
 
-class _AssetRow(_ItemsLayout):
-    """Name and state, the boxes, the switch, and (optional, fourth) the
-    pictures shown while the switch is off.  One line when there is room;
-    otherwise the boxes go under the name.  ``reveal`` (0..1) is how much of
-    the boxes shows: they slide shut when the switch goes off.  The pictures
-    sit just left of the switch and take room from the name only while they
-    show (``reveal`` below 1)."""
+class _Slide(QWidget):
+    """Holds the boxes; ``reveal`` (0..1) is how much of their height shows."""
 
-    def __init__(self, parent=None, gap: int = 10):
+    def __init__(self, inside: QWidget, gap: int, parent=None):
         super().__init__(parent)
+        self._inside = inside
         self._gap = gap
         self.reveal = 1.0
-
-    def minimumSize(self) -> QSize:
-        if len(self._items) < 3:
-            return QSize(0, 0)
-        margins = self.contentsMargins()
-        _head, controls, toggle = self._items[:3]
-        width = max(controls.minimumSize().width(), 90 + self._gap + toggle.sizeHint().width())
-        return QSize(width + margins.left() + margins.right(), 0)
+        inside.setParent(self)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def sizeHint(self) -> QSize:
-        width = self.minimumSize().width()
-        return QSize(width, self.heightForWidth(width))
+        size = self._inside.sizeHint()
+        return QSize(size.width(), round((size.height() + self._gap) * self.reveal))
 
-    def one_line(self, width: int) -> bool:
-        head, controls, toggle = self._items[:3]
-        need = (
-            head.sizeHint().width()
-            + controls.sizeHint().width()
-            + toggle.sizeHint().width()
-            + 2 * self._gap
-        )
-        return width >= need
+    def minimumSizeHint(self) -> QSize:
+        return QSize(self._inside.minimumSizeHint().width(), self.sizeHint().height())
 
-    def _layout(self, rect: QRect, test_only: bool) -> int:
-        if len(self._items) < 3:
-            return 0
-        margins = self.contentsMargins()
-        area = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
-        head, controls, toggle = self._items[:3]
-        switch = toggle.sizeHint()
-        reveal = max(0.0, min(1.0, float(self.reveal)))
-        pile = self._items[3] if len(self._items) > 3 else None
-        pile_size = pile.sizeHint() if pile is not None else QSize(0, 0)
-        # Room the pictures take beside the switch (none once the boxes are open).
-        beside = pile_size.width() + self._gap if pile is not None and reveal < 1.0 else 0
+    def set_reveal(self, value: float) -> None:
+        self.reveal = value
+        self.updateGeometry()
 
-        def place_pile(row_height: int) -> None:
-            if pile is not None:
-                pile.setGeometry(
-                    QRect(
-                        area.right() + 1 - switch.width() - self._gap - pile_size.width(),
-                        area.y() + (row_height - pile_size.height()) // 2,
-                        pile_size.width(),
-                        pile_size.height(),
-                    )
-                )
-
-        head_height = head.sizeHint().height()
-        boxes = controls.sizeHint()
-        extra = margins.top() + margins.bottom()
-        if self.one_line(area.width()):
-            height = max(head_height, boxes.height(), switch.height())
-            if not test_only:
-                switch_x = area.right() + 1 - switch.width()
-                boxes_x = switch_x - self._gap - boxes.width()
-                toggle.setGeometry(
-                    QRect(
-                        switch_x,
-                        area.y() + (height - switch.height()) // 2,
-                        switch.width(),
-                        switch.height(),
-                    )
-                )
-                controls.setGeometry(
-                    QRect(
-                        boxes_x,
-                        area.y() + (height - boxes.height()) // 2,
-                        boxes.width(),
-                        boxes.height(),
-                    )
-                )
-                # Closed, the pictures stand where the boxes will open (hidden
-                # boxes have no width, so the name must stop before them).
-                head.setGeometry(
-                    QRect(
-                        area.x(),
-                        area.y() + (height - head_height) // 2,
-                        min(boxes_x, switch_x - beside) - self._gap - area.x(),
-                        head_height,
-                    )
-                )
-                place_pile(height)
-            return height + extra
-        top = max(head_height, switch.height())
-        shown = round((boxes.height() + self._gap) * reveal)
-        if not test_only:
-            toggle.setGeometry(
-                QRect(
-                    area.right() + 1 - switch.width(),
-                    area.y() + (top - switch.height()) // 2,
-                    switch.width(),
-                    switch.height(),
-                )
-            )
-            head.setGeometry(
-                QRect(
-                    area.x(),
-                    area.y() + (top - head_height) // 2,
-                    area.width() - switch.width() - self._gap - beside,
-                    head_height,
-                )
-            )
-            place_pile(top)
-            controls.setGeometry(
-                QRect(area.x(), area.y() + top + self._gap, area.width(), max(0, shown - self._gap))
-            )
-        return top + shown + extra
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        height = self._inside.sizeHint().height()
+        self._inside.setGeometry(0, self.height() - height, self.width(), height)
 
 
-class AssetBlock(Inset):
-    """One asset the 卖 step may sell: its name, a line saying what will
-    happen, the keep boxes, and its own switch."""
+class AssetBlock(QWidget):
+    """One asset the 卖 step may sell: what it looks like, its name, a line
+    saying what will happen, its own switch, and under them how many to keep
+    (they slide away while the switch is off)."""
 
     toggled = Signal(bool)
 
@@ -734,37 +556,28 @@ class AssetBlock(Inset):
         pictures: list[str | None] | None = None,
     ):
         super().__init__(parent)
-        self._row = _AssetRow(self)
-        self._row.setContentsMargins(12, 9, 10, 9)
-        policy = self.sizePolicy()
-        policy.setHeightForWidth(True)
-        self.setSizePolicy(policy)
-        head = QWidget(self)
-        texts = vbox(head, (0, 0, 0, 0), 1)
+        column = vbox(self, (12, 7, 12, 7), 0)
+        head = hbox(None, (0, 0, 0, 0), 12)
+        self.pile = ContractPile(pictures or [])
+        head.addWidget(self.pile)
+        texts = vbox(None, (0, 0, 0, 0), 1)
         name = hbox(None, (0, 0, 0, 0), 5)
         name.addWidget(Text(title, "h3"))
-        if hint:
-            # Leo 2026-11-10: the ⓘ beside 招募书 says the tool does the sums.
-            info = IconLabel("info", 14, "ink3")
-            attach_hint(info, t(hint))
-            info.setCursor(Qt.WhatsThisCursor)
-            name.addWidget(info)
-            self.info = info
+        # Leo 2026-11-10: the ⓘ beside 招募书 says the tool does the sums.
+        self.info = InfoTip(hint)
+        name.addWidget(self.info)
         name.addStretch(1)
         texts.addLayout(name)
         self.state = Text("", "muted", elide=True)
         texts.addWidget(self.state)
-        self.controls = controls
-        controls.setParent(self)
-        self.toggle = Toggle(False, small=True)
+        head.addLayout(texts, 1)
+        self.toggle = Toggle(False)
         self.toggle.toggled.connect(self._switched)
-        self._row.addWidget(head)
-        self._row.addWidget(controls)
-        self._row.addWidget(self.toggle)
-        # What the row sells, shown while its switch is off.
-        self.pile = ContractPile(pictures, self) if pictures and any(pictures) else None
-        if self.pile is not None:
-            self._row.addWidget(self.pile)
+        head.addWidget(self.toggle)
+        column.addLayout(head)
+        self.controls = controls
+        self._slide = _Slide(controls, 5, self)
+        column.addWidget(self._slide)
         self._open = motion.Tween(self, self._opened, 240, 0.0)
         self._opened()
 
@@ -789,21 +602,15 @@ class AssetBlock(Inset):
 
     def _opened(self) -> None:
         value = max(0.0, min(1.0, float(self._open.value)))
-        self._row.reveal = value
-        settled = value in (0.0, 1.0)
         self.controls.setVisible(value > 0.0)
-        if self.pile is not None:
-            self.pile.fade = 1.0 - value
-            self.pile.setVisible(value < 1.0)
-            self.pile.update()
-        if settled:
-            # No effect at rest: the boxes draw exactly as they are.
-            self.controls.setGraphicsEffect(None)
-        else:
-            effect = self.controls.graphicsEffect()
-            if not isinstance(effect, QGraphicsOpacityEffect):
-                effect = QGraphicsOpacityEffect(self.controls)
-                self.controls.setGraphicsEffect(effect)
-            effect.setOpacity(value)
-        self._row.invalidate()
-        self.updateGeometry()
+        self._slide.set_reveal(value)
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        on = max(0.0, min(1.0, float(self._open.value)))
+        painter.setBrush(mix(theme.color("inset"), theme.color("row_on"), on))
+        corner = float(theme.shape("button"))
+        painter.drawRoundedRect(QRectF(self.rect()), corner, corner)

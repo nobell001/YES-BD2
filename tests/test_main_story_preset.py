@@ -825,8 +825,6 @@ class IconPickerTest(unittest.TestCase):
 
 
 class PresetCardBlocksTest(unittest.TestCase):
-    """Leo 2026-12-18 「介面不要這樣一條一條 要有大小塊 層次 圓角」."""
-
     def _card(self, name, icon, on=True):
         from PySide6.QtWidgets import QApplication
 
@@ -842,21 +840,22 @@ class PresetCardBlocksTest(unittest.TestCase):
             card.refresh()
         return card
 
-    def test_big_block_shows_what_the_battle_gets(self):
+    def test_the_line_says_what_the_battle_gets(self):
         card = self._card("預設", (5, "blue"))
-        self.assertEqual(card.target_name.full_text(), "預設")
-        self.assertEqual((card.target_tile.number, card.target_tile.color), (5, "blue"))
-        card = self._card("3", (5, "blue"))
-        self.assertIn("3", card.target_name.full_text())
-        self.assertEqual(card.target_tile.number, 0)  # a number ignores the picture
-        card = self._card("", (0, ""))
-        self.assertIn("第一", card.target_name.full_text())
+        self.assertIn("「預設」", card.target_line.full_text())
+        self.assertEqual((card.icon_tile.number, card.icon_tile.color), (5, "blue"))
+        self.assertIn("3", self._card("3", (5, "blue")).target_line.full_text())
+        self.assertIn("第一", self._card("", (0, "")).target_line.full_text())
 
-    def test_off_dims_the_blocks(self):
+    def test_off_dims_the_block(self):
         card = self._card("預設", (5, "blue"), on=False)
-        for block in (card.target_block, card.name_block, card.icon_block):
-            self.assertFalse(block.isEnabled())
-            self.assertLess(block.graphicsEffect().opacity(), 1.0)
+        self.assertFalse(card.block.isEnabled())
+        self.assertLess(card.block.graphicsEffect().opacity(), 1.0)
+        self.assertTrue(self._card("預設", (5, "blue")).block.isEnabled())
+
+    def test_the_empty_box_says_what_to_type(self):
+        """Leo 2026-12-22 「對話框裡面要提示 要打隊伍名稱」."""
+        self.assertEqual("输入队伍名称", self._card("", (0, "")).edit.placeholderText())
 
 
 if __name__ == "__main__":

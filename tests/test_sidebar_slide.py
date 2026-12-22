@@ -83,13 +83,13 @@ class SidebarSlideTest(unittest.TestCase):
     def test_rows_under_the_shade_blend_by_how_much_it_covers(self):
         self.side.show()
         self.settle()
-        self.side.select("daily")
+        self.side.select("report")
         self.side.select("trade")
         self.side._slide.stop()
         self.side._slide.value = 0.5
         self.side._slide_step()
-        daily, trade = self.side.items["daily"]._on, self.side.items["trade"]._on
-        self.assertTrue(0.0 < daily < 1.0 and 0.0 < trade < 1.0)
+        report, trade = self.side.items["report"]._on, self.side.items["trade"]._on
+        self.assertTrue(0.0 < report < 1.0 and 0.0 < trade < 1.0)
         self.assertEqual(0.0, self.side.items["map"]._on)
 
     def test_a_row_moving_with_the_window_takes_the_shade_along(self):
@@ -115,18 +115,18 @@ class SidebarSlideTest(unittest.TestCase):
         self.assertTrue(slide.running())
         slide.stop()
 
-    def test_the_shade_hugs_the_words_and_its_width_follows_them(self):
+    def test_the_shade_fills_the_row(self):
         self.side.show()
         self.settle()
-        short, long = self.side.items["home"], self.side.items["talos"]
-        self.assertLess(short.pill_width(), long.pill_width())
-        self.assertLess(long.pill_width(), long.width())
-        self.side.select("home")
-        self.side.select("talos")
-        self.side._slide.stop()
-        self.side._slide.value = 0.5
-        width = self.side._pill_rect().width()
-        self.assertTrue(self.row("home").width() < width < self.row("talos").width())
+        for key in ("home", "talos"):
+            self.assertEqual(self.side.items[key].width(), self.side.items[key].pill_width())
+
+    def test_a_page_that_moved_lights_the_row_it_lives_under(self):
+        # 任务设定 is part of 今天, 桌面分身 of 使用说明, 关于 of 设置 (2026-12-22).
+        for moved, home in Sidebar.MOVED.items():
+            self.side.select(moved)
+            self.assertEqual(home, self.side._selected)
+            self.assertIs(self.side.items[home], self.side.items.get(moved))
 
     def test_the_landing_bounces_a_little_past_the_target_and_settles(self):
         self.side.show()

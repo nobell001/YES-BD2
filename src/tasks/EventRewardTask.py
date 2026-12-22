@@ -35,7 +35,6 @@ from src.utils.image_utils import template_match_response
 from src.utils.known_popups import OVERLAY_DISMISS_KEYWORDS, REWARD_DIALOG_TITLES
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.press_confirm import wait_for
-from src.utils.settle import SETTLE_POLL_SECONDS, settle_pause
 
 NO_KNOWN_BUTTON = "页面上没有认得的按钮"
 
@@ -50,6 +49,8 @@ LIST_CAPTION_ROI = (322, 262, 202, 545)
 BADGE_STRIP = (496, 265, 30, 545)
 BADGE_TO_CARD_CENTER = 34
 LIST_SCROLL_NOTCHES = 3  # about 2.5 cards; the list overshoots, so wait
+# Fixed on purpose: a slow PC can show one frozen picture mid-slide, and "two
+# looks alike" (tried 2026-12-22) then took it for a list that stands still.
 LIST_SETTLE_SECONDS = 1.5
 LIST_MAX_STEPS = 12
 
@@ -441,25 +442,11 @@ class EventRewardTask(_ClaimTaskBase):
                     moved += 1
             last_list_text = list_text
             last_view = view
-            self._scroll_list_down(view)
+            self.scroll_client(
+                LIST_SCROLL_POINT, -LIST_SCROLL_NOTCHES, after_sleep=LIST_SETTLE_SECONDS
+            )
         self.log_info(f"活动列表：这轮往下滚动了 {moved} 次，处理 {handled} 个。")
         return handled
-
-    def _scroll_list_down(self, before) -> None:
-        """One scroll, then on as soon as the list has moved and stands still
-        (two looks alike, src/utils/settle.py).  A list that does not move is
-        given the whole LIST_SETTLE_SECONDS, as every scroll was before
-        (21 of 607 s of a 2K daily, 2026-12-21)."""
-        self.scroll_client(LIST_SCROLL_POINT, -LIST_SCROLL_NOTCHES)
-        end_at = monotonic() + LIST_SETTLE_SECONDS  # 自己等：滚动不是按键，清单没动时就等满原本的 1.5 秒
-        last = None
-        while (left := end_at - monotonic()) > 0:
-            self.sleep(min(left, SETTLE_POLL_SECONDS))
-            view = list_view(self.capture_frame())
-            if views_match(view, last) and not views_match(view, before):
-                settle_pause(self.sleep)
-                return
-            last = view
 
     def _list_to_top(self) -> None:
         self.scroll_client(

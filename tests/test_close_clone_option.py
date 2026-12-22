@@ -220,9 +220,10 @@ class ViewerSourceTest(unittest.TestCase):
         self.assertIn("OpenOnDesktop(moveUri)", source)
 
 
-class ConfirmWindowTest(unittest.TestCase):
+class RunOptionsTest(unittest.TestCase):
     """Leo 2026-11-08 「選項是 完成後關閉遊戲 或是完成後在桌面重開」「用好看直覺的
-    切換開關」: one sliding switch 不关 / 关闭游戏 / 在桌面重开."""
+    切換開關」: one sliding switch 不关 / 关闭游戏 / 在桌面重开, on 今天 while the
+    start goes to the 桌面分身."""
 
     @classmethod
     def setUpClass(cls):
@@ -230,71 +231,45 @@ class ConfirmWindowTest(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
-    def _ask(self, config, clone, act=None):
-        from src.ui.shell import run_confirm
+    def _options(self, config, clone):
+        from src.ui.shell import start_place
+        from src.ui.shell.today_strip import RunOptions
 
-        seen = {}
+        patcher = mock.patch.object(start_place, "in_clone", return_value=clone)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        options = RunOptions(lambda: SimpleNamespace(config=config), lambda: None)
+        self.addCleanup(options.deleteLater)
+        options.sync()
+        return options
 
-        def exec_(dialog):
-            seen["dialog"] = dialog
-            if act:
-                act(dialog, seen)
-            return 0
-
-        batch = SimpleNamespace(config=config, child_tasks=())
-        with (
-            mock.patch.object(run_confirm.RunConfirm, "exec", exec_),
-            mock.patch.object(run_confirm.data, "batch_children", return_value=[]),
-        ):
-            run_confirm.ask(None, batch, clone=clone)
-        return seen
-
-    def test_only_the_clone_window_has_the_switch(self):
+    def test_the_switch_follows_where_it_runs(self):
         config = {CLOSE_GAME_KEY: False, CLOSE_CLONE_KEY: False}
-        plain = self._ask(config, clone=False)["dialog"]
-        self.assertIsNone(plain.close_clone)
-        self.assertFalse(plain.close_game.isHidden())
-        clone = self._ask(config, clone=True)["dialog"]
-        self.assertTrue(clone.close_game.isHidden())
-        self.assertEqual(
-            ["不关", "关闭游戏", "在桌面重开"], list(clone.close_clone._buttons)
-        )
+        plain = self._options(config, clone=False)
+        self.assertTrue(plain.close_clone.isHidden())
+        self.assertFalse(plain.close_here.isHidden())
+        clone = self._options(config, clone=True)
+        self.assertTrue(clone.close_here.isHidden())
+        self.assertEqual(["不关", "关闭游戏", "在桌面重开"], list(clone.close_clone._buttons))
 
     def test_switch_shows_the_saved_choice(self):
-        off = self._ask({CLOSE_GAME_KEY: False, CLOSE_CLONE_KEY: False}, clone=True)
-        self.assertEqual("不关", off["dialog"].close_clone.value())
+        off = self._options({CLOSE_GAME_KEY: False, CLOSE_CLONE_KEY: False}, clone=True)
+        self.assertEqual("不关", off.close_clone.value())
         move = {CLOSE_GAME_KEY: False, CLOSE_CLONE_KEY: True, CLOSE_CLONE_HOW_KEY: CLOSE_CLONE_MOVE}
-        self.assertEqual(CLOSE_CLONE_MOVE, self._ask(move, clone=True)["dialog"].close_clone.value())
+        self.assertEqual(CLOSE_CLONE_MOVE, self._options(move, clone=True).close_clone.value())
 
     def test_choice_is_kept_and_shows_when_to_close(self):
         config = {CLOSE_GAME_KEY: False, CLOSE_CLONE_KEY: False}
-
-        def act(dialog, seen):
-            seen["hidden_at_first"] = dialog.close_when.isHidden()
-            dialog.close_clone._buttons[CLOSE_CLONE_MOVE].click()
-            seen["shown"] = not dialog.close_when.isHidden()
-            seen["after_move"] = dict(config)
-            dialog.close_clone._buttons["不关"].click()
-            seen["hidden_again"] = dialog.close_when.isHidden()
-
-        seen = self._ask(config, clone=True, act=act)
-        self.assertTrue(seen["hidden_at_first"])
-        self.assertTrue(seen["shown"])
-        self.assertIs(True, seen["after_move"][CLOSE_CLONE_KEY])
-        self.assertEqual(CLOSE_CLONE_MOVE, seen["after_move"][CLOSE_CLONE_HOW_KEY])
-        self.assertTrue(seen["hidden_again"])
+        options = self._options(config, clone=True)
+        self.assertTrue(options.when.isHidden())
+        options.close_clone.button(CLOSE_CLONE_MOVE).click()
+        self.assertFalse(options.when.isHidden())
+        self.assertIs(True, config[CLOSE_CLONE_KEY])
+        self.assertEqual(CLOSE_CLONE_MOVE, config[CLOSE_CLONE_HOW_KEY])
+        options.close_clone.button("不关").click()
+        self.assertTrue(options.when.isHidden())
         self.assertIs(False, config[CLOSE_CLONE_KEY])
         self.assertEqual(CLOSE_CLONE_MOVE, config[CLOSE_CLONE_HOW_KEY])
-
-
-class TaskSettingsTest(unittest.TestCase):
-    def test_switch_sits_after_when_to_close(self):
-        from src.ui.shell.task_page import BATCH_OPTION_LABELS
-
-        keys = list(BATCH_OPTION_LABELS)
-        self.assertEqual(keys.index(CLOSE_GAME_WHEN_KEY) + 1, keys.index(CLOSE_CLONE_KEY))
-        self.assertEqual(keys.index(CLOSE_CLONE_KEY) + 1, keys.index(CLOSE_CLONE_HOW_KEY))
-        self.assertLess(keys.index(CLOSE_CLONE_HOW_KEY), keys.index("完成日常后自动关机"))
 
 
 if __name__ == "__main__":

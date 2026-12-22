@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.tasks import run_report
-from src.ui.shell.home import summary_switch_text
+from src.ui.shell.run_panes import summary_switch_text
 
 
 class SavedReportsTest(unittest.TestCase):

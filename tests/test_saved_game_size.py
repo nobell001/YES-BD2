@@ -188,7 +188,7 @@ class CardTest(_SavedFile):
     def card(self, width=1920, height=1080, hwnd=7, task=None):
         import ok
 
-        from src.ui.shell import home
+        from src.ui.shell import game_size_card
 
         self.window = SimpleNamespace(exists=True, width=width, height=height, hwnd=hwnd)
         og = SimpleNamespace(
@@ -201,7 +201,7 @@ class CardTest(_SavedFile):
         clone = mock.patch("src.utils.clone_desktop.in_clone", return_value=False)
         clone.start()
         self.addCleanup(clone.stop)
-        card = home.GameSizeCard()
+        card = game_size_card.GameSizeCard()
         card._watch_timer.stop()
         self.addCleanup(card.deleteLater)
         return card
@@ -211,7 +211,7 @@ class CardTest(_SavedFile):
         card = self.card(3840, 2160)
         card.refresh()
         self.assertEqual((2560, 1440), card.selected_resolution)
-        self.assertIn("2560", card.status.text())
+        self.assertIn("2560", card.words)
 
     def test_without_a_saved_size_the_list_still_follows_the_window(self):
         card = self.card(3840, 2160)
@@ -229,9 +229,9 @@ class CardTest(_SavedFile):
         apply = mock.patch.object(card.controller, "apply_saved_resolution").start()
         self.addCleanup(mock.patch.stopall)
         start = time.monotonic()
-        with mock.patch.object(home_time(), "monotonic", return_value=start):
+        with mock.patch.object(card_time(), "monotonic", return_value=start):
             card._watch_tick()
-        with mock.patch.object(home_time(), "monotonic", return_value=start + 15):
+        with mock.patch.object(card_time(), "monotonic", return_value=start + 15):
             card._watch_tick()
             card._watch_tick()
         apply.assert_called_once_with((2560, 1440))
@@ -243,9 +243,9 @@ class CardTest(_SavedFile):
         self.addCleanup(mock.patch.stopall)
         card._pressed()
         start = time.monotonic()
-        with mock.patch.object(home_time(), "monotonic", return_value=start):
+        with mock.patch.object(card_time(), "monotonic", return_value=start):
             card._watch_tick()
-        with mock.patch.object(home_time(), "monotonic", return_value=start + 15):
+        with mock.patch.object(card_time(), "monotonic", return_value=start + 15):
             card._watch_tick()
         apply.assert_not_called()
 
@@ -255,17 +255,17 @@ class CardTest(_SavedFile):
         apply = mock.patch.object(card.controller, "apply_saved_resolution").start()
         self.addCleanup(mock.patch.stopall)
         start = time.monotonic()
-        with mock.patch.object(home_time(), "monotonic", return_value=start):
+        with mock.patch.object(card_time(), "monotonic", return_value=start):
             card._watch_tick()
-        with mock.patch.object(home_time(), "monotonic", return_value=start + 15):
+        with mock.patch.object(card_time(), "monotonic", return_value=start + 15):
             card._watch_tick()
         apply.assert_not_called()
 
 
-def home_time():
-    from src.ui.shell import home
+def card_time():
+    from src.ui.shell import game_size_card
 
-    return home.time
+    return game_size_card.time
 
 
 class TextsTranslatedTest(unittest.TestCase):

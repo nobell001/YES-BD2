@@ -15,7 +15,7 @@ from src.tasks.quick_hunt import QUICK_HUNT_TARGET_DEFAULTS
 from src.tasks.QuickHuntTask import QUICK_HUNT_NOTICE_KEY, QuickHuntTask
 from src.ui.shell import new_setting_notice
 from src.ui.shell.config_form import ConfigForm
-from src.ui.shell.widgets import Toggle
+from src.ui.shell.widgets import Segmented
 
 app = QApplication.instance() or QApplication([])
 
@@ -32,24 +32,22 @@ def _task() -> QuickHuntTask:
 
 
 class ToggleChoiceTest(unittest.TestCase):
-    def _toggles(self, form: ConfigForm, key: str) -> list[Toggle]:
-        _label, control, _sync = form._rows[key]
-        return control.findChildren(Toggle)
-
-    def test_always_exactly_one_switch_on_per_row(self):
+    def test_always_exactly_one_choice_on_per_row(self):
         # Leo 2026-10-12: 「沒有那種整行都關掉都不打的狀況 一定要選一個」.
         task = _task()
         form = ConfigForm(task, keys=list(QUICK_HUNT_TARGET_DEFAULTS))
-        gold, slime, ground = self._toggles(form, "都双倍时")
-        self.assertEqual([True, False, False], [t.isChecked() for t in (gold, slime, ground)])
+        _label, control, _sync = form._rows["都双倍时"]
+        choice = control if isinstance(control, Segmented) else control.findChild(Segmented)
+        first = choice.value()
+        self.assertEqual(task.config["都双倍时"], first)
 
-        ground.click()
+        choice.button("狩猎场").click()
         self.assertEqual("狩猎场", task.config["都双倍时"])
-        self.assertEqual([False, False, True], [t.isChecked() for t in (gold, slime, ground)])
+        self.assertEqual("狩猎场", choice.value())
 
-        ground.click()  # the one that is on stays on
+        choice.button("狩猎场").click()  # the one that is on stays on
         self.assertEqual("狩猎场", task.config["都双倍时"])
-        self.assertEqual([False, False, True], [t.isChecked() for t in (gold, slime, ground)])
+        self.assertEqual("狩猎场", choice.value())
         # Other rows untouched.
         self.assertEqual("史莱姆", task.config["史莱姆双倍时"])
 

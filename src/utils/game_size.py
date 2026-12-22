@@ -218,7 +218,7 @@ def message(size: tuple[int, int], reason: str = "") -> str:
         return f"{head}没能自动调成 1920×1080：{reason}这次照常执行。"
     why = f"没能自动调成 1920×1080（{reason}）。" if reason else ""
     return (
-        f"{head}{why}建议把游戏改成全屏，或在首页「游戏视窗大小」"
+        f"{head}{why}建议把游戏改成全屏，或在「设置」的「游戏视窗大小」"
         "按「调整」。这次照常执行。"
     )
 

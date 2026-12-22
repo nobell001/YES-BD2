@@ -181,7 +181,7 @@ config = {
         Use automation only after understanding the risks for your account and game client.
         </p>
         <p>本软件使用 Noto Sans TC / Noto Sans SC 字体（Google，SIL Open Font License 1.1）。
-        许可协议随附于 assets/fonts/OFL.txt。</p>
+        许可协议随附于 assets/fonts/OFL.txt。界面字体「YES-BD2 Round」改自 Chiron GoRound TC（同一许可，见 assets/fonts/OFL-ChironGoRound.txt）。</p>
     """,
     "log_file": "logs/ok-bd2.log",
     "error_log_file": "logs/ok-bd2_error.log",
@@ -217,6 +217,7 @@ config = {
         ["src.tasks.FreeGachaTask", "FreeGachaTask"],
         ["src.tasks.InfiniteGachaTask", "InfiniteGachaTask"],
         ["src.tasks.FishingTask", "FishingTask"],
+        ["src.tasks.PowderTask", "PowderTask"],
         ["src.tasks.PVPTask", "PVPTask"],
         ["src.tasks.EventBattleTask", "EventBattleTask"],
         ["src.tasks.RedemptionTowerTask", "RedemptionTowerTask"],

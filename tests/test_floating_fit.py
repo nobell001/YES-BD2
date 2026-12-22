@@ -100,16 +100,6 @@ class FloatingFitTest(unittest.TestCase):
                 self.assertEqual([], problems(dialog.panel))
             dialog.close()
 
-    def test_skill_interval(self):
-        from src.ui.shell.skill_interval_dialog import SkillIntervalDialog
-
-        for _ in self._each_look():
-            dialog = self._open(lambda host: SkillIntervalDialog(1.0, (0.5, 2.0), 1.0, host))
-            dialog.slider.setValue(dialog.slider.maximum())
-            self.settle()
-            self.assertEqual([], problems(dialog.panel))
-            dialog.close()
-
     def test_map_week_restart(self):
         from src.ui.shell.map_week_reset import WeekResetDialog
 

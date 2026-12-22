@@ -26,6 +26,7 @@ from src.tasks.map_trade.home_house import HOUSE_POINT, find_house
 from src.tasks.map_trade.vision import Vision
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
 from src.tasks.fishing import scene as fishing_scene
+from src.utils.vision_models import TemplateSpec
 from src.utils import field_battle, home_confirmation, known_popups, terms_dialog, title_screen
 from src.utils.game_text import to_tool_text
 from src.utils.press_confirm import wait_for
@@ -98,6 +99,22 @@ ESCAPE_STEPS_MAX = 3
 # home (live 2K 2026-10-13: from the event stage page H did nothing on the
 # event hub and cost ~10 s of the 40 s way home).
 BACK_MOVES_BEFORE_HOME_KEY = 2
+# While the page still shows its top-left back arrow, that many instead: from
+# a recipe's 强化设置 the way is dialog -> recipe -> bag -> 主页, and after two
+# good presses the bag's 「比较」 was pressed for the house, 15 s lost each
+# time (2K live 2026-12-22).
+BACK_MOVES_WITH_ARROW = 4
+# That arrow, on its pill.  No page with a house at the top right has it
+# (669 real pictures, 简中 and 繁中, 2026-12-22).
+BACK_ARROW_TEMPLATE = TemplateSpec(
+    "左上角返回",
+    "TopLeftBackPill.png",
+    0.85,
+    min_pixel_score=0.75,
+    min_zncc_score=0.85,
+    relative_roi=(0.0, 0.0, 0.2, 0.18),
+    brightness_tolerant=True,
+)
 # 餐厅, 广场 and the fields have no top-left back arrow (the page title or
 # the channel button sits there); their way home is the house at the top
 # right.  Recovery never pressed it, so H was the only way out, and H needs
@@ -501,6 +518,16 @@ def top_right_home_button(vision, frame):
     return find_house(vision, frame)
 
 
+def back_arrow_shown(vision, frame) -> bool:
+    """The page shows its own top-left back arrow."""
+    try:
+        return vision.passes(vision.match(frame, BACK_ARROW_TEMPLATE), BACK_ARROW_TEMPLATE)
+    except (TaskDisabledException, FinishedException):
+        raise
+    except Exception:
+        return False
+
+
 def _press_top_right_home(task, navigator, frame, blind: bool = False) -> bool | None:
     """Press the top-right house when one shows.  None: no house; True: home
     reached; False: pressed, home not (yet) confirmed.  ``blind``: nothing
@@ -796,6 +823,14 @@ def _recover_to_home(task, attempts: int) -> bool:
         # after the last press must not get another back press.
         if attempt > 1 and _wait_home_briefly(task, navigator, 0.3):
             return True
+        # The back presses are not getting home: the house and H come next.
+        # Not yet on a page whose own back arrow shows and last worked.
+        arrow = (back_did_nothing or back_moved >= BACK_MOVES_BEFORE_HOME_KEY) and back_arrow_shown(
+            navigator.vision, frame
+        )
+        back_spent = back_did_nothing or back_moved >= (
+            BACK_MOVES_WITH_ARROW if arrow else BACK_MOVES_BEFORE_HOME_KEY
+        )
         if house_presses < TOP_RIGHT_HOME_PRESSES_MAX:
             # Before back, H and Esc: a house at the top right is this page's
             # own way home, and a mouse press needs no front.  Unread (guests
@@ -805,7 +840,10 @@ def _recover_to_home(task, attempts: int) -> bool:
             # field (channel button): its HUD may be hidden and a press there
             # walks the character.
             blind = (
-                (back_did_nothing or back_moved >= BACK_MOVES_BEFORE_HOME_KEY)  # when H would come next
+                back_spent  # when H would come next
+                # With a back arrow at the top left there is no house: that
+                # spot is another button (the gear bag's 「比较」).
+                and not arrow
                 and not channel_seen
                 and not house_blind_pressed
                 # A trade page (the shop's top right holds its 「%」 button
@@ -822,7 +860,7 @@ def _recover_to_home(task, attempts: int) -> bool:
         if (
             attempt > 1
             and not home_key_pressed
-            and (back_did_nothing or back_moved >= BACK_MOVES_BEFORE_HOME_KEY)
+            and back_spent
             and callable(getattr(task, "tap_key", None))
         ):
             # A back press did not bring 主页 and the screen reads as none

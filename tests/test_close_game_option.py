@@ -61,18 +61,19 @@ class NoticeTest(unittest.TestCase):
         self.assertEqual(1, tour.return_value.start.call_count)
         self.assertFalse(batch.config[CLOSE_GAME_NOTICE_KEY])
 
-    def test_notice_points_at_the_start_button_on_home(self):
+    def test_notice_points_at_the_choices_on_home(self):
         button = object()
         shell = mock.Mock()
-        shell.pages = {"home": SimpleNamespace(start_all=button)}
+        shell.pages = {"home": SimpleNamespace(options=button)}
         (step,) = new_setting_notice.close_game_steps(shell)
         step.before()
         shell.navigate.assert_called_once_with("home")
         self.assertIs(button, step.target())
 
 
-class ConfirmWindowTest(unittest.TestCase):
-    """Leo 2026-10-21: the switch is in the window 一键完成日常 opens."""
+class RunOptionsTest(unittest.TestCase):
+    """Leo 2026-10-21: the choice sits where 一键日常 starts; since 2026-12-22
+    in sight on 今天, no window over the button."""
 
     @classmethod
     def setUpClass(cls):
@@ -80,80 +81,46 @@ class ConfirmWindowTest(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
-    def _ask(self, config, click=False):
-        from src.ui.shell import run_confirm
+    def _options(self, config):
+        from src.ui.shell.today_strip import RunOptions
 
-        seen = {}
+        options = RunOptions(lambda: SimpleNamespace(config=config), lambda: None)
+        self.addCleanup(options.deleteLater)
+        options.sync()
+        return options
 
-        def exec_(dialog):
-            seen["box"] = dialog.close_game
-            if click and dialog.close_game is not None:
-                dialog.close_game.click()
-            return 0
+    def test_shows_the_saved_choice_and_keeps_a_click(self):
+        from src.ui.shell.today_strip import CLOSE, KEEP
 
-        batch = SimpleNamespace(config=config, child_tasks=())
-        with (
-            mock.patch.object(run_confirm.RunConfirm, "exec", exec_),
-            mock.patch.object(run_confirm.data, "batch_children", return_value=[]),
-        ):
-            run_confirm.ask(None, batch)
-        return seen["box"]
-
-    def test_box_shows_the_saved_choice_and_keeps_a_click(self):
+        self.assertEqual(CLOSE, self._options({CLOSE_GAME_KEY: True}).close_here.value())
         config = {CLOSE_GAME_KEY: False}
-        box = self._ask(config, click=True)
-        self.assertIsNotNone(box)
+        options = self._options(config)
+        self.assertEqual(KEEP, options.close_here.value())
+        options.close_here.button(CLOSE).click()
         self.assertIs(True, config[CLOSE_GAME_KEY])
 
-    def test_when_to_close_shows_only_while_ticked_and_is_kept(self):
+    def test_when_to_close_shows_only_while_it_closes_and_is_kept(self):
         from src.tasks.DailyBatchTask import (
             CLOSE_GAME_WHEN_KEY,
             CLOSE_WHEN_ALWAYS,
             CLOSE_WHEN_CLEAN,
         )
-        from src.ui.shell import run_confirm
+        from src.ui.shell.today_strip import CLOSE
 
         config = {CLOSE_GAME_KEY: False, CLOSE_GAME_WHEN_KEY: CLOSE_WHEN_CLEAN}
-        seen = {}
-
-        def exec_(dialog):
-            seen["hidden_at_first"] = dialog.close_when.isHidden()
-            dialog.close_game.click()
-            seen["shown_after_tick"] = not dialog.close_when.isHidden()
-            dialog.close_when._clicked(CLOSE_WHEN_ALWAYS)
-            return 0
-
-        batch = SimpleNamespace(config=config, child_tasks=())
-        with (
-            mock.patch.object(run_confirm.RunConfirm, "exec", exec_),
-            mock.patch.object(run_confirm.data, "batch_children", return_value=[]),
-        ):
-            run_confirm.ask(None, batch)
-        self.assertTrue(seen["hidden_at_first"])
-        self.assertTrue(seen["shown_after_tick"])
+        options = self._options(config)
+        self.assertTrue(options.when.isHidden())
+        options.close_here.button(CLOSE).click()
+        self.assertFalse(options.when.isHidden())
+        options.when.button(CLOSE_WHEN_ALWAYS).click()
         self.assertEqual(CLOSE_WHEN_ALWAYS, config[CLOSE_GAME_WHEN_KEY])
 
-    def test_no_box_without_the_setting(self):
-        self.assertIsNone(self._ask({}))
-
-
-class TaskSettingsTest(unittest.TestCase):
-    """Leo 2026-10-25: players who auto-run on open never see the confirm
-    window, so the same switch is also in 任务设定, next to 关机."""
-
-    def test_switch_sits_before_shutdown(self):
-        from src.ui.shell.task_page import BATCH_OPTION_LABELS
-
-        keys = list(BATCH_OPTION_LABELS)
-        self.assertLess(keys.index(CLOSE_GAME_KEY), keys.index("完成日常后自动关机"))
-        self.assertEqual("做完关闭游戏", BATCH_OPTION_LABELS[CLOSE_GAME_KEY])
-
-    def test_when_to_close_sits_right_after_the_switch(self):
-        from src.tasks.DailyBatchTask import CLOSE_GAME_WHEN_KEY
-        from src.ui.shell.task_page import BATCH_OPTION_LABELS
-
-        keys = list(BATCH_OPTION_LABELS)
-        self.assertEqual(keys.index(CLOSE_GAME_KEY) + 1, keys.index(CLOSE_GAME_WHEN_KEY))
+    def test_shutdown_and_go_on_are_kept(self):
+        config = {"完成日常后自动关机": False, "失败后继续": True}
+        options = self._options(config)
+        options.shutdown.click()
+        options.go_on.click()
+        self.assertEqual({"完成日常后自动关机": True, "失败后继续": False}, config)
 
 
 class CloseGameTest(unittest.TestCase):

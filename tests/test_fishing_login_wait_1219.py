@@ -36,7 +36,8 @@ def make(enter_results, login_finished=False, login_enabled=True, title=True):
     task.info, task.logs = {}, []
     task.info_set = lambda k, v: task.info.__setitem__(k, v)
     task.log_info = task.log_warning = lambda m, *_a, **_k: task.logs.append(m)
-    task.config = {task_file.COUNT_KEY: 5, task_file.CLEAR_FIRST_KEY: False, task_file.SELL_KEY: False}
+    task.rounds_limit = 5
+    task.config = {task_file.CLEAR_FIRST_KEY: False, task_file.SELL_KEY: False}
     login = SimpleNamespace(_enabled=login_enabled, _finished=login_finished)
     task._executor = Executor(task, login)
     results = iter(enter_results)
@@ -89,7 +90,7 @@ class FishingWaitsForLoginTest(unittest.TestCase):
         task.enter_fishing = lambda: setattr(task, "_recovery_saw_title", True) or False
         task.run()  # comes back, meets the title again before any fish
         self.assertEqual((3, 2, 1, 0), task._carry_counts)
-        self.assertEqual("3/5", task.info["钓鱼"])
+        self.assertEqual(3, task.info["钓鱼"])
 
     def test_waits_at_most_a_few_times_per_start(self):
         task, _login = make([False] * 10)

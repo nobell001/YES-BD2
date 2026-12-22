@@ -1,10 +1,10 @@
-"""桌面分身: what this PC needs, how to go in, and what to do when it fails.
+"""使用说明's 桌面分身: what this PC needs, how to go in, and what to do when it fails.
 
 Leo 2026-10-14 「綜合之前遇到的桌面分身問題 這樣能引導解答就好」「甚至你左邊
 側邊欄多一個好看的教學」: players got stuck on the password (PIN, Microsoft
 account), on Windows Hello, on the 远程桌面服务, on an antivirus deleting the
-clone program and on 516.  The top card checks this PC and offers the same
-fixes as the 在桌面分身跑 button; the questions below give the steps.
+clone program and on 516.  The checks look at this PC and offer the same
+fixes as starting there does; the questions beside it give the steps.
 """
 
 from __future__ import annotations
@@ -15,9 +15,18 @@ from dataclasses import dataclass
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
-from src.ui.shell.guide_page import StepNumber
-from src.ui.shell.page import Page
-from src.ui.shell.widgets import Button, Card, IconLabel, Text, hbox, t, tf, vbox
+from src.ui.shell.guide_page import halves, steps
+from src.ui.shell.widgets import (
+    Button,
+    Heading,
+    IconLabel,
+    Separator,
+    Text,
+    fade_in,
+    hbox,
+    tf,
+    vbox,
+)
 from src.utils import clone_desktop
 
 OK, WARN, BAD = "ok", "warn", "bad"
@@ -52,7 +61,7 @@ def checks(
 ) -> list[Check]:
     """This PC, one row per thing players got stuck on."""
     if not supported:
-        return [Check("Windows", BAD, "家庭版不能用桌面分身，请用「一键完成日常」")]
+        return [Check("Windows", BAD, "家庭版不能用桌面分身，请用「这台桌面」跑")]
     rows = [Check("Windows", OK, "专业版，可以用")]
     if removed:
         rows.append(Check("分身程序", BAD, "不见了，可能被防毒软件删掉", "第一次设定"))
@@ -104,9 +113,9 @@ QUESTIONS = (
     (
         "提示「登录失败」",
         (
-            "密码打上面「要打的密码」那组，不是 PIN",
+            "密码打左边「要打的密码」那组，不是 PIN",
             "平常只用 PIN 或人脸开机：按 Win+L，选钥匙图示，用密码登录电脑一次",
-            "再按一次首页的「在桌面分身跑」",
+            "再到「今天」选「桌面分身」按「开始」",
         ),
         False,
     ),
@@ -131,7 +140,7 @@ QUESTIONS = (
             "密码打微软帐户的密码（登录 account.microsoft.com 那组），不是 PIN",
             "按 Win+R，输入 runas /u:MicrosoftAccount\\你的微软邮箱 winver 再按确定",
             "黑色窗口里打一次微软密码（打字不会显示）按 Enter，跳出 Windows 版本窗口就好了",
-            "再按一次首页的「在桌面分身跑」",
+            "再到「今天」选「桌面分身」按「开始」",
         ),
         False,
     ),
@@ -148,15 +157,15 @@ QUESTIONS = (
         "提示「分身程序不见了」",
         (
             "在防毒软件（例如 360、火绒）把分身文件夹设为信任",
-            "按上面的「第一次设定」重新建立",
+            "按左边的「第一次设定」重新建立",
         ),
         True,
     ),
     (
-        "首页没有「在桌面分身跑」",
+        "「今天」没有「桌面分身」可以选",
         (
             "桌面分身要 Windows 专业版，家庭版没有",
-            "请用「一键完成日常」",
+            "请用「这台桌面」跑",
         ),
         False,
     ),
@@ -182,33 +191,46 @@ QUESTIONS = (
 class Question(QWidget):
     """A question; a click shows or hides its numbered steps."""
 
-    def __init__(self, question: str, steps, folder_button: bool, parent=None):
+    def __init__(self, question: str, lines, folder_button: bool, on_open=None, parent=None):
         super().__init__(parent)
-        column = vbox(self, (0, 0, 0, 0), 6)
-        head = QWidget(self)
-        head.setCursor(Qt.PointingHandCursor)
-        row = hbox(head, (0, 4, 0, 4), 8)
+        self._on_open = on_open
+        column = vbox(self, (0, 0, 0, 0), 0)
+        self.head = QWidget(self)
+        self.head.setCursor(Qt.PointingHandCursor)
+        row = hbox(self.head, (0, 9, 0, 9), 8)
         self.arrow = IconLabel("chevron-right", 16, "ink3")
         row.addWidget(self.arrow)
-        row.addWidget(Text(question, "h3"), 1)
-        head.mousePressEvent = lambda _e: self.toggle()
-        column.addWidget(head)
+        row.addWidget(Text(question, "h3", wrap=True), 1)
+        self.head.mousePressEvent = lambda _e: self.toggle()
+        column.addWidget(self.head)
         self.answer = QWidget(self)
-        lines = vbox(self.answer, (24, 0, 0, 6), 4)
-        for number, step in enumerate(steps, 1):
-            lines.addWidget(Text(f"{number}. {t(step)}", "guide", wrap=True))
+        inside = vbox(self.answer, (24, 2, 0, 12), 0)
+        steps(inside, lines, 6)
         if folder_button:
-            button = Button(
-                "打开分身文件夹", "secondary", size="sm", on_click=open_clone_folder
+            inside.addSpacing(8)
+            inside.addWidget(
+                Button("打开分身文件夹", "secondary", "folder-open", on_click=open_clone_folder),
+                0,
+                Qt.AlignLeft,
             )
-            lines.addWidget(button, 0, Qt.AlignLeft)
         self.answer.hide()
         column.addWidget(self.answer)
 
+    def is_open(self) -> bool:
+        return not self.answer.isHidden()
+
     def toggle(self) -> None:
-        shown = not self.answer.isVisible()
-        self.answer.setVisible(shown)
-        self.arrow.set_icon("chevron-down" if shown else "chevron-right")
+        self.set_open(not self.is_open())
+
+    def set_open(self, on: bool) -> None:
+        if on == self.is_open():
+            return
+        if on and self._on_open is not None:
+            self._on_open(self)
+        self.answer.setVisible(on)
+        self.arrow.set_icon("chevron-down" if on else "chevron-right")
+        if on:
+            fade_in(self.answer)
 
 
 def open_clone_folder() -> None:
@@ -219,44 +241,51 @@ def open_clone_folder() -> None:
         pass
 
 
-class CloneGuidePage(Page):
-    interval = 60000
+class CloneGuide(QWidget):
+    """The 桌面分身 topic of 使用说明 (a page of its own until 2026-12-22)."""
 
     def __init__(self, parent=None):
-        super().__init__("shellCloneGuide", "桌面分身", "边跑边用电脑；进不去就照这页做", parent)
+        super().__init__(parent)
+        vbox(self, (0, 0, 0, 0), 0)
         self._shown: list[Check] | None = None
-        self.body.addWidget(Text("这台电脑（自动检查）", "h2"))
-        card = Card()
-        self.rows = vbox(card, (18, 12, 18, 12), 2)
-        self.body.addWidget(card)
+        left, right = halves(self)
+
+        left.addWidget(Heading("stethoscope", "这台电脑（自动检查）"))
+        left.addSpacing(8)
+        self.rows = vbox(None, (0, 0, 0, 0), 0)
+        left.addLayout(self.rows)
         self.note = Text("", "guide_note", wrap=True)
         self.note.hide()
-        self.body.addWidget(self.note)
-
-        self.body.addWidget(Text("第一次怎么用", "h2"))
-        steps = hbox(None, (0, 0, 0, 0), 12)
-        for number, text in enumerate(
+        left.addWidget(self.note)
+        left.addSpacing(22)
+        left.addWidget(Heading("list-checks", "第一次怎么用"))
+        left.addSpacing(14)
+        steps(
+            left,
             (
-                "首页按「在桌面分身跑」",
+                "在「今天」选「桌面分身」，按「开始」",
                 "Windows 确认按「是」",
                 "打上面写的密码，勾「记住」",
             ),
-            1,
-        ):
-            step = Card()
-            line = hbox(step, (14, 12, 14, 12), 10)
-            line.addWidget(StepNumber(number), 0, Qt.AlignTop)
-            line.addWidget(Text(text, "guide", wrap=True), 1)
-            steps.addWidget(step, 1)
-        self.body.addLayout(steps)
+            8,
+        )
+        left.addStretch(1)
 
-        self.body.addWidget(Text("遇到问题（点开看做法）", "h2"))
-        card = Card()
-        questions = vbox(card, (18, 10, 18, 10), 4)
-        for question, lines, folder in QUESTIONS:
-            questions.addWidget(Question(question, lines, folder))
-        self.body.addWidget(card)
-        self.body.addStretch(1)
+        right.addWidget(Heading("circle-alert", "遇到问题（点开看做法）"))
+        right.addSpacing(8)
+        self.questions: list[Question] = []
+        for number, (question, lines, folder) in enumerate(QUESTIONS):
+            if number:
+                right.addWidget(Separator())
+            self.questions.append(Question(question, lines, folder, self._opened))
+            right.addWidget(self.questions[-1])
+        right.addStretch(1)
+
+    def _opened(self, opened: Question) -> None:
+        """One answer at a time keeps the page within the window."""
+        for question in self.questions:
+            if question is not opened:
+                question.set_open(False)
 
     def refresh(self) -> None:
         found = this_pc()
@@ -267,29 +296,32 @@ class CloneGuidePage(Page):
             item = self.rows.takeAt(0)
             if item.widget() is not None:
                 item.widget().deleteLater()
-        for check in found:
+        for number, check in enumerate(found):
+            if number:
+                self.rows.addWidget(Separator())
             self.rows.addWidget(self._row(check))
 
     def _row(self, check: Check) -> QWidget:
         row = QWidget()
-        line = hbox(row, (0, 6, 0, 6), 10)
+        line = hbox(row, (0, 7, 0, 7), 10)
         icon = {OK: "circle-check", WARN: "circle-alert", BAD: "circle-x"}[check.tone]
         line.addWidget(IconLabel(icon, 18, check.tone))
-        label = Text(check.label, "muted", wrap=True)
-        label.setFixedWidth(110)
+        label = Text(check.label, "h3", wrap=True)
+        label.setFixedWidth(118)
         line.addWidget(label)
-        line.addWidget(Text(check.text, "guide", wrap=True), 1)
+        line.addWidget(Text(check.text, "guide_note", wrap=True), 1)
         if check.action:
             line.addWidget(
                 Button(
-                    check.action, "primary", size="sm",
+                    check.action,
+                    "primary",
                     on_click=lambda a=check.action: self._fix(a),
                 )
             )
         return row
 
     def _fix(self, action: str) -> None:
-        """The same fixes as the 在桌面分身跑 button (one Windows confirmation)."""
+        """The same fixes as starting there makes (one Windows confirmation)."""
         if action == "第一次设定":
             clone_desktop.run_setup()
             done = "设定好后，回来这页看一次"

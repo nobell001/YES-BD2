@@ -43,6 +43,8 @@ class LaterPages(dict):
     def __init__(self, add_page):
         super().__init__()
         self._waiting: list[tuple[str, object]] = []
+        # Pages that became a part of another one: old key -> page.
+        self.moved: dict[str, str] = {}
         self._add_page = add_page
 
     def later(self, key: str, make) -> None:
@@ -63,16 +65,19 @@ class LaterPages(dict):
             self._add_page(page)
 
     def __getitem__(self, key):
+        key = self.moved.get(key, key)
         if not dict.__contains__(self, key) and self._waiting:
             self.build_waiting()
         return dict.__getitem__(self, key)
 
     def get(self, key, default=None):
+        key = self.moved.get(key, key)
         if not dict.__contains__(self, key) and self._waiting:
             self.build_waiting()
         return dict.get(self, key, default)
 
     def __contains__(self, key):
+        key = self.moved.get(key, key)
         return dict.__contains__(self, key) or key in self.waiting()
 
 
@@ -87,49 +92,50 @@ class Shell(QObject):
 
     def __init__(self, window):
         super().__init__(window)
+        from src.ui.shell import update_marks
         from src.ui.shell.fishing_page import FishingPage
         from src.ui.shell.gacha_page import GachaPage
         from src.ui.shell.home import HomePage
         from src.ui.shell.map_page import MapPage
+        from src.ui.shell.powder_page import PowderPage
         from src.ui.shell.report_page import ReportPage
+        from src.ui.shell.safe import guarded
         from src.ui.shell.settings import SettingsPage
         from src.ui.shell.sidebar import Sidebar
         from src.ui.shell.story_page import StoryPage
         from src.ui.shell.talos_page import TalosPage
-        from src.ui.shell.task_page import TaskPage
         from src.ui.shell.trade import TradePage
 
         self.window = window
-        # 首页, 关于 and 使用说明 are built before the window shows; the rest
+        # 今天, 设置 and 使用说明 are built before the window shows; the rest
         # right after it showed, or at once when something asks for one
         # (Leo 2026-11-17 「啟動工具的速度可不可以再快一點」: they took 0.7 s).
         self.pages = LaterPages(self._add_later_page)
-        self.pages["home"] = HomePage(self.open_task, self.navigate)
+        self.sidebar = Sidebar()
+        # The bell's dot after an update (Leo 2026-12-22).
+        self.sidebar.show_updates(guarded("update marks", update_marks.begin)())
+        self.sidebar.navigate.connect(self._sidebar_clicked)
+        home = HomePage(self.open_task, self.navigate, self.sidebar.account_chip)
+        self.sidebar.account_switched.connect(home._account_switched)
+        self.pages["home"] = home
+        # 任务设定 is the right half of 今天 now (Leo 2026-12-22).
+        self.pages.moved["daily"] = "home"
         self.pages.later("report", ReportPage)
-        self.pages.later(
-            "daily",
-            lambda: TaskPage(
-                "shellDaily", "任务设定", batch_name=data.DAILY_BATCH, navigate=self.navigate
-            ),
-        )
         self.pages.later("trade", TradePage)
         self.pages.later("map", MapPage)
         self.pages.later("story", StoryPage)
         self.pages.later("talos", TalosPage)
         self.pages.later("gacha", GachaPage)
         self.pages.later("fishing", FishingPage)
-        self.pages.later("settings", lambda: SettingsPage(window))
-        self.sidebar = Sidebar()
-        self.sidebar.navigate.connect(self._sidebar_clicked)
-        from src.ui.shell.about_page import AboutPage
-
-        self.pages["about"] = AboutPage(window, self.sidebar)
+        self.pages.later("powder", PowderPage)
+        # 关于 is part of 设置 (Leo 2026-12-22).  Built at once: it holds the
+        # launcher's update check, which reports to the sidebar from the start.
+        self.pages["settings"] = SettingsPage(window, self.sidebar)
+        self.pages.moved["about"] = "settings"
         from src.ui.shell.guide_page import GuidePage
 
         self.pages["guide"] = GuidePage(self.navigate, self.sidebar)
-        from src.ui.shell.clone_guide_page import CloneGuidePage
-
-        self.pages.later("clone", CloneGuidePage)
+        self.pages.moved["clone"] = "guide"
         from src.ui.shell.problem_page import ProblemPage
 
         self.pages.later("problem", ProblemPage)
@@ -141,6 +147,9 @@ class Shell(QObject):
             stack.addWidget(page)
         window.hBoxLayout.insertWidget(0, self.sidebar)
         _hide_old_navigation(window)
+        # ok jumps to 关于 after an update; 更新内容 pops up instead
+        # (new_setting_notice.show_update_notes, Leo 2026-12-22).
+        window.show_startup_version_change_notice = lambda: None
         _tidy_title_bar(window)
         _use_flat_background(window)
         theme.sync_fluent_accent()
@@ -295,6 +304,8 @@ class Shell(QObject):
     def navigate(self, key: str) -> None:
         page = self.pages.get(key)
         if page is not None:
+            if key == "clone":
+                page.show_topic(key)
             self.window.switchTo(page)
 
     def go_back(self) -> None:
@@ -342,9 +353,9 @@ class Shell(QObject):
                 self.cover.play(page)
                 return
         if current is getattr(self.window, "about_tab", None):
-            # ok opens its old About page after an update or a copyright
-            # notice; the new one has its update controls and notes.
-            QTimer.singleShot(0, lambda: self.window.switchTo(self.pages["about"]))
+            # ok opens its old About page after an update; the sidebar's card
+            # tells that now (Leo 2026-12-22), so the player stays on 今天.
+            QTimer.singleShot(0, lambda: self.navigate("home"))
         elif current is not None:
             # An old page ok itself switched to: its start page (window,
             # capture and interaction lists, developer tools) when the game

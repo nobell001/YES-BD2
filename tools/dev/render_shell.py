@@ -1,8 +1,9 @@
 """Open the whole tool offscreen (no game) and save every page and dialog as
 PNGs, in light and dark (layout check across languages and Windows scaling).
 
-    QT_SCALE_FACTOR=1.25 python tools/dev/render_shell.py <out dir> <language> [WxH]
+    QT_SCALE_FACTOR=1.25 python tools/dev/render_shell.py <out dir> <language> [WxH] [pages]
 
+[pages], such as home,trade, saves only those and no dialog.
 <language> is zh_CN, zh_TW, en_US, ja_JP or ko_KR.  QT_SCALE_FACTOR stands in
 for Windows' 125 % / 150 % / 200 %.  Writes configs/ui_config.json (ignored by
 git) with the language before the app starts; run it from the repo root.
@@ -30,6 +31,7 @@ os.chdir(root)
 out = os.path.abspath(sys.argv[1])
 language = sys.argv[2] if len(sys.argv) > 2 else "zh_CN"
 size = sys.argv[3] if len(sys.argv) > 3 else "1200x800"
+only = sys.argv[4].split(",") if len(sys.argv) > 4 else []
 width, height = (int(part) for part in size.split("x"))
 os.makedirs(out, exist_ok=True)
 from tools.live_test_guard import keep_until_exit  # noqa: E402
@@ -207,8 +209,6 @@ QDialog.exec = _fake_exec
 
 def dialogs(shell):
     """(name, open it) pairs; each either exec()s a dialog or returns an overlay."""
-    from qfluentwidgets import MessageBox
-
     from src.ui.shell import (
         accounts_ui,
         actions,
@@ -216,8 +216,6 @@ def dialogs(shell):
         data,
         map_week_reset,
         new_setting_notice,
-        run_confirm,
-        skill_interval_dialog,
         wait_settings_dialog,
     )
 
@@ -242,7 +240,6 @@ def dialogs(shell):
         return open_it
 
     from src.ui.shell import fps_notice, run_notify_dialog, schedule_ui, schedule_week
-    from src.ui.shell.widgets import shell_buttons
     from src.utils import accounts
     from src.utils.scheduled_start import Slot
 
@@ -291,16 +288,6 @@ def dialogs(shell):
         dialog.message.set_text(text)
         dialog.message.show()
 
-    def message():
-        box = MessageBox(data.tr("游戏还没开"), data.tr("要帮你打开游戏并开始跑吗？"), window)
-        shell_buttons(box)
-        return box.exec()
-
-    def fiend_error(box):
-        from qfluentwidgets import CaptionLabel
-
-        box.findChildren(CaptionLabel)[0].setText(data.tr('名字不能空白，也不能有 \\ / : * ? " < > |'))
-
     _steps.clear()
     _steps.update({
         "accounts-5": [
@@ -322,35 +309,14 @@ def dialogs(shell):
             ("sending", lambda d: d._say(run_notify_dialog.SENDING)),
             ("test-failed", lambda d: d._show_test("发不出去：连不上 Server酱，看看网络，或者过几分钟再试")),
         ],
-        "run-confirm": [
-            ("other-mode", lambda d: d._set_mode([m for m in (run_confirm.MODE_LEFT, run_confirm.MODE_TICKED) if m != d.mode][0])),
-            ("none", lambda d: d._select_all(False)),
-            ("all", lambda d: d._select_all(True)),
-            # 做完关闭游戏 ticked shows 什么时候关 beside it (2026-11-02).
-            ("close-game", lambda d: d.close_game and d.close_game.setChecked(True)),
-            ("close-always", lambda d: d.close_when and d.close_when.set_value(d.close_when_options[-1])),
-        ],
-        # The 桌面分身 window: 做完 关闭游戏 / 在桌面重开 (2026-11-08).
-        "run-confirm-clone": [
-            ("close-game", lambda d: d.close_clone and d.close_clone._buttons["关闭游戏"].click()),
-            ("close-move", lambda d: d.close_clone and d.close_clone._buttons["在桌面重开"].click()),
-        ],
-        "skill-interval": [
-            ("max", lambda d: d.slider.setValue(d.slider.maximum())),
-            ("min", lambda d: d.slider.setValue(d.slider.minimum())),
-        ],
         "wait-settings": [
             ("max", lambda d: [spin.setValue(spin.maximum()) for spin in d.spins.values()]),
             ("reset", lambda d: d._reset()),
         ],
-        "fiend-new-save": [("error", fiend_error)],
     })
 
     items = [
         ("game-not-open", lambda: actions._ask_to_open_game(window)),
-        ("run-confirm", lambda: run_confirm.ask(window, batch)),
-        ("run-confirm-clone", lambda: run_confirm.ask(window, batch, clone=True)),
-        ("skill-interval", lambda: skill_interval_dialog.ask(window, 1.0, (0.3, 5.0), 1.0)),
         ("wait-settings", lambda: wait_settings_dialog.ask(window)),
         ("map-week-restart", lambda: map_week_reset.WeekResetDialog(window).exec()),
         ("accounts", lambda: accounts_ui.ManageDialog(window).exec()),
@@ -365,9 +331,7 @@ def dialogs(shell):
         ("clone-ask", lambda: clone_flow.ask_and_start(window, batch)),
         ("language-relaunch", lambda: shell.pages["settings"]._offer_relaunch()),
         ("clone-undo", lambda: shell.pages["settings"]._clone_undo()),
-        ("fiend-new-save", lambda: shell.pages["fiend"].new_save()),
         ("bargain", lambda: shell.pages["trade"]._bargain_dialog(data.task_by_class_name("BargainLoopTask"))[0].exec()),
-        ("message", message),
     ]
     items += [(f"tour-{name}", tour(steps)) for name, steps in tours()]
     return items
@@ -384,6 +348,8 @@ def shoot(window):
             theme.set_theme_mode(mode)
             settle()
             for key, page in shell.pages.items():
+                if only and key not in only:
+                    continue
                 shell.navigate(key)
                 wait(600)
                 settle()
@@ -395,7 +361,7 @@ def shoot(window):
                     save(view, f"{mode}-{key}-full")
             shell.navigate("home")
             wait(400)
-            for name, open_it in dialogs(shell):
+            for name, open_it in [] if only else dialogs(shell):
                 _label[0] = f"{mode}-dlg-{name}"
                 try:
                     overlay = open_it()

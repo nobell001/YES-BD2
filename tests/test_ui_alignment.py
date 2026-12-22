@@ -3,15 +3,18 @@ dialog drawn in 5 languages, light/dark, 100-200 % scaling)."""
 
 import os
 import unittest
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSize
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QInputMethodQueryEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QVBoxLayout, QWidget
 
-from src.ui.shell import widgets
+from src.ui.shell import ask_box, widgets
 from src.ui.shell.page import CARD_EDGE, Page, align_to_cards
-from src.ui.shell.widgets import Button, Card, Text, grid_container, hbox, shell_buttons
+from src.ui.shell.widgets import Button, Card, Text, grid_container, hbox
 
 
 class _Tall(QWidget):
@@ -122,50 +125,58 @@ class ButtonIconGapTest(unittest.TestCase):
         self.assertFalse(button.grab().isNull())
 
 
-class ShellButtonsTest(unittest.TestCase):
+class NumberBoxTest(unittest.TestCase):
+    """With 注音 on, the number keys typed 注音 instead (2K, 2026-12-22)."""
+
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_fluent_buttons_are_replaced_and_still_answer(self):
-        from qfluentwidgets import MessageBox
+    def test_no_input_method_in_any_number_box(self):
+        from src.ui.shell.trade_assets import KeepBox
 
-        parent = QWidget()
-        parent.resize(800, 600)
-        box = MessageBox("标题", "内容", parent)
-        box.yesButton.setText("好")
-        box.cancelButton.setText("取消")
-        shell_buttons(box)
-        own = [b for b in box.findChildren(Button)]
-        self.assertEqual([b.text() for b in own], ["好", "取消"])
-        self.assertTrue(box.yesButton.isHidden())
-        self.assertTrue(box.cancelButton.isHidden())
-        answered = []
-        box.yesSignal.connect(lambda: answered.append("yes"))
-        own[0].click()
-        self.assertEqual(answered, ["yes"])
+        boxes = (widgets.Stepper(), widgets.Slider(), KeepBox())
+        for box in boxes:
+            for edit in box.findChildren(QLineEdit):
+                query = QInputMethodQueryEvent(Qt.ImEnabled)
+                QApplication.sendEvent(edit, query)
+                self.assertFalse(query.value(Qt.ImEnabled), type(box).__name__)
 
-    def test_a_hidden_cancel_stays_away(self):
-        from qfluentwidgets import MessageBox
 
-        parent = QWidget()
-        box = MessageBox("标题", "内容", parent)
-        box.cancelButton.hide()
-        shell_buttons(box)
-        self.assertEqual(len(box.findChildren(Button)), 1)
+class AskBoxTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
 
-    def test_every_fluent_box_in_the_shell_gets_them(self):
-        """A new MessageBox without shell_buttons would be teal again."""
-        import re
-        from pathlib import Path
+    def _box(self, **kwargs):
+        window = QWidget()
+        window.resize(1000, 700)
+        self.addCleanup(window.deleteLater)
+        return ask_box.AskBox(window, "换语言", "要现在重新打开工具吗？", "现在重开", **kwargs)
 
+    def test_each_button_gives_its_answer(self):
+        box = self._box()
+        box.yes_button.click()
+        self.assertEqual(QDialog.Accepted, box.result())
+        box = self._box()
+        box.no_button.click()
+        self.assertEqual(QDialog.Rejected, box.result())
+
+    def test_enter_says_yes_and_esc_says_no(self):
+        for key, answer in ((Qt.Key_Return, QDialog.Accepted), (Qt.Key_Escape, QDialog.Rejected)):
+            box = self._box()
+            box.show()
+            QTest.keyClick(box, key)
+            self.assertEqual(answer, box.result())
+
+    def test_a_note_has_one_button(self):
+        self.assertIsNone(self._box(no="").no_button)
+
+    def test_no_fluent_box_in_the_shell(self):
+        """A Fluent MessageBox has other corners, colours and a grey foot."""
         folder = Path(__file__).resolve().parents[1] / "src" / "ui" / "shell"
         for path in folder.glob("*.py"):
-            text = path.read_text(encoding="utf-8")
-            boxes = len(re.findall(r"\bMessageBox(?:Base)?\(", text))
-            if path.name == "trade.py":
-                boxes -= 1  # 循环砍价 builds its own buttons
-            self.assertLessEqual(boxes, text.count("shell_buttons("), path.name)
+            self.assertNotIn("MessageBox(", path.read_text(encoding="utf-8"), path.name)
 
 
 if __name__ == "__main__":

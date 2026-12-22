@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QWidget
+from PySide6.QtWidgets import QWidget
 from qfluentwidgets import DoubleSpinBox, FlowLayout, LineEdit
 
 from src.ui.hide_config_rows import mark_hidden_config_keys
@@ -18,14 +17,13 @@ from src.ui.shell import theme
 from src.ui.shell.widgets import (
     Button,
     CheckBox,
-    IconLabel,
+    OptionRow,
     Segmented,
     Select,
     Slider,
     Stepper,
     Text,
     Toggle,
-    attach_hint,
     hbox,
     t,
     vbox,
@@ -142,6 +140,7 @@ class ConfigForm(QWidget):
         parent=None,
         on_change: Callable[[str], None] | None = None,
         right_inset: int = 0,
+        line_above: bool = True,
     ):
         super().__init__(parent)
         self.task = task
@@ -151,38 +150,21 @@ class ConfigForm(QWidget):
         self._rules = parents(task)
         self._rows: dict[str, tuple[QWidget, QWidget, Callable[[], None]]] = {}
         self._panels: list[QWidget] = []
-        self.grid = QGridLayout(self)
-        self.grid.setContentsMargins(0, 0, right_inset, 0)
-        self.grid.setHorizontalSpacing(16)
-        self.grid.setVerticalSpacing(12)
-        self.grid.setColumnStretch(1, 1)
-        row = 0
+        self.column = vbox(self, (0, 0, right_inset, 0), 0)
+        self._line_above = line_above
         panel_keys = PANELS.get(type(task).__name__, ((), None))[0]
         for key in self.keys:
             if key in panel_keys:
                 if key == next(k for k in self.keys if k in panel_keys):
                     # Settings drawn together by their own panel, at the first one's place.
                     panel = PANELS[type(task).__name__][1](task, self, on_change)
-                    self.grid.addWidget(panel, row, 0, 1, 2)
-                    row += 1
+                    self.column.addWidget(panel)
                     self._panels.append(panel)
                 continue
-            label = self._label(key)
             control, sync = self._control(key)
-            if _type_of(task, key).get("type") == "multi_selection":
-                # Long option lists get the full width under their label.
-                self.grid.addWidget(label, row, 0, 1, 2, Qt.AlignLeft | Qt.AlignVCenter)
-                self.grid.addWidget(control, row + 1, 0, 1, 2)
-                row += 2
-            else:
-                # Text boxes fill the row; switches and pickers sit on the right.
-                align = Qt.AlignVCenter
-                if not isinstance(control, LineEdit):
-                    align |= Qt.AlignRight
-                self.grid.addWidget(label, row, 0, Qt.AlignLeft | Qt.AlignVCenter)
-                self.grid.addWidget(control, row, 1, align)
-                row += 1
-            self._rows[key] = (label, control, sync)
+            row = self._row(key, control)
+            self.column.addWidget(row)
+            self._rows[key] = (row, control, sync)
         self.sync()
 
     def is_empty(self) -> bool:
@@ -190,18 +172,26 @@ class ConfigForm(QWidget):
 
     # ---------------------------------------------------------------- rows
 
-    def _label(self, key: str) -> QWidget:
-        box = QWidget(self)
-        row = hbox(box, (0, 0, 0, 0), 4)
-        row.addWidget(Text(self._labels.get(key) or _label_text(self.task, key), "sub"))
+    def _hint(self, key: str) -> str:
+        """The ⓘ only where there is something to read."""
         description = (getattr(self.task, "config_description", None) or {}).get(key)
         kept = HINTS_KEPT.get(type(self.task).__name__)
         if kept is not None and key not in kept:
-            description = None
-        # The ⓘ only where there is a hint to read; hovering the words shows it too.
-        if description and str(description).strip() and attach_hint(box, t(str(description))):
-            row.addWidget(IconLabel("info", 13, "ink3"))
-        return box
+            return ""
+        return t(str(description).strip()) if description else ""
+
+    def _row(self, key: str, control: QWidget) -> OptionRow:
+        """One line: the name at the left, its control at the right.  A long
+        list of ticks gets the full width under its name; a text box fills
+        the rest of the line."""
+        name = self._labels.get(key) or _label_text(self.task, key)
+        if _type_of(self.task, key).get("type") == "multi_selection":
+            row = OptionRow(name, None, self._hint(key), parent=self)
+            row.under(control)
+            return row
+        return OptionRow(
+            name, control, self._hint(key), grow=isinstance(control, LineEdit), parent=self
+        )
 
     def _set(self, key: str, value) -> None:
         self.task.config[key] = value
@@ -215,12 +205,10 @@ class ConfigForm(QWidget):
         kind = the_type.get("widget") or the_type.get("type")
         if kind == "drop_down":
             return self._drop_down(key, list(the_type.get("options") or []))
-        if kind == "segmented":
+        if kind in ("segmented", "toggle_choice"):
             return self._segmented(key, list(the_type.get("options") or []))
         if kind == "multi_selection":
             return self._multi(key, list(the_type.get("options") or []))
-        if kind == "toggle_choice":
-            return self._toggle_choice(key, list(the_type.get("options") or []))
         if kind == "button":
             return self._buttons(key, the_type)
         if isinstance(value, bool):
@@ -295,9 +283,7 @@ class ConfigForm(QWidget):
             widget.blockSignals(False)
 
     def _segmented(self, key: str, options: list[str]):
-        # The chosen option filled violet like a lit switch, so it reads at a
-        # glance (Leo 2026-10-20 「選取的選項要深紫色」).
-        segmented = Segmented(options, str(self.task.config.get(key)), self, accent=True)
+        segmented = Segmented(options, str(self.task.config.get(key)), self)
         segmented.changed.connect(lambda v, k=key: self._set(k, v))
         return segmented, lambda: segmented.set_value(str(self.task.config.get(key)))
 
@@ -341,32 +327,6 @@ class ConfigForm(QWidget):
 
         return box, sync
 
-    def _toggle_choice(self, key: str, options: list[str]):
-        """One switch per option, always exactly one on: switching one on turns the
-        others off, and the one that is on cannot be switched off (Leo 2026-10-12)."""
-        box = QWidget(self)
-        row = hbox(box, (0, 0, 0, 0), 18)
-        toggles = {}
-        sync_ref: list[Callable[[], None]] = []
-        for option in options:
-            pair = hbox(None, (0, 0, 0, 0), 8)
-            pair.addWidget(Text(str(option), "sub"))
-            toggle = Toggle(self.task.config.get(key) == option, box)
-            toggle.toggled.connect(
-                lambda on, k=key, o=option, s=sync_ref: self._set(k, o) if on else s[0]()
-            )
-            pair.addWidget(toggle)
-            row.addLayout(pair)
-            toggles[option] = toggle
-
-        def sync():
-            current = self.task.config.get(key)
-            for option, toggle in toggles.items():
-                toggle.set_checked_quietly(option == current)
-
-        sync_ref.append(sync)
-        return box, sync
-
     def _set_multi(self, key: str, options: list[str], boxes: dict) -> None:
         self._set(key, [option for option in options if boxes[option].isChecked()])
 
@@ -390,11 +350,13 @@ class ConfigForm(QWidget):
 
     def sync(self) -> None:
         """Show only rows whose parent switch allows them; match saved values."""
-        for key, (label, control, sync) in self._rows.items():
+        first = not self._line_above and not self._panels
+        for key, (row, _control, sync) in self._rows.items():
             visible = condition_met(self.task, key, self._rules)
-            label.setVisible(visible)
-            control.setVisible(visible)
+            row.setVisible(visible)
             if visible:
+                row.set_line(not first)
+                first = False
                 sync()
         for panel in self._panels:
             panel.sync()
@@ -406,12 +368,3 @@ class ConfigForm(QWidget):
             if default is not None:
                 self.task.config[key] = default
         self.sync()
-
-
-def form_card_body(form: ConfigForm, title: str | None = None) -> QWidget:
-    box = QWidget()
-    column = vbox(box, (0, 0, 0, 0), 10)
-    if title:
-        column.addWidget(Text(title, "h3"))
-    column.addWidget(form)
-    return box

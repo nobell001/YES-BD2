@@ -29,6 +29,13 @@ def _wait(ms: int) -> None:
         time.sleep(0.005)
 
 
+def _wait_until(done, ms: int = 5000) -> None:
+    """A busy PC can be later than the button's own times."""
+    end = time.monotonic() + ms / 1000
+    while not done() and time.monotonic() < end:
+        _wait(20)
+
+
 def _holder(button: ProgressButton) -> QWidget:
     holder = QWidget()
     row = QHBoxLayout(holder)
@@ -62,7 +69,7 @@ class ProgressButtonTest(unittest.TestCase):
         button.finish(True)
         # Fast work still shows the circle and spinner first.
         self.assertEqual(button.state, BUSY)
-        _wait(progress_button.MIN_BUSY_MS + 80)
+        _wait_until(lambda: button.state == OK)
         self.assertEqual(button.state, OK)
         self.assertTrue(button.working())
         _wait(progress_button.OK_HOLD_MS + 80)
@@ -182,10 +189,10 @@ class AboutPageCheckTest(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def page(self):
-        from src.ui.shell.about_page import AboutPage
+        from src.ui.shell.about_page import AboutHero
 
         card = _UpdateCard()
-        page = AboutPage(SimpleNamespace(about_tab=SimpleNamespace(update_card=card)), None)
+        page = AboutHero(SimpleNamespace(about_tab=SimpleNamespace(update_card=card)), None)
         self.addCleanup(page.deleteLater)
         return page, card
 
@@ -265,7 +272,7 @@ class ProblemButtonsTest(unittest.TestCase):
         button = card.save_image
         with mock.patch.object(card, "_with_code", side_effect=lambda act: act("") or True):
             card._press(button, lambda why: False)
-        _wait(progress_button.MIN_BUSY_MS + 80)
+        _wait_until(lambda: button.state == IDLE)
         self.assertEqual(button.state, IDLE)
         self.assertEqual(button.check_drawn.target, 0.0)
 
@@ -274,7 +281,7 @@ class ProblemButtonsTest(unittest.TestCase):
         button = card.copy_text
         with mock.patch.object(card, "_with_code", side_effect=lambda act: act("") or True):
             card._press(button, lambda why: None)
-        _wait(progress_button.MIN_BUSY_MS + 80)
+        _wait_until(lambda: button.state == OK)
         self.assertEqual(button.state, OK)
 
     def test_no_record_never_leaves_a_spinner(self):
@@ -289,7 +296,7 @@ class ProblemButtonsTest(unittest.TestCase):
         card.copy_image.start()
         card._uploading = True
         card._upload_done("a", "", "")
-        _wait(progress_button.MIN_BUSY_MS + 50)
+        _wait_until(lambda: card.copy_image.state == IDLE)
         self.assertEqual(card.copy_image.state, IDLE)
 
 

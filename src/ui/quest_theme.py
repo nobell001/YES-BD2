@@ -1,4 +1,10 @@
-"""App fonts: the Windows UI fonts first, the bundled Noto Sans as a fallback.
+"""App fonts: the bundled round font first, the Windows UI fonts after it.
+
+"YES-BD2 Round" (cut from Chiron GoRound TC by ``tools/build_round_font.py``)
+is the font of the 2026-12-22 interface, Leo's pick over the square Windows
+fonts.  Its Regular, SemiBold (titles) and ExtraLight (big numbers) are real
+faces, so Windows never thickens a stroke by itself.  A character it lacks
+falls through to the Windows font of the app language, then to Noto.
 
 The quest-style colour tokens that used to live here went with the old task
 pages (2026-10-04); the new shell keeps its own in ``src/ui/shell/theme.py``.
@@ -11,34 +17,48 @@ inside every character (Leo 2026-10-27, checked on the 2K PC at 125 %).  The
 Windows UI fonts are fitted to the pixel grid, every stroke comes out the same
 width; MaaEnd looks even for the same reason (Segoe UI, then 微软雅黑).
 
-Segoe UI goes first for Latin letters and digits; Chinese, Japanese and Korean
-characters fall through to the font of the app language.  Noto stays at the end
-for a Windows without those fonts.
+Noto stays at the end for a Windows without those fonts.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+_ROUND = "YES-BD2 Round"
 _NOTO = ("Noto Sans TC", "Noto Sans SC")
 
 # Traditional Chinese, and every language without its own stack below.
 APP_FONT_FAMILIES = (
+    _ROUND,
     "Segoe UI",
     "Microsoft JhengHei UI",
     "Microsoft YaHei UI",
     *_NOTO,
 )
 _SIMPLIFIED_FAMILIES = (
+    _ROUND,
     "Segoe UI",
     "Microsoft YaHei UI",
     "Microsoft JhengHei UI",
     "Noto Sans SC",
     "Noto Sans TC",
 )
-_JAPANESE_FAMILIES = ("Segoe UI", "Yu Gothic UI", "Meiryo UI", "Microsoft JhengHei UI", *_NOTO)
-_KOREAN_FAMILIES = ("Segoe UI", "Malgun Gothic", "Microsoft JhengHei UI", *_NOTO)
-_FONT_FILES = ("NotoSansTC-VF.ttf", "NotoSansSC-VF.ttf")
+_JAPANESE_FAMILIES = (
+    _ROUND,
+    "Segoe UI",
+    "Yu Gothic UI",
+    "Meiryo UI",
+    "Microsoft JhengHei UI",
+    *_NOTO,
+)
+_KOREAN_FAMILIES = (_ROUND, "Segoe UI", "Malgun Gothic", "Microsoft JhengHei UI", *_NOTO)
+_FONT_FILES = (
+    "YesBD2Round-Regular.ttf",
+    "YesBD2Round-SemiBold.ttf",
+    "YesBD2Round-ExtraLight.ttf",
+    "NotoSansTC-VF.ttf",
+    "NotoSansSC-VF.ttf",
+)
 _SIMPLIFIED_LOCALES = frozenset({"zh_CN", "zh_SG"})
 
 

@@ -245,14 +245,14 @@ msgstr "House Check-in"
 
 msgid "按周进度处理剧情卡带；每日吸收上限21次，因此最多完成7张。第14章在专用流程完成前安全跳过。"
 msgstr ""
-"Process story cartridges using weekly progress. The daily Absorb limit is "
-"21, so at most seven cartridges are completed. Chapter 14 is safely skipped "
+"Process Story Packs using weekly progress. The daily Absorb limit is "
+"21, so at most seven Packs are completed. Chapter 14 is safely skipped "
 "until its dedicated flow is ready."
 
 msgid "按每日08:00库存批次进入 Q_sp6 完成砍价，并按本地卡带与灰星坐标表重建收藏。"
 msgstr ""
 "Use the daily 08:00 inventory batch to enter Q_sp6, complete Bargain, and "
-"rebuild favorites from the local cartridge and empty-star tables."
+"rebuild favorites from the local Pack and empty-star tables."
 
 msgid "按每日23:00刷新后的有效日期出售最高价商品。"
 msgstr ""
@@ -667,7 +667,7 @@ msgid "今天没有要卖的"
 msgstr "Nothing to sell today"
 
 msgid "今天的技能次数"
-msgstr "Today's skill uses"
+msgstr "Skill uses"
 
 msgid "今天的日常都做完了"
 msgstr "All Dailies are done for today"
@@ -1086,7 +1086,7 @@ msgid "未跑"
 msgstr "Not run"
 
 msgid "未连接游戏"
-msgstr "Game not connected"
+msgstr "Offline"
 
 msgid "末"
 msgstr "Last"
@@ -1242,7 +1242,7 @@ msgstr ""
 "stops after visiting this many."
 
 msgid "点选才做"
-msgstr "Only the selected ones are made"
+msgstr "If selected"
 
 msgid "照下面的出售日历"
 msgstr "Follows the sell calendar below"
@@ -1440,7 +1440,7 @@ msgid "记忆边缘"
 msgstr "Memory's Edge"
 
 msgid "设定"
-msgstr "Setup"
+msgstr "Set up"
 
 msgid "设定在「{page}」页"
 msgstr "Set up on the \"{page}\" page"
@@ -2798,7 +2798,7 @@ msgstr "Select all"
 
 msgid "「{name}」本周跑图的记录说已经跑完，但游戏里的卡带还没完成。"
 msgstr ""
-"\"{name}\" has this week's map runs recorded as done, but the cartridges in "
+"\"{name}\" has this week's map runs recorded as done, but the Packs in "
 "the game aren't finished."
 
 msgid "切换账号"
@@ -3237,7 +3237,7 @@ msgid "已经关掉"
 msgstr "Turned off"
 
 msgid "已设定"
-msgstr "Set up"
+msgstr "Done"
 
 msgid "帐户没有设密码"
 msgstr "The account has no password"
@@ -3485,7 +3485,7 @@ msgstr "Tower of Redemption"
 msgid ""
 "主页卡带 → 恶魔城 → 往上走到祭坛 → 救赎之塔 → 快速战斗（不选关）→ MAX → 战斗 → 回主页。走法跟镜中之战的「舞台移动方式」一样。"
 msgstr ""
-"Home cartridge → Evil Castle → walk up to the altar → Tower of Redemption → "
+"Home Pack → Evil Castle → walk up to the altar → Tower of Redemption → "
 "Quick Battle (no level picked) → MAX → Battle → back home. Moves the way "
 "Mirror Wars' \"Stage move\" setting says."
 
@@ -3620,7 +3620,7 @@ msgstr ""
 "All Dailies did not start and nothing ran."
 
 msgid "网络连不上 Server酱，看看电脑有没有连网"
-msgstr "Can't reach Server酱. Check that the PC is online"
+msgstr "Can't reach ServerChan. Check that the PC is online"
 
 msgid "SendKey 不对，请重新复制贴上"
 msgstr "The SendKey is wrong. Copy and paste it again"
@@ -3632,7 +3632,7 @@ msgid "今天的免费次数用完了（每天 5 则），明天会恢复"
 msgstr "Today's free messages are used up (5 a day). They come back tomorrow"
 
 msgid "Server酱 回复：{message}"
-msgstr "Server酱 replied: {message}"
+msgstr "ServerChan replied: {message}"
 
 msgid "YES-BD2 测试"
 msgstr "YES-BD2 test"
@@ -3671,7 +3671,7 @@ msgid "一键完成日常跑完，把结果发到你自己的微信"
 msgstr "When Run All Dailies ends, send the results to your own WeChat"
 
 msgid "点下面的按钮，打开 Server酱 网站"
-msgstr "Click the button below to open the Server酱 site"
+msgstr "Click the button below to open the ServerChan site"
 
 msgid "用微信扫码登录，照网页提示关注公众号"
 msgstr ""
@@ -3685,7 +3685,7 @@ msgid "贴到下面，按「发测试」，微信收到就好了"
 msgstr "Paste it below and press \"Send test\". Done once WeChat gets it"
 
 msgid "打开 Server酱 网站"
-msgstr "Open Server酱 site"
+msgstr "Open ServerChan site"
 
 msgid "贴上 SendKey"
 msgstr "Paste SendKey"
@@ -4251,7 +4251,7 @@ msgid "收藏清单"
 msgstr "Favorites chart"
 
 msgid "看要收藏哪些商品"
-msgstr "See which items to Favorite"
+msgstr "What to Favorite"
 
 msgid "照着在游戏商店里点星星"
 msgstr "Tap the same stars in the in-game shop"
@@ -4307,7 +4307,7 @@ msgid "重新开始本周跑图？"
 msgstr "Start this week's Farming over?"
 
 msgid "清掉这周的卡带记录，下次跑图会从第一张卡带重新看。"
-msgstr "Clears this week's pack records. The next Farming run checks every pack again from the first one."
+msgstr "Clears this week's Pack records. The next Farming run checks every Pack again from the first one."
 
 msgid "今天的技能次数和跑商记录不会动。"
 msgstr "Today's skill uses and Trade Run records stay as they are."
@@ -4316,7 +4316,7 @@ msgid "游戏里卡带图示已经是完成的，还是会记成完成，不会�
 msgstr "Packs whose icons in the game already show done are still recorded as done and not run again."
 
 msgid "本周跑图记录已清掉，下次跑图从第一张卡带开始"
-msgstr "This week's Farming records are cleared. The next run starts from the first pack."
+msgstr "This week's Farming records are cleared. The next run starts from the first Pack."
 
 msgid "跑图记录现在存不进去（文件可能被占用），没有清掉，请稍后再按一次"
 msgstr "Couldn't save the Farming records right now (the file may be in use). Nothing was cleared; try again in a moment."
@@ -4699,7 +4699,7 @@ msgid "游戏上显示小条；小条右边的眼睛也能把它藏起来"
 msgstr "Show the bar on the game; its eye hides it too"
 
 msgid "选好卡带开启，一路推完"
-msgstr "Pick the cartridge, turn it on, it plays through"
+msgstr "Pick the Pack, turn it on, it plays through"
 
 msgid "服装和 SSR 都满足才停"
 msgstr "Stops only when both the costumes and SSR hold"
@@ -4747,7 +4747,7 @@ msgid "偷窃"
 msgstr "Steal"
 
 msgid "进剧情卡带找名单上的 NPC，按 F 后用每个会偷窃的角色各偷一次金币（每次花 4 个结晶，每周一次）。"
-msgstr "Goes into the story packs to the listed NPCs, presses F and steals Gold once with every character that can steal (4 crystals each time, once a week)."
+msgstr "Goes into the Story Packs to the listed NPCs, presses F and steals Gold once with every character that can steal (4 crystals each time, once a week)."
 
 msgid "分身里的工具 {seconds} 秒还没打开，会继续等它。一直没打开的话，请在分身里自己打开 YES-BD2；还是不行请把 {folder} 里的 viewer.log 传给我们"
 msgstr "The tool on the Clone Desktop hasn't opened after {seconds} seconds. It will keep waiting. If it never opens, open YES-BD2 there yourself. If that doesn't work, send us viewer.log from {folder}"
@@ -4975,19 +4975,19 @@ msgid "打完一个难度按「继续进行」"
 msgstr "Press 'Continue' after each difficulty"
 
 msgid "指南有「继续进行」时按它，留在这张卡带"
-msgstr "When the guide has 'Continue', press it and stay in this cartridge"
+msgstr "When the guide has 'Continue', press it and stay in this Pack"
 
 msgid "按「前往游戏卡珍藏集」，再进游戏中的卡带"
-msgstr "Press 'Go to Game Cartridge Collection', then enter the cartridge in play"
+msgstr "Press 'Go to Pack Collection', then enter the Pack in play"
 
 msgid "三个难度打完推下一张卡带"
-msgstr "After all three difficulties, go on to the next cartridge"
+msgstr "After all three difficulties, go on to the next Pack"
 
 msgid "打过的难度不重打，从还没完成的开始"
 msgstr "Cleared difficulties are not replayed; it starts from the first one not done"
 
 msgid "这张卡带打完就停"
-msgstr "Stops when this cartridge is done"
+msgstr "Stops when this Pack is done"
 
 msgid "点击随机偏移和延迟"
 msgstr "Random click offset and delay"
@@ -5001,11 +5001,8 @@ msgstr "The game was opened as Administrator and YES-BD2 is not this time, so it
 msgid "回报文件存到哪里"
 msgstr "Where to save the report file"
 
-
 msgid "没能保存到 {path}，换个位置再试一次"
 msgstr "Could not save to {path}; try another place"
-
-
 
 msgid "只回报日志"
 msgstr "Report logs only"
@@ -5024,19 +5021,6 @@ msgstr "Logs, crash logs and screenshots packed at once: the fastest way for the
 
 msgid "其他方式：贴到留言区或聊天框"
 msgstr "Other ways: paste into a comment or chat box"
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 msgid "打开文件夹"
 msgstr "Open folder"
@@ -5057,11 +5041,10 @@ msgid "再打开回报页"
 msgstr "Open report page again"
 
 msgid "选一次运行，推荐按「一键回报到 GitHub」，存好文件后浏览器会打开回报页，把文件拖进去就好。没失败但觉得不对劲也可以。"
-msgstr "Pick a run. We recommend Report on GitHub in one click: once the file is saved, your browser opens the report page; just drag the file in. Fine to use even if nothing failed but something felt off."
+msgstr "Pick a run. We recommend Report on GitHub in one click: save the file, then drag it into the page your browser opens."
 
 msgid "推荐按「一键回报到 GitHub」：工具把这次的情况、日志和卡住时的画面打包成一个文件，存好后浏览器会打开回报页，把文件拖进去，作者就知道卡在哪。"
 msgstr "Recommended: Report on GitHub in one click. The tool packs this run, its logs and the screen where it got stuck into one file; once saved, your browser opens the report page. Drag the file in and the author knows where it stopped."
-
 
 msgid "去回报"
 msgstr "Report it"
@@ -5187,7 +5170,7 @@ msgid "它会做"
 msgstr "What it does"
 
 msgid "卡带打完"
-msgstr "When a cartridge is done"
+msgstr "When a Pack is done"
 
 msgid "需要你的时候"
 msgstr "When it needs you"
@@ -5260,6 +5243,663 @@ msgstr "Free diamonds"
 
 msgid "打开付费商店的常规礼包，只按免费钻石礼包上写着「免费」的按钮（绝不点任何价格按钮）。"
 msgstr "Opens the paid shop's regular packs and presses only the button that reads Free on the free diamond pack (never a price button)."
+
+msgid "自动搓粉"
+msgstr "Powder Crafting"
+
+msgid "佣兵剑"
+msgstr "Mercenary Sword"
+
+msgid "佣兵手杖"
+msgstr "Mercenary Staff"
+
+msgid "佣兵盔甲"
+msgstr "Mercenary Armor"
+
+msgid "佣兵长袍"
+msgstr "Mercenary Robe"
+
+msgid "佣兵帽"
+msgstr "Mercenary Headgear"
+
+msgid "佣兵环饰"
+msgstr "Mercenary Circlet"
+
+msgid "佣兵戒指"
+msgstr "Mercenary Ring"
+
+msgid "佣兵项链"
+msgstr "Mercenary Necklace"
+
+msgid "佣兵手套"
+msgstr "Mercenary Gloves"
+
+msgid "佣兵手环"
+msgstr "Mercenary Bracelet"
+
+msgid "开始搓粉"
+msgstr "Start crafting"
+
+msgid "接着搓粉"
+msgstr "Continue"
+
+msgid "再做一轮"
+msgstr "Do another round"
+
+msgid "正在搓粉"
+msgstr "Crafting"
+
+msgid "搓粉中"
+msgstr "Crafting"
+
+msgid "正在桌面分身里搓粉"
+msgstr "Crafting in the clone"
+
+msgid "已选 {n} 种"
+msgstr "{n} selected"
+
+msgid "约花 {n} 金币"
+msgstr "About {n} gold"
+
+msgid "已得到 {n} 粉末"
+msgstr "{n} powder so far"
+
+msgid "进度从头算"
+msgstr "Reset progress"
+
+msgid "把选中的几种已经做的件数归零，下次开始重新做满"
+msgstr "Sets the pieces already made of the selected gear back to 0; the next start makes the full amount again"
+
+msgid "强化到 +几再分解；越高一件给的粉末越多，花的金币也越多"
+msgstr "The + level to reach before dismantling. Higher gives more powder per piece and costs more gold"
+
+msgid "按 BD2DB 的平均值估算；强化有运气成分，实际会有一点出入。"
+msgstr "Estimated from BD2DB averages. Enhancing depends on luck, so the real amount differs a little."
+
+msgid "背包 → 装备制作：把选好的 N 装备制作、强化到设定的等级，再自动分解成精炼粉末。只分解这次做出来的装备，背包里原有的不会动。"
+msgstr "Bag → craft: makes the chosen N gear, enhances it to the set level and dismantles it into powder. Only the pieces just made are dismantled; gear already in the bag is never touched."
+
+msgid "搓粉清单"
+msgstr "Crafting list"
+
+msgid "在搓粉页选的装备，各自的强化等级和件数。"
+msgstr "The gear chosen on the powder page, each with its level and amount."
+
+msgid "先点要做的装备（可以多选），再设每一种强化到 +几、做几件。按开始后工具在游戏的「装备制作」一次做完制作、强化和分解。\n只分解这次做出来的装备，背包里原有的不会动。\n中途停下也没关系，下次开始会从停下的地方接着做。"
+msgstr "Click the gear to craft (several are fine), then set the + level and the amount for each. After Start, the tool crafts, enhances and dismantles in one go on the game's craft page.\nOnly the pieces just made are dismantled; gear already in the bag is never touched.\nStopping halfway is fine: the next start goes on where it stopped."
+
+msgid "选装备"
+msgstr "Choose gear"
+
+msgid "强化到几、做几件"
+msgstr "Level and amount"
+
+msgid "装备"
+msgstr "Gear"
+
+msgid "强化到"
+msgstr "Enhance to"
+
+msgid "做几件"
+msgstr "Amount"
+
+msgid "进度"
+msgstr "Progress"
+
+msgid "大约得到粉末"
+msgstr "Powder (about)"
+
+msgid "已做 {n}"
+msgstr "{n} made"
+
+msgid "/ {total} 件"
+msgstr "/ {total}"
+
+msgid "可以直接输入，最多 99,999 件；－ ＋ 一次加减 1,000"
+msgstr "Type a number, up to 99,999; − and + change it by 1,000"
+
+msgid "什么时候停"
+msgstr "When to stop"
+
+msgid "钓鱼小时数"
+msgstr "Fishing hours"
+
+msgid "从主页或码头进入钓鱼，自动抛竿、等鱼上钩、玩拉竿小游戏；背包满了先卖鱼。"
+msgstr "Goes fishing from the home screen or the dock: casts, waits for a bite and plays the reeling game. Sells fish first when the bag is full."
+
+msgid "一直钓＝钓到你按停止；钓几小时＝时间到，这条鱼钓完就收竿；背包满就停＝不卖鱼，满了就收竿。"
+msgstr "Keep going = until you press Stop. Hours = stops after the current fish when time is up. Bag full = sells nothing and stops when the bag is full."
+
+msgid "选「钓几小时」时钓多久。"
+msgstr "How long to fish when \"Hours\" is chosen."
+
+msgid "自己停下来时（时间到、背包满、卡住）发一个通知。"
+msgstr "Sends a notification when it stops by itself (time up, bag full or stuck)."
+
+msgid "自己停下来时（时间到、背包满、卡住）发一个通知"
+msgstr "Sends a notification when it stops by itself (time up, bag full or stuck)"
+
+msgid "这个版本没有留下更新内容"
+msgstr "No notes were kept for this version"
+
+msgid "参考或使用了这些项目"
+msgstr "Based on or built with these projects"
+
+msgid "没能登录桌面分身，请看「使用说明」的「桌面分身」里的「登录失败」"
+msgstr "Couldn't sign in to the Clone Desktop. See \"Sign-in failed\" under Clone Desktop in the Guide"
+
+msgid "「远程桌面服务」已经打开，请再按一次「开始」"
+msgstr "Remote Desktop Services is on now. Press Start again"
+
+msgid "家庭版不能用桌面分身，请用「这台桌面」跑"
+msgstr "Windows Home can't use the Clone Desktop. Run on \"This desktop\""
+
+msgid "密码打左边「要打的密码」那组，不是 PIN"
+msgstr "Type the password shown under \"Password to type\" on the left, not a PIN"
+
+msgid "再到「今天」选「桌面分身」按「开始」"
+msgstr "Then choose Clone Desktop on Today and press Start"
+
+msgid "按左边的「第一次设定」重新建立"
+msgstr "Press \"First-time setup\" on the left to create it again"
+
+msgid "「今天」没有「桌面分身」可以选"
+msgstr "Clone Desktop can't be chosen on Today"
+
+msgid "请用「这台桌面」跑"
+msgstr "Run on \"This desktop\""
+
+msgid "在「今天」选「桌面分身」，按「开始」"
+msgstr "Choose Clone Desktop on Today, then press Start"
+
+msgid "角色或服装名"
+msgstr "Name or costume"
+
+msgid "最多选 {max} 套，先移出一套再加新的"
+msgstr "Up to {max} costumes. Remove one before adding another"
+
+msgid "选这一级买哪一支"
+msgstr "Choose which rod to buy at this level"
+
+msgid "一次最多买 100 份，不够下次再补"
+msgstr "Buys up to 100 at a time and tops up later"
+
+msgid "{time} 收竿"
+msgstr "Stops at {time}"
+
+msgid "钓到 {n}"
+msgstr "Caught {n}"
+
+msgid "在右边选服装，几十套都行"
+msgstr "Pick costumes on the right, as many as you like"
+
+msgid "分身打开后，在分身窗口进到特别无限抽抽乐、抽一次停在结果页，再按一次「开始抽」"
+msgstr "Once the clone is open, go to the special Infinite Draw in its window, draw once, stay on the result page and press \"Start drawing\" again"
+
+msgid "先进到特别无限抽抽乐、抽一次，停在结果页"
+msgstr "Open the special Infinite Draw, draw once and stay on the result page"
+
+msgid "置顶"
+msgstr "Keep on top"
+
+msgid "隐藏"
+msgstr "Hide"
+
+msgid "这里没有 BrownDust II.exe"
+msgstr "BrownDust II.exe is not here"
+
+msgid "回到工具：左边「设置」→「跑完发到微信」，点「设定」"
+msgstr "Back in the tool: Settings on the left → \"Send results to WeChat\" → Set up"
+
+msgid "两种跑法，在「今天」选好再按「开始」"
+msgstr "Two ways to run. Choose one on Today, then press Start"
+
+msgid "要 Windows 专业版；怎么设定看上面的「桌面分身」"
+msgstr "Needs Windows Pro. See \"Clone Desktop\" above for setup"
+
+msgid "跑图前，游戏里先设好这两样"
+msgstr "Set these two in the game before farming maps"
+
+msgid "秒后自动开始一键日常"
+msgstr "seconds until Run All Dailies starts"
+
+msgid "工具正在桌面分身里跑"
+msgstr "Running on the Clone Desktop"
+
+msgid "约 {time}"
+msgstr "About {time}"
+
+msgid "定时 {time}"
+msgstr "Daily at {time}"
+
+msgid "预计还要 {time}"
+msgstr "About {time} left"
+
+msgid "完成 {done} 项，{failed} 项失败"
+msgstr "{done} done, {failed} failed"
+
+msgid "双倍时米饭打哪里，现在可以自己选，也能打狩猎场。设定在「今天」里。"
+msgstr "You can now choose where rice goes on double days, Hunting Ground included. It's under \"Today\"."
+
+msgid "「只刷普通难度」改成默认不勾，挑战战斗会推到你选的最高关卡。设定在「今天」里。"
+msgstr "\"Normal only\" is now off by default, so Challenge pushes up to the highest stage you pick. It's under \"Today\"."
+
+msgid "火把打哪个属性的圣石，现在可以自己选。设定在「今天」里。"
+msgstr "You can now choose which Magic Crystal element torches go to. It's under \"Today\"."
+
+msgid "在这里拖动调整，0.5 到 2 秒。电脑或网络较慢、技能常常没按上时调大。"
+msgstr "Drag here to change it, 0.5 to 2 s. Raise it if your PC or network is slow and skills often don't register."
+
+msgid "开始按钮下面选「关闭游戏」，再选什么时候关。默认不关。"
+msgstr "Choose \"Close game\" below the Start button, then when to close it. Off by default."
+
+msgid "每天到恶魔城的救赎之塔按快速战斗，次数选 MAX。不想跑就点它，关掉右边的开关。"
+msgstr "Every day it goes to the Tower of Redemption in Evil Castle and uses Quick Battle at MAX. To skip it, click it and turn off the switch on the right."
+
+msgid "每天在主页的亲密度和服装谈心，按题库选答案。不想跑就点它，关掉右边的开关。"
+msgstr "Every day it counsels costumes under Affinity on the home screen, picking answers from the answer list. To skip it, click it and turn off the switch on the right."
+
+msgid "在「今天」设定几点，时间到了就自动跑一键完成日常，工具没开也会自己打开。默认关闭，点这里设定。"
+msgstr "Set the times on Today and Run All Dailies starts on its own at those times, opening the tool if it is closed. Off by default; click here to set it up."
+
+msgid "这次的结果"
+msgstr "Result"
+
+msgid "「{name}」没做完"
+msgstr "{name} did not finish"
+
+msgid "打开游戏、登录各等多久。网络或电脑慢、常常等到超时的话调大。默认值已经偏保守，一般不用改。"
+msgstr "How long to wait for the game to open and to sign in. Raise it if a slow network or PC often times out. The defaults are already generous."
+
+msgid "{start} / {login} 秒"
+msgstr "{start} / {login} s"
+
+msgid "会换成 {name}"
+msgstr "Switches to {name}"
+
+msgid "推剧情中"
+msgstr "Story running"
+
+msgid "现在："
+msgstr "Now:"
+
+msgid "停止推剧情"
+msgstr "Stop story"
+
+msgid "已打完"
+msgstr "Cleared"
+
+msgid "没打"
+msgstr "Not run"
+
+msgid "还没看过"
+msgstr "Not checked yet"
+
+msgid "还没有轴"
+msgstr "No rotation yet"
+
+msgid "已打完 {n}/{total}"
+msgstr "Cleared {n}/{total}"
+
+msgid "开始后先看游戏里打过哪些"
+msgstr "Checks in the game which are already cleared first"
+
+msgid "正在打"
+msgstr "Fighting"
+
+msgid "勾选要打的关"
+msgstr "Tick stages to run"
+
+msgid "只卖当天勾选的商品：点出售日历里的一天，再点商品就能改"
+msgstr "Sells only the goods ticked for that day. Click a day on the calendar, then a good, to change it"
+
+msgid "三种加起来，留够招募"
+msgstr "All three together, keep enough for"
+
+msgid "个 5 星角色"
+msgstr "5★ recruits"
+
+msgid "停止键已关闭，可在「今天」按「停止」"
+msgstr "The stop key is off. Press Stop on Today"
+
+msgid "已砍价次数"
+msgstr "Haggles done"
+
+msgid "一直钓"
+msgstr "Keep going"
+
+msgid "钓几小时"
+msgstr "Hours"
+
+msgid "背包满就停"
+msgstr "Bag full"
+
+msgid "停下来通知我"
+msgstr "Notify me when it stops"
+
+msgid "致谢"
+msgstr "Credits"
+
+msgid "关闭"
+msgstr "Close"
+
+msgid "选服装"
+msgstr "Pick costumes"
+
+msgid "烂装分解"
+msgstr "Dismantle gear"
+
+msgid "买哪一支"
+msgstr "Which rod"
+
+msgid "少于 {n} 就买"
+msgstr "Buy below {n}"
+
+msgid "买到 {n}"
+msgstr "Buy up to {n}"
+
+msgid "也卖稀有鱼"
+msgstr "Sell rare fish too"
+
+msgid "也卖传说鱼"
+msgstr "Sell legendary fish too"
+
+msgid "停下后回主页"
+msgstr "Go home when stopped"
+
+msgid "钓到"
+msgstr "Caught"
+
+msgid "小时后收竿"
+msgstr "hours, then stop"
+
+msgid "钓到你按停止"
+msgstr "Fishes until you stop it"
+
+msgid "背包满了就收竿"
+msgstr "Stops when the bag is full"
+
+msgid "绝不按购买"
+msgstr "Never buys"
+
+msgid "全部都有"
+msgstr "All of them"
+
+msgid "有其中几张"
+msgstr "Some of them"
+
+msgid "至少几张"
+msgstr "At least"
+
+msgid "{n} 套"
+msgstr "{n} picked"
+
+msgid "上次结果"
+msgstr "Last result"
+
+msgid "次以内，抽到就停"
+msgstr "draws at most, stops on a hit"
+
+msgid "等你做完这一步"
+msgstr "Waiting for you to finish this step"
+
+msgid "选择游戏版本"
+msgstr "Choose game version"
+
+msgid "没找到，请选位置"
+msgstr "Not found, choose its location"
+
+msgid "选位置"
+msgstr "Choose location"
+
+msgid "下载安装档"
+msgstr "Download installer"
+
+msgid "以后再说"
+msgstr "Later"
+
+msgid "这台桌面"
+msgstr "This desktop"
+
+msgid "取消自动开始"
+msgstr "Cancel auto start"
+
+msgid "打开就跑"
+msgstr "Run on open"
+
+msgid "做完关游戏"
+msgstr "Close game when done"
+
+msgid "看报表"
+msgstr "View report"
+
+msgid "再跑一次"
+msgstr "Run again"
+
+msgid "项还没跑"
+msgstr "left to run"
+
+msgid "项要跑"
+msgstr "tasks to run"
+
+msgid "重跑失败的"
+msgstr "Retry failed"
+
+msgid "张卡带这周跑完"
+msgstr "Packs done this week"
+
+msgid "顺便偷窃"
+msgstr "Steal on the way"
+
+msgid "这周重新跑"
+msgstr "Redo this week"
+
+msgid "点一下就不跑这张，再点一下跑回来"
+msgstr "Click to skip one, click again to bring it back"
+
+msgid "故事"
+msgstr "Story"
+
+msgid "角色"
+msgstr "Character"
+
+msgid "活动"
+msgstr "Event"
+
+msgid "免费鸡尾酒"
+msgstr "Free cocktails"
+
+msgid "选择"
+msgstr "Choose"
+
+msgid "原版或独立客户端：选工具要打开哪一个、游戏装在哪里；已经开着的就直接用"
+msgstr "Original or standalone client: pick which one to open and where it is installed. A game already open is used as is"
+
+msgid "工具"
+msgstr "Tool"
+
+msgid "已更新到 {version}"
+msgstr "Updated to {version}"
+
+msgid "报表"
+msgstr "Reports"
+
+msgid "推剧情"
+msgstr "Story"
+
+msgid "塔洛斯教材"
+msgstr "Talos manual"
+
+msgid "先进到剧情里，再按开始"
+msgstr "Open the story first, then start"
+
+msgid "跳过剧情"
+msgstr "Skip story"
+
+msgid "剧情、确认框一起按掉"
+msgstr "Skips story and confirm boxes"
+
+msgid "快速探索"
+msgstr "Quick explore"
+
+msgid "有捷径就先走"
+msgstr "Takes shortcuts first"
+
+msgid "自己寻路"
+msgstr "Finds the way"
+
+msgid "跟着任务走到下一站"
+msgstr "Follows the quest to the next stop"
+
+msgid "互动、对话"
+msgstr "Interact, talk"
+
+msgid "只在对话时往下按"
+msgstr "Only presses through dialogue"
+
+msgid "战斗你来打"
+msgstr "You fight the battles"
+
+msgid "10 秒没开打才帮你点一次自动；打输会等你重打"
+msgstr "Taps auto once only if the fight has not started in 10 s; waits for you if you lose"
+
+msgid "要手动的步骤"
+msgstr "Manual steps"
+
+msgid "停下来等你，做完自己接着跑"
+msgstr "Stops and waits, then goes on by itself once you are done"
+
+msgid "被盖住也照跑"
+msgstr "Runs even when covered"
+
+msgid "可以看网页、看影片；打字可能会被干扰"
+msgstr "Browsing and videos are fine; typing may be disturbed"
+
+msgid "回主页会暂停"
+msgstr "Pauses on the home screen"
+
+msgid "输入队伍名称"
+msgstr "Type the team name"
+
+msgid "开始推剧情"
+msgstr "Start story"
+
+msgid "上次没打下来"
+msgstr "Not cleared last time"
+
+msgid "照内建的轴自动打，打过的跳过"
+msgstr "Plays the built-in rotation, skips cleared"
+
+msgid "本期 {n} 关，照内建的轴自动打；打过的跳过，打完去任务领奖"
+msgstr "{n} stages this season, fought with the built-in timelines. Cleared stages are skipped; claim rewards in Missions"
+
+msgid "游戏停在主页就能开始，打勾的关会照顺序打完"
+msgstr "Start from the home screen; ticked stages are cleared in order"
+
+msgid "关要打"
+msgstr "stages to run"
+
+msgid "点一下就不跑这项"
+msgstr "Click to skip this one"
+
+msgid "点一下跑回来"
+msgstr "Click to run it again"
+
+msgid "只跑这项"
+msgstr "Run only this"
+
+msgid "跑商设置"
+msgstr "Trade settings"
+
+msgid "选卡带"
+msgstr "Pick Packs"
+
+msgid "先设好快速狩猎，再按一键进行，抽抽乐、收菜、任务奖励一起领"
+msgstr "Sets up quick hunt, then runs the daily list: draws, crops and mission rewards"
+
+msgid "公会签到，顺便收小屋和酒馆"
+msgstr "Guild check-in, plus cabin and tavern"
+
+msgid "用自动战斗打完设定的场数"
+msgstr "Auto battles for the set number of fights"
+
+msgid "没通关的先打，都通关后快速战斗。绝不补充 AP"
+msgstr "Uncleared stages first, then quick battles. Never refills AP"
+
+msgid "走到祭坛，快速战斗打满"
+msgstr "Walks to the altar and uses all quick battles"
+
+msgid "每周一次，不消耗资源"
+msgstr "Once a week, costs nothing"
+
+msgid "只拆 R 和角色专用 SR。上锁、穿戴中、已强化的和 UR 都不碰"
+msgstr "Only R and exclusive SR gear. Never locked, worn, enhanced or UR"
+
+msgid "挑一件精炼值低于 24 的装备，只精炼一次"
+msgstr "Refines one gear below 24, once"
+
+msgid "每周一次，只做 N 装备，做完自动分解"
+msgstr "Once a week, N gear only, dismantled after"
+
+msgid "LV20 的谈到 15/15，其他每天 3 次，自动选对答案"
+msgstr "LV20 characters up to 15/15, others 3 times a day. Picks the right answers"
+
+msgid "买、做料理、卖，一次跑完"
+msgstr "Buy, cook and sell in one go"
+
+msgid "有红点的通行证全部领取，绝不购买"
+msgstr "Claims every pass with a red dot, never buys"
+
+msgid "只按写着「免费」的礼包"
+msgstr "Only presses packs marked Free"
+
+msgid "一键领取全部邮件"
+msgstr "Claims all mail at once"
+
+msgid "哪里有红点就领哪里，付费页面不碰"
+msgstr "Claims wherever there is a red dot, never paid pages"
+
+msgid "活动期间领投票券，结束就跳过"
+msgstr "Claims tickets during the event, skips after"
+
+msgid "每天最多 7 张，一周跑完全部卡带"
+msgstr "Up to 7 a day, all Packs in a week"
+
+msgid "每周一次，每个会偷窃的角色各偷一次"
+msgstr "Once a week, one steal per thief character"
+
+msgid "最先跑"
+msgstr "Run first"
+
+msgid "最后跑"
+msgstr "Run last"
+
+msgid "重跑"
+msgstr "Run again"
+
+msgid "跑图顺序"
+msgstr "Map order"
+
+msgid "料理"
+msgstr "Dishes"
+
+msgid "5 星"
+msgstr "5★"
+
+msgid "额外"
+msgstr "Extra"
+
+msgid "件今天要卖"
+msgstr "to sell today"
+
+msgid "回到进度"
+msgstr "Back to progress"
+
+msgid "每天 3 次免费相遇，自动聊天、跳过剧情，绝不花钻石"
+msgstr "Uses the 3 free encounters a day, answers and skips stories, never spends diamonds"
+
+msgid "约用 {n} 天赋神药"
+msgstr "About {n} Ability Pills"
 
 msgid "Windows 不让 YES-BD2 操作现在这个游戏窗口，点击和按键都会被挡掉。请完全关掉 YES-BD2，再从桌面图标重新打开（不要从别的程序里启动）；还是这样就重新开机再试。要照样跑，就再按一次开始"
 msgstr "Windows does not let YES-BD2 control this game window, so every click and key is blocked. Quit YES-BD2 completely and open it again from its desktop icon (not from inside another program); if it stays like this, restart the PC and try again. To run anyway, press Start once more"

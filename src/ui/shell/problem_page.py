@@ -1,7 +1,7 @@
 """回报问题: copy or save a run's 问题摘要 to send the author (Leo 2026-10-09).
 
-Two places, both easy to find (Leo: 「那個地方也要方便找」): a red card on
-the 跑完的结算 page whenever a run did not fully finish, and this page in the
+Two places, both easy to find (Leo: 「那個地方也要方便找」): beside the
+results on 今天 whenever a run did not fully finish, and this page in the
 sidebar, where any run of the last days can be picked, a fine one too
 (「没失败但觉得不对劲」).  Each offers 复制图片 (the main one), 保存图片 (to
 the desktop), 复制文字 (four short lines) and 回报到 GitHub (a zip the player
@@ -14,13 +14,13 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QDialog, QSizePolicy, QWidget
 
 from src.tasks import problem_report
-from src.ui.shell import data, problem_image, theme
-from src.ui.shell.page import Page
+from src.ui.shell import data, motion, problem_image, theme
+from src.ui.shell.page import PAGE_GAP, ListScroll, Page
 from src.ui.shell.progress_button import ProgressButton
 from src.ui.shell.widgets import (
     SHADOW_MARGINS,
@@ -28,12 +28,17 @@ from src.ui.shell.widgets import (
     Button,
     Card,
     IconLabel,
+    Separator,
     StateIcon,
     Text,
+    attach_hint,
     clear_layout,
     empty_state,
+    fade_in,
+    fmt_clock,
     hbox,
     repolish,
+    set_prop,
     t,
     tf,
     vbox,
@@ -45,13 +50,6 @@ GITHUB_WHY = "日志、当掉记录和截图一次打包，作者最快找到原
 GITHUB_BUTTON = "一键回报到 GitHub"
 OTHER_WAYS = "其他方式：贴到留言区或聊天框"
 PAGE_SUB = "选一次运行，推荐按「一键回报到 GitHub」，存好文件后浏览器会打开回报页，把文件拖进去就好。没失败但觉得不对劲也可以。"
-
-
-def run_title(record: dict) -> str:
-    """'今天 14:32 · 一键完成日常'."""
-    finished = record.get("finished")
-    when = f"{t(data.day_text(finished))} {data.clock_text(finished)}".strip()
-    return f"{when} · {t(record.get('label') or '')}"
 
 
 def run_line(record: dict) -> str:
@@ -77,10 +75,14 @@ class Preview(QWidget):
 
     clicked = Signal()
 
-    def __init__(self, height: int, parent=None):
+    def __init__(self, height: int, whole: bool = False, parent=None):
+        """``height`` always, or with ``whole`` at most: then a short picture
+        ends where it ends."""
         super().__init__(parent)
         self._image = QImage()
         self._scaled: QImage | None = None
+        self._room = height
+        self._whole = whole
         self.setFixedHeight(height)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
@@ -88,7 +90,23 @@ class Preview(QWidget):
     def set_image(self, image: QImage) -> None:
         self._image = image
         self._scaled = None
+        self._fit()
         self.update()
+
+    def set_room(self, height: int) -> None:
+        if height != self._room:
+            self._room = height
+            self._fit()
+
+    def _fit(self) -> None:
+        if self._whole and not self._image.isNull():
+            tall = round(self._image.height() * self.width() / self._image.width())
+            self.setFixedHeight(max(1, min(self._room, tall)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self._fit()
 
     def _fitted(self, width: float) -> QImage:
         """The picture shrunk smoothly to ``width`` once (painting it scaled
@@ -135,7 +153,9 @@ class ReportActions(QWidget):
     # (record path, code, why not): the upload ran beside the window.
     uploaded = Signal(str, str, str)
 
-    def __init__(self, preview_height: int, parent=None):
+    def __init__(self, preview_height: int, wide: bool = False, parent=None):
+        """``wide``: the 回报问题 page has the room to put each choice's words
+        beside its buttons, the picture last."""
         super().__init__(parent)
         self._record: dict | None = None
         self._image: QImage | None = None
@@ -143,26 +163,29 @@ class ReportActions(QWidget):
         self._pending = None
         self._uploading = False
         layout = vbox(self, (0, 0, 0, 0), 10)
-        self.preview = Preview(preview_height)
+        self.preview = Preview(preview_height, whole=wide)
         self.preview.clicked.connect(self._show_picture)
-        layout.addWidget(self.preview)
+        if not wide:
+            layout.addWidget(self.preview)
         # Leo 2026-12-15 「應該要以一鍵回報到GITHUB為主(加上推薦)」: the main
         # button packs everything into a zip and a window walks the player
         # through saving it and dragging it into the filled-in issue page.
-        head = hbox(None, (0, 0, 0, 0), 8)
-        head.addWidget(Text(GITHUB_BADGE, "pill"), 0, Qt.AlignVCenter)
-        head.addWidget(Text(GITHUB_WHY, "muted", wrap=True), 1)
-        layout.addLayout(head)
         self.report_github = ProgressButton(
             GITHUB_BUTTON, "primary", "send", "lg", on_click=self._report_github
         )
-        layout.addWidget(self.report_github)
+        head = hbox(None, (0, 0, 0, 0), 14 if wide else 8)
+        if wide:
+            self.report_github.setProperty("tall", "xl")
+            head.addWidget(self.report_github)
+        head.addWidget(Text(GITHUB_BADGE, "pill"), 0, Qt.AlignVCenter)
+        head.addWidget(Text(GITHUB_WHY, "sub" if wide else "muted", wrap=True), 1)
+        layout.addLayout(head)
+        if not wide:
+            layout.addWidget(self.report_github)
         self.github_saved = GithubSaved()
         layout.addWidget(self.github_saved)
-        layout.addWidget(Text(OTHER_WAYS, "muted"))
         # The other three turn into a spinner while they work (the upload
         # can take a while), then show a check (Leo 2026-11-24).
-        row = hbox(None, (0, 0, 0, 0), 8)
         self.copy_image = ProgressButton(
             "复制图片", "secondary", "image", on_click=self._copy_image
         )
@@ -172,14 +195,23 @@ class ReportActions(QWidget):
         self.copy_text = ProgressButton(
             "复制文字", "secondary", "file-text", on_click=self._copy_text
         )
-        row.addWidget(self.copy_image, 1)
-        row.addWidget(self.save_image, 1)
-        row.addWidget(self.copy_text, 1)
+        row = hbox(None, (0, 0, 0, 0), 8)
+        if wide:
+            layout.addSpacing(4)
+            layout.addWidget(Separator())
+            layout.addSpacing(2)
+            row.addWidget(Text(OTHER_WAYS, "sub", wrap=True), 1)
+        else:
+            layout.addWidget(Text(OTHER_WAYS, "muted"))
+        for button in (self.copy_image, self.save_image, self.copy_text):
+            row.addWidget(button, 0 if wide else 1)
         layout.addLayout(row)
         self.uploaded.connect(self._upload_done)
         self.note = Text("", "muted", wrap=True)
-        self.note.setAlignment(Qt.AlignHCenter)
+        self.note.setAlignment(Qt.AlignRight if wide else Qt.AlignHCenter)
         layout.addWidget(self.note)
+        if wide:
+            layout.addWidget(self.preview)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._reset_note)
@@ -340,7 +372,7 @@ class ReportActions(QWidget):
             return
         from PySide6.QtGui import QPixmap
 
-        from src.ui.shell.home import PictureDialog
+        from src.ui.shell.live_view import PictureDialog
 
         PictureDialog("", self, pixmap=QPixmap.fromImage(self.image())).exec()
 
@@ -597,87 +629,52 @@ class LogsReportCard(Card):
         self.saved.run(self, None)
 
 
-class ProblemCard(Card):
-    """The red card on the 跑完的结算 page of a run that did not fully finish."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        layout = vbox(self, (18, 16, 18, 16), 10)
-        head = hbox(None, (0, 0, 0, 0), 8)
-        head.addWidget(IconLabel("message-circle-warning", 20, "bad"), 0, Qt.AlignVCenter)
-        head.addWidget(Text("卡住了？告诉作者", "h2"), 1)
-        layout.addLayout(head)
-        layout.addWidget(
-            Text(
-                "推荐按「一键回报到 GitHub」：工具把这次的情况、日志和卡住时的画面打包成一个文件，存好后浏览器会打开回报页，把文件拖进去，作者就知道卡在哪。",
-                "sub",
-                wrap=True,
-            )
-        )
-        self.actions = ReportActions(220)
-        layout.addWidget(self.actions)
-
-    def set_record(self, record: dict | None) -> None:
-        self.actions.set_record(record)
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        left, top, right, bottom = SHADOW_MARGINS
-        body = QRectF(self.rect()).adjusted(left + 1, top + 1, -right - 1, -bottom - 1)
-        painter.setPen(QPen(theme.color("bad"), 2))
-        painter.setBrush(Qt.NoBrush)
-        corner = float(theme.radius())
-        painter.drawRoundedRect(body, corner, corner)
+def why_text(record: dict) -> str:
+    """'找不到第 12 章卡带 · 手动停止': why the run stopped where it did."""
+    problem = record.get("problem") or {}
+    parts = [t(str(problem.get("stage") or "")), t(str(problem.get("note") or ""))]
+    if parts[1] and parts[1] in parts[0]:
+        parts.pop()
+    how = problem_image.HOW_TEXT.get(problem.get("how"), "") if problem else ""
+    return " · ".join(part for part in parts if part) or t(how)
 
 
 class RunRow(QWidget):
-    """One run in the 回报问题 list; the chosen one is outlined."""
+    """One run in the 回报问题 list: when, what, how it ended (more of that
+    behind the mouse); the chosen one stands on a soft ground."""
 
     chosen = Signal(str)
+    HEIGHT = 44
 
     def __init__(self, record: dict, parent=None):
         super().__init__(parent)
         self.path = record.get("path") or ""
+        self._on = motion.Tween(self, self.update, 160, 0.0)
         self._selected = False
-        self._hover = False
+        self._hover = motion.HoverFade(self, self.update)
         self.setCursor(Qt.PointingHandCursor)
-        layout = hbox(self, (12, 10, 12, 10), 10)
-        layout.addWidget(StateIcon(state_of(record), 16), 0, Qt.AlignTop)
-        texts = vbox(None, (0, 0, 0, 0), 2)
-        texts.addWidget(Text(run_title(record), "h3", elide=True))
-        line = Text(run_line(record), "bad" if state_of(record) != "done" else "muted", elide=True)
-        texts.addWidget(line)
-        layout.addLayout(texts, 1)
+        self.setFixedHeight(self.HEIGHT)
+        layout = hbox(self, (12, 0, 14, 0), 14)
+        layout.addWidget(Text(data.clock_text(record.get("finished")), "clock"))
+        layout.addWidget(Text(record.get("label") or "", "h3", elide=True), 1)
+        layout.addWidget(StateIcon(state_of(record), 16), 0, Qt.AlignVCenter)
+        attach_hint(self, run_line(record))
 
     def set_selected(self, on: bool) -> None:
         self._selected = on
-        self.update()
-
-    def enterEvent(self, event):
-        self._hover = True
-        self.update()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self._hover = False
-        self.update()
-        super().leaveEvent(event)
+        self._on.go(1.0 if on else 0.0)
 
     def paintEvent(self, _event):
-        if not (self._selected or self._hover):
+        shown = max(float(self._on.value), 0.5 * float(self._hover.value))
+        if shown <= 0:
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        if self._selected:
-            painter.setPen(QPen(theme.color("accent"), 2))
-            painter.setBrush(theme.color("accent_soft"))
-        else:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(theme.color("ink", 0.04))
-        painter.drawRoundedRect(rect, 12, 12)
+        painter.setOpacity(shown)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(theme.color("well"))
+        corner = float(theme.shape("button"))
+        painter.drawRoundedRect(QRectF(self.rect()), corner, corner)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -687,9 +684,11 @@ class RunRow(QWidget):
 
 class ProblemPage(Page):
     interval = 4000
+    LEAST_PICTURE = 150
 
     def __init__(self):
         super().__init__("shellProblem", "回报问题", PAGE_SUB)
+        self.sub.setWordWrap(False)
         self._records: list[dict] = []
         self._shown_key = None
         self._chosen = ""
@@ -704,25 +703,60 @@ class ProblemPage(Page):
         )
         self.body.addWidget(self.empty)
 
-        self.columns = QWidget()
-        columns = hbox(self.columns, (0, 0, 0, 0), 16)
+        # The runs at the left, the chosen one at the right.
+        self.columns = hbox(None, (0, 0, 0, 0), PAGE_GAP)
+        self.list_side = QWidget()
+        side = vbox(self.list_side, (0, 0, 0, 0), 0)
         self.list_card = Card()
-        list_layout = vbox(self.list_card, (12, 12, 12, 12), 4)
-        list_layout.addWidget(Text("最近 7 天", "h3"))
-        self.list_layout = vbox(None, (0, 0, 0, 0), 2)
-        list_layout.addLayout(self.list_layout)
-        list_layout.addStretch(1)
-        columns.addWidget(self.list_card, 2)
+        list_layout = vbox(self.list_card, (8, 12, 8, 10), 2)
+        head = Text("最近 7 天", "h3")
+        head.setContentsMargins(12, 0, 0, 0)
+        list_layout.addWidget(head)
+        self.scroll = ListScroll()
+        list_layout.addWidget(self.scroll)
+        self.list_layout = vbox(self.scroll.holder, (0, 0, 0, 0), 2)
+        side.addWidget(self.list_card)
+        side.addStretch(1)
+        self.columns.addWidget(self.list_side, 10)
+
+        right = vbox(None, (0, 0, 0, 0), PAGE_GAP)
         self.preview_card = Card()
-        preview_layout = vbox(self.preview_card, (16, 16, 16, 16), 0)
-        self.actions = ReportActions(420)
-        preview_layout.addWidget(self.actions)
-        preview_layout.addStretch(1)
-        columns.addWidget(self.preview_card, 3)
-        self.body.addWidget(self.columns)
+        preview = vbox(self.preview_card, (18, 13, 18, 14), 12)
+        top = hbox(None, (0, 0, 0, 0), 12)
+        self.run_title = Text("", "h2", elide=True)
+        top.addWidget(self.run_title, 1)
+        self.run_took = Text("", "sub")
+        top.addWidget(self.run_took)
+        preview.addLayout(top)
+        self.fault = Alert("bad")
+        fault = vbox(self.fault, (14, 9, 14, 10), 3)
+        self.fault_why = Text("", "rose", wrap=True)
+        self.fault_fix = Text("", "sub", wrap=True)
+        fault.addWidget(self.fault_why)
+        fault.addWidget(self.fault_fix)
+        preview.addWidget(self.fault)
+        self.actions = ReportActions(260, wide=True)
+        preview.addWidget(self.actions)
+        right.addWidget(self.preview_card)
         self.logs_card = LogsReportCard()
-        self.body.addWidget(self.logs_card)
-        self.body.addStretch(1)
+        right.addWidget(self.logs_card)
+        right.addStretch(1)
+        self.columns.addLayout(right, 26)
+        self.body.addLayout(self.columns, 1)
+        self.column.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        # The column was laid out anew: where things start is known now.
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest):
+            QTimer.singleShot(0, self, self._arrange)
+        return super().eventFilter(watched, event)
+
+    def _arrange(self) -> None:
+        """The list and the picture take what the window has left."""
+        self.scroll.set_room(self.room_under(self.scroll, 10 + SHADOW_MARGINS[3]))
+        under = 14 + SHADOW_MARGINS[3] + PAGE_GAP + self.logs_card.sizeHint().height()
+        preview = self.actions.preview
+        preview.set_room(max(self.LEAST_PICTURE, self.room_under(preview, under)))
 
     def refresh(self) -> None:
         records = problem_report.records()
@@ -732,10 +766,18 @@ class ProblemPage(Page):
         self._shown_key = key
         self._records = records
         self.empty.setVisible(not records)
-        self.columns.setVisible(bool(records))
+        self.list_side.setVisible(bool(records))
+        self.preview_card.setVisible(bool(records))
         clear_layout(self.list_layout)
         self._rows = []
+        day = None
         for record in records:
+            today = data.day_text(record.get("finished"))
+            if today != day:
+                day = today
+                heading = Text(today, "sub")
+                heading.setContentsMargins(12, 6, 0, 0)
+                self.list_layout.addWidget(heading)
             row = RunRow(record)
             row.chosen.connect(self._choose)
             self.list_layout.addWidget(row)
@@ -744,8 +786,37 @@ class ProblemPage(Page):
         self._choose(self._chosen if self._chosen in paths else (paths[0] if paths else ""))
 
     def _choose(self, path: str) -> None:
+        changed = path != self._chosen
         self._chosen = path
         for row in self._rows:
             row.set_selected(row.path == path)
         record = next((r for r in self._records if r.get("path") == path), None)
+        self._tell(record)
         self.actions.set_record(record)
+        if changed:
+            fade_in(self.preview_card)
+
+    def _tell(self, record: dict | None) -> None:
+        """When it ended and where, why, and what the player can do about it."""
+        if record is None:
+            return
+        clock = data.clock_text(record.get("finished"))
+        task = (record.get("problem") or {}).get("task")
+        if task:
+            self.run_title.set_text(tf("{ended} · 停在「{task}」", ended=clock, task=t(task)))
+        else:
+            self.run_title.set_text(f"{clock} · {t(record.get('label') or '')}")
+        started, finished = record.get("started"), record.get("finished")
+        took = finished - started if started and finished else None
+        self.run_took.set_text(fmt_clock(took) if took is not None else "")
+        why, fix = why_text(record), problem_image.fix_text(record)
+        ended = problem_image.ended_text(record)
+        if not why and record.get("ended") != problem_report.DONE:
+            why = ended
+        self.fault.setProperty("alert", "bad" if state_of(record) == "fail" else "info")
+        repolish(self.fault)
+        set_prop(self.fault_why, "role", "rose" if state_of(record) == "fail" else "h3")
+        self.fault_why.set_text(why)
+        self.fault_fix.set_text(fix)
+        self.fault_fix.setVisible(bool(fix))
+        self.fault.setVisible(bool(why or fix))

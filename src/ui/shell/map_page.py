@@ -1,34 +1,38 @@
-"""跑图: this week's cartridges as pictures, today's skill counts and the run range."""
+"""跑图: this week's cartridges as pictures, today's skill counts and the run range,
+all on one screen."""
 
 from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QFont, QPainter, QPixmap
-from PySide6.QtWidgets import QGridLayout, QSizePolicy, QWidget
+from PySide6.QtCore import QRectF, QSizeF, Qt, Signal
+from PySide6.QtGui import QFontMetrics, QPainter, QPixmap
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from src.ui.shell import (
-    actions,
-    data,
-    icons,
-    map_week_reset,
-    motion,
-    skill_interval_dialog,
-    theme,
-)
-from src.ui.shell.config_form import ConfigForm
-from src.ui.shell.page import Page, pill, set_pill
+from src.tasks.steal.with_map_run import STEAL_IN_MAP_RUN_KEY
+from src.ui.shell import actions, data, icons, map_week_reset, motion, start_place, theme
+from src.ui.shell.hero import LOW, ChipButton, Hero, StartBox
+from src.ui.shell.page import Page
+from src.ui.shell.run_chips import BatchChip, StateChip
+from src.ui.shell.trade_assets import StepRow, hold
 from src.ui.shell.widgets import (
     Bar,
     Button,
     Card,
+    Heading,
+    HeadTile,
     IconLabel,
+    InfoTip,
+    MiniButton,
     Segmented,
+    Separator,
+    Slider,
     Text,
+    attach_hint,
     draw_fitted,
     grid_container,
     hbox,
+    set_prop,
     t,
     tf,
     vbox,
@@ -89,9 +93,11 @@ class CartridgeTile(QWidget):
         self.card = card
         self._pixmap = QPixmap(data.cartridge_picture(card.code) or "")
         self._in_range = True
+        self._box: tuple[int, tuple[int, int, int]] | None = None
         self._hover = motion.HoverFade(self, self.update)
+        self._on = motion.Tween(self, self.update, 180, 1.0)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(tf("{name} · 点一下设定跑不跑这张", name=t(card.name)))
+        attach_hint(self, tf("{name} · 点一下设定跑不跑这张", name=t(card.name)))
         policy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
@@ -104,6 +110,7 @@ class CartridgeTile(QWidget):
         )
         self.card = card
         self._in_range = in_range
+        self._on.go(1.0 if in_range else 0.0, animate=self.isVisible())
         if changed:
             self.update()
 
@@ -112,235 +119,263 @@ class CartridgeTile(QWidget):
             self.clicked.emit(self.card.code)
         super().mouseReleaseEvent(event)
 
+    # The picture's height as a share of its width, then the name's lines and
+    # one bar per map.
+    COVER = 0.69
+    LINE = 17
+
+    def _number(self) -> str:
+        return str(self.card.number) if self.card.story else self.card.code
+
+    def _font(self, size: int = 13):
+        font = theme.body_font(self.font())
+        font.setPixelSize(size)
+        return font
+
+    def _name_box(self, width: float) -> tuple[int, int, int, int]:
+        """Where the name starts, how many lines (at most 2) it takes, how wide
+        they are and the letters' size: two lines are about equally long, not
+        「…戰」 / 「爭」; a long English or Japanese name gets smaller letters."""
+        if self._box is not None and self._box[0] == int(width):
+            return self._box[1]
+        left = QFontMetrics(self._font()).horizontalAdvance(self._number()) + 5
+        room = max(20, int(width) - left)
+        name = t(self.card.name)
+
+        def lines_in(wide: int, metrics: QFontMetrics) -> int:
+            box = metrics.boundingRect(0, 0, wide, 500, Qt.TextWordWrap, name)
+            return round(box.height() / metrics.lineSpacing()) if box.width() <= wide else 9
+
+        for size in (13, 12, 11, 10):
+            metrics = QFontMetrics(self._font(size))
+            lines = lines_in(room, metrics)
+            if lines <= 2:
+                break
+        lines = min(2, lines)
+        if lines == 2:
+            while room > 24 and lines_in(room - 4, metrics) == 2:
+                room -= 4
+        self._box = (int(width), (left, lines, room, size))
+        return self._box[1]
+
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        card = self.card
-        width = self.width()
-        cover = QRectF(0, 0, width, width * 0.72)
+        card, width, hover = self.card, float(self.width()), float(self._hover.value)
+        shown = float(self._on.value)
+        cover = QRectF(0, 0, width, width * self.COVER)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(theme.color("inset"))
-        painter.drawRoundedRect(cover, theme.corner(6), theme.corner(6))
-        hover = self._hover.value
-        if hover > 0:
-            painter.setBrush(theme.color("ink", 0.05 * hover))
-            painter.drawRoundedRect(cover, theme.corner(6), theme.corner(6))
-        painter.setOpacity(1.0 if self._in_range else 0.3)
+        painter.setBrush(theme.color("row_on") if hover > 0.5 else theme.color("inset"))
+        corner = float(theme.shape("button"))
+        painter.drawRoundedRect(cover, corner, corner)
+        painter.setOpacity(0.28 + 0.72 * shown)
         if not self._pixmap.isNull():
             # Hovered: the picture grows a little into its frame.
-            pad = 6 - 3 * hover
+            pad = 4 - 3 * hover
             inner = cover.adjusted(pad, pad, -pad, -pad)
             draw_fitted(painter, inner, self._pixmap, self.devicePixelRatioF())
         painter.setOpacity(1.0)
-        if card.complete:
-            badge = QRectF(width - 24, 6, 18, 18)
-            painter.setBrush(theme.color("map_done"))
-            painter.drawEllipse(badge)
-            icons.paint(painter, badge.adjusted(3, 3, -3, -3), "check", theme.color("card"), 3.2)
-        elif not self._in_range:
-            off = QRectF(6, 6, 0, 18)
-            font = theme.body_font(self.font())
-            font.setPixelSize(10)
-            painter.setFont(font)
-            text = t("不跑")
-            off.setWidth(painter.fontMetrics().horizontalAdvance(text) + 10)
-            painter.setBrush(theme.color("card"))
-            painter.drawRoundedRect(off, theme.corner(4), theme.corner(4))
-            painter.setPen(theme.color("ink2"))
-            painter.drawText(off, Qt.AlignCenter, text)
-        font = QFont(self.font())
-        font.setPixelSize(12)
-        theme.strong(font, digits=True)
+        font = self._font()
         painter.setFont(font)
-        top = cover.bottom() + 6
-        number = card.code if not card.story else str(card.number)
-        painter.setPen(theme.color("ink3"))
-        number_width = painter.fontMetrics().horizontalAdvance(number) + 5
-        painter.drawText(QRectF(0, top, number_width, 18), Qt.AlignLeft | Qt.AlignVCenter, number)
-        painter.setPen(theme.color("ink" if self._in_range else "ink3"))
-        name = painter.fontMetrics().elidedText(
-            t(card.name), Qt.ElideRight, int(width - number_width)
-        )
+        if card.complete:
+            seal = QRectF(cover.right() - 21, cover.bottom() - 19, 21, 19)
+            painter.setBrush(theme.color("primary"))
+            painter.drawRoundedRect(seal, 6, 6)
+            box = QRectF(seal.center().x() - 6.5, seal.center().y() - 6.5, 13, 13)
+            icons.paint(painter, box, "check", theme.color("on_primary"), 3.0)
+        if not self._in_range:
+            words = t("不跑")
+            wide = painter.fontMetrics().horizontalAdvance(words) + 14
+            tag = QRectF((width - wide) / 2, cover.center().y() - 11, wide, 22)
+            painter.setBrush(theme.color("card"))
+            painter.drawRoundedRect(tag, 7, 7)
+            painter.setPen(theme.color("ink2"))
+            painter.drawText(tag, Qt.AlignCenter, words)
+        left, lines, room, size = self._name_box(width)
+        top = cover.bottom() + 4
+        painter.setPen(theme.color("tag_ink" if self._in_range else "ink3"))
         painter.drawText(
-            QRectF(number_width, top, width - number_width, 18),
-            Qt.AlignLeft | Qt.AlignVCenter,
-            name,
+            QRectF(0, top, left, self.LINE), Qt.AlignLeft | Qt.AlignVCenter, self._number()
         )
-        bars_top = top + 24
-        gap = 3.0
-        maps = max(1, card.maps)
-        bar_width = (width - 34 - gap * (maps - 1)) / maps
+        painter.setPen(theme.color("ink" if self._in_range else "ink3"))
+        name = QRectF(left, top, width - left, self.LINE * lines)
+        painter.setFont(self._font(size))
+        if lines == 1:
+            painter.drawText(name, Qt.AlignLeft | Qt.AlignVCenter, t(card.name))
+        else:
+            name.setSize(QSizeF(room, self.LINE * lines + 2))
+            painter.drawText(name, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, t(card.name))
+        gap, maps = 3.0, max(1, card.maps)
+        bar = (width - gap * (maps - 1)) / maps
         painter.setPen(Qt.NoPen)
         for index in range(card.maps):
-            painter.setBrush(
-                theme.color("map_done") if index < card.done_maps else theme.color("track")
-            )
+            painter.setBrush(theme.color("primary" if index < card.done_maps else "well2"))
             painter.drawRoundedRect(
-                QRectF(index * (bar_width + gap), bars_top, bar_width, 5),
-                theme.corner(2),
-                theme.corner(2),
+                QRectF(index * (bar + gap), self.height() - 4, bar, 4), 2, 2
             )
-        small = theme.body_font(self.font())
-        small.setPixelSize(11)
-        painter.setFont(small)
-        painter.setPen(theme.color("ink3"))
-        painter.drawText(
-            QRectF(width - 30, bars_top - 6, 30, 16),
-            Qt.AlignRight | Qt.AlignVCenter,
-            f"{card.done_maps}/{card.maps}",
-        )
 
     def hasHeightForWidth(self) -> bool:
         return True
 
     def heightForWidth(self, width: int) -> int:
-        return round(width * 0.72) + 44
+        _left, lines, _room, _size = self._name_box(width)
+        return round(width * self.COVER) + 4 + self.LINE * lines + 4 + 4
+
+
+class SkillMeter(QWidget):
+    """One skill's uses today: icon, name, 「14 / 21」 and a bar."""
+
+    def __init__(self, name: str, icon_name: str, parent=None):
+        super().__init__(parent)
+        column = vbox(self, (0, 0, 0, 0), 9)
+        column.addStretch(1)
+        row = hbox(None, (0, 0, 0, 0), 7)
+        row.addWidget(IconLabel(icon_name, 16, "tag_ink"))
+        row.addWidget(Text(name, "h3", elide=True), 1)
+        self.value = Text("", "h3")
+        row.addWidget(self.value)
+        column.addLayout(row)
+        self.bar = Bar(height=6)
+        column.addWidget(self.bar)
+        column.addStretch(1)
+
+    def show_uses(self, used: int, limit: int) -> None:
+        self.bar.set_value(used / max(1, limit), "warn" if used >= limit else "primary")
+        self.value.set_text(f"{used} / {limit}")
 
 
 class MapPage(Page):
     interval = 5000
 
     def __init__(self):
-        super().__init__(
-            "shellMap",
-            "跑图",
-            tf("每周{weekday} {time} 重新开始 · 每张卡带一周跑一次", **data.weekly_reset_parts()),
-        )
-        self.status = self.add_action(pill(""))
-        self.start_button = self.add_action(
-            Button("开始跑图", "primary", "play", on_click=self._start)
-        )
-        self.more_button = self.add_action(
-            Button("", "icon", "ellipsis", on_click=self._toggle_more)
-        )
-        self.more = Card()
-        self.more.hide()
-        self.body.addWidget(self.more)
-        self._more_built = False
-
-        top, grid = grid_container(300, 14, 2)
-        week = Card()
-        column = vbox(week, (18, 16, 18, 16), 8)
-        week_head = hbox(None, (0, 0, 0, 0), 8)
-        week_head.addWidget(Text("本周进度", "h3"), 1)
+        super().__init__("shellMap", "跑图")
+        self.banner = self.set_hero(Hero("张卡带这周跑完", "map", LOW))
+        self.steal_chip = self.banner.add_chip(ChipButton("顺便偷窃", "hand", checkable=True))
+        self.steal_chip.toggled.connect(self._set_steal)
         # A player 2026-11-16: every card still showed last week's done;
         # start this week's records over by hand.
-        # Leo 2026-11-17: 「用圖標就好不用寫重新開始」; the words are in the tip.
-        self.restart_week = Button(
-            "", "chip", "rotate-ccw", size="sm", on_click=self._restart_week
+        self.restart_week = self.banner.add_chip(
+            ChipButton("这周重新跑", "rotate-ccw", self._restart_week)
         )
-        self.restart_week.setToolTip(
-            t("重新开始") + " · " + t("清掉这周的卡带记录，下次跑图会从第一张卡带重新看。")
+        self.batch_chip = self.banner.add_chip(BatchChip(BATCH_KEY))
+        self.status = self.banner.add_chip(StateChip())
+        self.status.hide()
+        self.start_box = self.banner.set_start(
+            StartBox("开始跑图", lambda: self._start(False), lambda: self._start(True))
         )
-        week_head.addWidget(self.restart_week)
-        column.addLayout(week_head)
-        line = hbox(None, (0, 0, 0, 0), 6)
-        self.week_value = Text("", "huge")
-        self.week_unit = Text("", "muted")
-        line.addWidget(self.week_value)
-        line.addWidget(self.week_unit, 1, Qt.AlignBottom)
-        column.addLayout(line)
-        self.week_bar = Bar(height=8)
-        column.addWidget(self.week_bar)
-        self.week_foot = Text("", "muted")
-        column.addWidget(self.week_foot)
-        grid.addWidget(week)
-
-        skills = Card()
-        skill_column = vbox(skills, (18, 16, 18, 16), 10)
-        head = hbox(None, (0, 0, 0, 0), 8)
-        head.addWidget(Text("今天的技能次数", "h3"))
-        # Leo 2026-10-20: the interval beside the counts, not hidden behind
-        # ⋯: a small clock and 「1.2s」 that lights up under the mouse; a
-        # click opens a small window to change it.
-        self.interval_button = Button("", "chip", "clock", size="sm", on_click=self._pick_interval)
-        self.interval_button.setToolTip(t("技能间隔") + " · " + t(
-            "吸收、召集、压制之间隔几秒再按下一个。电脑或网络较慢、技能常常没按上时调大。"
-        ))
-        head.addSpacing(4)
-        head.addWidget(self.interval_button)
-        head.addStretch(1)
-        self.skill_foot = Text("", "muted")
-        head.addWidget(self.skill_foot)
-        skill_column.addLayout(head)
-        self.meters = {}
-        # One grid, so the names share a column as wide as the longest one in
-        # this language (a fixed 34 px cut 「Absorb」 to 「Absor」, 2026-10-22
-        # check) and the bars still start together.
-        rows = QGridLayout()
-        rows.setContentsMargins(0, 0, 0, 0)
-        rows.setHorizontalSpacing(10)
-        rows.setVerticalSpacing(10)
-        rows.setColumnStretch(2, 1)
-        for line, (name, icon_name) in enumerate(SKILLS):
-            rows.addWidget(IconLabel(icon_name, 15, "ink2"), line, 0)
-            rows.addWidget(Text(name, "sub"), line, 1)
-            bar = Bar(height=8)
-            rows.addWidget(bar, line, 2)
-            value = Text("", "sub")
-            value.setMinimumWidth(56)
-            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            rows.addWidget(value, line, 3)
-            self.meters[name] = (bar, value)
-        skill_column.addLayout(rows)
-        grid.addWidget(skills)
-        self.body.addWidget(top)
-
-        cards = Card()
-        cards_column = vbox(cards, (18, 16, 18, 18), 12)
-        head = hbox(None, (0, 0, 0, 0), 10)
-        head.addWidget(Text("卡带", "h2"))
-        head.addWidget(Text("点卡带设定这次跑不跑它", "muted"), 1)
-        self.reset_range = Button("全部都跑", "ghost", size="sm", on_click=self._all_cards)
-        head.addWidget(self.reset_range)
-        head.addSpacing(8)
-        head.addWidget(Text("每次最多", "sub"))
-        self.limit = Segmented(
-            [str(n) for n in range(0, 8)],
-            None,
-            labels={"0": "不限", **{str(n): str(n) for n in range(1, 8)}},
-        )
-        self.limit.changed.connect(self._set_limit)
-        head.addWidget(self.limit)
-        cards_column.addLayout(head)
-        cards_column.addWidget(Text("剧情卡带", "eyebrow"))
-        self.story_box, self.story_grid = grid_container(104, 12)
-        cards_column.addWidget(self.story_box)
-        cards_column.addWidget(Text("角色卡带", "eyebrow"))
-        self.char_box, self.char_grid = grid_container(104, 12)
-        cards_column.addWidget(self.char_box)
-        cards_column.addWidget(Text("活动卡带", "eyebrow"))
-        # Leo 2026-10-09: the event cards are still being tuned.
-        cards_column.addWidget(Text("测试中，可能较不稳定", "muted"))
-        self.event_box, self.event_grid = grid_container(104, 12)
-        cards_column.addWidget(self.event_box)
-        self.body.addWidget(cards)
+        self.start_button = self.start_box.button
+        self._build_skills()
+        self._build_cards()
         self.body.addStretch(1)
         self._tiles: dict[str, CartridgeTile] = {}
         self._progress = None
         self._progress_at = 0.0
+
+    def _build_skills(self) -> None:
+        card = Card()
+        inner, row = hold(
+            StepRow, least=(158, 92, 92, 92, 150), share=(0.1, 1.0, 1.0, 1.0, 1.0), spacing=20
+        )
+        vbox(card, (18, 9, 18, 9), 0).addWidget(inner)
+        title = QWidget()
+        head = hbox(title, (0, 0, 0, 0), 10)
+        head.addWidget(HeadTile("zap"))
+        words = vbox(None, (0, 0, 0, 0), 0)
+        words.addStretch(1)
+        words.addWidget(Text("今天的技能次数", "h2", elide=True))
+        self.skill_foot = Text("", "muted", elide=True)
+        words.addWidget(self.skill_foot)
+        words.addStretch(1)
+        head.addLayout(words, 1)
+        row.addWidget(title)
+        self.meters = {}
+        for name, icon_name in SKILLS:
+            self.meters[name] = SkillMeter(name, icon_name)
+            row.addWidget(self.meters[name])
+        # Leo 2026-10-20: the interval beside the counts.
+        self.interval_box = QWidget()
+        column = vbox(self.interval_box, (0, 0, 0, 0), 0)
+        line = hbox(None, (0, 0, 0, 0), 3)
+        line.addWidget(Text("技能间隔", "h3", elide=True))
+        line.addWidget(
+            InfoTip("吸收、召集、压制之间隔几秒再按下一个。电脑或网络较慢、技能常常没按上时调大。")
+        )
+        line.addStretch(1)
+        self.interval_value = Text("", "h3")
+        line.addWidget(self.interval_value)
+        self.interval_reset = MiniButton(
+            "rotate-ccw", "恢复默认", self._reset_interval, 22, "ink3"
+        )
+        line.addWidget(self.interval_reset)
+        column.addLayout(line)
+        self.interval_slider = Slider(decimals=1)
+        self.interval_slider.box.hide()  # the number stands above, beside the name
+        self.interval_slider.setFixedHeight(24)
+        self.interval_slider.track.setFixedHeight(24)
+        self.interval_slider.valueChanged.connect(self._set_interval)
+        column.addWidget(self.interval_slider)
+        row.addWidget(self.interval_box)
+        self.body.addWidget(card)
+
+    def _build_cards(self) -> None:
+        card = Card()
+        column = vbox(card, (18, 11, 18, 13), 7)
+        head = Heading("gamepad-2", "卡带", "点一下就不跑这张，再点一下跑回来")
+        self.reset_range = Button("全部都跑", "secondary", size="sm", on_click=self._all_cards)
+        head.row.insertWidget(3, self.reset_range)
+        self.maps_done = head.add(Text("", "muted", elide=True))
+        head.row.addSpacing(8)
+        head.add(Text("每次最多", "muted"))
+        self.limit = head.add(
+            Segmented(
+                [str(n) for n in range(0, 8)],
+                None,
+                labels={"0": "不限", **{str(n): str(n) for n in range(1, 8)}},
+            )
+        )
+        self.limit.changed.connect(self._set_limit)
+        column.addWidget(head)
+        self.grids = {}
+        for kind, title, hint in (
+            ("story", "故事", ""),
+            ("character", "角色", ""),
+            # Leo 2026-10-09: the event cards are still being tuned.
+            ("event", "活动", "测试中，可能较不稳定"),
+        ):
+            if self.grids:
+                column.addWidget(Separator())
+            line = hbox(None, (0, 0, 0, 0), 0)
+            left = QWidget()
+            left.setFixedWidth(80)
+            names = vbox(left, (0, 6, 4, 0), 2)
+            names.addWidget(Text(title, "sub", elide=True))
+            if hint:
+                names.addWidget(InfoTip(hint))
+            names.addStretch(1)
+            line.addWidget(left)
+            box, grid = grid_container(80, 10, 10)
+            line.addWidget(box, 1)
+            column.addLayout(line)
+            self.grids[kind] = grid
+        self.body.addWidget(card)
 
     def task(self):
         return data.task_by_name(TASK_NAME)
 
     # ---------------------------------------------------------------- actions
 
-    def _start(self) -> None:
-        actions.start(self.task(), self.window())
+    def _start(self, in_clone: bool) -> None:
+        if in_clone:
+            start_place.start_in_clone(self.window(), self.task())
+        else:
+            actions.start(self.task(), self.window(), here=True)
         self.refresh()
 
-    def _toggle_more(self) -> None:
-        if not self._more_built:
-            column = vbox(self.more, (20, 16, 20, 16), 12)
-            column.addWidget(Text("其他设定", "h3"))
-            batch = data.task_by_name(data.DAILY_BATCH)
-            if batch is not None and BATCH_KEY in batch.config:
-                column.addWidget(
-                    ConfigForm(batch, keys=[BATCH_KEY], labels={BATCH_KEY: "加入一键完成日常"})
-                )
-            self._more_built = True
-        self.more.setVisible(not self.more.isVisible())
+    def _set_steal(self, on: bool) -> None:
+        task = self.task()
+        if task is not None:
+            task.config[STEAL_IN_MAP_RUN_KEY] = bool(on)
 
     def _interval(self) -> float | None:
         task = self.task()
@@ -352,27 +387,31 @@ class MapPage(Page):
             return None
 
     def _show_interval(self) -> None:
-        value = self._interval()
-        self.interval_button.setVisible(value is not None)
-        if value is not None:
-            self.interval_button.setText(skill_interval_dialog.seconds_text(value))
-
-    def _pick_interval(self) -> None:
-        current = self._interval()
-        task = self.task()
-        if current is None or task is None:
+        value, task = self._interval(), self.task()
+        self.interval_box.setVisible(value is not None)
+        if value is None:
             return
         the_type = (getattr(task, "config_type", None) or {}).get(INTERVAL_KEY) or {}
-        limits = (float(the_type.get("min", 0.5)), float(the_type.get("max", 2.0)))
-        default = float((getattr(task, "default_config", None) or {}).get(INTERVAL_KEY, 1.2))
-        chosen = skill_interval_dialog.ask(self.window(), current, limits, default)
-        if chosen is not None:
-            self._set_interval(chosen)
+        self.interval_slider.blockSignals(True)
+        self.interval_slider.setRange(
+            float(the_type.get("min", 0.5)), float(the_type.get("max", 2.0))
+        )
+        self.interval_slider.setValue(value)
+        self.interval_slider.blockSignals(False)
+        self.interval_value.set_text(tf("{n} 秒", n=f"{value:.1f}"))
+        self.interval_reset.setEnabled(value != self._default_interval())
+
+    def _default_interval(self) -> float:
+        defaults = getattr(self.task(), "default_config", None) or {}
+        return float(defaults.get(INTERVAL_KEY, 1.2))
+
+    def _reset_interval(self) -> None:
+        self._set_interval(self._default_interval())
 
     def _set_interval(self, value: float) -> None:
         task = self.task()
         if task is not None:
-            task.config[INTERVAL_KEY] = float(value)
+            task.config[INTERVAL_KEY] = round(float(value), 1)
         self._show_interval()
 
     def _set_limit(self, value: str) -> None:
@@ -436,6 +475,13 @@ class MapPage(Page):
             task.config[RANGE_KEY] = "全部"
         self.refresh()
 
+    @staticmethod
+    def _week_hint() -> str:
+        when = tf(
+            "每周{weekday} {time} 重新开始 · 每张卡带一周跑一次", **data.weekly_reset_parts()
+        )
+        return when + "\n" + t("清掉这周的卡带记录，下次跑图会从第一张卡带重新看。")
+
     def _restart_week(self) -> None:
         if data.busy():
             return
@@ -451,17 +497,17 @@ class MapPage(Page):
 
     def refresh(self) -> None:
         task = self.task()
-        batch = data.task_by_name(data.DAILY_BATCH)
-        if data.current_task() is task and task is not None:
-            set_pill(self.status, "正在跑", "run")
-        elif batch is not None and bool(batch.config.get(BATCH_KEY, False)):
-            set_pill(self.status, "一键日常里会跑", "ok")
-        else:
-            set_pill(self.status, "一键日常里不跑")
+        running = task is not None and data.current_task() is task
+        self.status.show_state("正在跑" if running else "", "run")
+        self.batch_chip.refresh()
         self.start_button.setEnabled(actions.can_start() and task is not None)
         self.restart_week.setEnabled(not data.busy())
         if task is not None:
             self.limit.set_value(str(int(task.config.get(LIMIT_KEY, 0) or 0)))
+            self.steal_chip.set_checked_quietly(bool(task.config.get(STEAL_IN_MAP_RUN_KEY, False)))
+            hints = getattr(task, "config_description", None) or {}
+            self.steal_chip.set_hint(str(hints.get(STEAL_IN_MAP_RUN_KEY) or ""))
+        self.restart_week.set_hint(self._week_hint())
         self._show_interval()
 
         from src.utils import accounts
@@ -477,35 +523,33 @@ class MapPage(Page):
             self._progress_account = account_id
         progress = self._progress
         if progress is None:
-            self.week_value.set_text("-")
+            self.banner.set_number(None)
             return
         cards = len(progress.cards)
-        self.week_value.set_text(str(progress.cards_done))
-        self.week_unit.set_text(tf("/ {n} 张卡带", n=cards))
-        self.week_bar.set_value(progress.cards_done / max(1, cards), "map_done")
-        self.week_foot.set_text(
+        self.banner.set_number(progress.cards_done, f"/ {cards}")
+        self.maps_done.set_text(
             tf("地图跑了 {done} / {total} 张", done=progress.maps_done, total=progress.maps_total)
         )
         left = []
         for name, _icon in SKILLS:
             used = int(progress.used.get(name, 0))
             limit = int(progress.limits.get(name, 1))
-            bar, value = self.meters[name]
-            bar.set_value(used / max(1, limit), "warn" if used >= limit else "primary")
-            value.set_text(f"{used} / {limit}")
+            self.meters[name].show_uses(used, limit)
             left.append(limit - used)
-        self._show_interval()
-        self.skill_foot.set_text("今天的次数用完了" if min(left) <= 0 else tf("每天 {time} 重置", time=data.daily_reset_clock()))
+        empty = min(left) <= 0
+        set_prop(self.skill_foot, "tone", "bad" if empty else "")
+        self.skill_foot.set_text(
+            "今天的次数用完了" if empty else tf("每天 {time} 重置", time=data.daily_reset_clock())
+        )
 
         story, character, event = self._selected(progress)
-        grids = {"story": self.story_grid, "character": self.char_grid, "event": self.event_grid}
         chosen = {"story": story, "character": character, "event": event}
         for card in progress.cards:
             tile = self._tiles.get(card.code)
             if tile is None:
                 tile = CartridgeTile(card)
                 tile.clicked.connect(self._toggle_card)
-                grids.get(card.category, self.story_grid).addWidget(tile)
+                self.grids.get(card.category, self.grids["story"]).addWidget(tile)
                 self._tiles[card.code] = tile
             in_range = card.number in chosen.get(card.category, story)
             tile.set_card(card, in_range)

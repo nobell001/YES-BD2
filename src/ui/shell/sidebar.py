@@ -1,15 +1,16 @@
-"""The left column: app name, the pages with icons, and the game/run status."""
+"""The left column: the account, the pages with icons, and the game/run status."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
-from pathlib import Path
 
 from PySide6.QtCore import (
     QEasingCurve,
     QElapsedTimer,
     QEvent,
     QObject,
+    QPointF,
     QRectF,
     QSize,
     Qt,
@@ -17,36 +18,38 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QAbstractButton, QFrame, QSizePolicy, QWidget
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PySide6.QtWidgets import QAbstractButton, QWidget
 
 from src.ui.shell import clone_flow, data, icons, motion, theme
 from src.ui.shell.safe import guarded
 from src.ui.shell.widgets import (
     Bar,
+    MiniButton,
     Segmented,
+    Separator,
     Spinner,
     StateIcon,
     Text,
-    draw_fitted,
+    attach_hint,
     hbox,
     t,
     tf,
     vbox,
 )
 
-ICON_FILE = Path(__file__).resolve().parents[3] / "icons" / "icon.png"
-SIDE_WIDTH = 204
+SIDE_WIDTH = 216
+ROW_HEIGHT = 40
+PILL_CORNER = 11.0
 THEME_LABELS = {"light": "淡紫", "dark": "深色"}
-# The selected shade slides from row to row and lands with a light bounce,
-# hugging the row's icon and words (Leo 2026-10-27, his reference video:
-# 「宽度也跟着文字长度调整」「落下时带一点轻微回弹」).
+THEME_ICONS = {"light": "sun", "dark": "moon"}
+# The violet pill slides from row to row and lands with a light bounce
+# (Leo 2026-10-27, his reference video: 「落下时带一点轻微回弹」).  It fills
+# the row since the 2026-12-22 design; it used to hug the words.
 SLIDE_MS = 320
 # How far past the target the landing overshoots (ease-out-back; 1.70 is the
 # usual "back" curve, this is about half of its overshoot).
 SLIDE_BOUNCE = 1.2
-# Room after the words inside the shade.
-PILL_TAIL = 14
 # A frame never moves the pill on by more than this: a page that takes a
 # moment to draw the first time pauses the slide instead of making it jump
 # (Leo 2026-10-27 「感覺會卡頓」: a time-based animation skipped the frames the
@@ -130,19 +133,17 @@ class _Slide(QObject):
 
 
 class NavItem(QAbstractButton):
-    """Icon + label (+ a small badge on the right).
+    """Icon + label (+ a small count or mark on the right).
 
-    Selected: a soft violet pill in 淡紫, a quiet card with a blue icon in 深色.
-    The pill itself is drawn by the Sidebar underneath, so it can slide from
+    Selected: white words on a violet pill.  The pill itself is drawn by the Sidebar underneath, so it can slide from
     row to row; the row only blends its icon and label colours by how much of
     the pill sits on it (``_on``), and its text never moves.
     """
 
-    def __init__(self, key: str, label: str, icon_name: str, parent=None, strong=False):
+    def __init__(self, key: str, label: str, icon_name: str, parent=None):
         super().__init__(parent)
         self.key = key
         self._label = t(label)
-        self._strong = strong
         self._icon = icon_name
         self._selected = False
         # 0..1: how much of the sliding pill covers this row right now.
@@ -157,8 +158,8 @@ class NavItem(QAbstractButton):
         self._badge_kind = ""
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
-        self.setFixedHeight(36)
-        self._spin = Spinner(12, self, colour="badge_run_ink")
+        self.setFixedHeight(ROW_HEIGHT)
+        self._spin = Spinner(14, self, colour="badge_run_ink")
         self._spin.hide()
 
     def set_selected(self, selected: bool) -> None:
@@ -181,18 +182,16 @@ class NavItem(QAbstractButton):
 
     def _label_font(self) -> QFont:
         font = QFont(self.font())
-        font.setPixelSize(13)
-        # Selected / strong rows stand out by colour, not bold (theme.strong).
+        font.setPixelSize(15)
         font.setWeight(theme.body_weight())
         return font
 
     def pill_width(self) -> float:
-        """The shade hugs the icon and the words, not the whole row."""
-        words = QFontMetrics(self._label_font()).horizontalAdvance(self._label)
-        return min(float(self.width()), 40 + words + PILL_TAIL)
+        """The pill fills the whole row."""
+        return float(self.width())
 
     def sizeHint(self) -> QSize:
-        return QSize(SIDE_WIDTH - 24, 36)
+        return QSize(SIDE_WIDTH - 20, ROW_HEIGHT)
 
     def enterEvent(self, event):
         self._fade_hover(1.0)
@@ -218,107 +217,176 @@ class NavItem(QAbstractButton):
 
     def _badge_font(self) -> QFont:
         font = QFont(self.font())
-        font.setPixelSize(11)
-        return theme.strong(font)
+        font.setPixelSize(13)
+        return theme.body_font(font)
 
     def _badge_rect(self) -> QRectF:
         metrics = QFontMetrics(self._badge_font())
         text_w = metrics.horizontalAdvance(self._badge) if self._badge else 0
-        spin_w = 14 if self._badge_kind == "run" else 0
-        width = max(20, text_w + spin_w + 12)
-        return QRectF(self.width() - 8 - width, (self.height() - 18) / 2, width, 18)
+        spin_w = 18 if self._badge_kind == "run" else 0
+        width = max(22, text_w + spin_w + 14)
+        return QRectF(self.width() - 7 - width, (self.height() - 22) / 2, width, 22)
 
     def _place_spinner(self) -> None:
         running = self._badge_kind == "run"
         self._spin.setVisible(running)
         if running:
             rect = self._badge_rect()
-            self._spin.move(round(rect.x() + 5), round(rect.y() + 3))
+            self._spin.move(round(rect.x() + 4), round(rect.y() + 4))
             self._spin.raise_()
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        round_icons = theme.shape("round_icons")
-        # 淡紫: a pill, and the icon sits in a circle (filled when selected).
-        corner = box.height() / 2 if round_icons else theme.radius()
         on = self._on
-        # The hover shade fades out where the sliding pill already sits.
+        # Hovered: the words darken and the icon grows a little (the selected
+        # row stays put).
         hover = self._hover * (1.0 - on)
-        if hover > 0:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(theme.color("ink", 0.05 * hover))
-            shade = QRectF(box.x(), box.y(), self.pill_width() - 1.0, box.height())
-            painter.drawRoundedRect(shade, corner, corner)
-        fg = _mix(theme.color("ink"), theme.color("nav_on_ink"), on)
-        icon = _mix(theme.color("nav_icon"), theme.color("nav_on_icon"), on)
-        # Hovered: the icon grows a little (selected ones stay put).
-        grow = hover
-        if round_icons:
-            side = 28 + 1.5 * grow
-            circle = QRectF(18 - side / 2, (self.height() - side) / 2, side, side)
-            ring = theme.color("ring")
-            ring.setAlphaF(ring.alphaF() * (1.0 - on))
-            painter.setPen(QPen(ring, 1.2) if on < 1 else Qt.NoPen)
-            painter.setBrush(_mix(theme.color("card"), theme.color("nav_on_circle"), on))
-            painter.drawEllipse(circle.adjusted(0.6, 0.6, -0.6, -0.6))
-            pad = 6.5 - 0.5 * grow
-            icons.paint(painter, circle.adjusted(pad, pad, -pad, -pad), self._icon, icon, 1.9)
-        else:
-            side = 18 + 2.5 * grow
-            icons.paint(
-                painter,
-                QRectF(21 - side / 2, (self.height() - side) / 2, side, side),
-                self._icon,
-                icon,
-                1.9,
-            )
-        painter.setFont(self._label_font())
-        painter.setPen(fg)
-        text_rect = QRectF(40, 0, self.width() - 48, self.height())
-        painter.drawText(text_rect, Qt.AlignVCenter | Qt.AlignLeft, self._label)
+        rest = _mix(theme.color("nav_icon"), theme.color("ink"), hover)
+        ink = _mix(rest, theme.color("nav_on_ink"), on)
+        side = 18 + 2.5 * hover
+        box = QRectF(22 - side / 2, (self.height() - side) / 2, side, side)
+        icons.paint(painter, box, self._icon, ink, 1.9)
+        font = self._label_font()
+        painter.setFont(font)
+        painter.setPen(ink)
+        room = self.width() - 43 - 10
+        if self._badge or self._badge_kind == "run":
+            room = self._badge_rect().left() - 43 - 2
+        words = QFontMetrics(font).elidedText(self._label, Qt.ElideRight, max(0, int(room)))
+        painter.drawText(
+            QRectF(43, 0, self.width() - 43, self.height()), Qt.AlignVCenter | Qt.AlignLeft, words
+        )
         if not self._badge and self._badge_kind != "run":
             return
         rect = self._badge_rect()
-        # Counts sit in small soft chips, as in the draft.
-        if self._badge_kind == "run":
-            bg, ink = theme.color("badge_run"), theme.color("badge_run_ink")
-        elif self._badge_kind == "ok":
-            bg, ink = theme.color("badge_ok"), theme.color("ok")
-        elif self._badge_kind == "must":
-            bg, ink = theme.color("badge_must"), theme.color("badge_must_ink")
-        elif self._on >= 0.5:
-            bg, ink = theme.color("badge_on"), theme.color("badge_on_ink")
+        # Plain words; only 必看 sits on a soft rose ground.
+        colour = {"run": "badge_run_ink", "ok": "ok", "must": "badge_must_ink"}
+        ink = theme.color(colour.get(self._badge_kind, "badge_ink"))
+        if self._badge_kind == "must":
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(theme.color("badge_must"))
+            corner = float(theme.size("corner_small"))
+            painter.drawRoundedRect(rect, corner, corner)
         else:
-            bg, ink = theme.color("badge"), theme.color("badge_ink")
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(bg)
-        painter.drawRoundedRect(rect, theme.corner(4, 9), theme.corner(4, 9))
+            white = theme.color("nav_on_ink")
+            white.setAlphaF(0.85)
+            ink = _mix(ink, white, on)
         if self._badge_kind == "ok" and self._badge == "✓":
             icons.paint(
-                painter, QRectF(rect.center().x() - 6, rect.y() + 3, 12, 12), "check", ink, 2.8
+                painter, QRectF(rect.right() - 21, rect.center().y() - 7, 14, 14), "check", ink, 2.8
             )
             return
         painter.setPen(ink)
         painter.setFont(self._badge_font())
-        offset = 14 if self._badge_kind == "run" else 0
-        painter.drawText(rect.adjusted(offset, 0, 0, 0), Qt.AlignCenter, self._badge)
+        offset = 16 if self._badge_kind == "run" else 0
+        painter.drawText(
+            rect.adjusted(offset, 0, -7, 0), Qt.AlignVCenter | Qt.AlignRight, self._badge
+        )
+
+
+class UpdateBell(MiniButton):
+    """The bell beside the account: a press shows 更新内容.  After an update the
+    notes pop up by themselves (``Sidebar.show_update_notes``); until that
+    happened (定时启动 opened the tool) it has an orange dot (Leo 2026-12-22
+    「就是社交媒體一般的那種通知圖案」).  Not pressed yet, it rings every few
+    seconds (「鈴鐺如果沒有點開 還要會左右搖」)."""
+
+    SIZE = 32
+    DOT = 4.5  # its radius
+    RING_EVERY_MS = 4000
+    RING_MS = 1200
+    SWINGS = 3.5
+    SWING = 20.0  # degrees at the start, dying away
+
+    def __init__(self, on_click: Callable[[], None], parent=None):
+        super().__init__("bell", "更新内容", on_click, self.SIZE, "ink2", parent)
+        self._dot = motion.Tween(self, self.update, 260, 0.0, QEasingCurve.OutBack)
+        self._swing = QVariantAnimation(self)
+        self._swing.setDuration(self.RING_MS)
+        self._swing.setStartValue(0.0)
+        self._swing.setEndValue(1.0)
+        self._swing.valueChanged.connect(self._lean_to)
+        self._rings = QTimer(self)
+        self._rings.setInterval(self.RING_EVERY_MS)
+        self._rings.timeout.connect(self.ring)
+
+    def ring(self) -> None:
+        if self.isVisible() and not self.window().isMinimized():
+            self._swing.start()
+
+    def ringing(self) -> bool:
+        return self._rings.isActive()
+
+    def _lean_to(self, share: float) -> None:
+        share = float(share)
+        self.lean = self.SWING * (1.0 - share) * math.sin(share * self.SWINGS * 2 * math.pi)
+        self.update()
+
+    def set_unread(self, unread: bool, version: str = "") -> None:
+        self._dot.go(1.0 if unread else 0.0)
+        if unread:
+            self._rings.start()
+        else:
+            self._rings.stop()
+            self._swing.stop()
+            self._lean_to(1.0)
+        attach_hint(self, tf("已更新到 {version}", version=version) if unread else t("更新内容"))
+
+    def unread(self) -> bool:
+        return self._dot.target > 0
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        shown = float(self._dot.value)
+        if shown <= 0.01:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        self.hang(painter)
+        painter.setPen(Qt.NoPen)
+        # At the bell's upper right, a rim of the ground around it.
+        centre = QPointF(self.width() * 0.68, self.height() * 0.30)
+        for colour, radius in (("side", self.DOT + 1.5), ("notice", self.DOT)):
+            painter.setBrush(theme.color(colour))
+            painter.drawEllipse(centre, radius * shown, radius * shown)
+
+
+class _Items(dict):
+    """The rows by page key; a page that moved into another one still finds
+    the row it is under now (a tour pointing at 任务设定, say)."""
+
+    def __missing__(self, key):
+        home = Sidebar.MOVED.get(key)
+        if home is None:
+            raise KeyError(key)
+        return dict.__getitem__(self, home)
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __contains__(self, key) -> bool:
+        return dict.__contains__(self, Sidebar.MOVED.get(key, key))
 
 
 class Sidebar(QWidget):
-    """Brand, page list, 设置/关于 and the game or run status at the bottom."""
+    """The account, the page list, and the game or run status at the bottom."""
 
     navigate = Signal(str)
+    account_switched = Signal()
 
+    # None = a hairline.  Page keys keep their old names.
     PAGES = (
-        ("home", "首页", "house"),
-        ("report", "今日报表", "list-checks"),
-        # Leo 2026-10-09: 任务设定 (the 周常 are in it too).
-        ("daily", "任务设定", "calendar-check"),
+        # Leo 2026-12-22: 首页 and 任务设定 are one page.
+        ("home", "今天", "house"),
+        ("report", "报表", "list-checks"),
+        None,
         ("trade", "跑商", "coins"),
         ("map", "跑图", "map"),
-        # Leo 2026-11-06 推主线: a state, its switch 「放側邊欄」.
+        # Leo 2026-11-06 推主線: a state, its switch 「放側邊欄」.
         ("story", "推剧情", "scroll-text"),
         # Leo 2026-10-28 「放側邊欄」; 2026-11-08 魔兽追踪者 removed, 塔洛斯 kept.
         ("talos", "塔洛斯教材", "swords"),
@@ -326,62 +394,67 @@ class Sidebar(QWidget):
         ("gacha", "无限抽抽乐", "roulette"),
         # Leo 2026-12-09 「開發釣魚功能」: cast, wait, the reel minigame, sell.
         ("fishing", "自动钓鱼", "fish"),
-    )
-    BOTTOM = (
-        # Leo (2026-10-05): the guide sits where new players see it; 2026-10-22
-        # first of these, in bold.
+        # YES-BD2 #166, Leo 2026-12-22: craft, enhance and dismantle N gear for powder.
+        ("powder", "自动搓粉", "hammer"),
+        None,
+        # Leo 2026-10-05: the guide sits where new players see it (必看).
         ("guide", "使用说明", "book-open"),
-        # Leo 2026-10-09: players send what went wrong from here, always in reach.
+        # Leo 2026-10-09, again 2026-12-22 「回報問題要放回側邊欄」.
         ("problem", "回报问题", "message-circle-warning"),
-        # Leo 2026-10-14: 桌面分身 gets its own guide (setup and fixes).
-        ("clone", "桌面分身", "monitor"),
         ("settings", "设置", "settings"),
-        ("about", "关于", "info"),
     )
+    # Pages that live inside another one since 2026-12-22.
+    MOVED = {"daily": "home", "clone": "guide", "about": "settings"}
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("shellSide")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFixedWidth(SIDE_WIDTH)
-        layout = vbox(self, (12, 14, 12, 12), 2)
+        layout = vbox(self, (10, 14, 10, 12), 2)
         self._layout = layout
 
-        brand = QWidget(self)
-        brand_row = hbox(brand, (6, 0, 0, 0), 10)
-        logo = QWidget(brand)
-        logo.setFixedSize(30, 30)
-        self._logo_pixmap = QPixmap(str(ICON_FILE)) if ICON_FILE.exists() else QPixmap()
-        logo.paintEvent = lambda _e, w=logo: self._paint_logo(w)
-        brand_row.addWidget(logo)
-        names = vbox(None, (0, 0, 0, 0), 0)
-        names.addWidget(Text("YES-BD2", "h3"))
-        names.addWidget(Text("BD2 自动日常", "muted"))
-        brand_row.addLayout(names, 1)
-        brand.setFixedHeight(46)
-        layout.addWidget(brand)
-        layout.addSpacing(14)
+        from src.ui.shell.accounts_ui import AccountChip
 
-        self.items: dict[str, NavItem] = {}
+        self.account_chip = AccountChip(self.account_switched.emit, self)
+        head = hbox(None, (0, 0, 0, 0), 2)
+        head.addWidget(self.account_chip, 1)
+        self.update_bell = UpdateBell(lambda: self._bell_pressed(), self)
+        head.addWidget(self.update_bell, 0, Qt.AlignVCenter)
+        layout.addLayout(head)
+        self._updates = None
+        layout.addSpacing(12)
+
+        self.items: dict[str, NavItem] = _Items()
         self._selected: str | None = None
         self._slide_from: QRectF | None = None
         self._drawn_pill: QRectF | None = None
         self._slide = _Slide(self, self._slide_step)
-        for key, label, icon_name in self.PAGES:
-            layout.addWidget(self._item(key, label, icon_name))
+        for page in self.PAGES:
+            if page is None:
+                layout.addSpacing(8)
+                layout.addWidget(Separator(self))
+                layout.addSpacing(8)
+                continue
+            layout.addWidget(self._item(*page))
         layout.addStretch(1)
-        for key, label, icon_name in self.BOTTOM:
-            layout.addWidget(self._item(key, label, icon_name))
-        layout.addSpacing(8)
-        # 淡紫 / 深色, moved here from 设置 (Leo 2026-11-10); the new colours
-        # open as a circle from the pressed option (motion.switch_theme).
-        self.theme_switch = Segmented(THEME_LABELS, self._theme_now(), self, labels=THEME_LABELS)
-        self.theme_switch.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.theme_switch.changed.connect(self._switch_theme)
-        layout.addWidget(self.theme_switch)
         layout.addSpacing(10)
+        # 淡紫 / 深色 at the bottom left (Leo 2026-11-10); the new colours
+        # open as a circle from the pressed option (motion.switch_theme).
+        foot = hbox(None, (0, 0, 0, 0), 6)
         self.footer = _StatusFooter(self)
-        layout.addWidget(self.footer)
+        foot.addWidget(self.footer, 1)
+        self.theme_switch = Segmented(
+            THEME_LABELS,
+            self._theme_now(),
+            self,
+            labels=dict.fromkeys(THEME_LABELS, ""),
+            icon_names=THEME_ICONS,
+            hints=THEME_LABELS,
+        )
+        self.theme_switch.changed.connect(self._switch_theme)
+        foot.addWidget(self.theme_switch)
+        layout.addLayout(foot)
 
         self._timer = QTimer(self)
         self._timer.setInterval(1500)
@@ -398,6 +471,36 @@ class Sidebar(QWidget):
         self.apply_style()
         theme.on_theme_changed(self, self.apply_style)
 
+    # ------------------------------------------------------------ updates
+
+    def show_updates(self, marks) -> None:
+        """The bell's dot goes by the last update (:mod:`update_marks`)."""
+        self._updates = marks
+        if marks is not None:
+            self.update_bell.set_unread(marks.unread, marks.version)
+
+    def show_update_notes(self, on_done: Callable[[], None] | None = None) -> bool:
+        """更新内容 pops up by itself the first time the tool opens after an
+        update (Leo 2026-12-22 「更新內容改成每次更新完跳出好了」); False when
+        there is nothing new to tell."""
+        marks = self._updates
+        if marks is None or not marks.unread or not marks.notes()[1]:
+            return False
+        self._bell_pressed(on_done)
+        return True
+
+    def _bell_pressed(self, on_done: Callable[[], None] | None = None) -> None:
+        from src.ui.shell.about_page import NotesDialog
+
+        title, lines = self._updates.notes() if self._updates is not None else ("", [])
+        if self._updates is not None:
+            self._updates.read()
+        self.update_bell.set_unread(False)
+        dialog = NotesDialog(title, lines, self.window())
+        if on_done is not None:
+            dialog.finished.connect(lambda _result: on_done())
+        dialog.open()
+
     @staticmethod
     def _theme_now() -> str:
         """The colours showing now (also when the old 跟随系统 choice picked them)."""
@@ -408,29 +511,15 @@ class Sidebar(QWidget):
         self.theme_switch.set_value(self._theme_now())
 
     def _item(self, key: str, label: str, icon_name: str) -> NavItem:
-        # Leo 2026-10-09: 使用说明 bolder (2026-10-22 bold), always marked 必看.
-        item = NavItem(key, label, icon_name, self, strong=key == "guide")
+        item = NavItem(key, label, icon_name, self)
         item.clicked.connect(lambda *_a, k=key: self.navigate.emit(k))
         item.installEventFilter(self)
         self.items[key] = item
         return item
 
-    def _paint_logo(self, widget: QWidget) -> None:
-        painter = QPainter(widget)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        if not self._logo_pixmap.isNull():
-            draw_fitted(
-                painter, QRectF(widget.rect()), self._logo_pixmap, widget.devicePixelRatioF()
-            )
-
     def apply_style(self) -> None:
         self.setStyleSheet(theme.style_sheet())
         self.theme_switch.set_value(self._theme_now())
-        # 淡紫 draws the column as a rounded panel set in from the window edge.
-        inset = int(theme.shape("side_inset"))
-        self.setFixedWidth(SIDE_WIDTH + 2 * inset)
-        self._layout.setContentsMargins(12 + inset, 14 + inset, 12 + inset, 12 + inset)
         for item in self.items.values():
             item.update()
         self.update()
@@ -439,17 +528,12 @@ class Sidebar(QWidget):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        inset = theme.shape("side_inset")
-        if inset:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(theme.color("side"))
-            panel = QRectF(self.rect()).adjusted(inset, inset, -inset / 2, -inset)
-            painter.drawRoundedRect(panel, 22, 22)
         self._paint_pill(painter)
 
     def select(self, key: str | None) -> None:
         # The pill leaves from wherever it is drawn now, so a quick second
         # click turns it around mid-way instead of jumping back.
+        key = self.MOVED.get(key, key)
         current = self._pill_rect()
         self._selected = key if key in self.items else None
         for item_key, item in self.items.items():
@@ -510,10 +594,9 @@ class Sidebar(QWidget):
         rect = self._pill_rect()
         if rect is None:
             return
-        corner = rect.height() / 2 if theme.shape("round_icons") else theme.radius()
-        painter.setPen(QPen(theme.color("nav_on_line"), 1))
+        painter.setPen(Qt.NoPen)
         painter.setBrush(theme.color("nav_on"))
-        painter.drawRoundedRect(rect, corner, corner)
+        painter.drawRoundedRect(rect, PILL_CORNER, PILL_CORNER)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -533,7 +616,7 @@ class Sidebar(QWidget):
 
     def _refresh_badges(self) -> None:
         report, current = clone_flow.active_run()
-        for key, batch_name in (("daily", data.DAILY_BATCH),):
+        for key, batch_name in (("home", data.DAILY_BATCH),):
             batch = data.task_by_name(batch_name)
             children = [child for child in data.batch_cards(batch) if child.included]
             done = sum(1 for child in children if data.child_done(child))
@@ -591,36 +674,37 @@ class Sidebar(QWidget):
         self._map_badge = (f"{done}/{total}", "ok" if done == total else "")
 
 
-class _StatusFooter(QFrame):
-    """Game connection when idle; what is running (n/m, a thin bar) during a run."""
+class _StatusFooter(QWidget):
+    """One line at the bottom: the game's connection, or the run going on with
+    a thin bar.  The rest (window size, the task at work) is its hover note."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setProperty("box", True)
-        self.setAttribute(Qt.WA_StyledBackground, True)
-        layout = vbox(self, (12, 10, 12, 10), 3)
-        top = hbox(None, (0, 0, 0, 0), 7)
+        column = vbox(self, (10, 4, 0, 4), 5)
+        top = hbox(None, (0, 0, 0, 0), 8)
         self.dot = StateIcon("off", 12)
         self.spin = Spinner(13)
         self.spin.hide()
-        self.headline = Text("", "h3", elide=True)
+        self.headline = Text("", "sub", elide=True)
         top.addWidget(self.dot)
         top.addWidget(self.spin)
         top.addWidget(self.headline, 1)
-        layout.addLayout(top)
+        column.addLayout(top)
         self.bar = Bar(height=4)
         self.bar.hide()
-        layout.addWidget(self.bar)
-        self.line1 = Text("", "muted", elide=True)
-        self.line2 = Text("", "muted", elide=True)
-        layout.addWidget(self.line1)
-        layout.addWidget(self.line2)
+        column.addWidget(self.bar)
         self.on_click: Callable[[], None] | None = None
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and callable(self.on_click):
             self.on_click()
         super().mouseReleaseEvent(event)
+
+    def _note(self, *lines: str) -> None:
+        text = "\n".join(t(line) for line in lines if line)
+        if text != getattr(self, "_shown_note", None):
+            self._shown_note = text
+            attach_hint(self, text)
 
     def refresh(self) -> None:
         report, current = clone_flow.active_run()
@@ -629,20 +713,21 @@ class _StatusFooter(QFrame):
             finished = sum(1 for row in rows if row.get("state") in ("done", "skip", "fail"))
             paused = bool(getattr(current, "paused", False))
             self._running("已暂停" if paused else "正在跑")
+            self.bar.show()
             self.bar.set_value(finished / max(1, len(rows)), "run_bar")
             name = next(
                 (row.get("name") for row in rows if row.get("key") == report.get("current")), ""
             )
-            self.line1.set_text(name or report.get("label") or "")
-            self.line2.set_text(tf("完成 {done} / {total} 项", done=finished, total=len(rows)))
-            self.line2.show()
+            self._note(
+                name or report.get("label") or "",
+                tf("完成 {done} / {total} 项", done=finished, total=len(rows)),
+            )
             return
         if current is not None:
             paused = bool(getattr(current, "paused", False))
             self._running("已暂停" if paused else "正在跑")
             self.bar.hide()
-            self.line1.set_text(data.tr(str(getattr(current, "name", ""))))
-            self.line2.hide()
+            self._note(data.tr(str(getattr(current, "name", ""))))
             return
         self.spin.hide()
         self.dot.show()
@@ -651,17 +736,17 @@ class _StatusFooter(QFrame):
         if window["connected"]:
             self.dot.set_state("done")
             self.headline.set_text("已连接游戏")
-            self.line1.set_text(window["title"] or "BrownDust II")
-            self.line2.set_text(window["size"])
-            self.line2.setVisible(bool(window["size"]))
+            self._note(window["title"] or "BrownDust II", window["size"])
+        elif clone_flow.game_in_clone():
+            self.dot.set_state("done")
+            self.headline.set_text("已连接游戏")
+            self._note("桌面分身")
         else:
             self.dot.set_state("off")
             self.headline.set_text("未连接游戏")
-            self.line1.set_text("开始时会自动连接")
-            self.line2.hide()
+            self._note("开始时会自动连接")
 
     def _running(self, text: str) -> None:
         self.dot.hide()
         self.spin.show()
         self.headline.set_text(text)
-        self.bar.show()

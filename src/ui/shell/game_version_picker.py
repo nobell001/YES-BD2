@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QFileDialog, QFrame, QGraphicsOpacityEffect, QWidg
 from src import game_path
 from src.ui.shell import icons, motion, theme
 from src.ui.shell.floating import Floating, Panel
-from src.ui.shell.widgets import Button, IconTile, Text, hbox, mix, set_prop, vbox
+from src.ui.shell.widgets import Button, IconTile, Text, attach_hint, hbox, mix, set_prop, vbox
 
 # As short as it can be (Leo 12-03 「卡片可以盡量精簡」): a title, then per side
 # its name, the folder (or why there is none) and two small buttons.
@@ -74,20 +74,22 @@ class VersionCard(QFrame):
         name, icon_name = SIDES.get(choice.game_id, (choice.label, "gamepad-2"))
 
         column = vbox(self, (18, 16, 18, 16), 10)
-        head = hbox(None, (0, 0, 0, 0), 10)
-        head.addWidget(IconTile(icon_name, 32), 0, Qt.AlignVCenter)
-        head.addWidget(Text(name, "card_title"), 1, Qt.AlignVCenter)
-        head.addSpacing(BADGE_SIZE)  # the ✓ badge is painted in this corner
-        column.addLayout(head)
+        # In the middle of the card; the ✓ badge is painted in the right corner.
+        column.addWidget(IconTile(icon_name, 32), 0, Qt.AlignHCenter)
+        title = Text(name, "card_title")
+        title.setAlignment(Qt.AlignCenter)
+        column.addWidget(title)
 
         # One line: the folder, or why there is none.  A path wraps badly
         # (「C:」 alone on a line): cut it, whole one on hover.
         self.path_text = Text("", "muted", elide=True)
         self.path_text.elide_mode = Qt.ElideMiddle  # the 1000000x end tells the two apart
+        self.path_text.setAlignment(Qt.AlignCenter)
         self.path_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         column.addWidget(self.path_text)
 
         buttons = hbox(None, (0, 0, 0, 0), 8)
+        buttons.addStretch(1)
         self.pick_button = Button(PICK_FOLDER, "secondary", "folder-open", on_click=self._browse)
         buttons.addWidget(self.pick_button)
         self.download_button = None
@@ -102,7 +104,7 @@ class VersionCard(QFrame):
     def _show_path(self, problem: str = "") -> None:
         note = problem or ("" if self.path else NOT_FOUND)
         self.path_text.set_text(note or self.path)
-        self.path_text.setToolTip(self.path)
+        attach_hint(self.path_text, self.path)
         set_prop(self.path_text, "tone", "bad" if note else "")
 
     def set_picked(self, picked: bool) -> None:

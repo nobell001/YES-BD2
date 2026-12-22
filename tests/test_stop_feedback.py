@@ -106,7 +106,7 @@ class HomeStopTest(unittest.TestCase):
         self.task = self.current = _Task(name="领取邮件", enabled=True, paused=False, info={})
         self.page.refresh()
         self.assertTrue(self._button().isEnabled())
-        self.assertEqual("停止", self._button().text())
+        self.assertEqual("停止 F10", self._button().text())
         self.assertTrue(self.page.pause_button.isEnabled())
 
     def test_hotkey_stop_shows_the_same(self):

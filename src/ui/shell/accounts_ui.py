@@ -1,7 +1,7 @@
-"""The account button on 首页 and its windows (GitHub issue #4, Leo 2026-10-09).
+"""The account button and its windows (GitHub issue #4, Leo 2026-10-09).
 
-The button sits at the top right of 首页 with the account's picture and
-name.  Its menu lists up to five accounts with this week's 跑图 count; a
+The button sits on top of the sidebar with the account's picture and name
+(the top right of 首页 until 2026-12-22).  Its menu lists up to five accounts with this week's 跑图 count; a
 click switches.  「管理账号」 renames, deletes and sets each account's
 picture (a file of at most 8 MB).  When 跑图 stopped because its records
 looked like another account's, the home page shows :class:`MismatchDialog`.
@@ -18,7 +18,6 @@ from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
     QImage,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPixmap,
@@ -27,8 +26,20 @@ from PySide6.QtWidgets import QFileDialog, QLabel, QWidget
 
 from src.ui.shell import data, icons, motion, theme
 from src.ui.shell.floating import Floating, Panel
-from src.ui.shell.run_confirm import HeroIcon
-from src.ui.shell.widgets import Alert, Button, Inset, Separator, Text, hbox, mix, t, tf, vbox
+from src.ui.shell.widgets import (
+    Alert,
+    Button,
+    HeadTile,
+    Inset,
+    NameLabel,
+    Separator,
+    Text,
+    attach_hint,
+    hbox,
+    t,
+    tf,
+    vbox,
+)
 from src.utils import accounts
 
 AVATAR_PIXELS = 256  # the picture is scaled down to this once, then cached
@@ -63,10 +74,15 @@ def _picture(account: accounts.Account) -> QPixmap | None:
 
 
 class Avatar(QWidget):
-    """A round picture, or the name's first letter on a violet disc."""
+    """The account's picture, or the name's first letter on violet, in a
+    square with soft corners (``round_disc``: a full circle, the marks on the
+    定时启动 calendar)."""
 
-    def __init__(self, size: int, parent=None, on_click: Callable | None = None):
+    def __init__(
+        self, size: int, parent=None, on_click: Callable | None = None, round_disc: bool = False
+    ):
         super().__init__(parent)
+        self._corner = size / 2 if round_disc else size * 0.3
         self.setFixedSize(size, size)
         self._account: accounts.Account | None = None
         self._on_click = on_click
@@ -111,17 +127,13 @@ class Avatar(QWidget):
         side = float(self.width())
         rect = QRectF(0, 0, side, side)
         clip = QPainterPath()
-        clip.addEllipse(rect)
+        clip.addRoundedRect(rect, self._corner, self._corner)
         painter.setClipPath(clip)
         picture = _picture(self._account)
         if picture is not None:
             painter.drawPixmap(rect.toRect(), picture)
         else:
-            gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
-            base = self._colour or theme.color("primary")
-            gradient.setColorAt(0.0, mix(base, QColor("#FFFFFF"), 0.22))
-            gradient.setColorAt(1.0, base)
-            painter.fillRect(rect, gradient)
+            painter.fillRect(rect, self._colour or theme.color("primary"))
             letter = self._letter or self._account.name[:1] or self._account.id
             font = QFont(self.font())
             font.setPixelSize(max(9, round(side * 0.46)))
@@ -163,23 +175,30 @@ def _plain(text: str, role: str) -> QLabel:
 
 
 class AccountChip(QWidget):
-    """The pill at the top right of 首页: picture, name, a small arrow."""
+    """The account on top of the sidebar: picture, name, a small arrow."""
 
     def __init__(self, on_switched: Callable[[], None], parent=None):
         super().__init__(parent)
         self._on_switched = on_switched
         self._enabled = True
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(40)
+        self.setFixedHeight(52)
         self._hover = motion.HoverFade(self, self.update)
-        row = hbox(self, (6, 4, 12, 4), 8)
-        self.avatar = Avatar(28)
+        row = hbox(self, (8, 6, 2, 6), 0)  # the arrow's picture has its own margin
+        self.avatar = Avatar(38)
         row.addWidget(self.avatar)
-        self.name = _plain("", "h3")
-        row.addWidget(self.name)
+        row.addSpacing(8)
+        names = vbox(None, (0, 0, 0, 0), 0)
+        self.name = NameLabel()
+        names.addStretch(1)
+        names.addWidget(self.name)
+        # Leo 2026-12-22 「直接寫YES-BD2」.
+        names.addWidget(Text("YES-BD2", "muted"))
+        names.addStretch(1)
+        row.addLayout(names, 1)
         self.arrow = QLabel()
         row.addWidget(self.arrow)
-        self.setToolTip(t("切换账号：每个账号各自记日常、周常、跑图、跑商和勾选"))
+        attach_hint(self, t("切换账号：每个账号各自记日常、周常、跑图、跑商和勾选"), below=True)
         self.refresh()
         theme.on_theme_changed(self, self._restyle)
         self._restyle()
@@ -192,8 +211,7 @@ class AccountChip(QWidget):
         account = accounts.current()
         self.avatar.set_account(account)
         name = display_name(account)
-        if self.name.text() != name:
-            self.name.setText(name)
+        self.name.set_name(name)
 
     def set_switchable(self, on: bool) -> None:
         if on != self._enabled:
@@ -205,20 +223,12 @@ class AccountChip(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        radius = rect.height() / 2
         hover = float(self._hover.value) if self._enabled else 0.0
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(mix(theme.color("card"), theme.color("primary"), 0.06 * hover))
-        painter.drawRoundedRect(rect, radius, radius)
-        edge = theme.color("primary") if self._enabled else theme.color("line2")
-        pen = painter.pen()
-        pen.setColor(edge)
-        pen.setWidthF(1.6)
-        pen.setStyle(Qt.SolidLine)
-        painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(rect, radius, radius)
+        if hover > 0:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(theme.color("well", hover))
+            corner = float(theme.shape("button"))
+            painter.drawRoundedRect(QRectF(self.rect()), corner, corner)
 
     def mouseReleaseEvent(self, event):
         if self._enabled and self.rect().contains(event.position().toPoint()):
@@ -227,8 +237,7 @@ class AccountChip(QWidget):
 
     def open_menu(self) -> None:
         menu = AccountMenu(self._switched, self.window())
-        below = self.mapToGlobal(QPoint(self.width(), self.height() + 4))
-        menu.show_at(below)
+        menu.show_at(self.mapToGlobal(QPoint(0, self.height() + 4)))
 
     def _switched(self) -> None:
         self.refresh()
@@ -262,7 +271,8 @@ class _MenuRow(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
         painter.setBrush(theme.color("primary", 0.10 * amount))
-        painter.drawRoundedRect(QRectF(self.rect()), 12, 12)
+        corner = float(theme.shape("button"))
+        painter.drawRoundedRect(QRectF(self.rect()), corner, corner)
 
     def mouseReleaseEvent(self, event):
         if self._on_click is not None and self.rect().contains(event.position().toPoint()):
@@ -330,8 +340,8 @@ class AccountMenu(QWidget):
         self.resize(self.panel.width(), self.panel.sizeHint().height())
         self.panel.resize(self.size())
 
-    def show_at(self, top_right: QPoint) -> None:
-        self.move(top_right.x() - self.width() + Panel.SHADOW, top_right.y() - Panel.SHADOW + 6)
+    def show_at(self, top_left: QPoint) -> None:
+        self.move(top_left.x() - Panel.SHADOW, top_left.y() - Panel.SHADOW + 6)
         self.show()
 
     def _switch(self, account_id: str) -> None:
@@ -374,6 +384,7 @@ class _ManageRow(QWidget):
         row.addWidget(self.avatar)
         self.edit = LineEdit(self)
         self.edit.setText(account.name)
+        self.edit.setAlignment(Qt.AlignCenter)
         self.edit.setPlaceholderText(tf("账号 {n}", n=account.id))
         self.edit.setMaxLength(20)
         self.edit.setClearButtonEnabled(True)
@@ -453,7 +464,7 @@ class ManageDialog(Floating):
     def __init__(self, parent: QWidget | None, focus: str | None = None):
         super().__init__(parent)
         head = hbox(None, (0, 0, 0, 0), 14)
-        head.addWidget(HeroIcon("users-round"))
+        head.addWidget(HeadTile("users-round", 44))
         titles = vbox(None, (0, 0, 0, 0), 2)
         titles.addWidget(Text("账号", "h1"))
         titles.addWidget(Text("每个账号各自记日常、周常、跑图、跑商和勾选", "sub", wrap=True))
@@ -526,7 +537,7 @@ class MismatchDialog(Floating):
     def __init__(self, parent: QWidget | None):
         super().__init__(parent)
         self.choice = 0
-        self.column.addWidget(HeroIcon("users-round"))
+        self.column.addWidget(HeadTile("users-round", 44))
         self.column.addWidget(Text("是不是换了账号？", "h1"))
         name = display_name(accounts.current())
         body = QLabel(tf("「{name}」本周跑图的记录说已经跑完，但游戏里的卡带还没完成。", name=name))

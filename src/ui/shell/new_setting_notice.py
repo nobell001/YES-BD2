@@ -204,7 +204,7 @@ def quick_hunt_steps(shell) -> list[Step]:
         Step(
             daily_item,
             "快速狩猎有新设定",
-            "双倍时米饭打哪里，现在可以自己选，也能打狩猎场。设定在「任务设定」里。",
+            "双倍时米饭打哪里，现在可以自己选，也能打狩猎场。设定在「今天」里。",
         ),
         Step(
             rows,
@@ -229,7 +229,7 @@ def event_battle_steps(shell) -> list[Step]:
         Step(
             daily_item,
             "活动战斗设定有更新",
-            "「只刷普通难度」改成默认不勾，挑战战斗会推到你选的最高关卡。设定在「任务设定」里。",
+            "「只刷普通难度」改成默认不勾，挑战战斗会推到你选的最高关卡。设定在「今天」里。",
         ),
         Step(
             rows,
@@ -258,7 +258,7 @@ def stone_steps(shell) -> list[Step]:
         Step(
             daily_item,
             "快速狩猎有新设定",
-            "火把打哪个属性的圣石，现在可以自己选。设定在「任务设定」里。",
+            "火把打哪个属性的圣石，现在可以自己选。设定在「今天」里。",
         ),
         Step(
             stone_row,
@@ -277,7 +277,7 @@ def skill_interval_steps(shell) -> list[Step]:
 
     def interval():
         page = shell.pages.get("map")
-        return getattr(page, "interval_button", None)
+        return getattr(page, "interval_box", None)
 
     return [
         Step(
@@ -288,24 +288,24 @@ def skill_interval_steps(shell) -> list[Step]:
         Step(
             interval,
             "技能间隔",
-            "点这里调整，0.5 到 2 秒。电脑或网络较慢、技能常常没按上时调大。",
+            "在这里拖动调整，0.5 到 2 秒。电脑或网络较慢、技能常常没按上时调大。",
             before=lambda: shell.navigate("map"),
         ),
     ]
 
 
 def close_game_steps(shell) -> list[Step]:
-    """Leo 2026-10-20 「更新後提醒用戶有改動」: 关闭游戏 sits in the window that
-    opens on 一键完成日常 (Leo 2026-10-21 「改放這裡」), off by default."""
+    """Leo 2026-10-20 「更新後提醒用戶有改動」: 关闭游戏 sits under the start
+    button on 今天, off by default."""
 
-    def start_button():
-        return getattr(shell.pages.get("home"), "start_all", None)
+    def choices():
+        return getattr(shell.pages.get("home"), "options", None)
 
     return [
         Step(
-            start_button,
+            choices,
             "做完后可以关闭游戏",
-            "按「一键完成日常」后，确认视窗左下角可以勾「做完关闭游戏」，再选什么时候关。默认不勾。",
+            "开始按钮下面选「关闭游戏」，再选什么时候关。默认不关。",
             before=lambda: shell.navigate("home"),
         ),
     ]
@@ -335,14 +335,14 @@ def new_dailies_steps(shell) -> list[Step]:
             row("救赎之塔"),
             "救赎之塔",
             "每天到恶魔城的救赎之塔按快速战斗，次数选 MAX。"
-            "不想跑就点它，关掉右边的「加入一键完成日常」。",
+            "不想跑就点它，关掉右边的开关。",
             before=lambda: shell.open_task("daily", "救赎之塔"),
         ),
         Step(
             row("亲密度谈心"),
             "亲密度谈心",
             "每天在主页的亲密度和服装谈心，按题库选答案。"
-            "不想跑就点它，关掉右边的「加入一键完成日常」。",
+            "不想跑就点它，关掉右边的开关。",
             before=lambda: shell.open_task("daily", "亲密度谈心"),
         ),
     ]
@@ -383,8 +383,8 @@ def schedule_steps(shell) -> list[Step]:
         Step(
             card,
             "可以定时自动跑日常",
-            "在首页设定几点，时间到了就自动跑一键完成日常，工具没开也会自己打开。"
-            "默认关闭，点这张卡片设定。",
+            "在「今天」设定几点，时间到了就自动跑一键完成日常，工具没开也会自己打开。"
+            "默认关闭，点这里设定。",
             before=lambda: shell.navigate("home"),
         ),
     ]
@@ -610,10 +610,23 @@ def schedule(shell, delay_ms: int = 2500) -> None:
         if not _ready():
             QTimer.singleShot(RETRY_MS, guarded("new setting notice", check))
             return
-        if not show_game_version_card(shell, lambda: show_pending(shell)):
-            show_pending(shell)
+        if not show_update_notes(shell, lambda: settings_next(shell)):
+            settings_next(shell)
 
     QTimer.singleShot(delay_ms, guarded("new setting notice", check))
+
+
+def settings_next(shell) -> None:
+    if not show_game_version_card(shell, lambda: show_pending(shell)):
+        show_pending(shell)
+
+
+def show_update_notes(shell, on_done: Callable[[], None]) -> bool:
+    """更新内容 first, once after every update (Leo 2026-12-22 「更新內容改成每次
+    更新完跳出好了」); not in the 桌面分身, where nobody reads it."""
+    from src.utils import clone_desktop
+
+    return not clone_desktop.in_clone() and shell.sidebar.show_update_notes(on_done)
 
 
 def show_game_version_card(shell, on_done: Callable[[], None]) -> bool:

@@ -15,7 +15,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from src.tasks.MapTradeTask import FAVORITES_NOTICE_KEY, MapTradeTask
 from src.ui.shell import new_setting_notice
@@ -91,7 +91,9 @@ class VideoLinkTest(unittest.TestCase):
         self.assertEqual(
             "https://www.bilibili.com/video/BV1qQst6BE4e/", trade_favorites.TRADE_VIDEO_URL
         )
-        card = trade_favorites.FavoritesCard()
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        card = trade_favorites.FavoritesWindow(host)
         self.assertEqual(trade_favorites.TRADE_VIDEO_URL, card.video_button.toolTip())
         with mock.patch("PySide6.QtGui.QDesktopServices.openUrl") as opened:
             card.video_button.click()

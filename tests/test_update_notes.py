@@ -57,6 +57,16 @@ class UpdateNotesTest(unittest.TestCase):
     def test_launcher_bullets_are_dropped(self):
         self.assertEqual(["一", "二"], update_notes.split_lines("• 一\n\n• 二\n• 一"))
 
+    def test_a_titled_note_is_split_and_a_plain_one_is_not(self):
+        """Leo 2026-12-22 「沒有寫具體變化」: what changed, then how."""
+        cut = update_notes.title_and_change
+        self.assertEqual(
+            ("报表直接标出结果", "以前要读文字，现在是绿色勾。"),
+            cut("报表直接标出结果：以前要读文字，现在是绿色勾。"),
+        )
+        for plain in ("修正跑商会卡住的问题。", "推剧情页换成新版面，新增：预设队伍", "跑"):
+            self.assertEqual(("", plain), cut(plain))
+
 
 if __name__ == "__main__":
     unittest.main()

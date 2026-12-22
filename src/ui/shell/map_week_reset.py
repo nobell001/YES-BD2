@@ -11,8 +11,7 @@ from ok import Logger
 from PySide6.QtWidgets import QWidget
 
 from src.ui.shell.floating import Floating, Panel
-from src.ui.shell.run_confirm import HeroIcon
-from src.ui.shell.widgets import Alert, Button, Text, hbox, t, vbox
+from src.ui.shell.widgets import Alert, Button, HeadTile, Text, hbox, t, vbox
 
 logger = Logger.get_logger(__name__)
 
@@ -36,7 +35,7 @@ class WeekResetDialog(Floating):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.column.addWidget(HeroIcon("rotate-ccw"))
+        self.column.addWidget(HeadTile("rotate-ccw", 44))
         self.column.addWidget(Text(TITLE, "h1"))
         self.column.addWidget(Text(BODY, "sub", wrap=True))
         note = Alert("info")

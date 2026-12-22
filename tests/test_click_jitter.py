@@ -245,7 +245,7 @@ class CallerTest(unittest.TestCase):
         from src.ui.traditional import to_traditional
 
         title = "点击随机偏移和延迟"
-        self.assertEqual("點選隨機偏移和延遲", to_traditional(title))  # OpenCC Taiwan wording
+        self.assertEqual("點擊隨機偏移和延遲", to_traditional(title))  # OpenCC Taiwan wording
         for locale in ("en_US", "ja_JP", "ko_KR"):
             po = (ROOT / "i18n" / locale / "LC_MESSAGES" / "ok.po").read_text(encoding="utf-8")
             self.assertIn(f'msgid "{title}"', po)

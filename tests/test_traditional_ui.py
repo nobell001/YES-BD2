@@ -67,6 +67,16 @@ class TraditionalTest(unittest.TestCase):
         self.assertTrue(is_simplified("zh-SG"))
         self.assertFalse(is_simplified("zh_TW"))
         self.assertEqual("鏡中之戰", to_traditional("镜中之战"))
+        # The words the 2026-12-22 design says, not s2twp's office ones.
+        for source, shown in (
+            ("这台桌面", "這台桌面"),
+            ("下次刷新 {next}", "下次刷新 {next}"),
+            ("打开就跑", "打開就跑"),
+            ("跑过的项目", "跑過的項目"),
+            ("这周重新跑", "這週重新跑"),
+            ("点选才做", "點選才做"),
+        ):
+            self.assertEqual(shown, to_traditional(source))
 
 
 if __name__ == "__main__":

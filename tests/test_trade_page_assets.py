@@ -5,7 +5,10 @@ from datetime import date
 from types import SimpleNamespace
 from unittest import mock
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidget
 
 from src.tasks.map_trade import asset_keep, sale_days
 from src.tasks.map_trade.models import EXTRA_COOKING_RECIPES
@@ -151,29 +154,21 @@ class TradePageAssetsTest(unittest.TestCase):
         page.contract_block.toggle.click()
         self.assertFalse(task.config[asset_keep.SELL_CONTRACTS_KEY])
 
-    def test_a_switched_off_row_shows_its_pictures_beside_the_switch(self):
-        # Leo 2026-11-14: off, the row still shows what it sells; on, the
-        # pictures give way to the boxes.
+    def test_a_switched_off_row_still_shows_its_pictures(self):
+        # Leo 2026-11-14: off, the row still shows what it sells.
         page, _task = self.page()
         page.resize(1500, 900)
         page.show()
         self.addCleanup(page.hide)
         self.app.processEvents()
-        for block, count in ((page.contract_block, 3), (page.slime_block, 3)):
-            pile = block.pile
-            self.assertEqual(count, len(pile._pixmaps))
-            self.assertTrue(pile.isVisibleTo(block))
-            self.assertEqual(1.0, pile.fade)
-            gap = block.toggle.geometry().left() - pile.geometry().right()
-            self.assertTrue(0 < gap <= 14, gap)
-            head = block.state.parentWidget()
-            self.assertLess(head.geometry().right(), pile.geometry().left())
-            block.set_on(True)
-            self.assertFalse(pile.isVisibleTo(block))
-            self.assertTrue(block.controls.isVisibleTo(block))
-            block.set_on(False)
-            self.assertTrue(pile.isVisibleTo(block))
-            self.assertFalse(block.controls.isVisibleTo(block))
+        for block in (page.contract_block, page.slime_block):
+            closed = block.sizeHint().height()
+            for on in (True, False):
+                block.set_on(on)
+                self.assertEqual(3, len(block.pile._pixmaps))
+                self.assertTrue(block.pile.isVisibleTo(block))
+                self.assertEqual(on, block.controls.isVisibleTo(block))
+                self.assertEqual(on, block.sizeHint().height() > closed)
 
     # ------------------------------------------------------------ calendar
 
@@ -191,11 +186,11 @@ class TradePageAssetsTest(unittest.TestCase):
         self.assertEqual(asset_keep.CONTRACTS_NAME, page._cells[1].items[-1])
         self.assertNotIn("蓝色史莱姆", page._cells[10].items)  # not filled in: not sold
         bundled = len(sale_days.bundled_sale_days(BEFORE).get(10, ()))
-        self.assertEqual(f"今天卖 {bundled + 2} 件", page.sell_title.full_text())
+        self.assertEqual(str(bundled + 2), page.banner.number.text())
         # Switched off again: gone from the calendar.
         page.slime_block.toggle.click()
         self.assertNotIn("黄色史莱姆", page._cells[10].items)
-        self.assertEqual(f"今天卖 {bundled} 件", page.sell_title.full_text())
+        self.assertEqual(str(bundled), page.banner.number.text())
 
     def test_dates_after_the_change_show_the_new_table_and_wait(self):
         page, task = self.page()
@@ -258,6 +253,72 @@ class TradePageAssetsTest(unittest.TestCase):
         self.assertEqual("2", page.extra["土豆汤"]._label)
 
 
+class FavoritesWindowTest(unittest.TestCase):
+    """收藏清单 is a window over the page that can be dragged (Leo 2026-12-22)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from src.ui.shell.trade_favorites import FavoritesWindow
+
+        self.host = QWidget()
+        self.host.resize(1350, 876)
+        self.addCleanup(self.host.deleteLater)
+        self.window = FavoritesWindow(self.host)
+        self.host.show()
+        self.addCleanup(self.host.hide)
+
+    def drag(self, by: QPoint) -> None:
+        head = self.window.head
+        start = QPoint(60, 12)
+        QTest.mousePress(head, Qt.LeftButton, pos=start)
+        here = head.mapToGlobal(start) + by
+        QApplication.sendEvent(
+            head,
+            QMouseEvent(
+                QEvent.MouseMove,
+                QPointF(head.mapFromGlobal(here)),
+                QPointF(here),
+                Qt.LeftButton,
+                Qt.LeftButton,
+                Qt.NoModifier,
+            ),
+        )
+        QTest.mouseRelease(head, Qt.LeftButton, pos=start)
+
+    def test_it_shows_the_whole_chart_inside_the_tool(self):
+        self.window.open_now()
+        self.app.processEvents()
+        self.assertTrue(self.host.rect().contains(self.window.geometry()))
+        bars = (self.window.sheet.verticalScrollBar(), self.window.sheet.horizontalScrollBar())
+        self.assertEqual([0, 0], [bar.maximum() for bar in bars])
+
+    def test_dragged_it_stays_where_it_was_left(self):
+        self.window.open_now()
+        before = self.window.pos()
+        self.drag(QPoint(90, 40))
+        self.assertEqual(before + QPoint(90, 40), self.window.pos())
+        self.window.close_now()
+        self.window.open_now()
+        self.assertEqual(before + QPoint(90, 40), self.window.pos())
+        # Never out of reach: a piece of its top stays inside the tool.
+        self.drag(QPoint(5000, 5000))
+        self.assertLessEqual(self.window.x(), 1350 - 80)
+        self.assertLessEqual(self.window.y(), 876 - 60)
+
+    def test_esc_and_the_cross_close_it(self):
+        closed = []
+        self.window.closed.connect(lambda: closed.append(1))
+        self.window.open_now()
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        self.window.open_now()
+        self.window.close_button.click()
+        self.assertFalse(self.window.isVisible())
+        self.assertEqual(2, len(closed))
+
+
 class TradeLayoutTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -266,8 +327,6 @@ class TradeLayoutTest(unittest.TestCase):
     def test_ten_tiles_split_evenly(self):
         box, flow = hold(BalancedFlow, 6)
         self.addCleanup(box.deleteLater)
-        from PySide6.QtWidgets import QWidget
-
         for _ in range(10):
             tile = QWidget()
             tile.setFixedSize(52, 52)
@@ -280,8 +339,6 @@ class TradeLayoutTest(unittest.TestCase):
     def test_cards_share_one_height_or_stack(self):
         box, row = hold(StepRow)
         self.addCleanup(box.deleteLater)
-        from PySide6.QtWidgets import QWidget
-
         cards = []
         for height in (100, 240, 180):
             card = QWidget()

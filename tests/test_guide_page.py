@@ -43,37 +43,45 @@ class GuidePageTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_sidebar_lists_the_guide_above_settings(self):
-        keys = [key for key, _label, _icon in Sidebar.BOTTOM]
-        # Leo 2026-10-14: 桌面分身 has its own guide page under 使用说明;
-        # 2026-10-22: 使用说明 first of these.
-        self.assertEqual(["guide", "problem", "clone", "settings", "about"], keys)
+        keys = [row[0] for row in Sidebar.PAGES if row]
+        # Leo 2026-10-22: 使用说明 first of these; 2026-12-22 「回報問題要放回側邊欄」.
+        self.assertEqual(["guide", "problem", "settings"], keys[-3:])
 
-    def test_guide_is_grouped_in_cards_wechat_first(self):
-        # Leo 2026-10-22: cards by topic, the 微信通知 steps on top.
+    def test_topics_wechat_first_and_the_clone_guide_last(self):
+        # Leo 2026-10-22: the 微信通知 steps on top; 2026-12-22 the 桌面分身
+        # page is one of the topics.
         page = GuidePage()
-        cards = page.slides.cards
-        self.assertEqual(4, len(cards))  # 2026-12-07: the minimap card went
-        self.assertIn("微信通知", cards[0].title.text())
-        self.assertEqual(["wechat", "start", "map", "map"], page._topic_of)
+        self.assertEqual(["wechat", "start", "map", "clone"], list(page.panels))
+        self.assertEqual("wechat", page.topic())
         page.close()
 
-    def test_cards_turn_left_and_right_without_scrolling(self):
+    def test_topics_turn_left_and_right_without_scrolling(self):
         # Leo 2026-10-22 「不要下拉 每個卡片左右切」.
+        from src.ui.shell import clone_guide_page
+
+        found = clone_guide_page.checks(
+            supported=True, removed=False, ready=True, service="ok",
+            microsoft=False, account="PC\\leo", hello_only=False,
+        )
+        patcher = mock.patch.object(clone_guide_page, "this_pc", lambda: found)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         page = GuidePage()
-        page.resize(1000, 760)
+        page.resize(1134, 876)
         page.show()
-        self.app.processEvents()
-        self.assertEqual(0, page.verticalScrollBar().maximum())
-        self.assertFalse(page.back.isEnabled())
-        page.go(1)
-        self.assertEqual(1, page.slides.index)
-        self.assertEqual("start", page.tabs.value())
-        page._show_topic("map")
-        self.assertEqual(2, page.slides.index)
-        page.show_card(99)
-        self.assertEqual(3, page.slides.index)
-        self.assertFalse(page.next.isEnabled())
-        self.assertEqual("4 / 4", page.count.text())
+        for key in ("wechat", "start", "map", "clone"):
+            self.app.processEvents()
+            self.assertEqual(key, page.topic())
+            self.assertEqual(key, page.tabs.value())
+            shown = [name for name, panel in page.panels.items() if panel.isVisible()]
+            self.assertEqual([key], shown)
+            self.assertEqual(0, page.verticalScrollBar().maximum())
+            page.go(1)
+        self.assertEqual("clone", page.topic())  # the last one stays
+        page.go(-1)
+        self.assertEqual("map", page.topic())
+        page.show_topic("clone")
+        self.assertEqual("clone", page.topic())
         page.close()
 
     def test_every_picture_exists_and_loads(self):
@@ -120,7 +128,7 @@ class GuidePageTest(unittest.TestCase):
         # the ≡ button, so the player is not asked to.
         self.assertNotIn("保持小地图", SOURCE)
         self.assertNotIn("minimap_small", SOURCE)
-        self.assertIn("先设好这两样", SOURCE)
+        self.assertIn("四个技能放同一组", SOURCE)
 
     def test_map_skills_card_says_where_the_cooking_skill_goes(self):
         # Leo 2026-11-28: 跑商 kept failing with no cooking skill on the

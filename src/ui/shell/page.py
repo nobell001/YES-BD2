@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ok import Logger
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtWidgets import QBoxLayout, QFrame, QLayout, QWidget
 from qfluentwidgets import ScrollArea
 
@@ -12,7 +12,9 @@ from src.ui.shell.widgets import SHADOW_MARGINS, Card, Text, hbox, set_prop, vbo
 
 logger = Logger.get_logger(__name__)
 
-PAGE_MARGINS = (28, 6, 28, 28)
+PAGE_MARGINS = (22, 2, 22, 10)
+PAGE_WIDTH = 1252  # a very wide window centres the page instead of stretching it
+PAGE_GAP = 2  # the cards' own shadow room makes the rest of the gap
 # A card's body starts this far inside its widget (the room for its shadow);
 # titles, notes and buttons outside cards move in as far, so their edges line
 # up with the cards' edges (2026-10-22 check: everything else sat 6 px out).
@@ -75,6 +77,57 @@ def align_to_cards(layout: QLayout) -> None:
                 align_to_cards(child)
 
 
+class ListScroll(ScrollArea):
+    """A list inside a card, as tall as its rows up to :meth:`set_room`; a
+    longer one scrolls by itself, so that the page never has to."""
+
+    LEAST = 150
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._room: int | None = None
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.viewport().setStyleSheet("background: transparent;")
+        self.holder = QWidget()
+        self.holder.setObjectName("listHolder")
+        self.holder.setStyleSheet("QWidget#listHolder { background: transparent; }")
+        self.holder.installEventFilter(self)
+        self.setWidget(self.holder)
+
+    def set_room(self, room: int | None) -> None:
+        """The most it may take (None: whatever the rows need)."""
+        room = None if room is None else max(self.LEAST, room)
+        if room != self._room:
+            self._room = room
+            self._fit()
+
+    def _fit(self) -> None:
+        layout = self.holder.layout()
+        if layout is None:
+            return
+        if layout.hasHeightForWidth():
+            height = layout.heightForWidth(self.width())
+        else:
+            height = layout.sizeHint().height()
+        if self._room is not None:
+            height = min(height, self._room)
+        self.setFixedHeight(max(1, height))
+
+    def eventFilter(self, watched, event):
+        # The rows changed (a new row counts once it is shown).
+        if event.type() == QEvent.LayoutRequest:
+            self._fit()
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self._fit()
+
+
 class Page(ScrollArea):
     """Header (eyebrow, title, one line under it, buttons on the right) + body.
 
@@ -95,7 +148,13 @@ class Page(ScrollArea):
         self.view = QWidget()
         self.view.setObjectName("shellView")
         self.setWidget(self.view)
-        self.body = vbox(self.view, PAGE_MARGINS, 16)
+        self.column = QWidget(self.view)
+        self.column.setMaximumWidth(PAGE_WIDTH)
+        middle = hbox(self.view, PAGE_MARGINS, 0)
+        middle.addStretch(1)
+        middle.addWidget(self.column, 1000)
+        middle.addStretch(1)
+        self.body = vbox(self.column, (0, 0, 0, 0), PAGE_GAP)
 
         header = QWidget(self.view)
         row = hbox(header, (0, 0, 0, 2), 12)
@@ -113,6 +172,8 @@ class Page(ScrollArea):
         row.addLayout(self.header_actions)
         row.setAlignment(self.header_actions, Qt.AlignVCenter)
         self.body.addWidget(header)
+        self.header = header
+        self.hero = None
 
         self._failed = False
         self._timer = QTimer(self)
@@ -123,12 +184,47 @@ class Page(ScrollArea):
 
     # ---------------------------------------------------------- header
 
+    def set_hero(self, hero):
+        """The banner takes the header's place: it carries the page's title."""
+        self.hero = hero
+        self.header.hide()
+        self.body.insertWidget(1, hero)
+        return hero
+
     def set_title(self, text: str) -> None:
         self.title.set_text(text)
+        if hasattr(self.hero, "set_title"):
+            self.hero.set_title(text)
 
     def set_sub(self, text: str) -> None:
         self.sub.set_text(text)
         self.sub.setVisible(bool(text))
+
+    def put_sub_beside(self) -> None:
+        """The line under the title stands to its right instead."""
+        titles = self.title.parentWidget().layout().itemAt(0).layout()
+        titles.removeWidget(self.title)
+        titles.removeWidget(self.sub)
+        row = hbox(None, (0, 0, 0, 0), 18)
+        row.addWidget(self.title, 0, Qt.AlignVCenter)
+        row.addWidget(self.sub, 1, Qt.AlignVCenter)
+        titles.addLayout(row)
+
+    def put_beside_title(self, widget: QWidget) -> None:
+        """What the page is about (its tabs) right behind the title."""
+        titles = self.title.parentWidget().layout().itemAt(0).layout()
+        titles.removeWidget(self.title)
+        row = hbox(None, (0, 0, 0, 0), 18)
+        row.addWidget(self.title, 0, Qt.AlignVCenter)
+        row.addWidget(widget, 0, Qt.AlignVCenter)
+        row.addStretch(1)
+        titles.insertLayout(1, row)
+
+    def room_under(self, widget: QWidget, below: int = 0) -> int:
+        """How tall ``widget`` may be for the page to end with the window;
+        ``below`` is what still stands under it."""
+        top = widget.mapTo(self.view, QPoint(0, 0)).y()
+        return self.viewport().height() - top - below - PAGE_MARGINS[3]
 
     def set_eyebrow(self, text: str) -> None:
         self.eyebrow.set_text(text)

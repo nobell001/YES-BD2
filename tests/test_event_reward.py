@@ -327,29 +327,21 @@ class LostScrollTest(unittest.TestCase):
         self.assertEqual(1, task._sweep_list(set()))
         self.assertEqual(["活动C"], state["opened"])
 
-    def _timed_scroll(self, views):
-        """Seconds one scroll waits while the list looks like ``views``."""
+    def test_every_scroll_gets_the_whole_time(self):
+        # A PC whose picture freezes mid-slide must not be read mid-slide.
         from src.tasks import EventRewardTask as module
 
-        base = np.random.default_rng(5).integers(0, 255, (1080, 1920, 3), dtype=np.uint8)
-        clock, looks = [100.0], iter(views)
-        task = object.__new__(module.EventRewardTask)
-        task.sleep = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
-        task.scroll_client = lambda *_a, **_k: None
-        task.capture_frame = lambda: np.roll(base, 200 * next(looks), axis=0)
-        with mock.patch.object(module, "monotonic", lambda: clock[0]):
-            task._scroll_list_down(module.list_view(base))
-        return clock[0] - 100.0
+        task, _state = self._task(positions=3, badge_at=2)
+        scroll, waits = task.scroll_client, []
 
-    def test_a_scroll_goes_on_once_the_list_moved_and_stands(self):
-        # Still where it was, moving, moving, there, there.
-        waited = self._timed_scroll([0, 0, 1, 2, 3, 3])
-        self.assertGreaterEqual(waited, 6 * 0.15 + 0.1 - 1e-6)
-        self.assertLessEqual(waited, 6 * 0.15 + 0.3 + 1e-6)
+        def timed(*args, **kwargs):
+            waits.append(kwargs.get("after_sleep", 0))
+            scroll(*args, **kwargs)
 
-    def test_a_list_that_does_not_move_gets_the_whole_time(self):
-        self.assertAlmostEqual(1.5, self._timed_scroll([0] * 30), places=3)
-        self.assertAlmostEqual(1.5, self._timed_scroll(range(1, 31)), places=3)
+        task.scroll_client = timed
+        task._sweep_list(set())
+        self.assertGreaterEqual(len(waits), 2)
+        self.assertEqual({module.LIST_SETTLE_SECONDS}, set(waits))
 
     def test_bottom_is_a_list_that_stays_still_twice(self):
         task, state = self._task(positions=1, badge_at=None)

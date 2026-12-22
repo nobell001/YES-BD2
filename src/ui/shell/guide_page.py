@@ -1,11 +1,11 @@
 """使用说明: a short picture guide for new players (Leo, 2026-10-05).
 
-Bullets, not paragraphs (Leo: 「條列式言簡意賅…提示即可」), on cards turned
-left and right (Leo 2026-10-22 「要分類 卡片型式」「不要下拉 每個卡片左右切」):
-微信通知 first, then the two ways to run the dailies with a nudge to look at
-the settings once, then the two game settings 跑图 depends on, one each.
-The game pictures are Leo's own screenshots with the parts to look at
-circled (assets/ui/guide); a click shows one large.
+Bullets, not paragraphs (Leo: 「條列式言簡意賅…提示即可」), one topic at a time
+(2026-10-22 「要分類 卡片型式」「不要下拉」), chosen beside the title: 微信通知
+first, then the two ways to run the dailies with a nudge to look at the
+settings once, the two game settings 跑图 depends on, and 桌面分身
+(:mod:`clone_guide_page`).  The game pictures are Leo's own screenshots with
+the parts to look at circled (assets/ui/guide); a click shows one large.
 """
 
 from __future__ import annotations
@@ -15,23 +15,23 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QFont, QKeySequence, QPainter, QPainterPath, QShortcut
+from PySide6.QtGui import QFont, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from src.compat.safe_json import write_text_atomic
-from src.ui.shell import motion, theme
+from src.ui.shell import theme
 from src.ui.shell.page import Page, pill
 from src.ui.shell.widgets import (
     Button,
     Card,
-    IconTile,
-    Inset,
+    Heading,
+    IconLabel,
     Picture,
     Segmented,
     Separator,
     Text,
+    fade_in,
     hbox,
-    tf,
     vbox,
 )
 
@@ -97,7 +97,7 @@ class GuidePicture(Picture):
         return QSize(120, round(120 * self._ratio))
 
     def _enlarge(self) -> None:
-        from src.ui.shell.home import PictureDialog
+        from src.ui.shell.live_view import PictureDialog
 
         PictureDialog(self._path, self).exec()
 
@@ -107,236 +107,85 @@ class GuidePicture(Picture):
 
 
 class StepNumber(QWidget):
-    """The violet numbered circle in front of each 跑图 step."""
+    """The thin violet number in front of a step."""
 
     def __init__(self, number: int, parent=None):
         super().__init__(parent)
         self._number = str(number)
-        self.setFixedSize(26, 26)
+        self.setFixedSize(26, 30)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(theme.color("primary"))
-        painter.drawEllipse(QRectF(self.rect()))
+        painter.setRenderHint(QPainter.TextAntialiasing)
         font = QFont(self.font())
-        font.setPixelSize(13)
-        theme.strong(font, digits=True)
-        painter.setFont(font)
-        painter.setPen(theme.color("on_primary"))
-        painter.drawText(QRectF(self.rect()), Qt.AlignCenter, self._number)
+        font.setPixelSize(27)
+        painter.setFont(theme.thin(font))
+        painter.setPen(theme.color("tag_ink"))
+        painter.drawText(QRectF(self.rect()), Qt.AlignLeft | Qt.AlignVCenter, self._number)
 
 
-class SlidePicture(Picture):
-    """A guide screenshot on a slide: shrinks with the slide (keeps its shape,
-    never past ``max_width``), sits at the top left; click to enlarge."""
-
-    def __init__(self, name: str, max_width: int, parent=None):
-        super().__init__(picture_path(name), parent, radius=theme.corner(4, 10))
-        native = self._pixmap.size()
-        self._ratio = native.height() / native.width() if native.width() else 0.6
-        self._max_width = max_width
-        self.setMaximumSize(max_width, round(max_width * self._ratio))
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setCursor(Qt.PointingHandCursor)
-        self.clicked.connect(self._enlarge)
-
-    def sizeHint(self) -> QSize:
-        return QSize(self._max_width, round(self._max_width * self._ratio))
-
-    def minimumSizeHint(self) -> QSize:
-        return QSize(90, round(90 * self._ratio))
-
-    def paintEvent(self, _event):
-        # Top left in its box (Picture centres), corners rounded on the picture.
-        fit = self._pixmap.size().scaled(self.size(), Qt.KeepAspectRatio)
-        if fit.isEmpty():
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        box = QRectF(0, 0, fit.width(), fit.height())
-        clip = QPainterPath()
-        clip.addRoundedRect(box, self._radius, self._radius)
-        painter.setClipPath(clip)
-        ratio = self.devicePixelRatioF()
-        key = (fit.width(), fit.height(), ratio)
-        if self._scaled is None or self._scaled[0] != key:
-            scaled = self._pixmap.scaled(
-                round(fit.width() * ratio),
-                round(fit.height() * ratio),
-                Qt.IgnoreAspectRatio,
-                Qt.SmoothTransformation,
-            )
-            scaled.setDevicePixelRatio(ratio)
-            self._scaled = (key, scaled)
-        painter.drawPixmap(0, 0, self._scaled[1])
-
-    def _enlarge(self) -> None:
-        from src.ui.shell.home import PictureDialog
-
-        PictureDialog(self._path, self).exec()
-
-    def set_path(self, path: str | None) -> None:
-        self._path = path or ""
-        super().set_path(path)
+def steps(column, lines, gap: int = 14) -> None:
+    """Numbered steps, one under the other."""
+    for number, line in enumerate(lines, 1):
+        row = hbox(None, (0, 0, 0, 0), 14)
+        row.addWidget(StepNumber(number), 0, Qt.AlignTop)
+        row.addWidget(Text(line, "guide", wrap=True), 1, Qt.AlignVCenter)
+        column.addLayout(row)
+        if number < len(lines):
+            column.addSpacing(gap)
 
 
-class CategoryCard(Card):
-    """One slide of the guide, drawn like a shadcn card: a thin outline, a
-    bold title with a muted line under it, a rule, then the content."""
-
-    def __init__(self, icon_name: str, title: str, desc: str, tag: str = "", tag_tone=None):
-        super().__init__()
-        outer = vbox(self, (20, 18, 20, 20), 14)
-        head = hbox(None, (0, 0, 0, 0), 12)
-        head.addWidget(IconTile(icon_name, 38, 20), 0, Qt.AlignTop)
-        texts = vbox(None, (0, 0, 0, 0), 2)
-        self.title = Text(title, "card_title", wrap=True)
-        texts.addWidget(self.title)
-        texts.addWidget(Text(desc, "card_desc", wrap=True))
-        head.addLayout(texts, 1)
-        if tag:
-            head.addWidget(pill(tag, tag_tone), 0, Qt.AlignTop)
-        outer.addLayout(head)
-        outer.addWidget(Separator())
-        self.column = vbox(None, (0, 0, 0, 0), 12)
-        outer.addLayout(self.column, 1)
-
-    def edge_colour(self):
-        return theme.color("line2")
-
-
-class Slides(QWidget):
-    """The cards side by side behind a window one card wide; ``go`` slides
-    to another (shadcn Carousel)."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.cards: list[QWidget] = []
-        self.index = 0
-        self._offset = motion.Tween(self, self._place, 260, 0.0)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-
-    def add(self, card: QWidget) -> None:
-        card.setParent(self)
-        self.cards.append(card)
-        self._place()
-
-    def go(self, index: int) -> None:
-        index = max(0, min(index, len(self.cards) - 1))
-        if index != self.index:
-            self.index = index
-            self._offset.go(float(index))
-
-    def sizeHint(self) -> QSize:
-        return QSize(640, 480)
-
-    def minimumSizeHint(self) -> QSize:
-        heights = [card.minimumSizeHint().height() for card in self.cards] or [0]
-        return QSize(320, max(heights))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._place()
-
-    def _place(self) -> None:
-        width, gap = self.width(), 24
-        for number, card in enumerate(self.cards):
-            x = round((number - self._offset.value) * (width + gap))
-            card.setGeometry(x, 0, width, self.height())
-            # Cards out of the window stay hidden (and out of tab order).
-            card.setVisible(-width - gap < x < width + gap)
-
-
-class Dots(QWidget):
-    """Which card is showing; the current one is a longer violet pill."""
-
-    def __init__(self, count: int, on_pick: Callable[[int], None], parent=None):
-        super().__init__(parent)
-        self._count = count
-        self._index = 0
-        self._on_pick = on_pick
-        self.setFixedSize(count * 14 + 12, 20)
-        self.setCursor(Qt.PointingHandCursor)
-
-    def set_index(self, index: int) -> None:
-        self._index = index
-        self.update()
-
-    def _rects(self) -> list[QRectF]:
-        rects, x = [], 0.0
-        for number in range(self._count):
-            width = 20.0 if number == self._index else 8.0
-            rects.append(QRectF(x, 6, width, 8))
-            x += width + 6
-        return rects
-
-    def mouseReleaseEvent(self, event):
-        for number, rect in enumerate(self._rects()):
-            if rect.adjusted(-3, -6, 3, 6).contains(event.position()):
-                self._on_pick(number)
-                return
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        for number, rect in enumerate(self._rects()):
-            on = number == self._index
-            painter.setBrush(theme.color("primary") if on else theme.color("line2"))
-            painter.drawRoundedRect(rect, 4, 4)
+def halves(panel: QWidget) -> tuple:
+    """Two columns side by side."""
+    row = hbox(None, (0, 0, 0, 0), 40)
+    left, right = vbox(None, (0, 0, 0, 0), 0), vbox(None, (0, 0, 0, 0), 0)
+    row.addLayout(left, 1)
+    row.addLayout(right, 1)
+    panel.layout().addLayout(row)
+    return left, right
 
 
 class GuidePage(Page):
-    """Leo 2026-10-22 「不要下拉 每個卡片左右切 參考shadcn」: one card at a
-    time, tabs for the three topics on top, arrows and dots under it."""
+    """One card, its topic chosen beside the title; ← and → turn it too."""
 
     interval = 60000
-    TOPICS = (("wechat", "微信通知"), ("start", "开始跑日常"), ("map", "跑图设定"))
+    TOPICS = (
+        ("wechat", "微信通知"),
+        ("start", "开始跑日常"),
+        ("map", "跑图设定"),
+        ("clone", "桌面分身"),
+    )
 
     def __init__(self, navigate: Callable[[str], None] | None = None, sidebar=None):
-        super().__init__("shellGuide", "使用说明", "第一次用，先花一分钟看完")
+        super().__init__("shellGuide", "使用说明")
         self._navigate = navigate
-        self._sidebar = sidebar
-        self._topic_of: list[str] = []
-
         self.tabs = Segmented(
-            [key for key, _label in self.TOPICS],
-            "wechat",
-            labels=dict(self.TOPICS),
+            [key for key, _label in self.TOPICS], "wechat", labels=dict(self.TOPICS)
         )
-        self.tabs.changed.connect(self._show_topic)
-        self.body.addWidget(self.tabs, 0, Qt.AlignLeft)
+        self.tabs.changed.connect(self.show_topic)
+        self.put_beside_title(self.tabs)
 
-        self.slides = Slides()
-        self._build_wechat()
-        self._build_start()
-        self._build_map()
-        self.body.addWidget(self.slides, 1)
-
-        nav = hbox(None, (0, 0, 0, 0), 10)
-        self.back = Button("", "secondary", "chevron-left", on_click=lambda: self.go(-1))
-        self.next = Button("", "secondary", "chevron-right", on_click=lambda: self.go(1))
-        for button in (self.back, self.next):
-            button.setFixedWidth(40)
-        self.dots = Dots(len(self.slides.cards), self.show_card)
-        self.count = Text("", "muted")
-        nav.addStretch(1)
-        nav.addWidget(self.back)
-        nav.addWidget(self.dots, 0, Qt.AlignVCenter)
-        nav.addWidget(self.next)
-        nav.addSpacing(4)
-        nav.addWidget(self.count, 0, Qt.AlignVCenter)
-        nav.addStretch(1)
-        self.body.addLayout(nav)
+        self.card = Card()
+        inside = vbox(self.card, (24, 18, 24, 22), 0)
+        self.panels: dict[str, QWidget] = {}
+        for key, build in (
+            ("wechat", self._build_wechat),
+            ("start", self._build_start),
+            ("map", self._build_map),
+            ("clone", self._build_clone),
+        ):
+            panel = build()
+            panel.hide()
+            inside.addWidget(panel)
+            self.panels[key] = panel
+        self.body.addWidget(self.card)
+        self.body.addStretch(1)
 
         for key, step in ((Qt.Key_Left, -1), (Qt.Key_Right, 1)):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
             shortcut.activated.connect(lambda s=step: self.go(s))
-        self.show_card(0)
+        self.show_topic("wechat")
         # Leo 2026-10-09: always marked 必看 (it used to go once opened);
         # 2026-10-22 in a soft rose.
         if sidebar is not None and "guide" in getattr(sidebar, "items", {}):
@@ -347,46 +196,36 @@ class GuidePage(Page):
         if not seen():
             mark_seen()
 
+    def refresh(self) -> None:
+        if self.topic() == "clone":
+            self.panels["clone"].refresh()
+
     # ---------------------------------------------------------- turning
 
+    def topic(self) -> str:
+        return self.tabs.value()
+
+    def show_topic(self, topic: str) -> None:
+        self.tabs.set_value(topic)
+        for key, panel in self.panels.items():
+            panel.setVisible(key == topic)
+        fade_in(self.panels[topic])
+        if self.isVisible():
+            self.refresh()
+
     def go(self, step: int) -> None:
-        self.show_card(self.slides.index + step)
-
-    def show_card(self, index: int) -> None:
-        self.slides.go(index)
-        index = self.slides.index
-        self.dots.set_index(index)
-        self.back.setEnabled(index > 0)
-        self.next.setEnabled(index < len(self.slides.cards) - 1)
-        self.count.set_text(f"{index + 1} / {len(self.slides.cards)}")
-        self.tabs.set_value(self._topic_of[index])
-
-    def _show_topic(self, topic: str) -> None:
-        self.show_card(self._topic_of.index(topic))
+        keys = [key for key, _label in self.TOPICS]
+        at = keys.index(self.topic()) + step
+        if 0 <= at < len(keys):
+            self.show_topic(keys[at])
 
     # ---------------------------------------------------------- pieces
 
-    def _category(self, topic: str, icon_name: str, title: str, desc: str, tag="", tone=None):
-        card = CategoryCard(icon_name, title, desc, tag, tone)
-        self.slides.add(card)
-        self._topic_of.append(topic)
-        return card.column
-
-    def _bullets(self, column, lines) -> None:
-        for line in lines:
-            row = hbox(None, (0, 0, 0, 0), 8)
-            # as wide as the dot needs (a fixed 12 px cut it at 16 px text)
-            dot = Text("•", "guide")
-            row.addWidget(dot, 0, Qt.AlignTop)
-            row.addWidget(Text(line, "guide", wrap=True), 1)
-            column.addLayout(row)
-
-    def _numbered(self, column, lines) -> None:
-        for number, line in enumerate(lines, 1):
-            row = hbox(None, (0, 0, 0, 0), 10)
-            row.addWidget(StepNumber(number), 0, Qt.AlignTop)
-            row.addWidget(Text(line, "guide", wrap=True), 1)
-            column.addLayout(row)
+    @staticmethod
+    def _panel() -> QWidget:
+        panel = QWidget()
+        vbox(panel, (0, 0, 0, 0), 0)
+        return panel
 
     def _go(self, key: str) -> None:
         if self._navigate is not None:
@@ -394,39 +233,40 @@ class GuidePage(Page):
 
     # ---------------------------------------------------------- 1 微信通知
 
-    def _build_wechat(self) -> None:
+    def _build_wechat(self) -> QWidget:
         """跑完通知 (src/utils/run_notify.py): where to get a Server酱 SendKey
         and where it goes; the setup window in 设置 has the same steps."""
-        column = self._category(
-            "wechat",
-            "send",
-            "微信通知（跑完通知）",
-            "一键完成日常跑完，结果自动发到你自己的微信",
-            "新",
-            "run",
-        )
-        self._numbered(
+        panel = self._panel()
+        column = panel.layout()
+        column.addWidget(Heading("send", "微信通知（跑完通知）"))
+        column.addSpacing(6)
+        column.addWidget(Text("一键完成日常跑完，结果自动发到你自己的微信", "guide_note", wrap=True))
+        column.addSpacing(18)
+        steps(
             column,
             (
                 "打开 Server酱 网站：sct.ftqq.com/sendkey",
                 "用微信扫码登录，照网页提示关注公众号",
                 "复制 SCT 开头的那一串 SendKey",
-                "回到工具：左边「设置」→「通知」→「跑完发到微信」，点「设定」",
+                "回到工具：左边「设置」→「跑完发到微信」，点「设定」",
                 "贴上 SendKey，按「发测试」",
                 "微信收到测试后按「完成」，以后每次跑完都会发",
             ),
         )
-        buttons = hbox(None, (36, 2, 0, 0), 8)
+        buttons = hbox(None, (40, 20, 0, 12), 10)
         buttons.addWidget(
-            Button("打开 Server酱 网站", "secondary", "external-link", "sm", on_click=self._site)
+            Button("打开 Server酱 网站", "secondary", "external-link", on_click=self._site)
         )
         buttons.addWidget(
-            Button("去设置", "secondary", "settings", "sm", on_click=lambda: self._go("settings"))
+            Button("去设置", "secondary", "settings", on_click=lambda: self._go("settings"))
         )
         buttons.addStretch(1)
         column.addLayout(buttons)
-        column.addWidget(Text(WECHAT_NOTE, "muted", wrap=True))
-        column.addStretch(1)
+        note = hbox(None, (40, 0, 0, 0), 8)
+        note.addWidget(IconLabel("info", 16, "tag_ink"), 0, Qt.AlignTop)
+        note.addWidget(Text(WECHAT_NOTE, "sub", wrap=True), 1)
+        column.addLayout(note)
+        return panel
 
     @staticmethod
     def _site() -> None:
@@ -439,79 +279,63 @@ class GuidePage(Page):
 
     # ---------------------------------------------------------- 2 开始跑
 
-    def _build_start(self) -> None:
-        column = self._category("start", "play", "开始跑日常", "两种跑法，两个按钮都在「首页」")
-        row = hbox(None, (0, 0, 0, 0), 12)
-        for title, tag, lines in (
+    def _build_start(self) -> QWidget:
+        panel = self._panel()
+        panel.layout().addWidget(Text("两种跑法，在「今天」选好再按「开始」", "guide_note", wrap=True))
+        panel.layout().addSpacing(16)
+        for column, icon, title, tag, lines in zip(
+            halves(panel),
+            ("mouse", "monitor"),
+            ("这台桌面", "桌面分身"),
+            ("最常用", "边跑边用电脑"),
             (
-                "一键完成日常",
-                "最常用",
                 (
                     "游戏开在前面，工具直接点游戏",
                     "跑的时候不要动鼠标、键盘",
                     "游戏没开会先问你，再帮你开",
                 ),
-            ),
-            (
-                "在桌面分身跑",
-                "边跑边用电脑",
                 (
                     "游戏在另一个分身窗口里跑，缩小也照跑",
                     "电脑照常用，鼠标键盘不会被抢",
-                    "要 Windows 专业版；怎么设定看左边「桌面分身」页",
+                    "要 Windows 专业版；怎么设定看上面的「桌面分身」",
                 ),
             ),
         ):
-            box = Inset()
-            inner = vbox(box, (14, 12, 14, 14), 8)
-            head = hbox(None, (0, 0, 0, 0), 8)
-            head.addWidget(Text(title, "h2"), 1)
-            head.addWidget(pill(tag))
-            inner.addLayout(head)
-            self._bullets(inner, lines)
-            inner.addStretch(1)
-            row.addWidget(box, 1)
-        column.addLayout(row)
+            head = Heading(icon, title)
+            head.add(pill(tag))
+            column.addWidget(head)
+            column.addSpacing(14)
+            steps(column, lines)
+            column.addStretch(1)
 
-        column.addWidget(Separator())
-        texts = vbox(None, (0, 0, 0, 0), 2)
-        texts.addWidget(Text("先看一次设定", "h2"))
-        texts.addWidget(Text("要跑哪些、跑几次、要不要做料理，都在这几页", "guide_note", wrap=True))
-        column.addLayout(texts)
-        buttons = hbox(None, (0, 0, 0, 0), 8)
-        for key, label in (
-            ("daily", "任务设定"),
-            ("trade", "跑商"),
-            ("map", "跑图"),
-        ):
-            buttons.addWidget(
-                Button(label, "secondary", size="sm", on_click=lambda k=key: self._go(k))
-            )
-        buttons.addStretch(1)
-        column.addLayout(buttons)
-        column.addStretch(1)
+        panel.layout().addSpacing(20)
+        panel.layout().addWidget(Separator())
+        panel.layout().addSpacing(16)
+        call = hbox(None, (0, 0, 0, 0), 10)
+        call.addWidget(Heading("sliders-horizontal", "先看一次设定"))
+        call.addWidget(
+            Text("要跑哪些、跑几次、要不要做料理，都在这几页", "guide_note", wrap=True), 1
+        )
+        for key, label in (("home", "今天"), ("trade", "跑商"), ("map", "跑图")):
+            call.addWidget(Button(label, "secondary", on_click=lambda k=key: self._go(k)))
+        panel.layout().addLayout(call)
+        return panel
 
     # ---------------------------------------------------------- 3 跑图
 
-    def _step(self, number: int, title: str, important: bool = False):
-        """One of the two 跑图 settings, a card of its own.  (The minimap card
-        went, Leo 2026-12-07: the tool shrinks an enlarged minimap itself.)"""
-        return self._category(
-            "map",
-            "map",
-            title,
-            tf("跑图前，游戏里先设好这两样（{n}/2）", n=number),
-            "重要" if important else "",
-            "must",
-        )
-
-    def _build_map(self) -> None:
-        column = self._step(1, "四个技能放同一组")
-        row = hbox(None, (0, 0, 0, 0), 18)
-        row.addWidget(SlidePicture("skills", 300), 0, Qt.AlignTop | Qt.AlignLeft)
-        texts = vbox(None, (0, 4, 0, 0), 8)
-        self._bullets(
-            texts,
+    def _build_map(self) -> QWidget:
+        """The two 跑图 settings.  (The minimap card went, Leo 2026-12-07:
+        the tool shrinks an enlarged minimap itself.)"""
+        panel = self._panel()
+        panel.layout().addWidget(Text("跑图前，游戏里先设好这两样", "guide_note", wrap=True))
+        panel.layout().addSpacing(16)
+        left, right = halves(panel)
+        left.addWidget(Heading("zap", "四个技能放同一组"))
+        left.addSpacing(12)
+        left.addWidget(GuidePicture("skills", 268), 0, Qt.AlignLeft)
+        left.addSpacing(16)
+        steps(
+            left,
             (
                 # Leo 2026-12-05 「只要技能欄這四個技能有在同一個tab裡面就好 不用照
                 # 順序排」「壓制要是最先的」.
@@ -521,24 +345,38 @@ class GuidePage(Page):
                 "跑商要做料理：料理技能也要放在右下角（哪一组、哪一格都可以）",
                 "建议跑之前先放好",
             ),
-        )
-        texts.addStretch(1)
-        row.addLayout(texts, 1)
-        column.addLayout(row, 1)
-
-        column = self._step(2, "战场角色设定", important=True)
-        row = hbox(None, (0, 0, 0, 0), 18)
-        left = vbox(None, (0, 0, 0, 0), 10)
-        self._bullets(left, ("点画面最下面中间的按钮",))
-        left.addWidget(SlidePicture("battle_button", 260), 0, Qt.AlignLeft)
-        self._bullets(
-            left,
-            (
-                "「天赋技能使用角色设置」一定要选右边的「战场角色」",
-                "上面的阵形选哪个都可以",
-            ),
+            8,
         )
         left.addStretch(1)
-        row.addLayout(left, 2)
-        row.addWidget(SlidePicture("battle_dialog", 620), 3, Qt.AlignTop | Qt.AlignLeft)
-        column.addLayout(row, 1)
+        head = Heading("users-round", "战场角色设定")
+        head.add(pill("重要", "must"))
+        right.addWidget(head)
+        right.addSpacing(12)
+        right.addWidget(GuidePicture("battle_dialog", 500), 0, Qt.AlignLeft)
+        right.addSpacing(16)
+        steps(right, ("点画面最下面中间的按钮",))
+        right.addSpacing(6)
+        button = hbox(None, (40, 0, 0, 0), 0)
+        button.addWidget(GuidePicture("battle_button", 240))
+        button.addStretch(1)
+        right.addLayout(button)
+        right.addSpacing(8)
+        for number, line in (
+            (2, "「天赋技能使用角色设置」一定要选右边的「战场角色」"),
+            (3, "上面的阵形选哪个都可以"),
+        ):
+            row = hbox(None, (0, 0, 0, 0), 14)
+            row.addWidget(StepNumber(number), 0, Qt.AlignTop)
+            row.addWidget(Text(line, "guide", wrap=True), 1, Qt.AlignVCenter)
+            right.addLayout(row)
+            right.addSpacing(8)
+        right.addStretch(1)
+        return panel
+
+    # ---------------------------------------------------------- 4 桌面分身
+
+    @staticmethod
+    def _build_clone() -> QWidget:
+        from src.ui.shell.clone_guide_page import CloneGuide
+
+        return CloneGuide()

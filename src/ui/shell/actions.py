@@ -311,16 +311,11 @@ def _ask_to_open_game(window) -> bool:
     running) and the batch waits for the login, done by auto-login for this
     run only; the saved 自动登录游戏 setting stays as the user left it.
     """
-    from qfluentwidgets import MessageBox
+    from src.ui.shell import ask_box, clone_flow
 
-    from src.ui.shell import clone_flow
-    from src.ui.shell.widgets import shell_buttons
-
-    box = MessageBox(data.tr("游戏还没开"), data.tr("要帮你打开游戏并开始跑吗？"), window)
-    box.yesButton.setText(data.tr("打开并开始"))
-    box.cancelButton.setText(data.tr("取消"))
-    shell_buttons(box)
-    if not box.exec():
+    if not ask_box.ask(
+        window, "游戏还没开", "要帮你打开游戏并开始跑吗？", "打开并开始", icon_name="play"
+    ):
         return False
     clone_flow.log_in_this_run()
     return True

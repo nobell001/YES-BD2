@@ -30,7 +30,7 @@ def make_shell(current):
         shown=[],
     )
     window.switchTo = window.shown.append
-    pages = {"home": object(), "settings": object(), "about": object()}
+    pages = {"home": object(), "settings": object()}
     shell = SimpleNamespace(
         window=window,
         pages=pages,
@@ -54,11 +54,12 @@ class OldPageTest(unittest.TestCase):
         self.assertEqual([pages["home"]], window.shown)
         shell.sidebar.select.assert_not_called()
 
-    def test_the_old_about_page_still_goes_to_the_new_one(self):
+    def test_the_old_about_page_after_an_update_goes_to_home(self):
+        # The sidebar's card tells about the update now (Leo 2026-12-22).
         shell, window, pages = make_shell(None)
         window.stackedWidget.currentWidget = lambda: window.about_tab
         Shell._on_page_changed(shell, 0)
-        self.assertEqual([pages["about"]], window.shown)
+        self.assertEqual([pages["home"]], window.shown)
 
     def test_a_new_page_only_lights_its_sidebar_item(self):
         shell, window, pages = make_shell(None)
