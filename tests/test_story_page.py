@@ -51,6 +51,71 @@ class StoryPageTest(unittest.TestCase):
         self.assertEqual(page.switch.property("kind"), "primary")
 
 
+class StoryPageWidthTest(unittest.TestCase):
+    """2K live 2026-12-22: at the tool's smallest window (940 px) the page is
+    716 px wide and its right 80 px were cut, the start button with them."""
+
+    NARROW = 716
+
+    @classmethod
+    def setUpClass(cls):
+        from src.ui.shell import theme
+
+        cls.app = QApplication.instance() or QApplication([])
+        before = cls.app.styleSheet()
+        cls.app.setStyleSheet(theme.style_sheet())
+        cls.addClassCleanup(cls.app.setStyleSheet, before)
+
+    def _at(self, page, width):
+        page.resize(width, 900)
+        for _ in range(6):
+            self.app.processEvents()
+
+    def _cut_off(self, page):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QWidget
+
+        edge = page.viewport().width()
+        return [
+            widget
+            for widget in page.view.findChildren(QWidget)
+            if widget.isVisible() and widget.mapTo(page.view, QPoint(widget.width(), 0)).x() > edge
+        ]
+
+    def test_nothing_is_cut_off_and_wide_goes_back_side_by_side(self):
+        page = StoryPage()
+        self.addCleanup(page.deleteLater)
+        page.show()
+        for width in (1100, self.NARROW, 800, 1100, self.NARROW):
+            self._at(page, width)
+            with self.subTest(width=width):
+                self.assertEqual([], self._cut_off(page))
+                self.assertLessEqual(page.view.width(), width)
+                self.assertEqual(width < 1100, page.hero.stacked())
+                if width == 1100:
+                    self.assertFalse(page.under.stacked())
+
+    def test_longer_words_stack_sooner_and_still_fit(self):
+        """English / Japanese names are longer than the Chinese ones."""
+        from src.ui.shell import widgets
+
+        long = {"战斗前换回预设队伍": "Switch back to a preset team before each battle",
+                "三个难度打完推下一张卡带": "After all three difficulties, go on to the next cartridge"}
+        with mock.patch.object(widgets, "ui_text", side_effect=lambda text: long.get(text, text)):
+            page = StoryPage()
+            self.addCleanup(page.deleteLater)
+            page.show()
+            for width in (1100, 900, self.NARROW):
+                self._at(page, width)
+                with self.subTest(width=width):
+                    self.assertEqual([], self._cut_off(page))
+
+    def test_a_step_asks_for_the_room_its_words_need(self):
+        short = story_page.FeatureCard("map", "E", "走", "")
+        wide = story_page.FeatureCard("map", "E", "自己寻路走到下一站再继续", "")
+        self.assertGreater(wide.minimumSizeHint().width(), short.minimumSizeHint().width() + 50)
+
+
 class StoryBarCardTest(unittest.TestCase):
     """Leo 2026-11-17 「過劇情功能的懸浮視窗可以隱藏嗎」: the page shows the
     capsule again, and 继续 here when paused (the capsule may be hidden)."""

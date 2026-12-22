@@ -22,7 +22,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QImage,
 from src.tasks import problem_report
 from src.ui.shell import theme
 from src.ui.traditional import _locale_name, is_traditional, to_traditional
-from src.utils import game_language
+from src.utils import game_language, player_fix
 
 ICON_FILE = Path(__file__).resolve().parents[3] / "icons" / "icon.png"
 SUPPORTED = ((1920, 1080), (2560, 1440), (3840, 2160))
@@ -155,11 +155,19 @@ def last_line(record: dict) -> str:
 
     A line that only repeats where the run stopped (the 停在 line, which now
     carries the reason) is passed over, so 「最后」 adds something.
+
+    A 【需要你处理】 line (player_fix: the player's own setup, what to do)
+    wins over every line after it (YES-BD2 #168, Leo 2026-12-21 「要讓用戶
+    看摘要知道問題在哪裡」): the tool's own lines that follow only say how
+    it failed.
     """
     logs = problem_report.logs_of(record)
+    fixes = [entry for entry in logs if player_fix.is_fix(str(entry.get("text") or ""))]
     stage = str((record.get("problem") or {}).get("stage") or "").strip().rstrip("。.")
     if stage:
         logs = [entry for entry in logs if stage not in str(entry.get("text") or "")]
+    if fixes:
+        logs = fixes
     if not logs:
         return ""
     worst = [entry for entry in logs if entry.get("level", 0) >= 30]
@@ -168,6 +176,17 @@ def last_line(record: dict) -> str:
     if entry.get("count", 1) > 1:
         text = tf("{text}，重复 {n} 次", text=text, n=entry["count"])
     return text
+
+
+def fix_text(record: dict) -> str:
+    """What the player has to do, without the marker ("" when the problem is
+    not the player's own setup): the first card of the picture."""
+    fixes = [
+        str(entry.get("text") or "")
+        for entry in problem_report.logs_of(record)
+        if player_fix.is_fix(str(entry.get("text") or ""))
+    ]
+    return player_fix.strip(fixes[-1]).strip() if fixes else ""
 
 
 # 「读到」 on the copied text: the last few readings, short.
@@ -193,6 +212,11 @@ def summary_text(record: dict) -> str:
     env = problem_report.env_of(record)
     head = f"【YES-BD2 {version_text(env)}】".replace(" 】", "】")
     lines = [f"{head}{t(record.get('label') or '')} · {ended_text(record)}"]
+    last = last_line(record)
+    if player_fix.is_fix(last):
+        # What the player has to do comes right under the title (#168).
+        lines.append(last)
+        last = ""
     if record.get("upload_code"):
         lines.append(tf("上传代号：{code}", code=record["upload_code"]))
     where = where_text(record)
@@ -200,7 +224,6 @@ def summary_text(record: dict) -> str:
     parts = screen_parts(env)
     if parts:
         lines.append(tf("画面：{parts}", parts=" · ".join(parts)))
-    last = last_line(record)
     if last:
         lines.append(tf("最后：{text}", text=last))
     read = read_line(record)
@@ -292,6 +315,17 @@ def _paint(pen: _Pen, record: dict, frame, before=()) -> float:
         pen.p.drawText(state_rect, Qt.AlignCenter, state)
     y += 54
 
+    # The player's own part first, above every fact and log line (2K live
+    # test 2026-12-22 of #168: the copied text had it on line 2, the picture
+    # only in small print among the log lines).
+    fix = fix_text(record)
+    if fix:
+        def todo(p, top):
+            width = inner - 2 * CARD_PAD
+            height = p.text(PAD + CARD_PAD, top, width, t("需要你处理"), p.font(14), BAD)
+            return height + 6 + p.text(PAD + CARD_PAD, top + height + 6, width, fix, p.font(18, True), INK)
+        y = _card(pen, y, inner, todo, BAD_SOFT)
+
     # Facts.
     rows = []
     counts = record.get("counts")
@@ -376,10 +410,10 @@ def _paint(pen: _Pen, record: dict, frame, before=()) -> float:
     return y + PAD
 
 
-def _card(pen: _Pen, y: float, inner: float, body) -> float:
-    """A white card around ``body(pen, top) -> height``, measured before painting."""
+def _card(pen: _Pen, y: float, inner: float, body, colour: QColor = CARD) -> float:
+    """A card (white unless told) around ``body(pen, top) -> height``, measured before painting."""
     height = body(_Pen(None, pen.family, pen.traditional), y + CARD_PAD)
-    pen.round_rect(QRectF(PAD, y, inner, height + 2 * CARD_PAD), CARD, 14)
+    pen.round_rect(QRectF(PAD, y, inner, height + 2 * CARD_PAD), colour, 14)
     if pen.p is not None:
         body(pen, y + CARD_PAD)
     return y + height + 2 * CARD_PAD + 12

@@ -23,3 +23,9 @@ Pictures used only by the new main window (`src/ui/shell`).
 - `cartridges/SQUARE_SHELL.png`: that art on story cartridge 1's shell
   (`S1.png`), so 广场 looks like a cartridge beside 第一章 on the 跑商 page
   (Leo 2026-11-18 「第一章是像卡帶圖標 活動廣場的卻不是」).
+- `preset_icons/preset_icon_01..21.png`: the 21 pictures a saved team preset
+  can carry in front of its name (the game's 「設定預設資訊」), white glyph as
+  grey coverage, cut from Leo's 2K 桌面分身 (繁中, 2026-12-17).  The 推剧情
+  page tints them to the game's six colours, and
+  `src/tasks/main_story/preset_icons.py` matches their outlines against a
+  preset row.  Game art belongs to the game's publisher.

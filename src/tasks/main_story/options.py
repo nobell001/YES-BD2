@@ -63,3 +63,55 @@ def next_cartridge() -> bool:
 
 def set_next_cartridge(on: bool) -> None:
     _save(**{NEXT_KEY: bool(on)})
+
+
+# Player via Leo 2026-12-16: the battle team keeps turning into the C panel's
+# first five; Leo 「預設隊伍最好讓用戶在 YES-BD2 的界面就可以先設定好」.  On:
+# each battle's TURN 1 gets this preset back (src/tasks/main_story/preset.py);
+# the name as the game shows it, empty = the list's first preset.
+PRESET_ON_KEY = "battle_preset_on"
+PRESET_NAME_KEY = "battle_preset_name"
+PRESET_NAME_MAX = 20
+
+
+def battle_preset_on() -> bool:
+    return bool(_read().get(PRESET_ON_KEY, False))
+
+
+def set_battle_preset_on(on: bool) -> None:
+    _save(**{PRESET_ON_KEY: bool(on)})
+
+
+def battle_preset_name() -> str:
+    value = _read().get(PRESET_NAME_KEY, "")
+    return str(value).strip()[:PRESET_NAME_MAX] if isinstance(value, str) else ""
+
+
+def set_battle_preset_name(name: str) -> None:
+    _save(**{PRESET_NAME_KEY: str(name or "").strip()[:PRESET_NAME_MAX]})
+
+
+PRESET_ICON_KEY = "battle_preset_icon"
+PRESET_COLOR_KEY = "battle_preset_color"
+
+
+def battle_preset_icon() -> tuple[int, str]:
+    """The picture in front of the preset's name (preset_icons): (1-21 or 0
+    = not looked at, colour name or "" = any colour)."""
+    from src.tasks.main_story import preset_icons
+
+    data = _read()
+    icon = preset_icons.valid_icon(data.get(PRESET_ICON_KEY, 0))
+    return icon, preset_icons.valid_color(data.get(PRESET_COLOR_KEY, "")) if icon else ""
+
+
+def set_battle_preset_icon(icon: int, color: str = "") -> None:
+    from src.tasks.main_story import preset_icons
+
+    icon = preset_icons.valid_icon(icon)
+    _save(
+        **{
+            PRESET_ICON_KEY: icon,
+            PRESET_COLOR_KEY: preset_icons.valid_color(color) if icon else "",
+        }
+    )

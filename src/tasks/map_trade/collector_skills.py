@@ -59,8 +59,9 @@ from src.tasks.map_trade.models import (
     CollectionMapRole,
     MatchResult,
 )
-from src.tasks.map_trade import other_skills, skill_layout
-from src.utils import ocr_count
+from src.tasks.map_trade import other_skills, skill_bar_empty, skill_layout
+from src.utils import ocr_count, player_fix
+from src.utils.stop_exc import reraise_if_stopping
 from src.utils.plain_text import DIAGNOSTIC_PREFIX
 from src.utils import ocr_size
 from src.utils.press_confirm import wait_for
@@ -412,12 +413,22 @@ class SkillExecutionMixin:
         # The group buttons are pressed only where they are seen: inside a
         # shop (clone 10-11, Q_ep2 雷瓦汀据点) or under a dialogue the whole
         # bar is gone and the three presses landed on whatever was there.
-        current = selected_skill_group(self.vision.capture())
+        frame = self.vision.capture()
+        current = selected_skill_group(frame)
         if current is None:
             self.task.log_warning(
                 "地图采集：画面上没有技能栏（认不出现在是第几组技能），"
                 f"不切技能组：{states}。"
             )
+            if self._bar_shows_empty(frame):
+                # YES-BD2 #159 (海岸沙滩): slots 1-5 bare 「+」 and no group
+                # pins -- this cartridge has no skills on the bar yet.
+                player_fix.say(
+                    self.task,
+                    "右下角技能栏是空的（1~5 格都是「+」），没有采集技能可以用",
+                    "请把探查、吸收、召集、压制放到技能栏同一组；这张卡带的剧情还没通关、"
+                    "还没有这些技能的话，请先通关",
+                )
             return False
         keeper = getattr(self, "skill_group_keeper", None)
         if keeper is not None:
@@ -430,6 +441,7 @@ class SkillExecutionMixin:
         order = [group for group in groups if group == found and group != current]
         order += [group for group in groups if group not in (found, current)]
         order += [group for group in groups if group == current]
+        empty_groups = 0
         for group in order:
             self._status("技能组切换", f"采集技能未显示，切换到技能组{group}")
             self.task.operate_click(
@@ -446,12 +458,38 @@ class SkillExecutionMixin:
                 self._present_in_group = set()
                 self._menu_confirmed(expected_icons)
                 return True
+            empty_groups += self._bar_shows_empty()
         states = ", ".join(
             f"{icon.name}={value.state.value}"
             for icon, value in zip(expected_icons, detections, strict=True)
         )
         self.task.log_warning(f"地图采集：三个技能组都没有找到采集技能：{states}。")
+        # YES-BD2 #168 (Leo 2026-12-21 「要讓用戶看摘要知道問題在哪裡」):
+        # the line above is for the author; the player reads what to do.
+        names = "、".join(f"「{icon.name}」" for icon in expected_icons)
+        if empty_groups == len(order):
+            player_fix.say(
+                self.task,
+                "右下角技能栏三组都是空的（1~5 格都是「+」），没有采集技能可以用",
+                "请把探查、吸收、召集、压制放到技能栏同一组，再跑一次",
+            )
+        else:
+            player_fix.say(
+                self.task,
+                f"技能栏三组里都没找到{names}",
+                f"请把{names}和其他采集技能放到技能栏同一组；已经放了还这样，"
+                "请用「一键回报」发给作者",
+            )
         return False
+
+    def _bar_shows_empty(self, frame=None) -> bool:
+        """The group on screen shows slots 1-5 as bare 「+」 (only asked
+        after the collection skills were not found)."""
+        try:
+            return skill_bar_empty.bar_empty(self.vision.capture() if frame is None else frame)
+        except Exception:  # a frame it cannot read says nothing
+            reraise_if_stopping()
+            return False
 
     def _check_skill_layout(self, expected_icons=None) -> None:
         """Once a run: the collection skills sit in their fixed slots.
@@ -625,6 +663,11 @@ class SkillExecutionMixin:
         self._status("技能组切换", f"第1～3组都没找到{names}，切回第{current}组")
         self.task.log_warning(
             f"地图采集：第{current}组没有{names}，其他技能组也都没有。"
+        )
+        player_fix.say(
+            self.task,
+            f"技能栏三组里都没有「{names}」，用到它的地方会跳过",
+            f"想让工具用它，请把「{names}」放到技能栏，和其他采集技能同一组",
         )
         self.task.operate_click(  # 不用确认：只是切回原本那组，之后照常认图标
             *SKILL_GROUP_RELATIVE_POINTS[current], after_sleep=SKILL_GROUP_SWITCH_SETTLE_SECONDS

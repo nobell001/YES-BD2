@@ -52,11 +52,12 @@ from pathlib import Path
 from qfluentwidgets import FluentIcon
 
 from src.tasks.BaseBD2Task import KEY_TAP_SECONDS, _set_foreground_attached
-from src.tasks.main_story import borrow, options, screen
+from src.tasks.main_story import borrow, options, preset, screen
 from src.tasks.main_story.screen import Kind
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.utils import letterbox, player_call
 from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.press_confirm import wait_for
 from src.utils.wait_limits import HeldFor, is_loading_dark
 
 LABEL = "推剧情"
@@ -337,6 +338,7 @@ class BattleWait:
         self.sp = ""
         self.presses = 0
         self.pressed_at = 0.0
+        self.preset_tried = False  # options.battle_preset: once per battle, on TURN 1
 
     def look(self, now: float, turn_one: bool, sp: str) -> bool:
         if self.over:
@@ -365,6 +367,29 @@ class BattleWait:
 def spend_words_on(boxes) -> str:
     text = "".join(normalize_ocr_text(getattr(box, "name", "")) for box in boxes or ())
     return next((word for word in SPEND_WORDS if normalize_ocr_text(word) in text), "")
+
+
+class _PresetPort:
+    """preset.Port on the running task: 1080p looks, posted clicks."""
+
+    def __init__(self, task: "MainStoryTask"):
+        self.task = task
+
+    def look(self, roi, name: str):
+        frame = self.task._game_part(self.task.capture_frame())
+        return screen.to_1080(frame), self.task._reference_boxes(frame, roi, name)
+
+    def click(self, x: int, y: int) -> None:
+        self.task._click_reference(x, y)  # 不用确认：preset.use_preset 每一下之后都读画面
+
+    def scroll(self, notches: int) -> None:
+        self.task.scroll_client(preset.LIST_SCROLL_POINT, notches)
+
+    def sleep(self, seconds: float) -> None:
+        self.task.sleep(seconds)
+
+    def log(self, message: str) -> None:
+        self.task.log_info(f"{LABEL}：{message}")
 
 
 class MainStoryTask(_ClaimTaskBase):
@@ -396,6 +421,8 @@ class MainStoryTask(_ClaimTaskBase):
         self.group_icon = FluentIcon.PLAY
         self.player_plays_along = False
         self.waiting_for_player = False  # the status bar lights up on this
+        # The team column right after the chosen preset went in (preset.py).
+        self._preset_team = None
 
     # -- presses ---------------------------------------------------------
 
@@ -539,6 +566,10 @@ class MainStoryTask(_ClaimTaskBase):
 
     def run_state(self) -> bool:
         self.player_plays_along = True
+        # Leo 2026-12-17 「按下推劇情後，切換到指定的隊伍後再檢查…後續只要檢查，不用再
+        # 切換，除非隊伍跑掉」: each start puts the preset in at its first battle.
+        self._preset_team = None
+        self._preset_told = set()
         self.log_info(f"{LABEL}：已开启。按键盘鼠标不会停，按停止才停；战斗请自己打。")
         last_small = None
         last_change = time.monotonic()
@@ -627,7 +658,30 @@ class MainStoryTask(_ClaimTaskBase):
                     battle_at = now
                     if battle_wait is None:
                         battle_wait = BattleWait(now)
-                    if battle_wait.look(now, screen.turn_one(small, boxes), screen.sp_text(boxes)):
+                    turn_one = screen.turn_one(small, boxes)
+                    if (
+                        not turn_one
+                        and not battle_wait.preset_tried
+                        and not battle_wait.over
+                        and screen.auto_running(reading, boxes)
+                    ):
+                        battle_wait.preset_tried = True
+                        if self._preset_in_auto():
+                            # Auto stopped, preset in: auto again at once.
+                            battle_wait = BattleWait(time.monotonic() - AUTO_AFTER)
+                            battle_wait.preset_tried = True
+                            last_small = None
+                            continue
+                    if turn_one and not battle_wait.preset_tried and not battle_wait.over:
+                        battle_wait.preset_tried = True
+                        if self._battle_preset(small):
+                            # The preset list came and went: the 10 s before
+                            # auto count from the board being back.
+                            battle_wait = BattleWait(time.monotonic())
+                            battle_wait.preset_tried = True
+                            last_small = None
+                            continue
+                    if battle_wait.look(now, turn_one, screen.sp_text(boxes)):
                         self._press_auto(battle_wait.presses)  # 不用确认：BattleWait 再看 TURN 和 SP，没开始才按第二次
                 elif kind not in (Kind.OTHER, Kind.LOADING):
                     battle_wait = None
@@ -876,6 +930,110 @@ class MainStoryTask(_ClaimTaskBase):
         finally:
             self.player_plays_along = False
             self.waiting_for_player = False
+
+    def _battle_preset(self, small) -> bool:
+        """options.battle_preset (preset.py): the first battle after 推剧情 is
+        started gets the player's preset; every later one is only checked, and
+        gets it again only when the team on the board is another one (Leo
+        2026-12-17).  The check reads the five faces, not HP: a member at 1 HP
+        or fallen, or a battle lost, is no other team and raises nothing.  It
+        reads once the opening's portraits are gone (preset.settled_team: 2K
+        live 12-17 switched again every battle when it read at once).
+        True when the preset list was opened (the screen changed under the look)."""
+        if not options.battle_preset_on():
+            return False
+        if self._preset_team is not None:
+            now_team = preset.settled_team(self._team_now, self.sleep, self._clock)
+            if preset.same_team(self._preset_team, now_team):
+                self.log_info(f"{LABEL}：队伍还是换好的那组，这场不用换。")
+                return False
+            self.log_info(
+                f"{LABEL}：队伍和换好的那组不一样了（差 {preset.team_difference(self._preset_team, now_team)}），"
+                "换回预设。"
+            )
+        name = options.battle_preset_name()
+        icon, color = options.battle_preset_icon()
+        self.info_set("状态", "换预设队伍")
+        self.sleep(0.8)  # 「BATTLE READY」 over the board for under a second
+        outcome = preset.use_preset(_PresetPort(self), name, icon, color)
+        if outcome.done:
+            self._preset_team = preset.settled_team(self._team_now, self.sleep, self._clock)
+            self.log_info(f"{LABEL}：战斗开始前{outcome.why}，记下这组队员，之后每场只检查。")
+            return True
+        told = self._preset_told
+        first = outcome.why not in told
+        told.add(outcome.why)
+        if "没找到" in outcome.why:
+            # The one thing the player must fix: the name.  Told once.
+            self.log_warning(
+                f"{LABEL}：战斗开始前换预设队伍：{outcome.why}。"
+                "到推剧情页「战斗前换回预设队伍」照游戏里的名字填（或填第几组的数字），"
+                "选了图示的话也要和游戏里那组名字前面的图示一样。",
+                notify=first,
+            )
+        else:
+            # A fixed party, a list that did not read: this battle keeps its
+            # team, nothing pops up (Leo 「不要跳錯誤」).
+            self.log_info(f"{LABEL}：战斗开始前没换预设队伍：{outcome.why}。")
+        return True
+
+    def _preset_in_auto(self) -> bool:
+        """A battle that starts in auto (the game keeps auto on after 推剧情
+        pressed it once, so no TURN 1 board): Leo 2026-12-17 picked 「自動中先比
+        頭像，不對才停自動換」.  The faces are read while auto runs; only a team
+        that is plainly another one gets Esc (「已取消自動戰鬥」, back to the TURN 1
+        board), the preset, and auto again.  True when Esc was pressed.
+
+        In auto a member who used a skill shows another picture in the column
+        (2K live 12-17: one battle went 0, 10, 21, 30, 38), and SP reads 1/20
+        from the start of auto, so neither tells a new team for sure.  A slot
+        that looks other is only the reason to stop auto: the TURN 1 board
+        Esc brings back (live 0.4 s, SP 0/20) is compared again the strict
+        way (_battle_preset), and the same team is left as it is."""
+        if not options.battle_preset_on():
+            return False
+        now_team = preset.settled_team(self._team_now, self.sleep, self._clock)
+        if self._preset_team is not None:
+            diff = preset.team_difference(self._preset_team, now_team)
+            if now_team is None or not preset.plainly_other_team(self._preset_team, now_team):
+                self.log_info(f"{LABEL}：自动战斗中看队伍（差 {diff}），还是换好的那组或看不清，不停自动。")
+                return False
+            self.log_info(f"{LABEL}：自动战斗中队伍看起来不一样（差 {diff}），停自动回 TURN 1 再确认。")
+        elif now_team is None:
+            self.log_info(f"{LABEL}：自动战斗中看不清队伍，这场不换。")
+            return False
+        else:
+            self.log_info(f"{LABEL}：这场一开始就是自动战斗，停自动换上预设。")
+        self.info_set("状态", "停自动换预设队伍")
+        self._key(ESC, "Esc")  # 不用确认：下面等 TURN 1 棋盘，没回来就把自动按回去
+
+        x1, y1, x2, y2 = screen.TURN_BOX
+        turn_roi = (x1, y1, x2 - x1, y2 - y1)
+
+        def board_back() -> bool:
+            game = self._game_part(self.capture_frame())
+            boxes = self._reference_boxes(game, turn_roi, "TURN 1")
+            return screen.turn_one(screen.to_1080(game), boxes)
+
+        if not wait_for(board_back, 4.0, sleep=self.sleep, poll=0.4, clock=self._clock):
+            # Not the TURN 1 board (a later turn, or Esc did something else):
+            # put auto back on and leave this battle as it is.
+            self._click_reference(*screen.AUTO_POINT)  # 不用确认：下一次看画面会再认战斗，这场不再试
+            self.log_info(f"{LABEL}：按 Esc 后没回到 TURN 1 棋盘，把自动战斗按回去，这场不换。")
+            return True
+        # The remembered team stays: on the board _battle_preset compares it
+        # again and switches only when it is really another team.
+        small = screen.to_1080(self._game_part(self.capture_frame()))
+        self._battle_preset(small)
+        return True
+
+    def _clock(self) -> float:
+        """The waits' clock (a test steps it with its sleep)."""
+        return time.monotonic()
+
+    def _team_now(self):
+        """The five faces of the team column now (preset.team_signature)."""
+        return preset.team_signature(screen.to_1080(self._game_part(self.capture_frame())))
 
     def _walking_now(self) -> bool:
         """Whether the party walks right now: two new pictures

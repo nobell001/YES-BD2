@@ -51,7 +51,8 @@ class FieldShownTest(unittest.TestCase):
             seen.add(page)
             shown = recovery.field_shown(_task(frame))
             with self.subTest(picture=path, page=page):
-                if page == "field":
+                # merchant_field: standing by 洛兹 in 梦幻广场, a field like any other.
+                if page in ("field", "merchant_field"):
                     self.assertTrue(shown)
                 elif page not in FIELD_PAGES:
                     self.assertFalse(shown)

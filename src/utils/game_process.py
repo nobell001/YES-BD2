@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import os
 
+from src.utils import player_fix
 from src.compat import real_pc_guard
 from src.game_path import get_game_exe_names
 
@@ -82,7 +83,7 @@ TOKEN_QUERY = 0x0008
 TOKEN_ELEVATION = 20  # TOKEN_INFORMATION_CLASS.TokenElevation
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
-GAME_ABOVE_TOOL_MESSAGE = (
+GAME_ABOVE_TOOL_MESSAGE = player_fix.mark(
     "游戏是用管理员身份打开的，YES-BD2 这次没有管理员权限，点不到游戏、也调不了游戏窗口。"
     "请关掉 YES-BD2 再打开（Windows 问要不要允许时按「是」），或者先关掉游戏，让 YES-BD2 来打开"
 )

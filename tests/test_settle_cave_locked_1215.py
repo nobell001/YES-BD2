@@ -16,6 +16,7 @@ row and the row just under are both taken.  The 繁中 wording is 推測 (the
 
 import unittest
 
+from src.utils import player_fix
 from src.tasks import settle_quick_hunt as sqh
 from tests.test_settle_cave_list_scroll import SCROLLED_CN, SCROLLED_TW, CaveFlow, _lit, read
 
@@ -74,7 +75,7 @@ class PickLockedCaveTest(unittest.TestCase):
                 self.flow = flow
                 flow._settle_cave_difficulty = "极难"
                 why = flow._settle_pick_cave("快速狩猎·圣石洞穴")
-                self.assertEqual("关卡未解锁，材料未消耗，请至设定页修改关卡", why)
+                self.assertEqual(player_fix.mark("关卡未解锁，材料未消耗，请至设定页修改关卡"), why)
                 self.assertEqual(why, flow._settle_cave_skip)
                 self.assertTrue(any("暗属性洞穴极难还没解锁" in line for line in flow.logs), flow.logs)
                 self.assertEqual([], flow.clicks)
@@ -192,7 +193,7 @@ class SkippedCaveIsNoFailureTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertNotIn(sqh.CRYSTAL.label, maxed)
         self.assertTrue(maxed)
-        note.assert_called_once_with("关卡未解锁，材料未消耗，请至设定页修改关卡")
+        note.assert_called_once_with(player_fix.mark("关卡未解锁，材料未消耗，请至设定页修改关卡"))
 
 
 if __name__ == "__main__":

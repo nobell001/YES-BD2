@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils import player_fix
 from src.tasks.BaseBD2Task import CartridgeSpecialPageResult
 from src.tasks.map_trade.action_icons import (
     ACTION_SLOT_CENTERS_REFERENCE,
@@ -1778,7 +1779,7 @@ class SandboxNavigationMixin:
         leave = getattr(self.task, "leave_field_battle", None)
         if not callable(leave):
             return None
-        left = leave("跑图路上")
+        left = leave(f"{self._battle_task_name()}路上")
         if left == "left":
             self.fled_battles = getattr(self, "fled_battles", 0) + 1
             return "battle"
@@ -1786,6 +1787,10 @@ class SandboxNavigationMixin:
             return None
         self._status("导航状态", f"路上撞到怪进了战斗，{left}")
         return "timeout"
+
+    def _battle_task_name(self) -> str:
+        """「跑图」 or 「偷窃」 in front of a run-away line: the task that met it."""
+        return str(getattr(self.task, "task_log_name", "") or "跑图")
 
     def leave_field_battle_first(self, step: str, *, stop_after_flee: bool = False) -> NavigationResult | None:
         """Before a map step: a field battle on screen is run from first.
@@ -1819,7 +1824,7 @@ class SandboxNavigationMixin:
             return None
         if not field_battle.bottom_strip_cue(strip):
             return None
-        left = leave(f"跑图{step}")
+        left = leave(f"{self._battle_task_name()}{step}")
         if left == "left" and getattr(self.task, "field_battle_ended_by_result", False):
             # Only a result closed (the battle was won): no monster to clear,
             # the step goes on (Codex review on PR #574).
@@ -1886,7 +1891,7 @@ class SandboxNavigationMixin:
                         # A battle still being fought: run away (Leo
                         # 2026-10-22, BaseBD2Task.leave_field_battle).
                         leave = getattr(self.task, "leave_field_battle", None)
-                        if callable(leave) and leave("跑图路上") == "left":
+                        if callable(leave) and leave(f"{self._battle_task_name()}路上") == "left":
                             fled = True
                             self.fled_battles = getattr(self, "fled_battles", 0) + 1
             self.task.sleep(0.5)
@@ -2659,7 +2664,7 @@ class SandboxNavigationMixin:
                 HUNTING_GROUND_MUST_STAND_ON_CIRCLE.get(card.card_id)
                 if card is not None
                 else None
-            ) or (
+            ) or player_fix.mark(
                 f"人在狩猎场里，点地图没能走到传送阵，按 {INTERACT_KEY} 也没打开传送阵地图"
                 "（请先让角色站到狩猎场的传送阵上再跑）"
             )

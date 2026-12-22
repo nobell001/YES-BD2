@@ -5,6 +5,7 @@ from time import monotonic
 
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils import player_fix
 from src.tasks.BaseBD2Task import (
     CARTRIDGE_RECENT_ENTRY_POINT,
     QUICK_SWITCH_HOME_LOOK_SECONDS,
@@ -127,7 +128,7 @@ MERCHANT_MENU_CLOSE_LOOK_SECONDS = 2.0
 # The skill is full and must be starred up by the player (user choice,
 # 2026-09-28: skip buying and say so, never buy at full price).
 BARGAIN_UPGRADE_HINT = "强化砍价"
-BARGAIN_UPGRADE_MESSAGE = "砍价技能可以升星了，请先在游戏里手动升星；本次跳过购买。"
+BARGAIN_UPGRADE_MESSAGE = player_fix.mark("砍价技能可以升星了，请先在游戏里手动升星；本次跳过购买。")
 # 循环砍价 refuses a 砍价 popup that names a paid currency (never spend paid
 # resources); today's popup only shows the field currency icon and its cost.
 BARGAIN_PAID_WORDS = ("钻石", "付费", "鸡尾酒")
@@ -136,7 +137,7 @@ BARGAIN_PAID_MESSAGE = "砍价弹窗提到付费货币，为了不花钱没有�
 # 「你要做的就是跟玩家說要有席比雅」): with no 席比雅 the merchant's menu has
 # only 对话/商店.  买 is skipped with this line (as for the star-up, user
 # 2026-09-28: never buy at full price), 料理/卖 go on.
-NO_BARGAIN_TALENT_MESSAGE = (
+NO_BARGAIN_TALENT_MESSAGE = player_fix.mark(
     "商人菜单里没有「砍价」（左下角没有砍价天赋卡）：要有角色「席比雅」才能砍价买东西，"
     "请先在游戏里拿到席比雅。"
 )

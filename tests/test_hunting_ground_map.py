@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import cv2
 
+from src.utils import player_fix
 from src.tasks.map_trade.models import CARD_BY_ID, MapPageMode, NavigationResult, ScreenState
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.navigator_sandbox import NOT_BY_CIRCLE_MESSAGE
@@ -207,7 +208,7 @@ class AlreadyInHuntingGroundTest(unittest.TestCase):
         self.assertIn("请先让角色站到狩猎场的传送阵上再跑", result.message)
         # 第10章 says it is that chapter only (Leo 2026-10-23).
         result = navigator._open_teleport_map_at_hunting_ground(CARD_BY_ID["Q_sp10"])
-        self.assertTrue(result.message.startswith("第10章"))
+        self.assertTrue(player_fix.strip(result.message).startswith("第10章"))
         self.assertIn("只有第10章", result.message)
         result = navigator._open_teleport_map_at_hunting_ground(CARD_BY_ID["Q_sp9"])
         self.assertNotIn("第10章", result.message)

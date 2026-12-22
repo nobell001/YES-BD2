@@ -10,6 +10,7 @@ from time import monotonic
 import cv2
 import numpy as np
 
+from src.utils import player_fix
 from src.tasks.map_trade import story_card_art
 from src.tasks.map_trade.card_status import (
     CardActionState,
@@ -138,7 +139,7 @@ BATTLE_REWARDS_TURNED_ON_MESSAGE = (
     "跑图：快速切换卡带页右下角的「查看场域奖励资讯」原本是关着的，已帮你打开。"
     "跑图要靠卡带下方的吸取/压制图示确认完成，请保持打开。"
 )
-BATTLE_REWARDS_STILL_OFF_MESSAGE = (
+BATTLE_REWARDS_STILL_OFF_MESSAGE = player_fix.mark(
     "跑图：快速切换卡带页右下角的「查看场域奖励资讯」是关着的，工具按了也没打开。"
     "关着时卡带下方没有吸取/压制图示，没法确认卡带完成。"
     "请按 P 打开快速切换卡带页，点右下角「查看场域奖励资讯」的开关，让它变成黄色。"

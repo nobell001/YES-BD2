@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from src.utils import player_fix
 from src.tasks.map_trade.action_icons import (
     ABSORB_ICON,
     ACTION_SLOT_CENTER_RELATIVE_ROIS,
@@ -166,7 +167,7 @@ def message(wrong: list[tuple[int, str, str]]) -> str:
     collection skill (any order is fine, Leo 2026-12-05)."""
     missing = "、".join(dict.fromkeys(should for _number, _seen, should in wrong))
     slots = "、".join(f"第{number}格是{seen}" for number, seen, _should in wrong)
-    return (
+    return player_fix.mark(
         f"这组技能栏没找到{missing}（{slots}，其他格也没认出{missing}；"
         f"被角色或特效挡住也会认不出）。{SETUP_TEXT}。"
         "请在游戏里放好技能再开始，这次先不跑。"
@@ -191,7 +192,7 @@ def missing_message(skill: str, *, groups_searched: bool = False) -> str:
     count (Leo 2026-11-09 「沒數字 代表根本不是 吸收召集壓制這三個」「玩家設定錯
     …停下來 然後說…應該設定成怎麼樣 然後重試」)."""
     number = slot_number(skill)
-    return (
+    return player_fix.mark(
         f"技能栏第{number}格不是{skill}（认不出图标，下面也没有次数），其他格也没找到{skill}。"
         f"{_searched(skill, groups_searched)}{SETUP_TEXT}。"
         "请在游戏里放好技能后重新开始跑图，这次先不跑。"
@@ -204,7 +205,7 @@ def other_skill_message(
     """A skill that is not a collection one sits where ``skill`` belongs and
     ``skill`` is found in no other slot."""
     number = number or slot_number(skill)
-    return (
+    return player_fix.mark(
         f"技能栏第{number}格是{other}，不是{skill}，其他格也没找到{skill}。"
         f"{_searched(skill, groups_searched)}{SETUP_TEXT}。"
         "请在游戏里放好技能后重新开始跑图，这次先不跑。"

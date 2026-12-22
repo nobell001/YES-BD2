@@ -39,6 +39,7 @@ from time import monotonic, perf_counter
 
 from qfluentwidgets import FluentIcon
 
+from src.utils import player_fix
 from src.tasks import daily_settle
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
@@ -682,7 +683,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                     # 12-12: 276 稀有 + 24 传说, 3 tries ~65 s, then stopped).
                     left = "、".join(KIND_NAMES[k] for k in ("rare", "legend") if not self._sells(k))
                     hint = f"想一直挂着钓，请在设定打开「{SELL_RARE_KEY}」。" if not self._sells("rare") else ""
-                    return self._stop(f"背包满了，剩下的都是{f'没设定卖的{left}或' if left else ''}上锁的鱼，停在这里。{hint}")
+                    return self._stop(player_fix.mark(f"背包满了，剩下的都是{f'没设定卖的{left}或' if left else ''}上锁的鱼，停在这里。{hint}"))
                 why = "背包满了，卖鱼没有完成"
             elif outcome == "not_idle":
                 why = f"等了 {IDLE_WAIT_SECONDS:.0f} 秒画面都没回到可以抛竿的样子（上方没看到银币栏）"

@@ -4,6 +4,7 @@ from time import monotonic
 
 import numpy as np
 
+from src.utils import player_fix
 from src.tasks import run_report
 from src.tasks.map_trade.calendar import (
     PURCHASE_STOCK_REFRESH_HOUR,
@@ -49,7 +50,7 @@ BUY_ALL_FAVORITES_CLICK_AFTER_SLEEP = 0.3
 # What the report tells a player with no favourites (Leo 2026-10-28 「要在報告
 # 說 請玩家去設定」): why nothing was bought and where to click in the game,
 # step by step (player help is where to click).
-NO_FAVORITES_MESSAGE = (
+NO_FAVORITES_MESSAGE = player_fix.mark(
     "商店里的商品全是灰星（没有收藏），所以没买。"
     "请在游戏里进入梦幻广场，找商人洛兹，点「商店」，"
     "把要买的商品图片右上角的星星点成黄色，下次跑商就会买"

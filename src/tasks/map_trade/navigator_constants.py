@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from src.utils import player_fix
 from src.tasks.map_trade.action_icons import (
     ABSORB_ICON,
     ACTION_SLOT_CENTER_RELATIVE_ROIS,
@@ -750,7 +751,7 @@ HUNTING_GROUND_PANEL_PAIR = ("更改", "离开")
 # exit icons overlap on its small area map, and beside the circle a click
 # starts no walk.  Leo chose to skip the card with this note (only ch10).
 HUNTING_GROUND_MUST_STAND_ON_CIRCLE = {
-    "Q_sp10": (
+    "Q_sp10": player_fix.mark(
         "第10章：人在狩猎场（伯爵家宝库）但没站在传送阵上。这张图的传送阵和出口叠在一起，"
         "点地图走不过去。只有第10章需要这样：请先让角色站到传送阵上（看到手势），再重新跑图"
     ),

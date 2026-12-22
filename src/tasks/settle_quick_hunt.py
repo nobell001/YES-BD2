@@ -35,6 +35,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from src.utils import player_fix
 from src.tasks import daily_settle, run_report
 from src.tasks.quick_hunt import (
     QUICK_HUNT_DIFFICULTIES as DIFFICULTIES,
@@ -155,11 +156,11 @@ RADIO_HALF = 3
 RADIO_LIT_MIN = 150  # chosen ≈ 215, empty ≈ 31
 LOCK_WORDS = ("消灭该难度", "首领后", "即可进行")
 # 结算 line for a 圣石洞穴 whose 难度 is still locked (Leo 12-15, YES-BD2 #125).
-CAVE_LOCKED_NOTE = "关卡未解锁，材料未消耗，请至设定页修改关卡"
+CAVE_LOCKED_NOTE = player_fix.mark("关卡未解锁，材料未消耗，请至设定页修改关卡")
 # The same for a rice row whose chosen 难度 is not open: the game lights its
 # tab but keeps 确认 grey (YES-BD2 #156, player 12-19: 哥布林遗迹 极难, the
 # row still 普通; 确认 pressed twice, the whole 快速狩猎 tried three times).
-RICE_LOCKED_NOTE = "{row}{difficulty}关卡未解锁，米饭未消耗，请至设定页修改关卡"
+RICE_LOCKED_NOTE = player_fix.mark("{row}{difficulty}关卡未解锁，米饭未消耗，请至设定页修改关卡")
 # 确认 grey: its middle well under 取消's (lit ≈ 190 both, grey ≈ 80).
 CONFIRM_GREY_SHARE = 0.6
 CONFIRM_GREY_CANCEL_MIN = 120

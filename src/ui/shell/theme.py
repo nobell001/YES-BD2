@@ -478,6 +478,7 @@ QLabel[role="card_desc"] {{ color: {t["ink2"]}; font-size: 13px; }}
 QLabel[role="pill"][tone="must"] {{ color: {t["badge_must_ink"]}; background: {t["badge_must"]}; border-color: {t["badge_must"]}; }}
 QLabel[role="big"] {{ font-size: 26px; font-weight: 700; }}
 QLabel[role="huge"] {{ font-size: 30px; font-weight: 700; }}
+QLabel[role="stat"] {{ font-size: 40px; font-weight: 300; }}
 QLabel[role="big"][tone="ok"] {{ color: {t["ok"]}; }}
 QLabel[role="big"][tone="bad"] {{ color: {t["bad"]}; }}
 QLabel[role="big"][tone="warn"] {{ color: {t["warn"]}; }}
@@ -533,6 +534,10 @@ QPushButton[size="lg"] {{ min-height: {z["control_lg"]}px; max-height: {z["contr
     border-radius: {button_lg}px; }}
 QPushButton[size="sm"] {{ min-height: {z["control_sm"]}px; max-height: {z["control_sm"]}px; font-size: {z["text_sm"]}px; padding: 0px 10px;
     border-radius: {button_sm}px; }}
+QPushButton[tall="xl"] {{ min-height: 50px; max-height: 50px; font-size: 16px; padding: 0px 22px;
+    border-radius: 16px; }}
+QPushButton[tall="xl_second"] {{ min-height: 42px; max-height: 42px; font-size: 14px; padding: 0px 18px;
+    border-radius: 14px; }}
 QPushButton[corner="small"] {{ border-radius: {z["corner_report"]}px; }}
 QFrame[alert][corner="small"] {{ border-radius: {z["corner_report"]}px; }}
 

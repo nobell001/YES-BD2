@@ -1997,6 +1997,7 @@ class BaseBD2Task(BaseTask):
     # Only 每周跑图 runs away from a battle (Leo 2026-10-23 「撞怪逃跑這個機制
     # 只能在跑圖的時候」「其他都不要亂用」): elsewhere a battle is the task's
     # own (活动每日战斗's auto battle got Esc, which ends the game's auto).
+    # 每周偷窃 walks the same maps and runs away too (Leo 2026-12-22, #169).
     FIELD_BATTLE_ESCAPE = False
 
     def leave_field_battle(self, label: str, boxes=None) -> str:

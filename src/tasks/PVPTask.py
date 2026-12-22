@@ -7,6 +7,7 @@ import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.utils import player_fix
 from src.tasks.BaseBD2Task import (
     FIEND_HUNT_REWARD_DISMISS_TEXT,
     FIEND_HUNT_REWARD_TITLE,
@@ -307,7 +308,9 @@ STAGE_MOVE_OPTIONS = [STAGE_MOVE_CLICK, STAGE_MOVE_WASD]
 # Only this way round: a game set to click-to-move still takes WASD (Leo
 # 2026-11-06 「反過來不用 因為遊戲設定成點擊地板的話 其實是吃的到WASD的」).
 MOVE_MODE_NOTES = {
-    STAGE_MOVE_WASD: "点了画面没动，改用 WASD 才走到。移动方式可能设错了，请到「设置 → 移动方式」改成 WASD",
+    STAGE_MOVE_WASD: player_fix.mark(
+        "点了画面没动，改用 WASD 才走到。移动方式可能设错了，请到「设置 → 移动方式」改成 WASD"
+    ),
 }
 
 

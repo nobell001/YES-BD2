@@ -260,7 +260,7 @@ class SkippedBuyReportTest(_ReportFolder):
         self.assertEqual("跑商完成，买跳过。", statuses["状态"])
         self.assertTrue(any("买跳过" in line for line in self.completions), self.completions)
         note = report["rows"][0]["note"]
-        self.assertTrue(note.startswith("买跳过：商店里的商品全是灰星"), note)
+        self.assertTrue(note.startswith("买跳过：【需要你处理】商店里的商品全是灰星"), note)
         self.assertIn("进入梦幻广场，找商人洛兹，点「商店」", note)
         self.assertIn("右上角的星星点成黄色", note)
 

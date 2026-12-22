@@ -33,6 +33,7 @@ from ok import Config
 from ok.util.file import get_relative_path
 from qfluentwidgets import FluentIcon
 
+from src.utils import player_fix
 from src.tasks.claim_page import ClaimButton
 from src.tasks.fiend_hunt import vision as fight_vision
 from src.tasks.fiend_hunt.fight import ScreenReadError, minutes_and_seconds, replay_fight
@@ -473,10 +474,10 @@ class TalosTask(_ClaimTaskBase):
                 return True
             self._stop_auto_battle(stage)
             self._leave_fight("游戏自己在自动战斗")
-        self._note_why(
+        self._note_why(player_fix.mark(
             f"第 {stage} 关一进去游戏就在自动战斗，关掉后再进还是一样"
             "（战斗画面右上角 ⟳ 的自动战斗请先关掉）"
-        )
+        ))
         return False
 
     def _enter_stage(self, stage: int) -> bool:

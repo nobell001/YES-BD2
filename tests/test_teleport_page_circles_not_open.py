@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import cv2
 
+from src.utils import player_fix
 from src.tasks import failure_reason
 from src.tasks.DailyBatchTask import failure_note
 from src.tasks.map_trade.collector import Collector
@@ -168,7 +169,7 @@ class CirclesNotOpenReachThePlayerTest(unittest.TestCase):
     def test_the_run_message_leads_with_the_unopened_circles(self):
         collector, result = self._skipped_run()
         self.assertFalse(result.success)
-        self.assertTrue(result.message.startswith(CIRCLES_NOT_OPEN), result.message)
+        self.assertTrue(player_fix.strip(result.message).startswith(CIRCLES_NOT_OPEN), result.message)
         lead = result.message.split("；")[0]
         self.assertIn(f"{CARD_BY_ID['Q_sp1'].label}（卢戈森林深处）", lead)
         self.assertIn(f"{CARD_BY_ID['Q_sp3'].label}（卢戈森林）", lead)

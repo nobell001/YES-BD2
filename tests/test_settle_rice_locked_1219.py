@@ -18,6 +18,7 @@ from unittest import mock
 
 import cv2
 
+from src.utils import player_fix
 from src.tasks import settle_quick_hunt as sqh
 from tests.test_settle_quick_hunt import GOBLIN_WINDOW_CN, WindowFlow, frame
 
@@ -73,7 +74,7 @@ class SetupSkipsTest(unittest.TestCase):
         self.assertFalse(any(abs(x - sqh.CONFIRM_X) < 40 for x, _y in flow.clicks), flow.clicks)
         self.assertTrue(any(abs(x - sqh.CANCEL_X) < 40 for x, _y in flow.clicks), flow.clicks)
         self.assertFalse(flow.open)
-        self.assertEqual(NOTE, flow._settle_row_skip)
+        self.assertEqual(player_fix.mark(NOTE), flow._settle_row_skip)
         self.assertTrue(any("确认是灰的" in line for line in flow.notes), flow.notes)
         # Not a failure reason (_note_why), only the skip.
         self.assertFalse(any("没关掉" in line for line in flow.notes), flow.notes)

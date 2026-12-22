@@ -118,7 +118,11 @@ class ScreensTest(unittest.TestCase):
         from src.tasks.MapCollectionTask import MapCollectionTask
         from src.tasks.MapTradeTask import MapTradeTask
 
+        from src.tasks.StealTask import StealTask
+
         self.assertTrue(MapCollectionTask.FIELD_BATTLE_ESCAPE)
+        # 每周偷窃 walks the same maps (YES-BD2 #169, Leo 2026-12-22 「偷竊也自己逃跑」).
+        self.assertTrue(StealTask.FIELD_BATTLE_ESCAPE)
         self.assertFalse(MapTradeTask.FIELD_BATTLE_ESCAPE)
         self.assertFalse(EventBattleTask.FIELD_BATTLE_ESCAPE)
         self.assertFalse(BaseBD2Task.FIELD_BATTLE_ESCAPE)

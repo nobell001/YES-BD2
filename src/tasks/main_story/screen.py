@@ -257,6 +257,20 @@ CARTRIDGE_FROM_PLAYING = (-3, -29)
 
 # A battle and its end.
 BATTLE_WORDS = ("自動戰鬥中", "自动战斗中", "自動戰鬥結束", "自动战斗结束", "结束自动战斗", "結束自動戰鬥", "battleready")
+# Auto battle running (the 「✕ 自動戰鬥結束 ESC」 pill or its words): a battle
+# after 推剧情 pressed auto once starts in auto, with no TURN 1 board (2K live
+# 2026-12-17: the pill 0.27 s in, no TURN 1 for 14 s).
+AUTO_ON_WORDS = tuple(word for word in BATTLE_WORDS if word != "battleready")
+
+
+def auto_running(reading, boxes) -> bool:
+    """The battle runs in auto: the pill picture or its words, any one."""
+    if str(getattr(reading, "why", "")).startswith("自动战斗结束图"):
+        return True
+    text = _text(boxes or ())
+    return any(normalize_ocr_text(word) in text for word in AUTO_ON_WORDS)
+
+
 # The SP counter under the battle (「SP 3/20 ?」), shown with auto on or off:
 # a battle the player plays by hand has no 自動戰鬥 words.
 SP_PATTERN = re.compile(r"sp\d{1,2}/\d{1,2}")  # 不是次数：只用来认出战斗画面，不读数

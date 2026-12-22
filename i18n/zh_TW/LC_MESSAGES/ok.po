@@ -569,6 +569,129 @@ msgstr "這次有項目沒跑完，回報給作者能更快修好"
 msgid "「{name}」没跑完，回报给作者能更快修好"
 msgstr "「{name}」沒跑完，回報給作者能更快修好"
 
+msgid "战斗前换回预设队伍"
+msgstr "戰鬥前換回預設隊伍"
+
+msgid "每场开打前在左下「预设」换成{name}，装备也跟着预设换"
+msgstr "每場開打前在左下「預設」換成{name}，裝備也跟著預設換"
+
+msgid "不换，用游戏现在的队伍"
+msgstr "不換，用遊戲現在的隊伍"
+
+msgid "用哪一组"
+msgstr "用哪一組"
+
+msgid "游戏里的预设名字，或第几组的数字；留空 = 第一组"
+msgstr "遊戲裡的預設名字，或第幾組的數字；留空 = 第一組"
+
+msgid "游戏会把战斗队伍换成角色面板前五个时用：照游戏里「预设阵形」的名字填，开打前自动选这组并按确认；几组同名时填数字，例如 3 = 从上数第 3 组"
+msgstr "遊戲會把戰鬥隊伍換成角色面板前五個時用：照遊戲裡「預設陣形」的名字填，開打前自動選這組並按確認；幾組同名時填數字，例如 3 = 從上數第 3 組"
+
+msgid "第一组"
+msgstr "第一組"
+
+msgid "从上数第 {n} 组"
+msgstr "從上數第 {n} 組"
+
+msgid "名字前的图示"
+msgstr "名字前的圖示"
+
+msgid "选图示"
+msgstr "選圖示"
+
+msgid "选了图示：名字和名字前面的图示都对上的那组才用（填数字时不看图示）"
+msgstr "選了圖示：名字和名字前面的圖示都對上的那組才用（填數字時不看圖示）"
+
+msgid "名字前是{icon}的第一组"
+msgstr "名字前是{icon}的第一組"
+
+msgid "不看图示"
+msgstr "不看圖示"
+
+msgid "图示 {n} · {color}"
+msgstr "圖示 {n} · {color}"
+
+msgid "图示 {n} · 任何颜色"
+msgstr "圖示 {n} · 任何顏色"
+
+msgid "游戏里这组名字前面的图示"
+msgstr "遊戲裡這組名字前面的圖示"
+
+msgid "在游戏的预设阵形按名字右边的铅笔可以看到和改"
+msgstr "在遊戲的預設陣形按名字右邊的鉛筆可以看到和改"
+
+msgid "颜色"
+msgstr "顏色"
+
+msgid "好了"
+msgstr "好了"
+
+msgid "任何颜色"
+msgstr "任何顏色"
+
+msgid "白"
+msgstr "白"
+
+msgid "红"
+msgstr "紅"
+
+msgid "蓝"
+msgstr "藍"
+
+msgid "绿"
+msgstr "綠"
+
+msgid "黄"
+msgstr "黃"
+
+msgid "紫"
+msgstr "紫"
+
+msgid "战斗队伍"
+msgstr "戰鬥隊伍"
+
+msgid "会换成"
+msgstr "會換成"
+
+msgid "预设名字"
+msgstr "預設名字"
+
+msgid "留空 = 第一组"
+msgstr "留空 = 第一組"
+
+msgid "照游戏里的名字；几组同名填数字，3 = 从上数第 3 组"
+msgstr "照遊戲裡的名字；幾組同名填數字，3 = 從上數第 3 組"
+
+msgid "第 {n} 组"
+msgstr "第 {n} 組"
+
+msgid "从上数第几组，不看名字和图示"
+msgstr "從上數第幾組，不看名字和圖示"
+
+msgid "名字和图示都要对上"
+msgstr "名字和圖示都要對上"
+
+msgid "游戏里叫这个名字的第一组"
+msgstr "遊戲裡叫這個名字的第一組"
+
+msgid "名字前是这个图示的第一组"
+msgstr "名字前是這個圖示的第一組"
+
+msgid "预设阵形里最上面那组"
+msgstr "預設陣形裡最上面那組"
+
+msgid "它会做"
+msgstr "它會做"
+
+msgid "卡带打完"
+msgstr "卡帶打完"
+
+msgid "需要你的时候"
+msgstr "需要你的時候"
+
+msgid "跑的时候"
+msgstr "跑的時候"
+
 msgid "没有打开分身：没能暂停开机自启的程序（如 Steam），开分身会把桌面上的 Steam 挤下线"
 msgstr "沒有打開分身：沒能暫停開機自啟的程式（如 Steam），開分身會把桌面上的 Steam 擠下線"
 

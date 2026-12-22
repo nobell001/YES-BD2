@@ -42,6 +42,8 @@ TRADE_STATES = {
     # was taken for the field (3 player frames, screen library 2026-11-05).
     # The minimap's ≡ menu, open over the field.
     "field_nav_menu": ScreenState.SANDBOX,
+    # The square beside 洛兹, his 「F 洛兹」 prompt up (YES-BD2 #168 player).
+    "merchant_field": ScreenState.SANDBOX,
     "merchant_menu": ScreenState.MERCHANT_DIALOG,
     # The discount shop's 购买 page (a player's 1080p frame, 2026-11-02):
     # 跑商 presses its back once more, then Esc, only while it reads SHOP.
@@ -97,7 +99,7 @@ CHECKS = {
     # F, M and P are sent only on it: on 主页 F opens the recent cartridge.
     "场景按键": (
         lambda nav, frame: nav._field_keycaps_shown(frame),
-        {"field", "field_nav_menu"},
+        {"field", "field_nav_menu", "merchant_field"},
     ),
     # 跑商 presses the 价目表's ✕ again, then Esc, only while its title reads,
     # and the sale dialog's ✕ only while 拥有/可购买 read (no picture of the
@@ -131,7 +133,8 @@ CHECKS = {
     "频道按钮": (
         lambda nav, frame: _channel_button(nav, frame),
         # The square's 「Ch.<n>」 stays readable under the 立即前往 dialog.
-        {"field_nav_menu", "square_hud_hidden", "travel_dialog_square"},
+        # On the square itself too: beside 洛兹 (YES-BD2 #168 player frame).
+        {"field_nav_menu", "square_hud_hidden", "travel_dialog_square", "merchant_field"},
     ),
     # The dialog that button opens is the second cue: recovery never
     # presses the top-left spot again once it shows (player report
@@ -355,8 +358,7 @@ class ManifestTest(unittest.TestCase):
         for _check, pages in CHECKS.values():
             named |= pages
         listed = set(load_pages().values())
-        # merchant_field has no picture yet: none was saved beside him.
-        self.assertEqual(set(), named - listed - {"merchant_field"})
+        self.assertEqual(set(), named - listed)
 
 
 @unittest.skipIf(ONNXPaddleOcr is None, "onnxocr not installed")

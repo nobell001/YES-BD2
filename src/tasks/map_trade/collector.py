@@ -40,6 +40,7 @@ from src.tasks.map_trade.navigator_constants import (
     QUICK_SWITCH_OPEN_FAILED_MESSAGE,
 )
 from src.tasks.map_trade.navigator_sandbox import CIRCLES_NOT_OPEN, STORY_NOT_CLEARED
+from src.utils import player_fix
 from src.tasks.map_trade.progress import ProgressStore
 from src.tasks.map_trade.skill_group_keeper import SkillGroupKeeper, stopping
 from src.tasks.map_trade.skill_layout import SkillLayoutWrong
@@ -1251,7 +1252,7 @@ def _circles_not_open_note(cards, reasons: dict) -> str:
     for card in cards:
         found = _NOT_OPEN_MAP.search(str(reasons.get(card.card_id, "")))
         places.append(f"{card.label}（{found.group(1)}）" if found else card.label)
-    return (
+    return player_fix.mark(
         f"{CIRCLES_NOT_OPEN}：{'、'.join(places)}的传送页上没有可用的传送阵，"
         "请先在游戏里走到那张图开启传送阵；这些卡带这次跳过，没有完成"
     )
@@ -1259,7 +1260,7 @@ def _circles_not_open_note(cards, reasons: dict) -> str:
 
 def _story_not_cleared_note(cards) -> str:
     """「疑似这章主线剧情还没通关：第12章的≡菜单里没有艾琳…」."""
-    return (
+    return player_fix.mark(
         f"{STORY_NOT_CLEARED}：{_card_names(cards)}的≡菜单里没有艾琳（主线通关后才会出现），"
         "人不在传送阵旁时工具没路回主城，请先在游戏里通关这章主线；"
         "这些卡带这次跳过，没有完成"

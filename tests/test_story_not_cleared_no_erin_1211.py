@@ -24,6 +24,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from src.utils import player_fix
 from src.tasks.map_trade.card_status import (
     CollectionCardSelectionOutcome,
     CollectionCardSelectionResult,
@@ -280,7 +281,7 @@ class CollectorNoteTest(unittest.TestCase):
 
         self.assertFalse(result.success)
         self.assertEqual(1, events.count(("town",)), events)  # no retry at the end
-        self.assertTrue(result.message.startswith(STORY_NOT_CLEARED), result.message)
+        self.assertTrue(player_fix.strip(result.message).startswith(STORY_NOT_CLEARED), result.message)
         self.assertIn("第12章的≡菜单里没有艾琳", result.message)
         self.assertIn("请先在游戏里通关这章主线", result.message)
         stage = [value for key, value in stages if key == "当前阶段"][-1]

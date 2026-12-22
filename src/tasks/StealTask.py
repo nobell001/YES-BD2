@@ -30,6 +30,13 @@ class StealTask(MapAutomationTaskBase):
     # Each NPC is looked at once per run and skipped with its reason; the
     # whole run again would only walk the same way.
     failure_retry = False
+    # It walks the same story maps as 每周跑图 (狩猎场 included), so a monster
+    # met on the way is run from the same way (YES-BD2 #169, v0.5.66
+    # 2026-12-21: walking from 第2章's 狩猎场 to its circle met one; the run
+    # could not leave the battle and every later chapter failed 「当前页面
+    # 没有已确认的安全返回路径」.  Leo 2026-12-22 picked 「偷竊也自己逃跑」).
+    # Running away is Esc -> 逃跑: no fight, no 白饭.
+    FIELD_BATTLE_ESCAPE = True
 
     vision_threshold_key = MAP_VISION_THRESHOLD_KEY
     ocr_threshold_key = MAP_OCR_THRESHOLD_KEY

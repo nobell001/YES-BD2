@@ -34,7 +34,9 @@ from src.tasks.map_trade.vision import normalize_text
 from src.utils.calibration import FHD_1080
 from src.utils.image_utils import to_gray
 from src.utils.wait_limits import STUCK_SECONDS, StillTimer
-from src.utils import ocr_size
+from src.utils import ocr_size, player_fix
+from src.utils.stop_exc import reraise_if_stopping
+from src.tasks.map_trade import skill_bar_empty
 
 # The supplied 1920x1080 PC recording shows the complete recipe grid on one
 # page.  Every fixed control below is stored as a ratio; recipe and action
@@ -420,7 +422,7 @@ class CookingFlowMixin:
             self.task.log_warning("料理：未确认站在商人旁的箱庭。")
             return False
         if not self._open_cooking_skill():
-            self.task.log_warning("料理：三个技能组中都未稳定识别到制作料理技能。")
+            self._say_cooking_skill_missing()
             return False
         self._cooking_opened = True
         listed = self._wait_for_cooking_list(COOKING_RECLICK_AFTER)
@@ -437,6 +439,7 @@ class CookingFlowMixin:
     def _open_cooking_skill(self) -> bool:
         """Click the cooking skill, switching skill groups until it shows."""
 
+        self._cooking_bar_empty = False
         if self.vision.click_stable_template(
             COOKING_ICON.template,
             timeout=COOKING_ICON_QUICK_TIMEOUT,
@@ -447,6 +450,7 @@ class CookingFlowMixin:
             # The player's own group (Leo keeps 跑图 on group 2): put back
             # after cooking, never left on the cooking group (4K 2026-10-10).
             self._group_before_cooking = self._read_skill_group()
+        empty_groups = 0
         for index, point in enumerate(COOKING_SKILL_GROUP_POINTS, start=1):
             self._status("料理状态", f"切换技能组{index}")
             self._group_switched = True
@@ -458,7 +462,45 @@ class CookingFlowMixin:
                 after_sleep=0.0,
             ):
                 return True
+            empty_groups += self._bar_shows_empty()
+        # YES-BD2 #168: every group was 1-5 bare 「+」 -- nothing to press.
+        self._cooking_bar_empty = empty_groups == len(COOKING_SKILL_GROUP_POINTS)
         return False
+
+    def _bar_shows_empty(self) -> bool:
+        """This group's slots 1-5 are all bare 「+」 (only asked on the
+        merchant's field, after the cooking icon was not found)."""
+        capture = getattr(self.vision, "capture", None)
+        if not callable(capture):
+            return False
+        try:
+            return skill_bar_empty.bar_empty(capture())
+        except Exception:  # a frame it cannot read says nothing
+            reraise_if_stopping()
+            return False
+
+    def _say_cooking_skill_missing(self) -> None:
+        """No 制作料理 in any group: the player's bar, in their words.
+
+        YES-BD2 #168 (Leo 2026-12-21 「要讓用戶看摘要知道問題在哪裡」): the
+        player read 「三个技能组中都未稳定识别到制作料理技能」 and could not
+        tell it was their own empty bar.  The tool's line stays for the
+        author; the 【需要你处理】 line says what to do."""
+        self.task.log_warning("料理：三个技能组中都未稳定识别到制作料理技能。")
+        if getattr(self, "_cooking_bar_empty", False):
+            # Home and back shows the same empty bar: no redo.
+            player_fix.say(
+                self.task,
+                "右下角技能栏三组都是空的（1~5 格都是「+」），没有「制作料理」可以点",
+                "请在游戏里把「制作料理」放到技能栏（哪一组都可以），再跑一次",
+                no_redo=True,
+            )
+            return
+        player_fix.say(
+            self.task,
+            "技能栏三组里都没找到「制作料理」",
+            "请把「制作料理」放到技能栏（哪一组都可以）；已经放了还这样，请用「一键回报」发给作者",
+        )
 
     def _read_skill_group(self) -> int | None:
         """The selected group on the field; an unclear read (a toast over the
@@ -510,7 +552,7 @@ class CookingFlowMixin:
             self.task.sleep(COOKING_SKILL_GROUP_SWITCH_SETTLE_SECONDS)
             after = self._read_skill_group()
         if after == before:
-            self.task.log_info(f"料理：做完料理，技能组从第{now or '?'}组切回原本的第{before}组。")
+            self.task.log_info(f"料理：离开料理，技能组从第{now or '?'}组切回原本的第{before}组。")
         else:
             self.task.log_warning(
                 f"料理：想把技能组切回原本的第{before}组，但现在认到的是"
