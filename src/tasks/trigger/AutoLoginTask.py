@@ -26,7 +26,6 @@ from src.utils import (
 )
 from src.utils.calibration import FHD_1080
 from src.utils.game_day import GAME_TZ
-from src.utils import game_process
 from src.utils.game_process import game_running
 from src.utils.colour_check import (
     check_settled,
@@ -339,9 +338,14 @@ class AutoLoginTask(BaseBD2Task):
             batch_class.release_after_login(self.executor)
 
     def should_trigger(self):
-        if self._finished:
-            return False
+        # The base class first: it notes when the task last had its turn, and
+        # ok-script sleeps until the next one from that.  With 「finished」
+        # asked first the note stayed old, the sleep came out as 0 and the
+        # tool looped ~860 times a second for as long as it stood open
+        # (2026-12-22).
         if not super().should_trigger():
+            return False
+        if self._finished:
             return False
         if self._resting():
             return False

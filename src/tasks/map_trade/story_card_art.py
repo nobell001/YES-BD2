@@ -55,10 +55,6 @@ CARD_SPACING_1080 = 180.0
 # A card's own art at its slot; another card's art there stays below.
 ART_MIN_SCORE = 0.72
 ART_MIN_LEAD = 0.04
-# Arts that vote for where the bar stands.
-ART_VOTE_SCORE = 0.76
-ART_VOTE_TOLERANCE = 0.3
-ART_VOTE_MIN = 2
 # How far the art may sit from the slot the order gives (cards).
 ART_SLOT_TOLERANCE = 0.3
 
@@ -160,73 +156,6 @@ def _best(
                 float(ART_BAND_TOP_1080 + location[1]),
             )
     return best
-
-
-def bar_matches(frame: np.ndarray, numbers=ART_NUMBERS) -> tuple[ArtMatch, ...]:
-    """Each card's best spot on the bar (1080p coordinates)."""
-
-    band = _band_1080(frame)
-    found = (_best(band, number) for number in numbers)
-    return tuple(match for match in found if match is not None)
-
-
-def bar_offset(matches: tuple[ArtMatch, ...]) -> float | None:
-    """Card number = offset + badge x / 180: the strong arts vote and the
-    largest agreeing group wins, so a stray match drops out."""
-
-    votes = [
-        match.number - match.badge_x / CARD_SPACING_1080
-        for match in matches
-        if match.score >= ART_VOTE_SCORE
-    ]
-    best: list[float] = []
-    for value in votes:
-        group = [other for other in votes if abs(other - value) <= ART_VOTE_TOLERANCE]
-        if len(group) > len(best):
-            best = group
-    if len(best) < ART_VOTE_MIN:
-        return None
-    return float(np.median(best))
-
-
-def check_slot(frame: np.ndarray, target: int, badge_x: float) -> SlotCheck:
-    """Is the card whose badge the order puts at ``badge_x`` (1080p) the
-    target?  Its own art must be the best art there, by a clear lead."""
-
-    if _template(target) is None:
-        return SlotCheck(False, f"没有卡带{target}的图片")
-    band = _band_1080(frame)
-    art_left = badge_x - BADGE_SIZE_1080 / 2 - BADGE_FROM_ART_1080[0]
-    window = ART_SLOT_TOLERANCE * CARD_SPACING_1080
-    x_range = (art_left - window, art_left + window)
-    target_match = _best(band, target, x_range)
-    if target_match is None:
-        return SlotCheck(False, f"卡带{target}的位置超出画面")
-    other: ArtMatch | None = None
-    for number in ART_NUMBERS:
-        if number == target:
-            continue
-        match = _best(band, number, x_range)
-        if match is not None and (other is None or match.score > other.score):
-            other = match
-    if target_match.score < ART_MIN_SCORE:
-        return SlotCheck(
-            False,
-            f"卡带{target}图片相似度{target_match.score:.3f}<{ART_MIN_SCORE:.2f}",
-            target_match,
-            other,
-        )
-    if other is not None and target_match.score - other.score < ART_MIN_LEAD:
-        return SlotCheck(
-            False,
-            (
-                f"卡带{target}图片{target_match.score:.3f}没有明显赢过"
-                f"卡带{other.number}的{other.score:.3f}"
-            ),
-            target_match,
-            other,
-        )
-    return SlotCheck(True, "", target_match, other)
 
 
 def find_card(frame: np.ndarray, target: int, kind: str = "story") -> SlotCheck:

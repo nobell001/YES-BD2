@@ -5260,3 +5260,6 @@ msgstr "Free diamonds"
 
 msgid "打开付费商店的常规礼包，只按免费钻石礼包上写着「免费」的按钮（绝不点任何价格按钮）。"
 msgstr "Opens the paid shop's regular packs and presses only the button that reads Free on the free diamond pack (never a price button)."
+
+msgid "Windows 不让 YES-BD2 操作现在这个游戏窗口，点击和按键都会被挡掉。请完全关掉 YES-BD2，再从桌面图标重新打开（不要从别的程序里启动）；还是这样就重新开机再试。要照样跑，就再按一次开始"
+msgstr "Windows does not let YES-BD2 control this game window, so every click and key is blocked. Quit YES-BD2 completely and open it again from its desktop icon (not from inside another program); if it stays like this, restart the PC and try again. To run anyway, press Start once more"

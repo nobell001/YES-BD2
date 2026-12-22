@@ -76,9 +76,6 @@ POPUP_CANCEL_WORDS = ("取消",)
 PAID_WORDS = ("钻石", "鑽石", "付费", "付費")
 GOLD_RE = re.compile(r"金[币幣][×xX*]?\s*([0-9][0-9,]*)")
 
-# Where the steal button sits in its popup (live 2K, 1920x1080) when its word
-# does not read: right of the centre, on the 取消 row.
-STEAL_BUTTON_POINT = (1052, 680)
 CANCEL_BUTTON_POINT = (819, 679)
 # The card is pressed on its talent word (as in the live probe); the level
 # under it can turn into a green 「升星」 button, which is never pressed.

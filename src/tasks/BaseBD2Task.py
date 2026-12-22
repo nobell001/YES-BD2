@@ -22,6 +22,7 @@ from src.scene.BD2Scene import BD2Scene
 from src.scene.ScreenPosition import ScreenPosition
 from src.tasks import failure_reason, hang_watch, problem_report
 from src.tasks.task_notifications import log_task_completion
+from src.compat import ocr_speed
 from src.utils import (
     field_battle,
     frame_recorder,
@@ -371,7 +372,8 @@ def _run_tallied(task, run, args, kwargs, stepped_in, watched):
     if not watched:
         return _run_watched(task, run, args, kwargs, stepped_in, watched)
     wait_tally.begin()
-    reads_before = hang_watch.ocr_reads()
+    reads_before, known_before = hang_watch.ocr_reads(), ocr_speed.known_reads()
+    seconds_before = hang_watch.ocr_seconds()
     try:
         return _run_watched(task, run, args, kwargs, stepped_in, watched)
     finally:
@@ -380,8 +382,11 @@ def _run_tallied(task, run, args, kwargs, stepped_in, watched):
             # The module log, not log_info: never the run's last step.  How
             # many OCR reads it took too (Leo 2026-12-14 「讀字不要那麼頻繁」).
             reads = hang_watch.ocr_reads() - reads_before
+            known = ocr_speed.known_reads() - known_before
+            seconds = hang_watch.ocr_seconds() - seconds_before
             logger.info(
-                f"{getattr(task, 'name', '')}：{wait_tally.summary(tally)}读字 {reads} 次。"
+                f"{getattr(task, 'name', '')}：{wait_tally.summary(tally)}"
+                f"读字 {reads} 次共 {seconds:.1f} 秒（{known} 次画面没变，不用再读）。"
             )
         except Exception:
             pass  # a measurement must never change how the run ends

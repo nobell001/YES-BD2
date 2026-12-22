@@ -39,7 +39,6 @@ from src.utils.fantasia_square import (
     FANTASIA_SQUARE_TEMPLATE,
     LIFE_SLOT_NUMBERS,
     LIFE_SLOT_POINTS,
-    SQUARE_CARTRIDGE_SLOT_POINT,
     square_card_point,
 )
 from src.utils.field_followers import FOLLOWERS_ABSENT, FOLLOWERS_DONE_TODAY

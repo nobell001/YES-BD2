@@ -92,7 +92,6 @@ TAP_ANYWHERE_TITLES = ("赛季奖励",)
 NOTICE_LIST_TAGS = ("公告", "更新", "活动", "维护", "公告事项", "重要")
 NOTICE_LIST_DATE = re.compile(r"20\d\d年\d{1,2}月\d{1,2}日")
 NOTICE_LIST_MIN_ROWS = 2
-ESC_LABEL = "Esc"
 NOTICE_BLANK_KEY = "notice_blank"
 NOTICE_BLANK_LABEL = "公告旁边空白处"
 # A paid pass's daily 签到 panel over 主页 at the first login of the day

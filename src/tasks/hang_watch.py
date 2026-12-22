@@ -56,6 +56,7 @@ _lock = threading.Lock()
 # Every OCR read the tool starts (BaseBD2Task.ocr): a run reading again and
 # again is moving, even when each look lands on the same line.
 _ocr_reads = 0
+_ocr_seconds = 0.0
 _entries: dict[int, _Entry] = {}
 # thread id -> number of the OCR read that thread is inside right now.
 _open_reads: dict[int, int] = {}
@@ -83,8 +84,9 @@ def stop(task) -> None:
 @contextmanager
 def ocr_call():
     """Around one OCR read: counts it and marks this thread as inside it."""
-    global _ocr_reads
+    global _ocr_reads, _ocr_seconds
     thread_id = threading.get_ident()
+    started = time.monotonic()
     with _lock:
         _ocr_reads += 1
         _open_reads[thread_id] = _ocr_reads
@@ -93,6 +95,12 @@ def ocr_call():
     finally:
         with _lock:
             _open_reads.pop(thread_id, None)
+            _ocr_seconds += time.monotonic() - started
+
+
+def ocr_seconds() -> float:
+    """How long those reads took in all."""
+    return _ocr_seconds
 
 
 def ocr_reads() -> int:

@@ -64,7 +64,6 @@ from src.utils.junk_gear import (
     GearItem,
     agreed_rarity,
     badge_shown,
-    classify,
     classify_low_grade,
     grid_label_colour_certain,
     grid_label_rarity,
@@ -1086,17 +1085,6 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
             key=lambda b: b.x,
         )
         return " ".join(str(b.name) for b in line)
-
-    def _classify_detail(self, item: GearItem, stars: dict[str, int]) -> tuple[bool, str]:
-        return classify(
-            item,
-            stars,
-            dismantle_r_sr=True,
-            # UR is no longer dismantled (Leo 2026-10-11 「只拆 R/SR」); this
-            # verdict only serves tools/dev/junk_observe.py.
-            dismantle_low_star_ur=False,
-            exclusive_owners=_exclusive_owners(),
-        )
 
     def _detail_open(self) -> bool:
         boxes = self._reference_boxes(self.capture_frame(), DETAIL_WIDE_ROI, "详情是否打开")

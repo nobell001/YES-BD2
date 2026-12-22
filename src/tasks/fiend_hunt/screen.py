@@ -859,17 +859,6 @@ class GameFightScreen:
     def clear_selection(self) -> None:
         self._clear_selection(self.capture())
 
-    # --- ShotScreen (shots.py: fighting from screenshots alone) ------------------------
-
-    def list_frame(self) -> np.ndarray | None:
-        return self._steady_list()
-
-    def card_column(self, slot: int) -> tuple[np.ndarray, int, int] | None:
-        return self._select_slot(slot)
-
-    def grid_frame(self) -> np.ndarray:
-        return self._ready_frame()
-
     def set_preempt(self, slot: int, skill: str) -> bool:
         """Select slot ``slot`` and turn on the 「先发制人」 beside its ``skill``
         card; True once the switch shows on."""

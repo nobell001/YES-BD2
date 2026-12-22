@@ -51,7 +51,6 @@ UNOWNED_TOAST_ROI = (460, 195, 1000, 90)
 DETAIL_HEADER_ROI = (900, 80, 740, 210)
 DETAIL_TALK_BUTTON_ROI = (1400, 950, 250, 60)
 DETAIL_TALK_BUTTON_POINT = (1517, 991)
-DETAIL_BACK_POINT = (138, 40)
 # The names are left-aligned at x 926; the gift icon at x ~1590 reads as
 # stray letters (「f」 on 白缕轻缠木乃伊, 4K clone 2026-10-21).
 DETAIL_NAME_MAX_X = 1300

@@ -29,7 +29,6 @@ from src.utils.chinese import to_simplified
 from src.utils.image_utils import template_match_response
 
 DATA = Path(__file__).resolve().parent / "data"
-CHARACTERS_FILE = DATA / "characters.json"
 PORTRAITS = DATA / "costumes"
 
 # The face part of a skill card, between the skill icon and the range grid

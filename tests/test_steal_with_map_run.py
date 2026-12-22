@@ -114,9 +114,21 @@ class RecordedOnlyWhenTheGameShowsDoneTest(RecordDir):
 
 
 class FakeNav:
-    def __init__(self):
+    def __init__(self, screen=ScreenState.HOME, page_opens=True):
         self.entered: list[str] = []
         self.homes = 0
+        self.screen = screen
+        self.page_opens = page_opens
+        self.pages: list[ScreenState] = []
+
+    def classify(self):
+        return self.screen
+
+    def open_story_quick_switcher_from_sandbox(self, *, sandbox_already_confirmed=False):
+        self.pages.append(self.screen)
+        if isinstance(self.page_opens, Exception):
+            raise self.page_opens
+        return SimpleNamespace(success=self.page_opens, message="没打开")
 
     def select_card(self, card_id):
         self.entered.append(card_id)
@@ -173,6 +185,34 @@ class CatchUpTest(RecordDir):
         self.assertEqual(card8, visited)
         self.assertEqual(["Q_sp8"], nav.entered)
         self.assertTrue(result.success, result.message)
+
+    def test_next_chapter_from_the_field_without_going_home(self):
+        nav = FakeNav(ScreenState.SANDBOX)
+        runner_with([], nav).catch_up()
+        self.assertEqual(["Q_sp1", "Q_sp8"], nav.entered)
+        self.assertEqual(2, len(nav.pages), "the card page opened once per chapter, in the field")
+
+    def test_run_of_its_own_starts_by_home(self):
+        nav = FakeNav(ScreenState.SANDBOX)
+        runner_with([], nav).run()
+        self.assertEqual(["Q_sp1", "Q_sp8"], nav.entered)
+        self.assertEqual(1, len(nav.pages), "only between chapters")
+
+    def test_not_in_a_field_leaves_it_to_select_card(self):
+        for where in (ScreenState.HOME, ScreenState.CARD_MENU, ScreenState.UNKNOWN):
+            nav = FakeNav(where)
+            visited: list[str] = []
+            runner_with(visited, nav)._visit(known_targets()[:1], in_field=True)
+            self.assertEqual([], nav.pages, where)
+            self.assertEqual(1, len(visited))
+
+    def test_card_page_not_opening_still_enters_the_chapter(self):
+        for opens in (False, RuntimeError("读图失败")):
+            nav = FakeNav(ScreenState.SANDBOX, page_opens=opens)
+            visited: list[str] = []
+            runner_with(visited, nav)._visit(known_targets()[:1], in_field=True)
+            self.assertEqual(["Q_sp1"], nav.entered)
+            self.assertEqual(1, len(visited))
 
     def test_all_done_visits_nothing(self):
         for each in known_targets():

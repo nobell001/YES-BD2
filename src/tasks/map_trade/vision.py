@@ -20,7 +20,7 @@ from src.tasks.map_trade.models import (
     MatchResult,
     TemplateSpec,
 )
-from src.utils import ocr_count, task_vision
+from src.utils import fast_match, ocr_count, task_vision
 from src.utils.calibration import FHD_1080
 from src.utils.home_confirmation import grey_picture_gain, screen_whitest
 from src.utils.image_utils import (
@@ -874,8 +874,13 @@ class Vision:
             if height < 4 or width < 4 or height > search.shape[0] or width > search.shape[1]:
                 continue
             try:
-                response = template_match_response(search, scaled, scaled_mask)
+                response = fast_match.response_above(
+                    search, scaled, scaled_mask, score_floor, template_match_response,
+                    spec.min_zncc_score,
+                )
             except cv2.error:
+                continue
+            if response is None:
                 continue
             scale_candidates = independent_pixel_valid_matches(
                 response,

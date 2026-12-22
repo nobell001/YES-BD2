@@ -66,6 +66,19 @@ class GameRunningSessionUnreadTest(unittest.TestCase):
         found = self._found([_process(5), _process(6)], {6: None}, set())
         self.assertEqual([5], [p.pid for p in found])
 
+    def test_window_here_wins_over_the_session_numbers(self):
+        # The same player on v0.5.49 (12-15): both sessions read, not equal,
+        # the window connected on this desktop, still 「游戏没开」.
+        self.assertEqual([5], [p.pid for p in self._found([_process(5)], {5: 2}, {5})])
+
+    def test_own_session_unread_is_not_session_0(self):
+        import os
+
+        own = {os.getpid(): None}
+        self.assertEqual([5], [p.pid for p in self._found([_process(5)], own, {5})])
+        self.assertIsNone(self._found([_process(5)], own, set()))
+        self.assertEqual([], self._found([], own, set()))
+
     def test_running_follows(self):
         with mock.patch.object(game_process, "_game_processes", return_value=None):
             self.assertIsNone(game_process.game_running())

@@ -239,8 +239,9 @@ def stabilize_template_match(
 def sanitize_template_response(response: np.ndarray) -> np.ndarray:
     """Reject non-finite and mathematically invalid normalized scores in place."""
 
-    np.nan_to_num(response, copy=False, nan=-1.0, posinf=-1.0, neginf=-1.0)
-    response[(response < -1.000001) | (response > 1.000001)] = -1.0
+    valid = cv2.inRange(response, -1.000001, 1.000001)  # NaN is never in range
+    if cv2.countNonZero(valid) != valid.size:
+        response[valid == 0] = -1.0
     return response
 
 
@@ -262,6 +263,15 @@ def template_match_response(
         method = cv2.TM_CCORR_NORMED
     response = cv2.matchTemplate(search, template, method, mask=mask)
     return sanitize_template_response(response)
+
+
+def zero_mean_response(
+    search: np.ndarray, template: np.ndarray, mask: np.ndarray | None = None
+) -> np.ndarray:
+    """Plain TM_CCOEFF_NORMED, not sanitized: for a first look at shrunk
+    pictures (src/utils/fast_match.py), where a score a hair over 1 counts."""
+
+    return cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED, mask=mask)
 
 
 def correlation_response(search: np.ndarray, template: np.ndarray) -> np.ndarray:
@@ -319,6 +329,21 @@ def to_gray(image: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(image, conversion)
 
 
+def _plain_gray(region: np.ndarray, template: np.ndarray, mask: np.ndarray | None) -> bool:
+    """One-channel 8-bit pictures (and mask) of one size: OpenCV sums these
+    exactly, about ten times faster than numpy on float copies."""
+    return (
+        region.dtype == template.dtype == np.uint8
+        and region.ndim == 2
+        and region.size > 0
+        and (mask is None or (mask.dtype == np.uint8 and mask.shape == region.shape))
+    )
+
+
+def _spread(image: np.ndarray, mask: np.ndarray | None) -> float:
+    return float(cv2.meanStdDev(image, mask=mask)[1][0, 0])
+
+
 def pixel_similarity(
     region: np.ndarray,
     template: np.ndarray,
@@ -327,6 +352,11 @@ def pixel_similarity(
     """Return normalized absolute-difference similarity, optionally under a mask."""
     if region.shape != template.shape:
         return -1.0
+    if _plain_gray(region, template, mask):
+        count = region.size if mask is None else cv2.countNonZero(mask)
+        if not count:
+            return -1.0
+        return 1.0 - cv2.norm(region, template, cv2.NORM_L1, mask=mask) / count / 255.0
     difference = np.abs(region.astype(np.float32) - template.astype(np.float32))
     if mask is not None:
         active = mask > 0
@@ -611,6 +641,11 @@ def masked_contrast_ratio(
     """Spread of ``region`` inside ``mask`` over the template's spread there."""
     if region.shape != template.shape:
         return 0.0
+    if _plain_gray(region, template, mask):
+        if mask is not None and not cv2.countNonZero(mask):
+            return 0.0
+        template_spread = _spread(template, mask)
+        return 1.0 if template_spread <= 1e-6 else _spread(region, mask) / template_spread
     active = mask > 0 if mask is not None else np.ones(region.shape, dtype=bool)
     if not np.any(active):
         return 0.0
@@ -673,18 +708,18 @@ def independent_pixel_valid_matches(
         x, y = int(location[0]), int(location[1])
         region = search[y : y + height, x : x + width]
         candidate_pixel_score = pixel_similarity(region, template, mask)
+        # Cheapest gate first: on a busy map hundreds of spots pass the
+        # template score alone and none of these.
+        valid = candidate_pixel_score >= pixel_threshold and (
+            mask is None
+            or masked_contrast_ratio(region, template, mask) >= MASKED_MIN_CONTRAST_RATIO
+        )
         candidate_zncc_score = (
             masked_zncc(region, template, mask)
-            if zncc_threshold is not None
+            if valid and zncc_threshold is not None
             else -1.0
         )
-        blank = (
-            mask is not None
-            and masked_contrast_ratio(region, template, mask) < MASKED_MIN_CONTRAST_RATIO
-        )
-        if not blank and candidate_pixel_score >= pixel_threshold and (
-            zncc_threshold is None or candidate_zncc_score >= zncc_threshold
-        ):
+        if valid and (zncc_threshold is None or candidate_zncc_score >= zncc_threshold):
             matches.append(
                 PixelValidMatch(
                     score=float(score),

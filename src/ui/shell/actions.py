@@ -93,6 +93,14 @@ def start(
         logger.warning(f"start refused: {GAME_ABOVE_TOOL_MESSAGE}")
         _warn(window, GAME_ABOVE_TOOL_MESSAGE)
         return False
+    if window is not None:
+        # Only a start somebody pressed can be told and pressed again; 定时启动
+        # goes on as before.
+        refusal = control_refusal()
+        if refusal:
+            logger.warning(f"start refused: {refusal}")
+            _warn(window, refusal)
+            return False
     if window is not None and task.name in (data.DAILY_BATCH, data.WEEKLY_BATCH):
         if not game_running() and not _ask_to_open_game(window):
             return False
@@ -211,12 +219,15 @@ def _warn(window, text: str) -> None:
     try:
         from qfluentwidgets import InfoBar, InfoBarPosition
 
+        from src.utils import player_fix
+
         InfoBar.warning(
             data.tr("没有开始"),
-            data.tr(text),
+            # The marker is for the 问题摘要; the translations have none.
+            data.tr(player_fix.strip(text)),
             parent=window,
             position=InfoBarPosition.TOP,
-            duration=6000,
+            duration=15000 if player_fix.is_fix(text) else 6000,
         )
     except Exception as exc:
         logger.error("start warning failed", exc)
@@ -265,6 +276,17 @@ def game_above_tool() -> bool:
     except Exception as exc:  # never let this block a start
         logger.error(f"game elevation check failed: {exc}")
         return False
+
+
+def control_refusal() -> str | None:
+    """Windows lets the tool do nothing to the open game window (YES-BD2 #123)."""
+    try:
+        from src.utils.game_control import start_refusal
+
+        return start_refusal()
+    except Exception as exc:  # never let this block a start
+        logger.error(f"game control check failed: {exc}")
+        return None
 
 
 def rearm_login_for_closed_game() -> None:

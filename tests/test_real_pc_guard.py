@@ -41,6 +41,7 @@ KNOWN_SAFE = {
     # does this Python run inside an app package (MSIX): its registry is a copy
     "GetCurrentPackageFullName",
     "GetCurrentThreadId",
+    "GetCurrentProcess",  # its token is only read (YES-BD2 #123, game_control)
     "GetLongPathNameW",
     "OpenProcess",
     "CloseHandle",

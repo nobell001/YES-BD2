@@ -174,10 +174,6 @@ def lost_word(frame: np.ndarray, ocr: Ocr) -> str | None:
     return None
 
 
-def lost_visible(frame: np.ndarray, ocr: Ocr) -> bool:
-    return lost_word(frame, ocr) is not None
-
-
 # A battle never holds still: the units, the boss and the effects keep
 # moving.  The whole screen, shrunk, is compared with how it looked when it
 # last changed; a still screen means the game stopped (a disconnect dialog,
@@ -910,39 +906,6 @@ def cells_by_busy(frame: np.ndarray, grid: Grid | None = None) -> list[Cell]:
     return sorted(cells, key=lambda cell: -cell_busy_score(frame, cell, grid))
 
 
-# --- who stands on a cell, from the look of the unit (fighting from screenshots) -----------
-# A unit is drawn standing on its cell and about one cell tall, so the patch
-# is the cell plus one cell height above it.  Measured on the 2K saves
-# self_2k_a and self_2k_b (the same fight recorded twice, 2026-10-01): a
-# unit's patch from one recording found its own cell in the other's
-# screenshot of the same turn 60/60 times, by 0.084 or more over any other
-# cell (normalised cross-correlation, the patch let slide 6 px).  Across
-# turns, where costumes (and so the drawings) change, it was far less sure,
-# so units are only compared once their cards match the screenshot.
-SPRITE_UP = 1.0  # cell heights above the cell
-SPRITE_SLIDE = 6.0  # reference px the patch may slide each way
-
-
-def sprite_patch(frame: np.ndarray, cell: Cell, slide: float = 0.0) -> np.ndarray:
-    """The unit standing on ``cell``, at reference size (with ``slide`` px around it)."""
-    left, top, right, bottom = layout.cell_box(cell)
-    top -= SPRITE_UP * (bottom - top)
-    return _bgr(_ref(frame, (left - slide, top - slide, right + slide, bottom + slide)))
-
-
-def sprite_likeness(frame: np.ndarray, cell: Cell, other: np.ndarray, other_cell: Cell) -> float:
-    """How much the unit on ``cell`` looks like what ``other`` shows on ``other_cell`` (-1..1)."""
-    patch = sprite_patch(frame, cell)
-    area = sprite_patch(other, other_cell, SPRITE_SLIDE)
-    return float(template_match_response(area, patch, zero_mean=True).max())
-
-
-# Room above a cell compared when trying a unit on it: a little, for a taller
-# summon; more takes in the glow of the unit standing above (4K PC TURN 15:
-# the robot's lead 11.1 with a whole cell above, 13.0 with 0.3).
-TRY_ROOM_UP = 0.3
-
-
 # A summon's countdown badge: a gold glow with a white digit and a white ▼
 # floating above its cell (data/summon_badge.png, the 2K TURN 15 robot's, at
 # 1080p; the digit changes, so it is masked out).  On the 2K screenshots it
@@ -990,16 +953,6 @@ def badge_cells(frame: np.ndarray) -> list[tuple[float, Cell]]:
     return found
 
 
-# The common summon (Leo 2026-10-01: nearly always the robot 魔法增幅器ET001):
-# its own look, cut from labelled saves (data/robot/, the cell and half a cell
-# above, 1080p).  Leave-one-session-out over 41 robot turns at 4K, 2K and
-# 1080p: its cell came first every time, by 0.025 to 0.5 (median 0.24), so
-# it only ever confirms the badge or stands in for one that can't be read.
-ROBOT_NAME = "魔法增幅器ET001"
-ROBOT_UP = 0.5
-ROBOT_LEAD_ALONE = 0.10  # without a badge: its cell must lead this much
-
-
 # The robot pictures by name, not by listing the folder: an update adds and
 # changes files on a player's PC but never removes one it stopped shipping, so
 # a picture dropped here would still be loaded there (YES-BD2 #157/#158: last
@@ -1025,53 +978,6 @@ def _robot_bank() -> tuple[np.ndarray, ...]:
         if image is not None:
             images.append(image)
     return tuple(images)
-
-
-def robot_cells(frame: np.ndarray, cells: Sequence[Cell]) -> list[tuple[float, Cell]]:
-    """(likeness, cell) of the robot to each of ``cells`` of ``frame``, best first."""
-    bank = _robot_bank()
-    if not bank:
-        return []
-    out = []
-    for cell in cells:
-        left, top, right, bottom = layout.cell_box(cell)
-        box = (
-            left - SPRITE_SLIDE,
-            top - ROBOT_UP * (bottom - top) - SPRITE_SLIDE,
-            right + SPRITE_SLIDE,
-            bottom + SPRITE_SLIDE,
-        )
-        area = _bgr(_ref(frame, box))
-        score = max(
-            (
-                float(template_match_response(area, sample, zero_mean=True).max())
-                for sample in bank
-                if sample.shape[0] <= area.shape[0] and sample.shape[1] <= area.shape[1]
-            ),
-            default=-1.0,
-        )
-        out.append((score, cell))
-    return sorted(out, reverse=True)
-
-
-def cell_differences(frame: np.ndarray, other: np.ndarray, cells: Sequence[Cell]) -> list[float]:
-    """How much ``frame`` and ``other`` differ on each of ``cells`` and a little
-    room above it (mean Lab difference after a light blur; 0 = the same).
-
-    For trying a unit on each free cell (shots.ScreenshotTurns._try_cells):
-    the game draws it with its overlaps and glow, so only where it stands
-    differs; over the whole grid the skill animation drowns it out.
-    """
-    out = []
-    for cell in cells:
-        left, top, right, bottom = layout.cell_box(cell)
-        box = (left, top - TRY_ROOM_UP * (bottom - top), right, bottom)
-        here, there = (
-            cv2.cvtColor(cv2.GaussianBlur(_bgr(_ref(image, box)), (5, 5), 0), cv2.COLOR_BGR2LAB)
-            for image in (frame, other)
-        )
-        out.append(float(cv2.absdiff(here, there).mean()))
-    return out
 
 
 # --- text ---------------------------------------------------------------------------------
@@ -1243,7 +1149,6 @@ def _icon_colour(icon: np.ndarray) -> np.ndarray:
 _COSTUME_SCALE = 3  # work px per reference px
 _COSTUME_SIZES = (0.95, 1.0, 1.05)
 COSTUME_SAME_MIN = 0.88
-COSTUME_MARGIN = 0.1
 
 
 def _costume_part(frame: np.ndarray, box: layout.Box) -> np.ndarray:
@@ -1286,12 +1191,6 @@ def card_like(
         return row
     score, art_row = costume_card(frame, cards, saved, saved_slot)
     return art_row if art_row is not None and score >= COSTUME_SAME_MIN else None
-
-
-def costume_likeness(frame: np.ndarray, cards: int, saved: np.ndarray, saved_slot: int) -> float:
-    """How well the saved entry's portrait matches one of the skill cards of the
-    card column open in ``frame`` (best match, -1..1)."""
-    return costume_card(frame, cards, saved, saved_slot)[0]
 
 
 # Auto-skill icon, read at the small dot inside its ⟳ arrows: solid light blue

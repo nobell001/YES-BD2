@@ -101,7 +101,6 @@ REFERENCE_SIZE = (1920, 1080)
 ONE_CLICK_POINT = (1613, 1025)
 ONE_CLICK_BOX = (1450, 1010, 330, 30)
 ONE_CLICK_LIT_MIN = 150  # lit ≈ 205, grey ≈ 82
-ONE_CLICK_WORDS = ("一键进行",)
 PROGRESS_WORDS = ("正在进行每日结算", "进行中")
 REWARD_WORDS = ("reward", "点击画面即可返回", "点击画面将回到")
 REWARD_COUNT = re.compile(r"获得(\d+)种")

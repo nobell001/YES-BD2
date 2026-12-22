@@ -18,7 +18,6 @@ DAILY_ABSORB_LIMIT = 21
 DAILY_SUMMON_LIMIT = 21
 # The game shows x/80 on the 压制 icon (Leo 2026-10-09; 70 on 09-28, 60 before).
 DAILY_SUPPRESS_LIMIT = 80
-DAILY_SUBMAP_LIMIT = DAILY_ABSORB_LIMIT
 # These are the usual limits only: each player's HUD shows its own ("3/19"
 # for a 召集 not levelled up, 80 for 压制 on Leo's account, 2026-10-09), and
 # game updates raise them, so a limit read from the HUD wins for the day.

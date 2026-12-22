@@ -35,6 +35,19 @@ from src.compat.ocr_models import install_v6_recognizer  # noqa: E402
 
 install_v6_recognizer()
 
+# Before the first ``import openvino``: it reports every import to Google.
+from src.compat.ocr_telemetry import install_no_telemetry  # noqa: E402
+
+install_no_telemetry()
+
+from src.compat import ocr_speed as _ocr_speed  # noqa: E402
+
+_ocr_speed.install()
+
+from src.compat import ocr_close as _ocr_close  # noqa: E402
+
+_ocr_close.install()
+
 GAME_NAME = "BD2"
 GAME_EXE = get_game_exe_config_value()
 LAUNCHER_EXE = get_launcher_exe_config_value()

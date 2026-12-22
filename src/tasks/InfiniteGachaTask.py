@@ -83,7 +83,6 @@ REROLL_WORDS = ("再抽一次",)
 BUY_WORDS = ("确定结果", "购买")
 DIALOG_TITLE_WORDS = ("无限抽抽乐",)
 DIALOG_OK_WORDS = ("确认",)
-DIALOG_CANCEL_WORDS = ("取消",)
 # A dialog with these is not ours (a shop, a payment): nothing is pressed.
 SPEND_WORDS = ("充值", "储值", "钻石", "结帐", "结账", "支付")
 

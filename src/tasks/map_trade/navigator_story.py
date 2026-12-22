@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from math import ceil
 from statistics import median
 from time import monotonic
@@ -147,6 +147,10 @@ BATTLE_REWARDS_STILL_OFF_MESSAGE = player_fix.mark(
 
 # 从箱庭点击快速切换按钮的统一识别窗口与点击后停顿。
 QUICK_SWITCH_CLICK_TIMEOUT = 10.0
+# A press on a card that leaves the card page up this long was dropped
+# (YES-BD2 #169: 19 taken presses showed loading or the field within 2.1 s).
+CARD_PRESS_AGAIN_SECONDS = 5.0
+CARD_PRESS_AGAIN_MAX = 2
 # A tab click the game did not take is made once more (remedy 3).
 STORY_CATEGORY_PRESSES = 2
 # A confirmed quick-switch tab is trusted this long (checked lit again).
@@ -235,6 +239,16 @@ STORY_BAR_GUIDED_MAX_NOTCHES = 14
 STORY_BAR_NUDGE_NOTCHES = 2
 STORY_BAR_GUIDED_NUDGES = 2
 STORY_BAR_GUIDED_STEPS = 8
+
+@dataclass
+class CardPress:
+    """The last press on a card while its map is awaited."""
+
+    frame: np.ndarray
+    badge: StoryBadgeDetection
+    at: float
+    again: int = 0
+
 
 class StoryCardNavigationMixin:
     def _wait_for_quick_switch_page(self, timeout: float = 10.0) -> bool:
@@ -2601,15 +2615,61 @@ class StoryCardNavigationMixin:
                 f"ocr={badge.ocr_number if badge.ocr_number is not None else '-'}"
             ),
         )
-        self.vision.click_client(
+        self.vision.click_client(  # 不用确认：下面等地图，还在卡带页会补点（_card_press_dropped）
             badge.best.result.center,
             badge_frame.shape,
             after_sleep=1.0,
         )
-        arrival = self._wait_for_story_sandbox(card.number)
+        self._card_press = CardPress(badge_frame, badge, monotonic())
+        try:
+            arrival = self._wait_for_story_sandbox(card.number)
+        finally:
+            self._card_press = None
         if arrival.success:
             return NavigationResult(True, arrival.state, card.card_id)
         return arrival
+
+    def _card_press_dropped(self, frame: np.ndarray) -> bool:
+        """True when the press on the card was dropped (the card page is still
+        up) and it was made once more.
+
+        YES-BD2 #169 (2026-12-21 23:38): one press on 剧情游戏卡1, then 46 s
+        on the same card page and 「入场确认超时」.  The same player's 19
+        presses the day before all showed the loading screen or the field
+        within 2.1 s.  跑商's own entry pressed again already
+        (``_enter_trade_card``); 跑图 and 每周偷窃 come through here.
+        """
+
+        press = getattr(self, "_card_press", None)
+        if (
+            press is None
+            or press.again >= CARD_PRESS_AGAIN_MAX
+            or monotonic() - press.at < CARD_PRESS_AGAIN_SECONDS
+        ):
+            return False
+        press.at = monotonic()  # the page read below costs ~2 s: not on every look
+        # The wait's own classify stops before the card page (_field_wait_only).
+        waiting, self._field_wait_only = getattr(self, "_field_wait_only", False), False
+        try:
+            if self.classify(frame) != ScreenState.CARD_MENU:
+                return False
+            confirmed = self._confirm_story_badge_before_click(press.frame, press.badge)
+        finally:
+            self._field_wait_only = waiting
+        if confirmed is None:
+            return False
+        press.frame, press.badge = confirmed
+        press.again += 1
+        number = press.badge.best.number
+        self._status("导航状态", f"点了剧情游戏卡{number}还在卡带页，补点一次")
+        self.task.log_info(f"点了剧情游戏卡{number}还在卡带页，补点一次。")
+        self.vision.click_client(  # 不用确认：这就是补点，外面继续等地图
+            press.badge.best.result.center,
+            press.frame.shape,
+            after_sleep=1.0,
+        )
+        press.at = monotonic()
+        return True
 
     @staticmethod
     def _story_badge_identity_is_stable(

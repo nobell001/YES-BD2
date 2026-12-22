@@ -202,13 +202,6 @@ class BD2Interaction(PostMessageInteraction):
                     self.unblock_input()
             return result
 
-    def wait_until_idle(self, timeout: float = 2.0) -> bool:
-        """Wait until the current mouse operation releases the interaction lock."""
-        acquired = self._input_lock.acquire(timeout=max(0.0, timeout))
-        if acquired:
-            self._input_lock.release()
-        return acquired
-
     def move(self, x, y, down_btn=0):
         with self._input_lock:
             return super().move(x, y, down_btn=down_btn)

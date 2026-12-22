@@ -6,7 +6,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from src.utils import image_io, image_utils, template_resolution
+from src.utils import fast_match, image_io, image_utils, template_resolution
 from src.utils.vision_models import EMPTY_MATCH, MatchResult, TemplateSpec
 
 
@@ -77,28 +77,30 @@ def _search_region(
 ) -> tuple[int, int, np.ndarray, int, int]:
     """Return the matching crop, its top-left offset and the full frame size."""
 
-    gray = image_utils.to_gray(frame)
-    frame_height, frame_width = gray.shape[:2]
+    # Cut first, grey after: greying a whole 2560x1440 frame for every small
+    # icon cost more than the match itself.
+    frame_height, frame_width = frame.shape[:2]
     if spec.relative_roi is not None:
-        left, top, crop = image_utils.relative_roi_frame(gray, spec.relative_roi)
-        return left, top, crop, frame_width, frame_height
+        left, top, crop = image_utils.relative_roi_frame(frame, spec.relative_roi)
+        return left, top, image_utils.to_gray(crop), frame_width, frame_height
     if (
         spec.roi is not None
         and not template_resolution.offline_template_uses_main_region(spec.file_name)
     ):
         left, top, crop = image_utils.reference_roi_frame(
-            gray,
+            frame,
             spec.roi,
             roi_reference_size
             or template_resolution.OFFLINE_TEMPLATE_REFERENCE_RESOLUTIONS["root"],
         )
-        return left, top, crop, frame_width, frame_height
+        return left, top, image_utils.to_gray(crop), frame_width, frame_height
     left, top, right, bottom = template_resolution.offline_template_search_region(
         spec.file_name,
         frame_width,
         frame_height,
     )
-    return left, top, gray[top:bottom, left:right], frame_width, frame_height
+    crop = frame[top:bottom, left:right]
+    return left, top, image_utils.to_gray(crop), frame_width, frame_height
 
 
 def match_template(
@@ -176,10 +178,15 @@ def match_template(
         ):
             continue
         try:
-            response = image_utils.template_match_response(search, scaled, scaled_mask)
+            response = fast_match.response_above(
+                search, scaled, scaled_mask, template_threshold,
+                image_utils.template_match_response, spec.min_zncc_score,
+            )
         except cv2.error:
             if not skip_scale_errors:
                 raise
+            continue
+        if response is None:
             continue
         candidate = image_utils.best_pixel_valid_match(
             response,

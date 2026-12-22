@@ -475,7 +475,6 @@ def save_picture(frame, kind: str) -> str | None:
     if frame is None:
         return None
     try:
-        import cv2
 
         root = _image_root()
         folder = root / game_day_key()

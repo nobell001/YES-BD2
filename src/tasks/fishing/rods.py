@@ -149,7 +149,6 @@ OWNED_WORDS = ("购买成功", "購買成功", "购买完成", "購買完成")
 LIMIT_FULL = re.compile(r"[1１]\s*[／/]\s*[1１]")
 PRICE = re.compile(r"^\D{0,2}(\d{1,3}(?:[,，.]\d{3})+|\d{3,7})$")
 SILVER_ROI = (1540, 26, 200, 52)  # 「3,174,755」 top right of the shop (x 1568-1718 on the 4K)
-OWNED_TOAST_WORDS = ("购买次数已达上限", "購買次數已達上限")
 
 
 @dataclass
@@ -226,10 +225,8 @@ GEAR_TAB_POINT = (172, 248)
 # shop's tabs sit at the same x, 出售 at (172,138)).
 FISH_TAB_POINT = (172, 138)
 GEAR_ROI = (840, 140, 870, 910)  # the cards
-CARD_NAME_DY = 149  # the name is this far under the card's top
 CARD_SIZE = (162, 396)
 CHANGE_POINT = (724, 498)
-CHANGE_WORDS = ("更换",)
 WORN_WORDS = ("穿戴中",)
 GEAR_SCROLL_POINT = (1270, 600)
 GEAR_SCROLL_NOTCHES = 10

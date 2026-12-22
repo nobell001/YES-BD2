@@ -559,7 +559,6 @@ def timer_shown(frame) -> bool:
 # ice frames; at most 0.45 / 0.34 on 193 other fishing frames.
 ICE_SPAN = (762, 1240)  # reference x the window slides over
 ICE_WIDTH = 44
-ICE_STEP = 4
 ICE_ABOVE_Y = (910, 924)
 ICE_BELOW_Y = (974, 986)
 ICE_ABOVE_MIN = 0.3

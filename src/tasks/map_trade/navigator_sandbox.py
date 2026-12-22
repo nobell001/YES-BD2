@@ -1163,6 +1163,10 @@ class SandboxNavigationMixin:
                     last_state == ScreenState.LOADING or self._auto_moving(frame)
                 ) and still.still_for(frame, monotonic()) < STUCK_SECONDS:
                     end_at = min(max(end_at, monotonic() + stall), walk_cap)
+                if last_state == ScreenState.LOADING:
+                    self._card_press = None  # the press on the card was taken
+                elif handle_intermediate and self._card_press_dropped(frame):
+                    continue
                 if handle_intermediate and last_state != ScreenState.LOADING:
                     handled = self._handle_story_card_intermediate(frame)
                     if isinstance(handled, NavigationResult):

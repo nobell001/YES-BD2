@@ -139,7 +139,6 @@ BAR_SPAN = (762.0, 1240.0)
 GREEN_BRIGHT_V = 175.0
 HOLD_END_MIN = 12.0  # reference px of a bright square
 HOLD_GAP = 10.0  # the cursor cutting a square is bridged
-HOLD_BAND_MIN = 15.0
 # Live 2K round 5: the splash of a caught fish (blue-white streaks over the
 # bar's place, the bar already gone) read as green 「squares」 119 and 86 px
 # wide around a 16 px band, the right one 9 % filled: 4 holds pressed on

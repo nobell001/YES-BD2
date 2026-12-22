@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from math import hypot
 from time import monotonic
 
+from src.tasks.map_trade.models import ScreenState
 from src.tasks.steal import map_walk, week_check, week_record
 from src.tasks.steal import panel as screen
 from src.tasks.steal.targets import (
@@ -24,7 +25,6 @@ from src.tasks.steal.targets import (
     TARGETS,
     StealTarget,
     known_targets,
-    targets_by_card,
 )
 from src.utils import minimap_nav as nav
 from src.utils.calibration import FHD_1080, reference_rect_to_relative_roi
@@ -199,7 +199,7 @@ class StealRunner:
             return StealResult(True, "本周名单上的 NPC 都偷完了", [], skipped=False)
         names = "、".join(target.label for target in left)
         self.task.log_info(f"{LOG}：跑图没顺路偷到的，现在去：{names}。")
-        return self.summarize(self._visit(left))
+        return self.summarize(self._visit(left, in_field=True))
 
     def steal_card(self, card_id: str) -> list[NpcOutcome]:
         """The map run just entered ``card_id``: its NPCs not done this week,
@@ -237,9 +237,12 @@ class StealRunner:
         week_record.mark_done_many(target.name for target in rest)
         return [NpcOutcome(target, done=True, week_done_elsewhere=True) for target in rest]
 
-    def _visit(self, targets) -> list[NpcOutcome]:
+    def _visit(self, targets, *, in_field: bool = False) -> list[NpcOutcome]:
         """Cartridge by cartridge in list order; after an NPC whose week was
-        already done, the last one of another cartridge next (week_check.py)."""
+        already done, the last one of another cartridge next (week_check.py).
+
+        ``in_field``: the map run ended in a cartridge just before.  A run of
+        its own starts by 主页 as ever (Leo 2026-12-22: 「可能會有人單獨跑」)."""
         order = list(targets)
         outcomes: list[NpcOutcome] = []
         current = None
@@ -249,6 +252,8 @@ class StealRunner:
             if target.card_id != current:
                 number = target.card_number
                 self.status(f"进入第{number}章")
+                if in_field or current is not None:
+                    self._open_card_page_in_field()
                 entered = self.nav.select_card(target.card_id)
                 if not entered.success:
                     why = f"进不去第{number}章（{entered.message}）"
@@ -267,6 +272,25 @@ class StealRunner:
                 outcomes.extend(self._week_done_elsewhere(order))
                 break
         return outcomes
+
+    def _open_card_page_in_field(self) -> None:
+        """Still in a cartridge: its own quick-switch button opens the card
+        page, as the map run does.  select_card alone went 主页 -> recent
+        card -> loading -> the same button, ~9 s per chapter (2K daily
+        2026-12-21).  Anywhere else, or when the page does not open, nothing
+        is lost: select_card then goes by 主页 as before."""
+        try:
+            if self.nav.classify() != ScreenState.SANDBOX:
+                return
+            opened = self.nav.open_story_quick_switcher_from_sandbox(
+                sandbox_already_confirmed=True
+            )
+        except Exception as exc:
+            reraise_if_stopping()
+            self.task.log_info(f"{LOG}：在卡带里直接换章出错（{exc}），改从主页进。")
+            return
+        if not opened.success:
+            self.task.log_info(f"{LOG}：在卡带里没打开卡带选择页（{opened.message}），改从主页进。")
 
     def steal_and_record(self, target: StealTarget) -> NpcOutcome:
         outcome = self.steal_from(target)

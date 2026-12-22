@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
 from src.tasks.fiend_hunt.record import (
@@ -23,32 +23,6 @@ from src.tasks.fiend_hunt.record import (
 
 RECORD_FILE = "record.json"
 _BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
-
-
-@dataclass(frozen=True)
-class SavedTurn:
-    turn: int
-    team: int
-    screenshot: Path | None  # None for a turn without one (an imported chart)
-
-
-def valid_save_name(name: str) -> bool:
-    return bool(name) and name not in (".", "..") and not _BAD_CHARS.search(name)
-
-
-def clean_save_name(text: str) -> str:
-    """``text`` made usable as a folder name ('' when nothing is left)."""
-    name = _BAD_CHARS.sub("", text).strip().strip(".")
-    return name[:60].strip()
-
-
-def unique_save_name(root: Path, base: str) -> str:
-    """``base``, or ``base_2``, ``base_3`` ... whichever has no save yet."""
-    name, number = base, 1
-    while (Path(root) / name).exists():
-        number += 1
-        name = f"{base}_{number}"
-    return name
 
 
 def list_saves(root: Path) -> list[str]:
@@ -70,20 +44,6 @@ def load_save(folder: Path) -> FightRecord | None:
         return load_record(path)
     except (OSError, TurnStateError):
         return None
-
-
-def saved_turns(folder: Path) -> list[SavedTurn]:
-    record = load_save(folder)
-    if record is None:
-        return []
-    turns = []
-    for number in sorted(record.turns):
-        name = record.screenshots.get(number)
-        shot = Path(folder) / name if name else None
-        turns.append(
-            SavedTurn(number, record.turns[number].team, shot if shot and shot.is_file() else None)
-        )
-    return turns
 
 
 def delete_turn(folder: Path, turn: int) -> bool:
