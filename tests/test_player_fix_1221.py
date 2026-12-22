@@ -340,9 +340,10 @@ class SummaryPutsTheFixFirst(unittest.TestCase):
     def test_the_picture_opens_with_what_to_do(self):
         # 2K live test 2026-12-22: the picture had it only among the log lines.
         fix = player_fix.text("右下角技能栏三组都是空的", "请把「制作料理」放到技能栏")
+        # A real time: Windows cannot turn seconds near 1970 into a local time.
         logs = [
-            {"at": 1, "level": 30, "text": fix, "count": 2},
-            {"at": 2, "level": 30, "text": "每日跑商：料理没有成功", "count": 1},
+            {"at": 1_791_519_990.0, "level": 30, "text": fix, "count": 2},
+            {"at": 1_791_519_991.0, "level": 30, "text": "每日跑商：料理没有成功", "count": 1},
         ]
         painted = self._painted(self._record(logs))
         todo = painted.index(player_fix.strip(fix))
