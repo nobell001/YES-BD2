@@ -92,6 +92,11 @@ class PageCover(QWidget):
         self._progress = float(value)
         self.update()
 
+    def skip(self) -> None:
+        """The page is there at once, without an entrance."""
+        self._anim.stop()
+        self._done()
+
     def _done(self) -> None:
         self._page = None
         self.hide()

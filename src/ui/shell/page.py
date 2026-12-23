@@ -291,6 +291,16 @@ class Page(ScrollArea):
     def refresh(self) -> None:
         """Bring the page up to date (override)."""
 
+    def refresh_if_shown(self, *_signal_args) -> None:
+        """For a signal that outlives the page: connected as this method (not
+        a lambda), Qt drops it together with the page."""
+        if self.isVisible():
+            self.refresh()
+
+    def let_go(self) -> None:
+        """The page is about to be thrown away for a new one (another
+        language): give back what is not its own (override)."""
+
 
 def pill(text: str = "", tone: str | None = None) -> Text:
     label = Text(text, "pill")

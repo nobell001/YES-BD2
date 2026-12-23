@@ -395,7 +395,8 @@ class BaitRange(QWidget):
 
 
 class HourSteps(QFrame):
-    """「−  +」 for the big number of hours."""
+    """「−  +」 for the big number of hours; while it fishes the big number
+    counts fish, so the hours stand between the two."""
 
     def __init__(self, on_step: Callable[[int], None], parent=None):
         super().__init__(parent)
@@ -404,9 +405,16 @@ class HourSteps(QFrame):
         row = hbox(self, (4, 4, 4, 4), 2)
         self.less = MiniButton("minus", on_click=lambda: on_step(-1), colour="ink2")
         self.more = MiniButton("plus", on_click=lambda: on_step(1), colour="ink2")
+        self.hours = Text("", "muted")
+        self.hours.hide()
         row.addWidget(self.less)
+        row.addWidget(self.hours)
         row.addWidget(self.more)
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+
+    def show_hours(self, hours: int | None) -> None:
+        self.hours.set_text("" if hours is None else tf("{n} 小时", n=hours))
+        self.hours.setVisible(hours is not None)
 
 
 class FishingPage(Page):
@@ -425,6 +433,7 @@ class FishingPage(Page):
                 t(line)
                 for line in (
                     "从主页、码头或钓鱼场景都能开始",
+                    "钓鱼时也能改设定，这条鱼钓完就照新的",
                     "只看画面，不改游戏",
                     "卡住会自己恢复接着钓",
                     "上锁的鱼永远不卖",
@@ -553,7 +562,7 @@ class FishingPage(Page):
         row.addWidget(rules)
         self.body.addWidget(cards)
         self.body.addStretch(1)
-        start_place.changes.changed.connect(lambda _place: self.isVisible() and self.refresh())
+        start_place.changes.changed.connect(self.refresh_if_shown)
         self.refresh()
 
     # ---- settings -------------------------------------------------------
@@ -625,7 +634,6 @@ class FishingPage(Page):
         dex = bool(config.get(keys.DEX_KEY, False))
         spot = now_at if now_at in keys.SPOT_CHOICES else spot
         self.dex.set_checked_quietly(dex)
-        self.dex.setVisible(not busy)
         self.spot.set_value(spot)
         # 自动补图鉴 goes to the spots by itself: the player's pick waits.
         if self.spot.isEnabled() == dex:
@@ -641,9 +649,8 @@ class FishingPage(Page):
         low, high = keys.FishingTask._bait_limits(SimpleNamespace(config=config))
         self.bait.set_values(low, high)
         self.bait.setVisible(bool(config.get(keys.BUY_BAIT_KEY, False)))
-        self.stop_at.setVisible(not busy)
-        self.hour_steps.setVisible(not busy and mode == keys.STOP_HOURS)
-        self.tip.setVisible(not busy)
+        self.hour_steps.setVisible(mode == keys.STOP_HOURS)
+        self.hour_steps.show_hours(self.hours() if busy else None)
         return mode
 
     def refresh(self) -> None:

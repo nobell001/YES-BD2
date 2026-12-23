@@ -9,6 +9,9 @@ before the window is first shown.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+import shiboken6
 from ok import Logger
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
@@ -30,6 +33,10 @@ LATER_PAGES_DELAY_MS = 100
 # (Shell._warm_next_page), so their first opening is as quick as the next ones.
 WARM_PAGES_START_MS = 1200
 WARM_PAGES_GAP_MS = 120
+# After a language change they are built one at a time this long apart: all at
+# once the window stood still for a second, just as the player moves on
+# (2K 2026-12-23: the sidebar's mark stopped halfway).
+NEXT_PAGE_GAP_MS = 30
 
 # A task run on its own that broke off (run_alive): why, as far as known.
 SINGLE_CLOSED = "工具意外关闭，没有正常结束。已记进问题回报，可以发给作者看。"
@@ -60,16 +67,25 @@ class LaterPages(dict):
     def waiting(self) -> list[str]:
         return [key for key, _ in self._waiting]
 
+    def waiting_no_more(self) -> None:
+        """These pages are thrown away: the ones not made yet never are."""
+        self._waiting.clear()
+
     def build_waiting(self) -> None:
         while self._waiting:
-            key, make = self._waiting.pop(0)
-            try:
-                page = make()
-            except Exception as exc:
-                logger.error(f"page {key} could not be built", exc)
-                continue
-            dict.__setitem__(self, key, page)
-            self._add_page(page)
+            self.build_next()
+
+    def build_next(self) -> None:
+        if not self._waiting:
+            return
+        key, make = self._waiting.pop(0)
+        try:
+            page = make()
+        except Exception as exc:
+            logger.error(f"page {key} could not be built", exc)
+            return
+        dict.__setitem__(self, key, page)
+        self._add_page(page)
 
     def __getitem__(self, key):
         key = self.moved.get(key, key)
@@ -100,59 +116,16 @@ class Shell(QObject):
     def __init__(self, window):
         super().__init__(window)
         from src.ui.shell import update_marks
-        from src.ui.shell.fishing_page import FishingPage
-        from src.ui.shell.gacha_page import GachaPage
-        from src.ui.shell.home import HomePage
-        from src.ui.shell.map_page import MapPage
-        from src.ui.shell.powder_page import PowderPage
-        from src.ui.shell.report_page import ReportPage
         from src.ui.shell.safe import guarded
-        from src.ui.shell.settings import SettingsPage
-        from src.ui.shell.sidebar import Sidebar
-        from src.ui.shell.story_page import StoryPage
-        from src.ui.shell.talos_page import TalosPage
-        from src.ui.shell.trade import TradePage
 
         self.window = window
-        # 今天, 设置 and 使用说明 are built before the window shows; the rest
-        # right after it showed, or at once when something asks for one
-        # (Leo 2026-11-17 「啟動工具的速度可不可以再快一點」: they took 0.7 s).
-        self.pages = LaterPages(self._add_later_page)
-        self.sidebar = Sidebar()
         # The bell's dot after an update (Leo 2026-12-22).
-        self.sidebar.show_updates(guarded("update marks", update_marks.begin)())
-        self.sidebar.navigate.connect(self._sidebar_clicked)
-        home = HomePage(self.open_task, self.navigate, self.sidebar.account_chip)
-        self.sidebar.account_switched.connect(home._account_switched)
-        self.pages["home"] = home
-        # 任务设定 is the right half of 今天 now (Leo 2026-12-22).
-        self.pages.moved["daily"] = "home"
-        self.pages.later("report", ReportPage)
-        self.pages.later("trade", TradePage)
-        self.pages.later("map", MapPage)
-        self.pages.later("story", StoryPage)
-        self.pages.later("talos", TalosPage)
-        self.pages.later("gacha", GachaPage)
-        self.pages.later("fishing", FishingPage)
-        self.pages.later("powder", PowderPage)
-        # 关于 is part of 设置 (Leo 2026-12-22).  Built at once: it holds the
-        # launcher's update check, which reports to the sidebar from the start.
-        self.pages["settings"] = SettingsPage(window, self.sidebar)
-        self.pages.moved["about"] = "settings"
-        from src.ui.shell.guide_page import GuidePage
-
-        self.pages["guide"] = GuidePage(self.navigate, self.sidebar)
-        self.pages.moved["clone"] = "guide"
-        from src.ui.shell.problem_page import ProblemPage
-
-        self.pages.later("problem", ProblemPage)
+        self._update_marks = guarded("update marks", update_marks.begin)()
+        self.sidebar, self.pages = self._make_pages()
 
         # Everything above only builds widgets; from here on the window changes.
         stack = window.stackedWidget
-        for page in self.pages.values():
-            page.setProperty("isStackedTransparent", True)
-            stack.addWidget(page)
-        window.hBoxLayout.insertWidget(0, self.sidebar)
+        self._put_in_window()
         _hide_old_navigation(window)
         # ok jumps to 关于 after an update; 更新内容 pops up instead
         # (new_setting_notice.show_update_notes, Leo 2026-12-22).
@@ -217,10 +190,168 @@ class Shell(QObject):
         # Settings an update changed, shown once (Leo 2026-10-12).
         new_setting_notice.schedule(self)
         self._start_keep_awake()
-        # Once the window has painted.
+        self._make_later_pages()
+
+    # ------------------------------------------------------------ the pages
+
+    def _make_pages(self, let_go: Callable[[], None] | None = None):
+        """(sidebar, pages), not in the window yet.  ``let_go`` runs before
+        设置 is made: it takes ok's update card over from the page before."""
+        from src.ui.shell.fishing_page import FishingPage
+        from src.ui.shell.gacha_page import GachaPage
+        from src.ui.shell.guide_page import GuidePage
+        from src.ui.shell.home import HomePage
+        from src.ui.shell.map_page import MapPage
+        from src.ui.shell.powder_page import PowderPage
+        from src.ui.shell.problem_page import ProblemPage
+        from src.ui.shell.report_page import ReportPage
+        from src.ui.shell.settings import SettingsPage
+        from src.ui.shell.sidebar import Sidebar
+        from src.ui.shell.story_page import StoryPage
+        from src.ui.shell.talos_page import TalosPage
+        from src.ui.shell.trade import TradePage
+
+        # 今天, 设置 and 使用说明 are built before the window shows; the rest
+        # right after it showed, or at once when something asks for one
+        # (Leo 2026-11-17 「啟動工具的速度可不可以再快一點」: they took 0.7 s).
+        pages = LaterPages(self._add_later_page)
+        sidebar = Sidebar()
+        sidebar.show_updates(self._update_marks)
+        sidebar.navigate.connect(self._sidebar_clicked)
+        home = HomePage(self.open_task, self.navigate, sidebar.account_chip)
+        sidebar.account_switched.connect(home._account_switched)
+        pages["home"] = home
+        # 任务设定 is the right half of 今天 now (Leo 2026-12-22).
+        pages.moved["daily"] = "home"
+        pages.later("report", ReportPage)
+        pages.later("trade", TradePage)
+        pages.later("map", MapPage)
+        pages.later("story", StoryPage)
+        pages.later("talos", TalosPage)
+        pages.later("gacha", GachaPage)
+        pages.later("fishing", FishingPage)
+        pages.later("powder", PowderPage)
+        pages["guide"] = GuidePage(self.navigate, sidebar)
+        pages.moved["clone"] = "guide"
+        pages.later("problem", ProblemPage)
+        if let_go is not None:
+            let_go()
+        # 关于 is part of 设置 (Leo 2026-12-22).  Built at once: it holds the
+        # launcher's update check, which reports to the sidebar from the start.
+        pages["settings"] = SettingsPage(self.window, sidebar)
+        pages.moved["about"] = "settings"
+        return sidebar, pages
+
+    def _put_in_window(self) -> None:
+        for page in self.pages.values():
+            page.setProperty("isStackedTransparent", True)
+            self.window.stackedWidget.addWidget(page)
+        self.window.hBoxLayout.insertWidget(0, self.sidebar)
+
+    def _make_later_pages(self) -> None:
+        """Once the window has painted."""
         QTimer.singleShot(LATER_PAGES_DELAY_MS, guarded_build(self.pages))
         self._warm_waiting: list[str] | None = None
-        QTimer.singleShot(WARM_PAGES_START_MS, self._warm_next_page)
+        pages = self.pages
+        QTimer.singleShot(WARM_PAGES_START_MS, lambda: self._warm_next_page(pages))
+
+    def _make_next_page(self, pages: LaterPages) -> None:
+        if pages is not self.pages:
+            return  # another language's pages took their place
+        if pages.waiting():
+            pages.build_next()
+            QTimer.singleShot(NEXT_PAGE_GAP_MS, lambda: self._make_next_page(pages))
+            return
+        self._warm_waiting = None
+        QTimer.singleShot(WARM_PAGES_GAP_MS, lambda: self._warm_next_page(pages))
+
+    def change_language(self) -> bool:
+        """The language picked in 设置, at once (Leo 2026-12-23 「有沒有辦法讓
+        切語言不要重開」): sidebar and pages are made again in it and take the
+        old ones' place.  A run goes on: the pages only show it.  When it
+        fails the old pages stay and the player is offered to reopen."""
+        window = self.window
+        try:
+            window.setUpdatesEnabled(False)
+            changed = self._remake_pages()
+        except Exception as exc:
+            logger.error("changing the language failed", exc)
+            changed = False
+        finally:
+            window.setUpdatesEnabled(True)
+        if not changed:
+            self.pages["settings"]._offer_relaunch()
+            return False
+        # On screen before the other pages are made (_make_next_page).
+        window.repaint()
+        return True
+
+    def _remake_pages(self) -> bool:
+        from ok import og
+
+        from src.ui import live_language
+
+        app = og.app
+        old_locale, locale = app.locale, live_language.saved_locale()
+        old_sidebar, old_pages = self.sidebar, self.pages
+        settings = old_pages["settings"]
+        shown = self.window.stackedWidget.currentWidget()
+        shown_key = next((key for key, page in old_pages.items() if page is shown), "home")
+        scrolled = settings.verticalScrollBar().value()
+        # Not settings.about's: a change that failed has already taken it back.
+        card = getattr(getattr(self.window, "about_tab", None), "update_card", None)
+        words = live_language.card_words(card) if card is not None else {}
+
+        def let_go() -> None:
+            settings.let_go()
+            if card is not None:
+                live_language.retranslate_card(card, words)
+
+        live_language.load(app, locale)
+        try:
+            sidebar, pages = self._make_pages(let_go)
+        except Exception:
+            now = live_language.card_words(card) if card is not None else {}
+            live_language.load(app, old_locale)
+            if card is not None:
+                live_language.retranslate_card(card, now)
+            raise
+        # From here on the new pages are the tool's.
+        old_pages.waiting_no_more()
+        for key, page in old_pages.items():
+            if key != "settings":
+                page.let_go()
+        self.sidebar, self.pages = sidebar, pages
+        self._put_in_window()
+        pages["home"].carry_on(old_pages["home"])
+        self.window.switchTo(pages[shown_key])
+        sidebar.select(shown_key)
+        self.cover.skip()  # the same page, only in other words
+        pages["settings"].verticalScrollBar().setValue(scrolled)
+        self._drop(old_sidebar, old_pages)
+        QTimer.singleShot(LATER_PAGES_DELAY_MS, lambda: self._make_next_page(pages))
+        self._retranslate_the_rest()
+        return True
+
+    def _drop(self, sidebar: QWidget, pages: LaterPages) -> None:
+        self.window.hBoxLayout.removeWidget(sidebar)
+        for page in pages.values():
+            self.window.stackedWidget.removeWidget(page)
+        for widget in (sidebar, *pages.values()):
+            widget.hide()
+            widget.deleteLater()
+
+    def _retranslate_the_rest(self) -> None:
+        """What is on the window or beside it, not on a page."""
+        from src.ui.shell import player_call_card, tray
+        from src.ui.shell.safe import guarded
+
+        guarded("tray words", tray.retranslate)()
+        guarded("call card words", player_call_card.forget_card)()
+        bar, report = getattr(self, "_cut_short", (None, None))
+        if bar is not None and shiboken6.isValid(bar) and bar.isVisible():
+            bar.close()
+            guarded("crashed run notice", self._tell_single_cut_short)(report)
 
     def _show_crashed_run(self) -> None:
         """The last 一键日常 the tool did not live to finish (player
@@ -251,7 +382,7 @@ class Shell(QObject):
         from src.ui.shell.widgets import t, tf
 
         name = t(str(report.get("label") or ""))
-        InfoBar.warning(
+        bar = InfoBar.warning(
             tf("上次跑「{name}」时断掉了", name=name),
             t(SINGLE_RESTARTED if report.get("pc_restarted") else SINGLE_CLOSED),
             orient=Qt.Orientation.Vertical,
@@ -259,12 +390,16 @@ class Shell(QObject):
             position=InfoBarPosition.TOP,
             duration=-1,
         )
+        self._cut_short = (bar, report)
 
-    def _warm_next_page(self) -> None:
+    def _warm_next_page(self, pages: LaterPages | None = None) -> None:
         """Fill the next page nobody opened yet, one per turn, while the
         window is idle (Page.warm)."""
         from src.ui.shell.safe import guarded
 
+        pages = self.pages if pages is None else pages
+        if pages is not self.pages:
+            return  # another language's pages took their place
         if self._warm_waiting is None:
             self._warm_waiting = [key for key in self.pages if key != "home"]
         while self._warm_waiting:
@@ -275,7 +410,7 @@ class Shell(QObject):
                 guarded(f"warm page {key}", warm)()
                 break
         if self._warm_waiting:
-            QTimer.singleShot(WARM_PAGES_GAP_MS, self._warm_next_page)
+            QTimer.singleShot(WARM_PAGES_GAP_MS, lambda: self._warm_next_page(pages))
 
     def _add_later_page(self, page: QWidget) -> None:
         page.setProperty("isStackedTransparent", True)

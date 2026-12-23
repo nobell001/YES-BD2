@@ -137,7 +137,7 @@ class HomePage(Page):
             card.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.body.addLayout(columns)
         self.body.addStretch(1)
-        start_place.changes.changed.connect(lambda _place: self.isVisible() and self.refresh())
+        start_place.changes.changed.connect(self.refresh_if_shown)
 
     # ================================================================ banner
 
@@ -739,6 +739,19 @@ class HomePage(Page):
             self._close_summary()
 
     # ================================================================ state
+
+    def carry_on(self, old: HomePage) -> None:
+        """Go on where ``old``, this page in the language before, was: the
+        run it follows, the 结算 on screen, the item picked."""
+        for name in ("_selected", "_summary", "_watching_label", "_watching_started"):
+            setattr(self, name, getattr(old, name))
+        self.options.carry_on(old.options)
+        self.refresh()
+        if self._mode != old._mode:
+            return  # the run ended (or began) meanwhile
+        for name in ("_run_since", "_stop_pressed_at", "_summary_pick", "_run_pick"):
+            setattr(self, name, getattr(old, name))
+        self.refresh()
 
     def refresh(self) -> None:
         report = run_report.active()

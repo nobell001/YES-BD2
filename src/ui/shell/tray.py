@@ -81,6 +81,18 @@ class TrayMinimize(QObject):
             if first is not None:
                 menu.insertSeparator(first)
 
+    def retranslate(self) -> None:
+        """The icon's menu in the language loaded now."""
+        tray = getattr(self.window, "tray", None)
+        menu = tray.contextMenu() if tray is not None else None
+        if menu is None or not hasattr(self, "show_action"):
+            return
+        self.show_action.setText(t("显示"))
+        # ok's own menu has one entry, 退出 (MainWindow.__init__).
+        last = menu.actions()[-1]
+        if last is not self.show_action:
+            last.setText(self.window.tr("Exit"))
+
     def _hide_icon_on_quit(self) -> None:
         """Take the icon off as the tool quits.
 
@@ -172,6 +184,12 @@ def start(window) -> TrayMinimize | None:
         logger.error("tray: minimise to tray not set up", error)
         return None
     return _state["tray"]
+
+
+def retranslate() -> None:
+    tray = _state["tray"]
+    if tray is not None:
+        tray.retranslate()
 
 
 def apply_now() -> None:

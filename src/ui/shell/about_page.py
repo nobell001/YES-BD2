@@ -253,9 +253,11 @@ class AboutHero(Hero):
         self.check_button.setMinimumWidth(200)
         self.check_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._checking = False
+        self._available = False
         self.side.addWidget(self.check_button)
         self._take_update_card()
         self._shown_notes = self._default_notes()
+        self._go_on()
 
     def _take_update_card(self) -> None:
         """ok's version list and test-version box move out of its card into
@@ -291,6 +293,7 @@ class AboutHero(Hero):
         self.side.addWidget(self.download_button)
         self.side.addWidget(self.apply_button)
         self.side.addWidget(strip)
+        self._following: list[tuple] = []  # (signal, method) pairs of the card
         self._hook_update_card(card)
         for signal, follow in (
             ("check_started", self._check_started),
@@ -298,6 +301,7 @@ class AboutHero(Hero):
         ):
             try:
                 getattr(card, signal).connect(follow)
+                self._following.append((getattr(card, signal), follow))
             except Exception as exc:
                 logger.warning(f"about: no {signal} signal ({exc})")
         if hasattr(card, "_set_notes"):
@@ -308,8 +312,51 @@ class AboutHero(Hero):
             card._set_notes = self._picked_version_notes
         self._sync_controls()
 
+    def _go_on(self) -> None:
+        """Show what another language's 设置 left in the card (hand_over): a
+        check going on, its result, the version picked."""
+        card = self.update_card
+        left = card.__dict__.pop("_bd2_left", None) if card is not None else None
+        if left is None:
+            return
+        if left["checking"]:
+            self._check_started()
+        self._update_available(left["available"])
+        label = getattr(card, "status_label", None)
+        if label is not None:
+            self._show_status(label.text(), left["error"])
+        if getattr(card, "versions", None) and not getattr(card, "_busy", False):
+            card._selection_changed()
+        self._sync_controls()
+
+    def hand_over(self) -> None:
+        """This page is thrown away (another language): ok's card goes back
+        to the window as it was, for the page that comes next."""
+        card, self.update_card = self.update_card, None
+        if card is None:
+            return
+        for name in (*self._hooked, "_set_notes"):
+            card.__dict__.pop(name, None)
+        for signal, follow in self._following:
+            try:
+                signal.disconnect(follow)
+            except (RuntimeError, TypeError) as exc:
+                logger.warning(f"about: a signal of the update card was not let go ({exc})")
+        card._bd2_left = {
+            "checking": self._checking,
+            "available": self._available,
+            "error": not self.error_text.isHidden(),
+        }
+        card.setParent(self._window)
+        card.hide()
+        for name in ("version_combo", "test_version_checkbox"):
+            widget = getattr(card, name, None)
+            if isinstance(widget, QWidget):
+                widget.setParent(card)
+
     def _hook_update_card(self, card) -> None:
         """Mirror the card's state in the new controls after each of its steps."""
+        self._hooked: list[str] = []
 
         def after(name, follow):
             original = getattr(card, name, None)
@@ -322,6 +369,7 @@ class AboutHero(Hero):
                 return result
 
             setattr(card, name, wrapped)
+            self._hooked.append(name)
 
         after("_set_status", self._show_status)
         after("_set_busy", lambda *_a, **_k: self._sync_controls())
@@ -329,7 +377,11 @@ class AboutHero(Hero):
         after("_selection_changed", lambda *_a, **_k: self._sync_controls())
         combo = getattr(card, "version_combo", None)
         if isinstance(combo, QWidget) and hasattr(combo, "currentIndexChanged"):
-            combo.currentIndexChanged.connect(lambda *_: self._sync_controls())
+            combo.currentIndexChanged.connect(self._version_picked)
+            self._following.append((combo.currentIndexChanged, self._version_picked))
+
+    def _version_picked(self, *_args) -> None:
+        self._sync_controls()
 
     def _show_status(self, message="", error=False, *_args) -> None:
         """「已是最新版本」 in green under the chips; errors in rose."""
@@ -392,6 +444,7 @@ class AboutHero(Hero):
         self.check_button.setVisible(not other or self.check_button.working())
 
     def _update_available(self, available: bool) -> None:
+        self._available = bool(available)
         self.update_chip.show_state("有新版本" if available else "")
         if available:
             self.update_chip.set_icon("download")

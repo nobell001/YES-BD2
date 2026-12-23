@@ -523,6 +523,51 @@ class RunTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn("图鉴还缺 1 种（「天空岛」没看清，没算进去），", task.info["状态"])
 
+    def test_turned_on_and_off_while_it_fishes(self):
+        clock = fake.Clock()
+        game = Game(clock, spot=3, lacks=("鲤鱼",), catch={0: ["鲶鱼"]})
+        task = fake.fake_task(game, clock, count=6)
+        once, spots = task.fish_once, []
+
+        def fish_once():
+            outcome = once()
+            spots.append(game.spot)
+            if game.landed in (2, 4):
+                task.config[task_file.DEX_KEY] = game.landed == 2
+            return outcome
+
+        task.fish_once = fish_once
+        with (
+            mock.patch.object(task_file, "monotonic", clock),
+            mock.patch.object(species, "by_picture", return_value=None),
+            mock.patch.object(dex, "time_of_day", return_value="day"),
+        ):
+            ok = task.run()
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertEqual([3, 3, 0, 0, 0, 0], spots)  # off again: stays there
+        self.assertIsNone(task._dex)
+        self.assertNotIn("图鉴还缺", task.info)
+
+    def test_a_locked_spot_picked_while_it_fishes(self):
+        for traditional in (False, True):
+            with self.subTest(traditional=traditional):
+                clock = fake.Clock()
+                game = Game(clock, spot=1, locked=(5,), traditional=traditional)
+                task = fake.fake_task(game, clock, count=3, home=False)
+                once = task.fish_once
+
+                def fish_once(once=once, task=task):
+                    outcome = once()
+                    task.config[task_file.SPOT_KEY] = "天空岛"
+                    return outcome
+
+                task.fish_once = fish_once
+                with mock.patch.object(task_file, "monotonic", clock):
+                    ok = task.run()
+                self.assertTrue(ok, task.info.get("状态"))
+                self.assertEqual((1, 3, 0, 0), (game.spot, game.landed, game.permit_presses, task.recoveries))
+                self.assertEqual(1, sum("还没解锁，先在原来的钓场接着钓" in note for note in task.notes), task.notes)
+
     def test_off_reads_nothing_and_changes_nothing(self):
         ok, task, game = self.run_task(count=2, options={task_file.DEX_KEY: False}, lacks=("飞鱼",))
         self.assertTrue(ok)
@@ -587,7 +632,7 @@ class PageTest(unittest.TestCase):
         self.assertTrue(self.page.lacking.isHidden())
         self.task.enabled, self.now = True, self.task
         self.page.refresh()
-        self.assertTrue(self.page.dex.isHidden())
+        self.assertFalse(self.page.dex.isHidden())  # can be turned off on the way
         self.assertTrue(self.page.lacking.isHidden())  # the map not read yet
         self.task.info.update({"图鉴还缺": 2, "图鉴缺的鱼": "罗泽亚、艾里斯", "图鉴钓场": scene.SPOTS[4][0]})
         self.page.refresh()

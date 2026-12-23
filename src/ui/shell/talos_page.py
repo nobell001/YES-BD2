@@ -189,7 +189,7 @@ class TalosPage(Page):
         self._cleared: set[int] = set()
         self._was_busy = False
         self._no_record = set(_stages().missing_records())
-        start_place.changes.changed.connect(lambda _place: self.isVisible() and self.refresh())
+        start_place.changes.changed.connect(self.refresh_if_shown)
 
     def task(self):
         return data.task_by_class_name(TASK)

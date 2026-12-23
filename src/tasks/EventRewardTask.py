@@ -84,6 +84,10 @@ EXCHANGE_WORD = "兑换"
 # known button and was left with its red badge.  Both read as the 简中 words.
 EXCHANGE_PREFIXES = ("兑换", "交换")
 REFRESH_WORDS = ("即刻刷新", "即时更新")
+# The puzzle page's open-every-tile button: 「全部解锁」 (简中) and 「開啟全部」
+# (繁中, the 12-23 3.5th 拼圖活動).  Its grey 「即時更新」 was known, so the page
+# counted as handled with nothing pressed, and the badge stayed for days.
+UNLOCK_WORDS = ("全部解锁", "开启全部")
 # The wheel's spin buttons, read by their own text so a new colour scheme
 # changes nothing: 「旋转10次／旋转1次」 (简中) and 「轉10次／轉1次」 (繁中, the
 # 11-05 wheel).  The biggest count is pressed first (a player saw the tool
@@ -93,9 +97,11 @@ SPIN_PATTERN = re.compile(r"^(?:旋)?转(\d+)次")
 # The dice button: 「掷骰子」 (简中 10-03) and 「丟骰子」 (繁中 11-19, Leo's 4K:
 # never 擲骰子, so the 繁中 dice page had no known button and was skipped).
 DICE_WORDS = ("掷骰子", "丢骰子")
-LIT_BUTTON_ORDER = REFRESH_WORDS + ("全部领取", "全部解锁", EXCHANGE_WORD, SPIN_WORD) + DICE_WORDS
+LIT_BUTTON_ORDER = (
+    REFRESH_WORDS + ("全部领取",) + UNLOCK_WORDS + (EXCHANGE_WORD, SPIN_WORD) + DICE_WORDS
+)
 # These ask 「确认」 before acting (the 付费 check runs on that box too).
-CONFIRM_BUTTONS = REFRESH_WORDS + ("全部解锁",)
+CONFIRM_BUTTONS = REFRESH_WORDS + UNLOCK_WORDS
 # A button's own text may carry a little more (e.g. 「旋转1次1次免费」).
 BUTTON_TEXT_SLACK = 4
 EXCHANGE_PATTERN = re.compile("(?:" + "|".join(EXCHANGE_PREFIXES) + r")(\d+)次")
@@ -390,6 +396,7 @@ class EventRewardTask(_ClaimTaskBase):
                     # Handled twice and still badged: something on it is
                     # not claimable this way; do not loop on it.
                     self.log_info(f"活动「{key}」：处理两次后红点仍在，跳过。")
+                    self._keep_still_badged_picture(key, frame)
                     skipped[key] = STILL_BADGED
                     continue
                 self.info_set("当前阶段", f"打开活动：{key}")
@@ -447,6 +454,15 @@ class EventRewardTask(_ClaimTaskBase):
             )
         self.log_info(f"活动列表：这轮往下滚动了 {moved} 次，处理 {handled} 个。")
         return handled
+
+    def _keep_still_badged_picture(self, key: str, frame) -> None:
+        """The page is still open: a lit button the tool does not know shows
+        only there (拼圖活動 12-23 left nothing to look at).  Not a give-up
+        frame: the run goes on (see the list-end note in ``_sweep_list``)."""
+        try:
+            self.save_frame(f"event_reward_still_badged_{key}", frame)
+        except Exception as exc:
+            self.log_info(f"活动「{key}」：截图没存下来：{exc}")
 
     def _list_to_top(self) -> None:
         self.scroll_client(

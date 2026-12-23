@@ -389,7 +389,7 @@ class StoryPage(Page):
         row.addWidget(right)
         self.body.addWidget(pair)
         self.body.addStretch(1)
-        start_place.changes.changed.connect(lambda _place: self.isVisible() and self.refresh())
+        start_place.changes.changed.connect(self.refresh_if_shown)
 
     def task(self):
         return data.task_by_class_name(TASK)

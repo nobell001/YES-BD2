@@ -420,6 +420,7 @@ class Hero(Card):
         self.side = vbox(None, (0, 12, 0, 12), 8)
         row.addLayout(self.side)
         row.setAlignment(self.side, Qt.AlignVCenter)
+        self.top.installEventFilter(self)
         whole.addWidget(self.top)
         self.strip: QWidget | None = None
         self.foot: QWidget | None = None
@@ -461,7 +462,9 @@ class Hero(Card):
         return widget
 
     def eventFilter(self, watched, event):
-        if watched is self._room and event.type() in (QEvent.Move, QEvent.Resize):
+        # The foot is as wide as ``top``, which a layout may widen without
+        # moving the picture's place.
+        if watched in (self._room, self.top) and event.type() in (QEvent.Move, QEvent.Resize):
             self._place_figure()
         return super().eventFilter(watched, event)
 

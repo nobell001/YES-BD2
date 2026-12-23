@@ -1816,6 +1816,135 @@ class SceneTest(unittest.TestCase):
         self.assertEqual(task_file.STOP_FULL, task_file.stop_mode(task_file.STOP_FULL))
 
 
+class ChangedWhileFishingTest(unittest.TestCase):
+    """Leo 2026-12-23 「釣魚要調設定的話 現在要停止 再開始 能不能直接生效」."""
+
+    def run_task(self, changes, count=4, want_spot=None, options=None, look=None, **kw):
+        """``changes``: fish landed -> the settings the player sets then."""
+        clock = Clock()
+        game = FakeGame(clock, **kw)
+        task = fake_task(game, clock, count=count, home=False, spot=want_spot, **(options or {}))
+        task.logs = []
+        task.log_info = task.log_warning = lambda text, *_a, **_k: task.logs.append(text)
+        spots, once, left = [], task.fish_once, dict(changes)
+
+        def fish_once():
+            outcome = once()
+            spots.append(game.spot)
+            for landed in [n for n in left if game.landed >= n]:
+                task.config.update(left.pop(landed))
+            if look is not None:
+                look(task, game)
+            return outcome
+
+        task.fish_once = fish_once
+        with mock.patch.object(task_file, "monotonic", clock):
+            ok = task.run()
+        return ok, task, game, spots
+
+    def test_another_spot_on_both_clients(self):
+        for traditional in (False, True):
+            with self.subTest(traditional=traditional):
+                ok, task, game, spots = self.run_task(
+                    {1: {task_file.SPOT_KEY: "天空岛"}, 2: {task_file.SPOT_KEY: task_file.NO_SPOT}},
+                    traditional=traditional, spot=1,
+                )
+                self.assertTrue(ok, task.info.get("状态"))
+                self.assertEqual([1, 5, 5, 5], spots)  # 「不换」 stays there
+                self.assertEqual((0, 5), (task.recoveries, task._stay_spot))
+
+    def test_a_spot_it_cannot_get_to_leaves_it_where_it_was(self):
+        ok, task, game, spots = self.run_task({1: {task_file.SPOT_KEY: "浅岸"}}, spot=5, pin_dy=60)
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertEqual([5, 5, 5, 5], spots)
+        self.assertEqual((0, 1), (task.recoveries, game.map_backs))
+        self.assertEqual(1, sum("先在原来的钓场接着钓" in note for note in task.notes))
+
+    def test_the_hours(self):
+        hours = {task_file.STOP_KEY: task_file.STOP_HOURS, task_file.HOURS_KEY: 2}
+        ends = []
+        ok, task, _game, _spots = self.run_task(
+            {1: hours, 2: {task_file.HOURS_KEY: 5}, 3: {task_file.STOP_KEY: task_file.STOP_NEVER}},
+            look=lambda task, _game: ends.append((task_file.monotonic(), task._fish_until)),
+        )
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertEqual([None, None], [ends[0][1], task._fish_until])
+        picked = ends[1][1]  # 「钓几小时」 picked on the way: from then on
+        self.assertAlmostEqual(ends[0][0] + 2 * 3600, picked, delta=5)
+        self.assertAlmostEqual(picked + 3 * 3600, ends[2][1])
+        self.assertNotIn("收竿", task.info)
+
+    def test_fewer_hours_than_it_has_fished_end_it(self):
+        options = {task_file.STOP_KEY: task_file.STOP_HOURS, task_file.HOURS_KEY: 3}
+        with mock.patch.object(task_file, "fish_hours", side_effect=lambda value: value / 3600):
+            ok, task, _game, spots = self.run_task(
+                {2: {task_file.HOURS_KEY: 1}}, count=None, options={**options, task_file.HOURS_KEY: 9000}
+            )
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertEqual(2, len(spots))
+
+    def test_a_full_bag_ends_it_once_that_is_picked(self):
+        ok, task, _game, _spots = self.run_task(
+            {1: {task_file.STOP_KEY: task_file.STOP_FULL}}, count=None, bag_full_after=2
+        )
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertEqual((2, 0), (task.rounds, task.sales))
+
+    def test_bait_and_rods_are_looked_at_again(self):
+        task = fake_task(FakeGame(Clock()), Clock())
+        task._seen = task._read_settings()
+
+        def spent():
+            task._bait_off = task._buy_off = task._rod_off = True
+            task._restock_due = task._rod_due = False
+            task._bait_next = 99.0
+
+        def after(**changes):
+            spent()
+            task.config.update(changes)
+            task._take_settings()
+            return task._bait_off, task._buy_off, task._rod_off, task._restock_due, task._rod_due
+
+        self.assertEqual((True, True, True, False, False), after())
+        self.assertEqual((False, True, True, False, False), after(**{task_file.BAIT_KEY: True}))
+        self.assertEqual(0.0, task._bait_next)
+        self.assertEqual((False, False, True, True, False), after(**{task_file.BUY_BAIT_KEY: True}))
+        self.assertEqual((True, True, True, True, False), after(**{task_file.BAIT_MIN_KEY: 50}))
+        self.assertEqual((True, True, False, False, True), after(**{task_file.BUY_ROD_KEY: True}))
+        self.assertEqual((True, True, True, False, True), after(**{task_file.ROD_TIER_KEYS[1000]: task_file.NO_ROD}))
+
+    def test_nothing_changed_goes_nowhere(self):
+        ok, task, game, spots = self.run_task({}, spot=3)
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertEqual(([3, 3, 3, 3], 0), (spots, game.map_backs))
+        self.assertFalse([text for text in task.logs if "改了设定" in text])
+
+    def test_in_the_clone_the_file_is_read(self):
+        # The page the player presses belongs to the tool outside.
+        import tempfile
+
+        from src.utils import clone_desktop
+
+        class Settings(dict):
+            default = {task_file.BAIT_KEY: False, task_file.SPOT_KEY: task_file.NO_SPOT}
+
+            def verify_config(self, current, default):
+                self.update({key: current.get(key, value) for key, value in default.items()})
+
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Settings(Settings.default)
+            settings.config_file = str(Path(folder) / "FishingTask.json")
+            Path(settings.config_file).write_text(json.dumps({task_file.BAIT_KEY: True}), encoding="utf-8")
+            task = object.__new__(task_file.FishingTask)
+            task.config = settings
+            with mock.patch.object(clone_desktop, "in_clone", return_value=False):
+                self.assertFalse(task._read_settings()[task_file.BAIT_KEY])
+            with mock.patch.object(clone_desktop, "in_clone", return_value=True):
+                self.assertTrue(task._read_settings()[task_file.BAIT_KEY])
+                Path(settings.config_file).write_text("{", encoding="utf-8")  # half written
+                self.assertTrue(task._read_settings()[task_file.BAIT_KEY])
+
+
 if __name__ == "__main__":
     unittest.main()
 

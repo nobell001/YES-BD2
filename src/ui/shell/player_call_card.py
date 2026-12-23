@@ -245,6 +245,19 @@ def start(parent) -> Calls | None:
     return calls
 
 
+def forget_card() -> None:
+    """Another language: the next call makes its card anew (one on screen
+    stays, its call is still open)."""
+    calls = _calls["calls"]
+    if calls is None or calls.card is None:
+        return
+    if not shiboken6.isValid(calls.card):
+        calls.card = None
+    elif not calls.card.isVisible():
+        calls.card.deleteLater()
+        calls.card = None
+
+
 def call_from_clone(message: str) -> None:
     calls = _calls["calls"]
     if calls is not None:

@@ -92,20 +92,25 @@ def font_families(locale_name: str | None = None) -> tuple[str, ...]:
     return APP_FONT_FAMILIES
 
 
+# The stack in use, as QSS writes it; another language puts in its own.
+_framework = {"families": ""}
+
+
 def _install_framework_fonts(families_list: tuple[str, ...]) -> None:
     """Keep upstream QSS from overriding the application's UI font families."""
     from ok.ui.qt.common.style_sheet import StyleSheet
     from ok.ui.qt.start.LogWindow import LogWindow
     from ok.ui.qt.util import app as app_module
 
+    _framework["families"] = ", ".join(f"'{family}'" for family in families_list)
     if getattr(StyleSheet, "_bd2_fonts_installed", False):
         return
     original_content = StyleSheet.content
     original_log_theme = LogWindow._apply_theme
     original_init = app_module.init_app_config
-    families = ", ".join(f"'{family}'" for family in families_list)
 
     def content(self, *args, **kwargs):
+        families = _framework["families"]
         qss = original_content(self, *args, **kwargs)
         qss = qss.replace("'Segoe UI', 'Microsoft YaHei', 'PingFang SC'", families)
         qss = qss.replace(
@@ -116,7 +121,7 @@ def _install_framework_fonts(families_list: tuple[str, ...]) -> None:
 
     def log_theme(self):
         original_log_theme(self)
-        self.status_label.setStyleSheet(f"font-family: {families};")
+        self.status_label.setStyleSheet(f"font-family: {_framework['families']};")
 
     def init_app_config():
         result = original_init()
@@ -135,15 +140,16 @@ def _install_framework_fonts(families_list: tuple[str, ...]) -> None:
     StyleSheet._bd2_fonts_installed = True
 
 
-def apply_app_font() -> None:
-    """Apply the project font stack before qfluentwidgets builds controls."""
+def apply_app_font(locale_name: str | None = None) -> None:
+    """Apply the project font stack before qfluentwidgets builds controls
+    (``locale_name``: see :func:`font_families`)."""
     # Importing the app config first ensures its ui_config.json load cannot
     # overwrite the project stack after this call.
     from ok.ui.qt.common.config import cfg as _cfg  # noqa: F401
     from PySide6.QtWidgets import QApplication
     from qfluentwidgets import setFontFamilies
 
-    families = list(font_families())
+    families = list(font_families(locale_name))
     setFontFamilies(families, save=False)
     _install_framework_fonts(tuple(families))
 

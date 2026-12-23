@@ -485,6 +485,26 @@ class BadgesLeftTest(unittest.TestCase):
         self.assertEqual(2, state["opened"])
         self.assertEqual({"拼图活动": "处理两次还在"}, skipped)
 
+    def test_a_badge_still_there_keeps_a_picture_of_its_page(self):
+        # 拼圖活動 12-18 and 12-23: skipped with no picture, so nobody could
+        # see the lit button the tool did not know.
+        task, _state = self._sweep_task(lambda _task: True)
+        saved = []
+        task.save_frame = lambda name, frame: saved.append((name, frame.shape))
+        task._sweep_list({})
+        self.assertEqual([("event_reward_still_badged_拼图活动", _frame().shape)], saved)
+
+    def test_a_picture_that_cannot_be_saved_does_not_stop_the_sweep(self):
+        task, _state = self._sweep_task(lambda _task: True)
+
+        def refuse(*_a):
+            raise OSError("disk full")
+
+        task.save_frame = refuse
+        skipped = {}
+        task._sweep_list(skipped)
+        self.assertEqual({"拼图活动": "处理两次还在"}, skipped)
+
     def _run(self, left):
         from src.tasks.EventRewardTask import EventRewardTask
 

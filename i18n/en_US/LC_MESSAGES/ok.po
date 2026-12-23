@@ -1018,8 +1018,8 @@ msgstr "From Draws"
 msgid "抽抽乐"
 msgstr "Draw"
 
-msgid "换了之后重新打开工具才会生效"
-msgstr "Takes effect after you reopen the tool"
+msgid "选好就会马上换，不用重新打开工具"
+msgstr "Changes at once, no need to reopen the tool"
 
 msgid "换语言"
 msgstr "Change language"
@@ -6197,3 +6197,9 @@ msgstr "It still stops when the time is up or the bag is full"
 
 msgid "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿；没解锁的钓场去不了，会提醒你，工具不会花银币去解锁。"
 msgstr "Sees which fish the index lacks, sails to their spots and stops once all are caught. It cannot go to locked spots: it tells you, and never spends silver to unlock them."
+
+msgid "钓鱼时也能改设定，这条鱼钓完就照新的"
+msgstr "You can change the settings while it fishes; they count from the next fish"
+
+msgid "{n} 小时"
+msgstr "{n} h"

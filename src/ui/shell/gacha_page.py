@@ -134,7 +134,7 @@ class GachaPage(Page):
         row.addWidget(card)
         row.addWidget(self.picker)
         self.body.addWidget(pair, 1)
-        start_place.changes.changed.connect(lambda _place: self.isVisible() and self.refresh())
+        start_place.changes.changed.connect(self.refresh_if_shown)
         self._load()
 
     def showEvent(self, event):

@@ -103,7 +103,10 @@ def warm_up(done: Callable[[], None] | None = None, batch: int = 12) -> None:
         for costume_id in ids[start : start + batch]:
             portrait(costume_id)
         if done is not None:
-            done()
+            try:
+                done()
+            except RuntimeError:
+                return  # the page is gone (another language); its new one reads the rest
         if start + batch < len(ids):
             QTimer.singleShot(15, lambda: step(start + batch))
 

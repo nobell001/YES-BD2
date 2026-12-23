@@ -480,6 +480,9 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self.caught = 0
         self.escaped = 0
         self.unread = 0  # rounds whose result card never showed (charge stuck)
+        self._seen = None  # the settings as last looked at (_take_settings)
+        self._place = None  # (自动补图鉴 on, 钓场) this run goes by; None: the settings themselves
+        self._place_due = False  # the player changed one of them: go there between two fish
         # A server notice was closed and the boat's HUD has not come back
         # since (2K 12-14 13:37: only the top-left panel stayed; H and taps
         # did nothing, Esc opened 返回码头).
@@ -672,6 +675,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
 
     def _tell_stopped(self) -> None:
         """「停下来通知我」: the run ended by itself (停止 never gets here)."""
+        self._read_settings()
         if self.config.get(NOTIFY_KEY, True):
             message = str(self.info.get("状态") or f"{LABEL}：停下来了")
             self.notification(message, title=LABEL, tray=True)
@@ -733,7 +737,6 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         return True
 
     def _run(self):
-        mode = stop_mode(self.config.get(STOP_KEY))
         carried = getattr(self, "_carry_counts", None)
         self._carry_counts = None
         self._start_after_login = False
@@ -743,14 +746,12 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             # Back after the auto-login: the fish before the title screen count.
             self.rounds, self.caught, self.escaped, self.unread = carried
             self.log_info(f"{LABEL}：自动登录完成，接着钓（之前已钓 {self.rounds} 次）。")
-            until = getattr(self, "_fish_until", None)  # the hours go on running
         else:
-            until = None
-            if mode == STOP_HOURS:
-                until = monotonic() + fish_hours(self.config.get(HOURS_KEY)) * 3600.0  # 自己等：玩家选的钓鱼小时数，不是等画面
-        self._fish_until = until
+            self._hours = self._fish_until = None  # after a login the hours go on running
+        self._seen = self._read_settings()
+        self._place = self._picked_place()
+        self._reckon_hours()
         self.info_set("钓鱼", self.rounds)
-        self._say_until()
         self.info.pop("图鉴还缺", None)
         self.info.pop("图鉴缺的鱼", None)
         self.info.pop("图鉴钓场", None)
@@ -778,7 +779,16 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             return self._recover(why, recovers)
 
         full = False
-        while not self._time_is_up():
+        while True:
+            self._take_settings()
+            if self._time_is_up():
+                break
+            if not self._go_to_picked_place():
+                if recover_or_stop("改了设定，换钓场没成功"):
+                    continue
+                if self._wait_for_login(keep_counts=True):
+                    return True
+                return self._stop("改了设定，换钓场没成功，停在这里。")
             if not self._renew_sail_if_ending():
                 if recover_or_stop("出航时间快用完，回码头重新出航没成功"):
                     continue
@@ -797,7 +807,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             outcome = self.fish_once()
             why = None
             if outcome == "bag_full":
-                if mode == STOP_FULL:
+                self._take_settings()
+                if stop_mode(self.config.get(STOP_KEY)) == STOP_FULL:
                     full = True
                     break
                 if not self.config.get(SELL_KEY, True):
@@ -889,10 +900,111 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self.info_set("钓到", f"{self.caught}（跑掉 {self.escaped}{unread}）")
         self.info_set("命中", f"蓝 {self.presses['blue']} 黄 {self.presses['yellow']}")
 
+    # ---- settings changed while it fishes --------------------------------
+    # Leo 2026-12-23 「釣魚要調設定的話 現在要停止 再開始 能不能直接生效 例如切換使用魚餌
+    # 換釣場設定之類的」: looked at between two fish, the next one goes by them.
+
+    def _read_settings(self) -> dict:
+        """The settings as they are now.  In the 桌面分身 the page the player
+        presses belongs to the tool outside: its changes are in the file."""
+        from src.utils import clone_desktop
+
+        if clone_desktop.in_clone():
+            clone_desktop.reload_config(self.config)
+        return dict(self.config)
+
+    def _picked_place(self) -> tuple[bool, str]:
+        return bool(self.config.get(DEX_KEY, False)), str(self.config.get(SPOT_KEY, NO_SPOT) or NO_SPOT)
+
+    def _take_settings(self) -> None:
+        """What the player changed since the last look.  Most settings are
+        read where they are used; here is what the run had put away."""
+        before, now = self._seen or {}, self._read_settings()
+        changed = {key for key in {*before, *now} if before.get(key) != now.get(key)}
+        if not changed:
+            return
+        self._seen = now
+        self.log_info(f"{LABEL}：钓鱼时改了设定（{'、'.join(sorted(changed))}），从下一条鱼开始照新的。")
+        if changed & {STOP_KEY, HOURS_KEY}:
+            self._reckon_hours()
+        if changed & {BAIT_KEY, BUY_BAIT_KEY} and self._bait_off:
+            self._bait_off, self._bait_next = False, 0.0
+        if changed & {BUY_BAIT_KEY, BAIT_MIN_KEY, BAIT_MAX_KEY}:
+            self._restock_due = True
+        if BUY_BAIT_KEY in changed:
+            self._buy_off = False
+        if changed & {BUY_ROD_KEY, *ROD_TIER_KEYS.values()}:
+            self._rod_due = True
+        if BUY_ROD_KEY in changed:
+            self._rod_off = False
+        if changed & {DEX_KEY, SPOT_KEY}:
+            self._take_place()
+
+    def _reckon_hours(self) -> None:
+        """When the hours end: counted from the start, or from when 「钓几小时」
+        was picked; more or fewer hours later move the end by as much."""
+        was = getattr(self, "_hours", None)
+        self._hours = hours = (
+            fish_hours(self.config.get(HOURS_KEY)) if stop_mode(self.config.get(STOP_KEY)) == STOP_HOURS else None
+        )
+        if hours is None:
+            self._fish_until = None
+        elif self._fish_until is None:
+            self._fish_until = monotonic() + hours * 3600.0  # 自己等：玩家选的钓鱼小时数，不是等画面
+        elif was is not None:
+            self._fish_until += (hours - was) * 3600.0
+        self._say_until()
+
+    def _take_place(self) -> None:
+        """自动补图鉴 or 钓场 changed: where the boat is stays known, for
+        「不换」 and for a spot it cannot get to."""
+        had_dex = self._wants_dex()
+        if not self._place_due:  # else it has not left yet for the pick before this one
+            here = self._dex_spot if had_dex else self._wanted_spot()
+            self._stay_spot, self._spot_looks = here, 0
+        self._place = self._picked_place()
+        wants_dex, name = self._place
+        if had_dex and not wants_dex:
+            self._dex = self._dex_spot = self._dex_look_at = None
+            self._dex_full = self._dex_doubt = False
+            for key in ("图鉴还缺", "图鉴缺的鱼", "图鉴钓场"):
+                self.info.pop(key, None)
+        if wants_dex:
+            self._place_due = self._place_due or not had_dex
+        else:
+            self._place_due = name != NO_SPOT
+
+    def _go_to_picked_place(self) -> bool:
+        """Between two fish: off to the spot the player picked meanwhile.
+        One it cannot get to is told and fishing goes on where it was (as
+        Leo has it for 自动补图鉴); False when it is not on the boat any more."""
+        if not self._place_due or self._settle_reeled_in() != "idle":
+            return True  # a line still out: after that fish
+        self._place_due = False
+        if self._wants_dex():
+            return self._dex_from_scene()
+        if self._stay_spot is None:
+            self._stay_spot = self._scene_spot(self.next_frame())
+        name = self._spot_name()
+        if self.enter_fishing():
+            self.log_info(f"{LABEL}：现在在「{ui_text(name)}」钓。")
+            return True
+        self._place = (False, NO_SPOT)
+        on_map = self._has(self._title(self.next_frame()), scene.MAP_TITLE)
+        locked = on_map and self._has(self._words(self.next_frame(), scene.MAP_PANEL_ROI, "地图右侧钓场名"), dex.LOCKED_WORDS)
+        why = "还没解锁" if locked else "没换过去"
+        after = "在游戏里解锁后重新开始，就会去。" if locked else ""
+        message = f"「{ui_text(name)}」{why}，先在原来的钓场接着钓。{after}"
+        self.log_warning(f"{LABEL}：{message}")
+        self.notification(message, title=LABEL, tray=True)
+        if on_map:
+            return self._back_from_map(message.rstrip("。"))
+        return self.in_fishing_scene(self.next_frame())
+
     # ---- 自动补图鉴 ------------------------------------------------------
 
     def _wants_dex(self) -> bool:
-        return bool(self.config.get(DEX_KEY, False))
+        return (getattr(self, "_place", None) or self._picked_place())[0]
 
     def _dex_words(self) -> str:
         """How it went with the 图鉴, for the closing line."""
@@ -1164,6 +1276,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             return False
         if not self.enter_fishing():
             return False
+        self._place_due = False
         self.log_info(f"{LABEL}：重新进到钓鱼场景，接着钓。")
         return True
 
@@ -2433,7 +2546,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
     # ---- the spot -----------------------------------------------------
 
     def _spot_name(self) -> str:
-        return str(self.config.get(SPOT_KEY, NO_SPOT) or NO_SPOT)
+        return (getattr(self, "_place", None) or self._picked_place())[1]
 
     def _wanted_spot(self) -> int | None:
         name = self._spot_name()

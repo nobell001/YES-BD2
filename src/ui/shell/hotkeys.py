@@ -144,6 +144,11 @@ def on_changed(callback: Callable[[], None]) -> None:
     _changed.append(callback)
 
 
+def off_changed(callback: Callable[[], None]) -> None:
+    if callback in _changed:
+        _changed.remove(callback)
+
+
 def turn_off_ok_hotkey() -> None:
     """ok-script's own F9 pauses the whole executor; ours replaces it."""
     try:

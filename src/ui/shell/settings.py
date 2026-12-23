@@ -7,7 +7,7 @@ Leo (2026-10-03) wanted no old pages here: only what he uses.  Since his
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QGridLayout, QSizePolicy, QWidget
 
@@ -352,7 +352,7 @@ class SettingsPage(Page):
         self._show_language()
         self.language_switch.currentIndexChanged.connect(self._language_picked)
         self.language_row = self._row(
-            column, "语言", "换了之后重新打开工具才会生效", self.language_switch
+            column, "语言", "选好就会马上换，不用重新打开工具", self.language_switch
         )
         self._build_hotkeys(column)
         # Player 2026-12-04 (relayed by Leo): off unless the player turns it on.
@@ -536,10 +536,21 @@ class SettingsPage(Page):
         modes = list(LANGUAGE_LABELS)
         if 0 <= index < len(modes):
             set_language_mode(modes[index])
-            self._offer_relaunch()
+            shell = getattr(self.window(), "_bd2_shell", None)
+            if shell is None:
+                self._offer_relaunch()
+                return
+            # This page is thrown away by it: not from its own menu's press.
+            QTimer.singleShot(0, shell, shell.change_language)
+
+    def let_go(self) -> None:
+        from src.ui.shell import hotkeys
+
+        hotkeys.off_changed(self._show_hotkeys)
+        self.about.hand_over()
 
     def _offer_relaunch(self) -> None:
-        """A language only loads at start: offer to reopen the tool now."""
+        """The language did not change by itself: a tool opened again has it."""
         if data.busy():
             self.language_row.set_sub("正在跑，跑完后重新打开工具就会换成新语言")
             return

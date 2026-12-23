@@ -105,7 +105,13 @@ class FishingPageTest(unittest.TestCase):
             self.page.refresh()
             self.assertEqual("12", self.page.banner.number.text())
             self.assertIn("21:40", self.page.until.text())
-            self.assertTrue(self.page.stop_at.isHidden())
+            # Leo 2026-12-23 「能不能直接生效」: everything can be set on the way.
+            self.assertFalse(self.page.stop_at.isHidden())
+            self.page.stop_at.button(keys.STOP_HOURS).click()
+            self.page.hour_steps.more.click()
+            self.assertEqual((keys.STOP_HOURS, 4), (self.config[keys.STOP_KEY], self.config[keys.HOURS_KEY]))
+            self.assertEqual("4 小时", self.page.hour_steps.hours.text())
+            self.assertEqual("12", self.page.banner.number.text())
             self.page.start_button.click()
         stop.assert_called_once_with(self.task)
 

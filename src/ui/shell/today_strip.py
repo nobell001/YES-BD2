@@ -180,9 +180,12 @@ class RunOptions(QWidget):
         self.every = Button("", "ghost", on_click=self._every)
         self.every.setProperty("tall", "sm")
         line.addWidget(self.every, 0, Qt.AlignTop)
-        start_place.changes.changed.connect(lambda _place: self.sync())
+        start_place.changes.changed.connect(self._place_changed)
 
     # ------------------------------------------------------------ state
+
+    def _place_changed(self, _place: str) -> None:
+        self.sync()
 
     def _config(self) -> dict:
         return getattr(self._batch(), "config", None) or {}
@@ -199,6 +202,10 @@ class RunOptions(QWidget):
 
         key = CLOSE_CLONE_KEY if start_place.in_clone() else CLOSE_GAME_KEY
         return bool(self._config().get(key, False))
+
+    def carry_on(self, old: RunOptions) -> None:
+        """The player's own pick of 跑勾选的 stays (another language)."""
+        self._ticked_picked = old._ticked_picked
 
     def run_mode(self) -> str:
         return self.mode.value() or MODE_LEFT

@@ -1009,6 +1009,13 @@ class TradePage(Page):
         self.favorites_window.open_now()
         self.favorites_row.set_open(True)
 
+    def let_go(self) -> None:
+        # It hangs on the tool's window, not on this page.
+        window, self.favorites_window = self.favorites_window, None
+        if window is not None:
+            window.close_now()
+            window.deleteLater()
+
     def hideEvent(self, event):
         # Another page is opened: the chart belongs to this one.
         if self.favorites_window is not None and not event.spontaneous():
