@@ -487,7 +487,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self._dex = None  # 自动补图鉴: what is missing (dex.Plan), once the map was read
         self._dex_spot = None  # the spot it fishes at
         self._dex_look_at = None  # monotonic() of the next look at the spot's own list
-        self._dex_full = False  # nothing is missing any more
+        self._dex_full = False  # nothing is missing any more (as far as it could be read)
         self._dex_now = ""  # day or night, as last seen
         self._dex_doubt = False  # a card was not told: the map knows
         self.cards_untold = 0  # cards whose fish could not be told
@@ -632,6 +632,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if sent:
             return True
         x, y = scene.CAST_POINT
+        self._last_press = None  # 看准时机的一下：不当成重按，不先花 0.5 秒看转圈
         self._click_reference(x, y)  # 不用确认：每一下之后都重看画面决定下一步
         return True
 
@@ -898,10 +899,15 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         plan = self._dex
         if plan is None:
             return ""
-        if self._dex_full:
+        unread = "、".join(f"「{ui_text(scene.SPOTS[spot][0])}」" for spot in plan.unread())
+        if not plan.lacks:
+            left = "没读到图鉴缺哪些鱼，"
+        elif self._dex_full and unread:
+            left = f"{unread}没看清缺哪些鱼，其他钓场都满了，"
+        elif self._dex_full:
             left = "图鉴补满了，" if plan.new else "图鉴已经满了，没有缺的鱼，"
         else:
-            left = f"图鉴还缺 {len(plan.left())} 种，" if plan.lacks else "没读到图鉴缺哪些鱼，"
+            left = f"图鉴还缺 {len(plan.left())} 种{f'（{unread}没看清，没算进去）' if unread else ''}，"
         new = f"补到 {len(plan.new)} 种（{'、'.join(ui_text(fish.name) for fish in plan.new)}），" if plan.new else ""
         return new + left
 
@@ -943,14 +949,16 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self._dex_now = dex.time_of_day(self.next_frame()) or self._dex_now
         spot = plan.next_spot(here, self._dex_now)
         due = self._dex_look_at is not None and monotonic() >= self._dex_look_at
-        if not self._dex_doubt:
+        # A spot that was not read is looked at again before calling it done.
+        look_again = spot is None and plan.lacks and plan.unread() and (due or not plan.left())
+        if not self._dex_doubt and not look_again:
             if spot is None and (plan.lacks or not due):
                 # Else what is left is in spots not unlocked: fish on here.
                 self._dex_full = bool(plan.lacks) and not plan.left()
                 return True
             if spot == here and not due:
                 return True
-        if due and not self._dex_doubt and here is not None:
+        if due and not self._dex_doubt and not look_again and here is not None:
             plan.ran_dry(here)
             self.log_info(f"{LABEL}：在「{ui_text(scene.SPOTS[here][0])}」{dex.DRY_SECONDS / 60:.0f} 分钟没有补到新的鱼，看看别的钓场。")
         return self._dex_from_scene()
@@ -977,10 +985,13 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if self._dex is None:
             self._dex = dex.Plan()
         plan = self._dex
-        if not moved or not plan.lacks:
-            self._read_spots()
+        first = not moved or not plan.lacks
+        if first:
+            self._read_spots(range(len(scene.SPOTS)))
         elif here is not None and self._panel_spot() == here:
             self._read_spot(here)  # what the cards said, against the game's own list
+        if plan.lacks and plan.unread() and (first or plan.next_spot(here, self._dex_now) is None):
+            self._read_spots(plan.unread())  # once more: unread is not "nothing missing"
         self._dex_doubt = False
         self._dex_look_at = monotonic() + dex.DRY_SECONDS  # 自己等：多久没有新鱼就换个钓场
         self._dex_info()
@@ -990,7 +1001,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if spot is None:
             if plan.lacks and not plan.left():
                 self._dex_full = True
-                self.log_info(f"{LABEL}：图鉴没有缺的鱼了。")
+                if not plan.unread():
+                    self.log_info(f"{LABEL}：图鉴没有缺的鱼了。")
                 return True
             spot = here if here is not None else self._wanted_spot() or 0
             why = "缺的鱼都在去不了的钓场" if plan.lacks else "没读到图鉴缺哪些鱼"
@@ -1020,14 +1032,14 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self.log_warning(f"{LABEL}：{message}")
         self.notification(message, title=LABEL, tray=True)
 
-    def _read_spots(self) -> bool:
-        """Every spot's panel, one after the other."""
+    def _read_spots(self, spots) -> bool:
+        """The panels of ``spots``, one after the other."""
         self.info_set("当前阶段", "看图鉴缺哪些鱼")
         self.sleep(scene.MAP_OPEN_SETTLE_SECONDS)
         for _drag in range(scene.MAP_DRAGS):
             if not self._drag_reference(*scene.MAP_DRAG):
                 return False
-        for spot in range(len(scene.SPOTS)):
+        for spot in spots:
             state = self._show_panel(spot)
             if state is None:
                 self.log_warning(f"{LABEL}：地图上点了「{ui_text(scene.SPOTS[spot][0])}」，右侧没换过去，这个钓场先不看。")

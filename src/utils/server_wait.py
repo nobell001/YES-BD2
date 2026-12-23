@@ -78,10 +78,21 @@ TURN_PAIRS_MIN = 2
 # (it costs TURN_LOOKS pictures) for this long.
 STUCK_RECENT_SECONDS = 60.0
 
+# A press on the spot of the press before it, this long after it (seconds),
+# is most likely one the game did not take: the faint ring is looked for
+# first (YES-BD2 #175: 付费商店 opened on a light banner, the ring up for 17 s;
+# 「礼包」 ×3 and the back arrow were pressed into it).  Quicker ones are
+# presses meant to repeat (skipping lines, 「+」).
+REPEAT_PRESS_SECONDS = (1.2, 20.0)
+REPEAT_SPOT_SHARE = 0.005  # of the window; whole numbers are pixels
+REPEAT_SPOT_PIXELS = 8
+QUICK_LOOKS = 3  # nothing turned in the first three pictures: no ring
+
 # How long a click waits for the ring to go (Leo 2026-12-19 「那就改 但也不能
 # 無限等下去吧」): the general stuck limit, 10 s.
 WAIT_MAX_SECONDS = 10.0
 LOOK_EVERY_SECONDS = 0.25
+GIVE_UP_WORDS = "转圈等服务器"
 GIVE_UP_NOTE = "游戏一直在转圈等服务器（可能网络卡），等了 {seconds:.0f} 秒还没好"
 
 
@@ -205,6 +216,19 @@ def _arc_moved(before, after) -> bool:
         for index in range(TURN_SECTORS)
     )
     return moved >= TURN_SECTORS_MIN
+
+
+def same_spot(one, other) -> bool:
+    """Two press points (window shares, or both pixels) are the same spot."""
+    shares = all(0 <= value <= 1 for value in (*one, *other))
+    reach = REPEAT_SPOT_SHARE if shares else REPEAT_SPOT_PIXELS
+    return all(abs(a - b) <= reach for a, b in zip(one, other))
+
+
+def nothing_turned(patches) -> bool:
+    """Not one pair of these pictures shows the arc moving."""
+    patches = [patch for patch in patches if patch is not None]
+    return not any(_arc_moved(before, after) for before, after in combinations(patches, 2))
 
 
 def turning(patches) -> bool:

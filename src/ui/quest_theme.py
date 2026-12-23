@@ -1,10 +1,13 @@
-"""App fonts: the bundled round font first, the Windows UI fonts after it.
+"""App fonts: the Windows UI fonts for Chinese, the bundled round font for the rest.
+
+Chinese (简中 and 繁中) is drawn with Segoe UI, then 微软雅黑 / 微軟正黑 (Leo
+2026-12-23 「檢中繁中都換回去」, after a day with the round font).
 
 "YES-BD2 Round" (cut from Chiron GoRound TC by ``tools/build_round_font.py``)
-is the font of the 2026-12-22 interface, Leo's pick over the square Windows
-fonts.  Its Regular, SemiBold (titles) and ExtraLight (big numbers) are real
-faces, so Windows never thickens a stroke by itself.  A character it lacks
-falls through to the Windows font of the app language, then to Noto.
+came with the 2026-12-22 interface and stays for English, Japanese and Korean.
+Its Regular, SemiBold (titles) and ExtraLight (big numbers) are real faces, so
+Windows never thickens a stroke by itself.  A character it lacks falls through
+to the Windows font of the app language, then to Noto.
 
 The quest-style colour tokens that used to live here went with the old task
 pages (2026-10-04); the new shell keeps its own in ``src/ui/shell/theme.py``.
@@ -27,16 +30,15 @@ from pathlib import Path
 _ROUND = "YES-BD2 Round"
 _NOTO = ("Noto Sans TC", "Noto Sans SC")
 
-# Traditional Chinese, and every language without its own stack below.
-APP_FONT_FAMILIES = (
-    _ROUND,
+_TRADITIONAL_FAMILIES = (
     "Segoe UI",
     "Microsoft JhengHei UI",
     "Microsoft YaHei UI",
     *_NOTO,
 )
+# English, and every language without its own stack below.
+APP_FONT_FAMILIES = (_ROUND, *_TRADITIONAL_FAMILIES)
 _SIMPLIFIED_FAMILIES = (
-    _ROUND,
     "Segoe UI",
     "Microsoft YaHei UI",
     "Microsoft JhengHei UI",
@@ -60,6 +62,7 @@ _FONT_FILES = (
     "NotoSansSC-VF.ttf",
 )
 _SIMPLIFIED_LOCALES = frozenset({"zh_CN", "zh_SG"})
+_TRADITIONAL_LOCALES = frozenset({"zh_TW", "zh_HK", "zh_MO"})
 
 
 def _app_locale_name() -> str:
@@ -80,6 +83,8 @@ def font_families(locale_name: str | None = None) -> tuple[str, ...]:
     name = _app_locale_name() if locale_name is None else locale_name
     if name in _SIMPLIFIED_LOCALES:
         return _SIMPLIFIED_FAMILIES
+    if name in _TRADITIONAL_LOCALES:
+        return _TRADITIONAL_FAMILIES
     if name.startswith("ja"):
         return _JAPANESE_FAMILIES
     if name.startswith("ko"):

@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 
 from src.tasks.fishing import species
+from src.tasks.fishing.scene import SPOTS
 from src.tasks.fishing.species import DAY, NIGHT, Fish
 
 # 1920x1080: 5 tiles a row, 82 px each, 95 px apart; the panel's own paper
@@ -123,6 +124,10 @@ class Plan:
 
     def set_spot(self, spot: int, numbers) -> None:
         self.lacks[spot] = set(numbers)
+
+    def unread(self) -> list[int]:
+        """The spots whose fish were never read: nobody knows what they lack."""
+        return [spot for spot in range(len(SPOTS)) if spot not in self.lacks]
 
     def left(self, spots=None) -> list[Fish]:
         """The missing fish, all of them or those of ``spots``."""

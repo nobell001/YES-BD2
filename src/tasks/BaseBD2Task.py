@@ -1732,11 +1732,13 @@ class BaseBD2Task(BaseTask):
         action_name=None,
     ) -> Any:
         action_name = action_name or "operate_click"
+        spot = None
         if isinstance(x, (int, float)) and isinstance(y, (int, float)):
-            self._press_point = (round(float(x), 3), round(float(y), 3))
+            spot = (float(x), float(y))
+            self._press_point = (round(spot[0], 3), round(spot[1], 3))
         if not self._check_action_interval(action_name, interval):
             return False
-        self._wait_server_ring(str(name or action_name))
+        self._wait_server_ring(str(name or action_name), again=self._pressed_here_before(spot))
         try:
             click_log = self._click_log_message(
                 x,
@@ -1771,6 +1773,7 @@ class BaseBD2Task(BaseTask):
         )
         note, self._click_jitter_note = getattr(self, "_click_jitter_note", ""), ""
         self.info_set("鼠标点击", f"{click_log} {note}" if note else click_log)
+        self._last_press = (spot, monotonic()) if spot is not None else None
         if note and not getattr(self, click_jitter.EXACT_ATTR, False):
             after_sleep = click_jitter.vary_after(after_sleep)
         self.sleep(after_sleep)
@@ -1789,7 +1792,16 @@ class BaseBD2Task(BaseTask):
             reraise_if_stopping()
             return None
 
-    def _wait_server_ring(self, label: str) -> bool:
+    def _pressed_here_before(self, spot) -> bool:
+        """The press before this one was on the same spot a moment ago: the
+        game most likely did not take it (server_wait.REPEAT_PRESS_SECONDS)."""
+        last = getattr(self, "_last_press", None)
+        if spot is None or last is None:
+            return False
+        soonest, latest = server_wait.REPEAT_PRESS_SECONDS
+        return soonest <= monotonic() - last[1] <= latest and server_wait.same_spot(spot, last[0])
+
+    def _wait_server_ring(self, label: str, again: bool = False) -> bool:
         """Before a click: while the game's server-wait ring shows, the game
         takes no click (YES-BD2 #138, src/utils/server_wait.py), so wait for
         it to go, WAIT_MAX_SECONDS at most (Leo 2026-12-19 「但也不能無限等
@@ -1799,9 +1811,10 @@ class BaseBD2Task(BaseTask):
         15:32:49, live 4K 2026-12-19).  True when the ring was still up."""
         frame = self._ring_frame()
         # Over a light card only its turning shows (YES-BD2 #171): looked for
-        # after a wait that ran out, not before every click (0.75 s).
-        faint = _ring_stuck_lately(self)
-        if frame is None or not (server_wait.ring_shown(frame) or (faint and self._server_ring_up())):
+        # after a wait that ran out and before pressing the same spot again
+        # (``again``, #175), not before every click (0.5-0.75 s).
+        faint = _ring_stuck_lately(self) or again
+        if frame is None or not (server_wait.ring_shown(frame) or (faint and self._server_ring_up(quick=True))):
             return False
         started = monotonic()
         self.info_set("游戏转圈等服务器", f"{label}：等转圈消失再点")
@@ -1821,9 +1834,10 @@ class BaseBD2Task(BaseTask):
                 self.log_warning(f"{label}：{note}，照样点一下（转圈时游戏不理点击）。")
                 return True
 
-    def _server_ring_up(self) -> bool:
+    def _server_ring_up(self, quick: bool = False) -> bool:
         """The server-wait ring is up, also over a light page where only its
-        turning shows (up to 0.75 s of looking when it is not plain)."""
+        turning shows (up to 0.75 s of looking when it is not plain;
+        ``quick``: 0.5 s when nothing there turns)."""
         patches = []
         for look in range(server_wait.TURN_LOOKS):
             if look:
@@ -1834,6 +1848,8 @@ class BaseBD2Task(BaseTask):
             if server_wait.ring_shown(frame):
                 return True
             patches.append(server_wait.ring_patch(frame))
+            if quick and len(patches) == server_wait.QUICK_LOOKS and server_wait.nothing_turned(patches):
+                return False
         return server_wait.turning(patches)
 
     def _wait_ring_after_press(self, label: str, confirmed: Callable[[], object]) -> str:

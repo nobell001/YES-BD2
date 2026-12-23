@@ -1149,7 +1149,7 @@ msgstr ""
 "temporarily when AP is short."
 
 msgid "每天 08:00 重置"
-msgstr "Resets daily at 08:00"
+msgstr "Resets at 08:00"
 
 msgid "每天一次：买 → 做料理 → 卖"
 msgstr "Once a day: Buy → Cook → Sell"
@@ -1919,7 +1919,7 @@ msgid "每周{weekday} {time} 重新开始 · 每张卡带一周跑一次"
 msgstr "Resets every {weekday} {time} · each Pack runs once a week"
 
 msgid "每天 {time} 重置"
-msgstr "Resets daily at {time}"
+msgstr "Resets at {time}"
 
 msgid "✓ 保持小地图"
 msgstr "✓ Keep it small"
@@ -3371,11 +3371,11 @@ msgid "圣石属性"
 msgstr "Crystal element"
 
 msgid "最少"
-msgstr "Lowest"
+msgstr "Least"
 
 msgid "火把全部打这个属性的圣石洞穴；「最少」是每次自动挑目前最少的属性。"
 msgstr ""
-"All torches go to this element's Magic Crystal Cave. \"Lowest\" picks "
+"All torches go to this element's Magic Crystal Cave. \"Least\" picks "
 "whichever element you have the fewest of each time."
 
 msgid "火把打哪个属性的圣石，现在可以自己选。设定在「任务设定」里。"
@@ -3385,7 +3385,7 @@ msgstr ""
 
 msgid "默认还是「最少」，自动打目前最少的属性。想固定刷某个属性就点它。"
 msgstr ""
-"Still \"Lowest\" by default: the element you have the fewest of. Tap an "
+"Still \"Least\" by default: the element you have the fewest of. Tap an "
 "element to always farm that one."
 
 msgid "技能间隔"
@@ -4531,7 +4531,7 @@ msgid "无限抽抽乐"
 msgstr "Infinite Draw"
 
 msgid "想要的服装"
-msgstr "Costumes you want"
+msgstr "Wanted costumes"
 
 msgid "选择服装"
 msgstr "Choose costumes"
@@ -4612,7 +4612,7 @@ msgid "停止抽"
 msgstr "Stop drawing"
 
 msgid "想要的服装（最多 {max} 套）"
-msgstr "Costumes you want (up to {max})"
+msgstr "Wanted costumes (up to {max})"
 
 msgid "结果里选的服装全部都有才停；点头像移出，点 + 加入"
 msgstr "Stops only when every chosen costume is in the result; click a portrait to remove, + to add"
@@ -5059,7 +5059,7 @@ msgid "「{name}」没跑完，回报给作者能更快修好"
 msgstr "“{name}” didn't finish: reporting it helps the author fix it faster"
 
 msgid "战斗前换回预设队伍"
-msgstr "Switch back to a preset team before battle"
+msgstr "Use a preset team before battle"
 
 msgid "每场开打前在左下「预设」换成{name}，装备也跟着预设换"
 msgstr "Before each battle, switches to {name} under Preset (bottom left); gear follows the preset"
@@ -5623,10 +5623,10 @@ msgid "绝不按购买"
 msgstr "Never buys"
 
 msgid "全部都有"
-msgstr "All of them"
+msgstr "All"
 
 msgid "有其中几张"
-msgstr "Some of them"
+msgstr "Some"
 
 msgid "至少几张"
 msgstr "At least"
@@ -5647,7 +5647,7 @@ msgid "选择游戏版本"
 msgstr "Choose game version"
 
 msgid "没找到，请选位置"
-msgstr "Not found, choose its location"
+msgstr "Not found, set location"
 
 msgid "选位置"
 msgstr "Choose location"
@@ -5770,13 +5770,13 @@ msgid "停下来等你，做完自己接着跑"
 msgstr "Stops and waits, then goes on by itself once you are done"
 
 msgid "被盖住也照跑"
-msgstr "Runs even when covered"
+msgstr "Runs when covered"
 
 msgid "可以看网页、看视频；打字可能会被干扰"
 msgstr "Browsing and videos are fine; typing may be disturbed"
 
 msgid "回主页会暂停"
-msgstr "Pauses on the home screen"
+msgstr "Pauses on Home"
 
 msgid "输入队伍名称"
 msgstr "Type the team name"

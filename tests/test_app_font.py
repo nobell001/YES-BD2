@@ -31,17 +31,19 @@ class AppFontTest(unittest.TestCase):
 
     def test_windows_ui_fonts_come_before_noto(self):
         # Noto has no pixel-fitting data: uneven strokes at small sizes (2026-10-27).
-        # The tool's own round font covers every language it speaks
-        # (Leo 2026-12-22); Windows' fonts are for what it lacks.
+        # The tool's own round font comes first (Leo 2026-12-22), Windows' fonts
+        # are for what it lacks; Chinese has them only (Leo 2026-12-23).
         self.assertEqual("YES-BD2 Round", APP_FONT_FAMILIES[0])
         self.assertEqual("Segoe UI", APP_FONT_FAMILIES[1])
-        self.assertEqual("Microsoft JhengHei UI", font_families("zh_TW")[2])
+        for name in ("zh_TW", "zh_HK", "zh_MO"):
+            self.assertEqual(("Segoe UI", "Microsoft JhengHei UI"), font_families(name)[:2])
         self.assertEqual("Microsoft JhengHei UI", font_families("en_US")[2])
-        self.assertEqual("Microsoft YaHei UI", font_families("zh_CN")[2])
+        self.assertEqual(("Segoe UI", "Microsoft YaHei UI"), font_families("zh_CN")[:2])
         self.assertEqual("Yu Gothic UI", font_families("ja_JP")[2])
         self.assertEqual("Malgun Gothic", font_families("ko_KR")[2])
         for name in ("zh_TW", "zh_CN", "en_US", "ja_JP", "ko_KR"):
             families = font_families(name)
+            self.assertEqual(not name.startswith("zh"), "YES-BD2 Round" in families)
             self.assertIn("Noto Sans TC", families)
             self.assertIn("Noto Sans SC", families)
             self.assertLess(families.index("Microsoft JhengHei UI"), families.index("Noto Sans TC"))

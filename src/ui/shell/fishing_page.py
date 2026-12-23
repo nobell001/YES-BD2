@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QAbstractButton, QFrame, QSizePolicy, QWidget
+from PySide6.QtWidgets import QAbstractButton, QFrame, QPushButton, QSizePolicy, QWidget
 
 from src.ui.shell import actions, clone_flow, data, icons, motion, start_place, theme
 from src.ui.shell.hero import ART_DIR, TALL, ChipButton, Hero, StartBox
@@ -41,6 +41,7 @@ from src.ui.shell.widgets import (
 )
 
 TASK = "FishingTask"
+NAMES_WIDTH = 326  # px for the names of a price's rods, 1200 px window
 
 
 def _keys():
@@ -229,6 +230,25 @@ class RodCard(Card):
         column.addStretch(1)
         self.tier = self.prices[1]
         self.show_tier(self.tier)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # Only now is the style on: its padding counts.
+        for pick in self.picks.values():
+            self._make_room(pick.findChildren(QPushButton))
+
+    @staticmethod
+    def _make_room(buttons) -> None:
+        """A name longer than its third of the row (「Penetrating Spear」 lost
+        both ends) takes room from the short ones; other rows stay in thirds."""
+        for button in buttons:
+            button.ensurePolished()
+        widest = max(button.sizeHint().width() for button in buttons)
+        if widest * len(buttons) <= NAMES_WIDTH:
+            return
+        for button in buttons:
+            button.setStyleSheet("padding: 0px 8px;")
+            button.setMinimumWidth(button.sizeHint().width())
 
     def show_tier(self, price: int) -> None:
         self.tier = price

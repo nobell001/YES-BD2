@@ -307,9 +307,14 @@ class Text(QLabel):
         parent=None,
         wrap: bool = False,
         elide: bool = False,
+        one_line: bool = False,
     ):
+        """``one_line``: a wrapping text asks for the width of its whole line,
+        so it breaks only where there is no room (Qt asks for a narrower,
+        two-line shape by itself, even with free space beside it)."""
         super().__init__(parent)
         self._elide = elide and not wrap
+        self._one_line = one_line and wrap
         self._full = ""
         if role:
             self.setProperty("role", role)
@@ -355,6 +360,10 @@ class Text(QLabel):
         if self._elide:
             width = QFontMetrics(self.font()).horizontalAdvance(self._full) + 2
             return QSize(width, hint.height())
+        if self._one_line and self._full:
+            width = QFontMetrics(self.font()).horizontalAdvance(self._full) + 2
+            if width > hint.width():
+                return QSize(width, self.heightForWidth(width))
         return hint
 
     def resizeEvent(self, event):
@@ -2552,7 +2561,7 @@ class OptionRow(QWidget):
         if icon_name:
             self.row.addWidget(IconLabel(icon_name, 18, "tag_ink"))
         words = hbox(None, (0, 0, 0, 0), 4)
-        self.label = Text(title, "h3", wrap=True)
+        self.label = Text(title, "h3", wrap=True, one_line=True)
         self.label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         words.addWidget(self.label)
         self.tip = InfoTip(hint)
@@ -2617,7 +2626,7 @@ class SwitchRow(QWidget):
         words = vbox(None, (0, 0, 0, 0), 0)
         words.addStretch(1)
         name = hbox(None, (0, 0, 0, 0), 4)
-        self.label = Text(title, "h3", wrap=True)
+        self.label = Text(title, "h3", wrap=True, one_line=True)
         self.label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         name.addWidget(self.label)
         self.tip = InfoTip(hint)

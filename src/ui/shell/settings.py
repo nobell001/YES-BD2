@@ -208,7 +208,7 @@ class SettingRow(QWidget):
         words = vbox(None, (0, 0, 0, 0), 0)
         words.addStretch(1)
         name = hbox(None, (0, 0, 0, 0), 4)
-        self.label = Text(title, "h3", wrap=True)
+        self.label = Text(title, "h3", wrap=True, one_line=True)
         self.label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         name.addWidget(self.label)
         self.tip = InfoTip(hint)

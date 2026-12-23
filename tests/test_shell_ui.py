@@ -35,6 +35,35 @@ class RangeTextTest(unittest.TestCase):
             self.assertEqual(chapter_filter(text), set(story) | {f"R{n}" for n in character})
 
 
+class OptionNameWidthTest(unittest.TestCase):
+    """With 微軟正黑 「最後再看一次每日結算」 broke into two lines although half the
+    row was free, and 首頁 no longer fitted one window (2026-12-23)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _rows(self, name):
+        yield widgets.OptionRow(name)
+        yield widgets.SwitchRow(name, lambda: True, lambda _on: None)
+
+    def _lines(self, row, width):
+        row.resize(width, row.heightForWidth(width))
+        row.ensurePolished()
+        row.layout().activate()
+        label = row.label
+        return round(label.heightForWidth(label.width()) / label.fontMetrics().height())
+
+    def test_a_name_stays_on_one_line_while_there_is_room(self):
+        for name in ("最後再看一次每日結算", "三個難度打完推下一張卡帶", "名" * 24):
+            for row in self._rows(name):
+                self.assertEqual(self._lines(row, 700), 1, (type(row).__name__, name))
+
+    def test_a_name_still_breaks_when_there_is_no_room(self):
+        for row in self._rows("三個難度打完推下一張卡帶" * 2):
+            self.assertGreater(self._lines(row, 260), 1, type(row).__name__)
+
+
 class ConfigFormHintTest(unittest.TestCase):
     """Leo 2026-10-04: an ⓘ whose hover shows nothing is confusing."""
 

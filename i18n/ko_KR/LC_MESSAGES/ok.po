@@ -346,7 +346,7 @@ msgid "今天没有要卖的"
 msgstr "오늘 판매할 품목 없음"
 
 msgid "今天的技能次数"
-msgstr "오늘의 스킬 횟수"
+msgstr "오늘 스킬 횟수"
 
 msgid "今天的日常都做完了"
 msgstr "오늘의 일일 항목 모두 완료"
@@ -4901,7 +4901,7 @@ msgid "已打完 {n}/{total}"
 msgstr "완료 {n}/{total}"
 
 msgid "开始后先看游戏里打过哪些"
-msgstr "시작하면 먼저 게임에서 완료한 것을 확인합니다"
+msgstr "시작하면 완료한 것부터 확인합니다"
 
 msgid "正在打"
 msgstr "전투 중"

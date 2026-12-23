@@ -246,13 +246,14 @@ class Game(fake.FakeGame):
     spots not unlocked, ``catch`` = spot -> what comes there, one after the
     other (then the last again)."""
 
-    def __init__(self, clock, lacks=(), locked=(), catch=None, unreadable=(), panels=True, garbled=False, **kw):
+    def __init__(self, clock, lacks=(), locked=(), catch=None, unreadable=(), panels=True, garbled=False, blurred=None, **kw):
         super().__init__(clock, **kw)
         self.lacks = {NAMED[name].number for name in lacks}
         self.locked = set(locked)
         self.catch = {spot: list(names) for spot, names in (catch or {}).items()}
         self.unreadable = set(unreadable)  # landed fish whose card nobody reads
         self.panels = panels
+        self.blurred = dict(blurred or {})  # spot -> looks at its panel that show no fish
         self.garbled = garbled  # a locked spot's words come out wrong, its price does not
         self.log = []  # (spot, name) of every fish
         self.permit_presses = self.maps = 0
@@ -267,6 +268,9 @@ class Game(fake.FakeGame):
         return self.log[-1][1]
 
     def _shot(self):
+        if self.state == "map" and self.blurred.get(self.map_spot, 0) > 0:
+            self.blurred[self.map_spot] -= 1
+            return super()._shot()
         if self.state == "map" and self.panels:
             key = (self.map_spot, frozenset(self.lacks), self.map_spot in self.locked)
             if key not in self._drawn:
@@ -483,6 +487,41 @@ class RunTest(unittest.TestCase):
         self.assertTrue(ok, task.info.get("状态"))
         self.assertEqual((3, 1), (game.landed, game.maps))
         self.assertIn("没读到图鉴缺哪些鱼，", task.info["状态"])
+
+    def test_a_spot_that_does_not_read_is_not_full(self):
+        # The review of #910: the others full, 天空岛 unread, 「图鉴满了」.
+        for traditional in (False, True):
+            with self.subTest(traditional=traditional):
+                ok, task, game = self.run_task(
+                    start="home", traditional=traditional, lacks=("飞鱼",), blurred={5: 10**6}
+                )
+                self.assertTrue(ok, task.info.get("状态"))
+                self.assertEqual(0, game.landed)
+                self.assertNotIn("满了，没有缺", task.info["状态"])
+                self.assertIn("「天空岛」没看清缺哪些鱼，其他钓场都满了，", task.info["状态"])
+                self.assertFalse([line for line in task.logs if "图鉴没有缺的鱼了" in line])
+
+    def test_a_spot_that_reads_the_second_time(self):
+        ok, task, game = self.run_task(start="home", lacks=("飞鱼",), blurred={5: 25}, catch={5: ["飞鱼"]})
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertTrue([line for line in task.logs if "看不清「天空岛」" in line])
+        self.assertEqual([(5, "飞鱼")], game.log)
+        self.assertIn("图鉴补满了，", task.info["状态"])
+
+    def test_an_unread_spot_is_looked_at_again_before_the_end(self):
+        # It did not read twice at the start; once the rest is done, it does.
+        ok, task, game = self.run_task(
+            start="home", lacks=("鲤鱼", "飞鱼"), blurred={5: 45}, catch={0: ["鲤鱼"], 5: ["飞鱼"]}
+        )
+        self.assertTrue(ok, task.info.get("状态"))
+        self.assertEqual(2, len([line for line in task.logs if "看不清「天空岛」" in line]))
+        self.assertEqual([(0, "鲤鱼"), (5, "飞鱼")], game.log)
+        self.assertIn("图鉴补满了，", task.info["状态"])
+
+    def test_an_unread_spot_is_named_at_the_players_own_stop(self):
+        ok, task, _game = self.run_task(count=1, start="home", lacks=("鲤鱼", "飞鱼"), blurred={5: 10**6})
+        self.assertTrue(ok)
+        self.assertIn("图鉴还缺 1 种（「天空岛」没看清，没算进去），", task.info["状态"])
 
     def test_off_reads_nothing_and_changes_nothing(self):
         ok, task, game = self.run_task(count=2, options={task_file.DEX_KEY: False}, lacks=("飞鱼",))
