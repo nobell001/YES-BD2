@@ -4,7 +4,8 @@ Leo 2026-12-09 「開發釣魚功能 用桌面分身」: its own page in the sid
 开始钓鱼 runs FishingTask (src/tasks/FishingTask.py) from 主页, the 码头 or the
 fishing scene, here or in the clone (src/ui/shell/clone_flow.py).
 Leo 2026-12-22 「釣魚釣幾次不需要」: it fishes until the player stops it, for
-some hours, or until the bag is full.
+some hours, or until the bag is full; 自动补图鉴 also ends once no fish is
+missing (YES-BD2 #170, Leo 2026-12-23 「170說的是補圖鑑」).
 """
 
 from __future__ import annotations
@@ -82,6 +83,7 @@ class LakeHero(Hero):
         side = 22 + 20 + (self.start.sizeHint().width() if self.start is not None else 0)
         room = max(0, self._reach() - side)
         self.figure.setFixedSize(room, 10)
+        self._room.setFixedWidth(room)  # so the chips go on to a second line
         self.figure.setVisible(room > 0)
 
     def set_number(self, value, of: str = "") -> None:
@@ -409,6 +411,21 @@ class FishingPage(Page):
                 )
             )
         )
+        self.dex = self.banner.add_chip(ChipButton("自动补图鉴", "book-open", checkable=True))
+        attach_hint(
+            self.dex,
+            "\n".join(
+                t(line)
+                for line in (
+                    "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿",
+                    "这里缺的钓完了，自动换到下一个还有缺的钓场",
+                    "没解锁的钓场去不了，会提醒你，然后留在原来的钓场接着钓",
+                    "时间到或背包满了照样会停",
+                )
+            ),
+        )
+        self.dex.toggled.connect(lambda on: self._save(keys.DEX_KEY, bool(on)))
+        self.lacking = self.banner.add_chip(ChipButton("", "book-open"))
         self.where = self.banner.add_chip(ChipButton("桌面分身", "monitor"))
         self.until = self.banner.add_chip(ChipButton("", "clock"))
         self.landed = self.banner.add_chip(ChipButton("", "fish"))
@@ -577,15 +594,23 @@ class FishingPage(Page):
             actions.start(task, self.window(), here=True)
         self.refresh()
 
-    def _show_settings(self, busy: bool) -> str:
+    def _show_settings(self, busy: bool, now_at: str = "") -> str:
+        """``now_at``: the spot 自动补图鉴 is fishing at."""
         keys = _keys()
         config = self._config() or {}
         mode = keys.stop_mode(config.get(keys.STOP_KEY))
         self.stop_at.set_value(mode)
         spot = str(config.get(keys.SPOT_KEY, keys.NO_SPOT))
         spot = spot if spot in keys.SPOT_CHOICES else keys.NO_SPOT
+        dex = bool(config.get(keys.DEX_KEY, False))
+        spot = now_at if now_at in keys.SPOT_CHOICES else spot
+        self.dex.set_checked_quietly(dex)
+        self.dex.setVisible(not busy)
         self.spot.set_value(spot)
-        self.banner.set_spot(keys.SPOT_CHOICES.index(spot))
+        # 自动补图鉴 goes to the spots by itself: the player's pick waits.
+        if self.spot.isEnabled() == dex:
+            fade(self.spot, not dex)
+        self.banner.set_spot(0 if dex and not now_at else keys.SPOT_CHOICES.index(spot))
         self.rods.refresh()
         for row in self.rows.values():
             row.refresh()
@@ -607,8 +632,8 @@ class FishingPage(Page):
         remote = self.remote()
         running = self.running()
         busy = running or remote is not None
-        mode = self._show_settings(busy)
         info = getattr(remote if remote is not None else task, "info", None) or {}
+        mode = self._show_settings(busy, str(info.get("图鉴钓场") or "") if busy else "")
         in_clone = self.start_box.in_clone()
         self.start_box.set_busy(busy)
         self.where.setVisible(remote is not None)
@@ -618,6 +643,11 @@ class FishingPage(Page):
         landed = str(info.get("钓到") or "") if busy else ""
         self.landed.set_text(tf("钓到 {n}", n=t(landed)))
         self.landed.setVisible(bool(landed))
+        lacking = info.get("图鉴还缺") if busy else None
+        self.lacking.set_text(tf("图鉴还缺 {n} 种", n=lacking))
+        names = [t(name) for name in str(info.get("图鉴缺的鱼") or "").split("、") if name]
+        self.lacking.set_hint("、".join(names))
+        self.lacking.setVisible(lacking is not None)
         if busy:
             self.banner.set_title("正在钓鱼")
             self.banner.set_number(str(info.get("钓鱼") or 0))
@@ -625,8 +655,11 @@ class FishingPage(Page):
             self.banner.set_title("小时后收竿")
             self.banner.set_number(self.hours())
         else:
-            full = mode == keys.STOP_FULL
-            self.banner.set_title("背包满了就收竿" if full else "钓到你按停止")
+            if mode == keys.STOP_FULL:
+                title = "背包满了就收竿"
+            else:
+                title = "图鉴补满就收竿" if self.dex.isChecked() else "钓到你按停止"
+            self.banner.set_title(title)
             self.banner.set_number(None)
         self.start_button.set_label("停止" if busy else "开始钓鱼")
         self.start_button.set_icon_name("square" if busy else "play")

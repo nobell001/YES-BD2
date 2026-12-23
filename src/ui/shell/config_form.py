@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import DoubleSpinBox, FlowLayout, LineEdit
 
+from src.tasks.event_battle_preset import PRESET_KEYS
 from src.ui.hide_config_rows import mark_hidden_config_keys
 from src.ui.shell import theme
 from src.ui.shell.widgets import (
@@ -52,9 +53,16 @@ def _pvp_panel(task, parent, on_change):
     return PvpPanel(task, parent, on_change)
 
 
+def _event_preset_panel(task, parent, on_change):
+    from src.ui.shell.preset_fields import EventPresetPanel
+
+    return EventPresetPanel(task, parent, on_change)
+
+
 # Task class -> (settings shown by one panel of their own, panel factory).
 # 镜中之战: 倍数 and 场数 as steppers that keep 倍数 × 场数 ≤ 40 (Leo 2026-10-14).
 PANELS = {
+    "EventBattleTask": (PRESET_KEYS, _event_preset_panel),
     "PVPTask": (("竞技场战斗倍数", "战斗场数"), _pvp_panel),
 }
 

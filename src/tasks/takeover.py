@@ -149,6 +149,7 @@ class TakeoverMonitor:
         self._listeners = []
         self._hook_errors = set()
         self._swallow_up: set[int] = set()  # ups of downs kept off the game
+        self._passed_down: set[int] = set()  # ups still owed for downs let through
         try:
             from src.utils.clone_desktop import in_clone
 
@@ -207,6 +208,9 @@ class TakeoverMonitor:
         except Exception as exc:
             self._note_hook_error("鼠标", exc)
             keep_off = False
+        if not keep_off and msg in BUTTON_UP and not _flags(data, LLMHF_INJECTED) & LLMHF_INJECTED:
+            self._passed_down.add(BUTTON_UP[msg])
+            self._swallow_up.discard(BUTTON_UP[msg])  # one whose up never came
         if keep_off:
             self._suppress_mouse()  # raises: the event goes nowhere
             return False
@@ -263,6 +267,12 @@ class TakeoverMonitor:
         if msg in self._swallow_up:
             self._swallow_up.discard(msg)
             return True
+        if msg in self._passed_down:
+            # Windows saw this button go down: without its up the button stays
+            # held for every program (title bars and other windows take no
+            # click until Ctrl+Alt+Del, the look of YES-BD2 #173).
+            self._passed_down.discard(msg)
+            return False
         if mouse_guard.active():
             if msg in BUTTON_UP:
                 self._swallow_up.add(BUTTON_UP[msg])

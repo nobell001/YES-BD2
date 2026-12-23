@@ -275,6 +275,20 @@ class UsePresetTest(unittest.TestCase):
         self.assertTrue(outcome.done, outcome.why)
         self.assertEqual(used_entry(game), ("預設", "68868"))
 
+    def test_empty_slots_are_no_presets(self):
+        """2K live 2026-12-23: 「未設定」 slots with a 使用 between saved ones."""
+        for words, empty in ((TW, "未設定"), (CN, "未设定")):
+            rows = [(empty, ""), ("ap", "57877"), (empty + "×？？？", ""), ("乙", "63337"), ("丙", "68902")]
+            for wanted, power in (("", "57877"), ("2", "63337"), ("3", "68902")):
+                with self.subTest((empty, wanted)):
+                    game = FakeGame(words, rows)
+                    self.assertTrue(self._run(game, wanted).done)
+                    self.assertEqual(power, used_entry(game)[1])
+
+    def test_a_saved_one_may_be_called_like_an_empty_slot(self):
+        self.assertTrue(preset.Row("未设定", "53949", (0, 0)).saved)
+        self.assertFalse(preset.Row("", "", (0, 0)).saved)
+
     def test_name_not_there_closes_list_without_use(self):
         game = FakeGame(TW, ["ap推圖", "預設", None, None, None])
         outcome = self._run(game, "活動隊")
@@ -821,6 +835,29 @@ class IconPickerTest(unittest.TestCase):
         picks = []
         IconPicker(0, "", lambda n, c: picks.append((n, c)), host)._pick_color("green")
         self.assertEqual(picks, [(1, "green")])
+        host.deleteLater()
+
+    def test_it_stays_on_the_screen(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtWidgets import QApplication, QWidget
+
+        from src.ui.shell.floating import Panel
+        from src.ui.shell.preset_icon_picker import IconPicker
+
+        _app = QApplication.instance() or QApplication([])
+        room = QGuiApplication.primaryScreen().availableGeometry()
+        host = QWidget()
+        host.resize(46, 46)
+        for corner in (room.topLeft(), room.bottomLeft() - QPoint(0, 60), room.bottomRight() - QPoint(60, 60)):
+            with self.subTest(corner):
+                host.move(corner)
+                picker = IconPicker(0, "", lambda *_a: None, host)
+                picker.show_below(host)
+                body = picker.geometry().adjusted(Panel.SHADOW, Panel.SHADOW, -Panel.SHADOW, -Panel.SHADOW)
+                if body.height() < room.height():
+                    self.assertTrue(room.contains(body), (room, body))
+                picker.close()
         host.deleteLater()
 
 

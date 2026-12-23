@@ -67,6 +67,13 @@ COIN_ICON_MIN = 0.85
 # The cast / reel / hit button, bottom right; its keycap SPACE at (1739,1022).
 CAST_POINT = (1740, 894)
 
+# The hook on that button: grey where a cast would be refused, white where it
+# would be taken (at the boat's edge, facing the water).  Live 2K 2026-12-23:
+# 0-30 px over 235 against 2,072-2,283 px.
+CAST_LIT_ROI = (1640, 790, 200, 210)
+CAST_LIT_MIN = 0.02
+CAST_LIT_LEVEL = 235
+
 # The cast charge ring: a yellow-orange arc filling clockwise from the
 # button's lower left, up and down over and over while Space is held.
 # Live 2K 2026-12-09 (天空島, 亞特蘭蒂斯): the game sometimes misses a
@@ -93,6 +100,11 @@ BAG_FULL_WORDS = ("背包已满", "背包已滿", "清理背包")
 # Live 2K 12-10 (round4 L1_bagfull_toast): 「背包已滿，請清理背包。」 at y≈235,
 # x 840-1080, for ~2 s after each cast press.
 BAG_FULL_ROI = (700, 180, 520, 110)
+# The same toast row: 「当前位置无法抛竿。请移至船边重新尝试。」, x 750-1160,
+# y 238 (a second one above it at 195), ~2 s after each press (YES-BD2 #174).
+# 繁中 (live 2K 2026-12-23): 「目前位置無法拋竿，請到船邊再試一次。」.
+# On a big boat (a turtle) every sail starts in its middle.
+OFF_EDGE_WORDS = ("无法抛竿", "移至船边", "无法拋竿", "请到船边")
 
 # The fishing bag (I).
 BAG_KEY = 0x49  # I
@@ -398,6 +410,8 @@ MAP_DRAG = ((300, 300), (1250, 800))
 MAP_DRAGS = 2
 # The side panel names the picked spot within 0.3 s of the click.
 MAP_PANEL_ROI = (1380, 150, 520, 80)
+# The panel's picture and the first tiles of 「出现鱼种」 under it.
+MAP_PANEL_PICTURE = (1390, 112, 470, 330)
 # Top left of the scene: the spot's name (244-300,105) and 更改/變更 (385,104).
 # Wide enough for 5 characters (亞特蘭蒂斯 ends x≈380 on 2K 繁中; the old
 # x150-360 cut it to 「亚特兰蒂」, so a run already there opened the map,
@@ -447,6 +461,25 @@ SAIL_ROI = (1500, 985, 320, 65)
 # 启航 to another spot (and from the 码头), 移动 on the current one (4K 简中).
 SAIL_WORDS = ("出航", "启航", "移动")
 SAIL_POINT = (1653, 1018)
+# In its place on a spot not unlocked: 「购买进入许可证 20000」 (简中, a player's
+# frame).  Never pressed.
+PERMIT_WORDS = ("购买", "许可证")
+# Its price (1,000 to 20,000) tells it in any language and when the words are
+# misread: 启航 / 移动 never has a number.
+_PRICE = re.compile(r"\d{4}")
+
+
+def permit_button(texts) -> bool:
+    """``texts``: what is read in SAIL_ROI.  True when a press there would buy
+    the spot instead of sailing to it."""
+    for text in texts:
+        text = str(text or "")
+        digits = re.sub(r"[\s,.，。]", "", text).replace("O", "0").replace("o", "0")
+        if any(word in text for word in PERMIT_WORDS) or _PRICE.search(digits):
+            return True
+    return False
+
+
 # Sailing to another spot from inside the scene asks first (live 2K round 2):
 # 「移動到釣魚地點 / <spot> / 確定要前往已選擇的釣魚地點嗎？…」 確認 (960,646).
 # 繁中 「移動到釣魚地點」 (live 2K); 简中 「前往钓鱼地区 / <spot> / 是否前往所选
@@ -593,6 +626,14 @@ def ice_at(frame) -> float | None:
 
 def ice_shown(frame) -> bool:
     return ice_at(frame) is not None
+
+
+def cast_lit(frame) -> bool:
+    """The hook on the cast button is white: a cast here would be taken."""
+    if frame is None or getattr(frame, "size", 0) == 0 or getattr(frame, "ndim", 0) != 3:
+        return False
+    part, _sx, _sy = crop(frame, CAST_LIT_ROI)
+    return bool(part.size) and float((part[..., :3].max(axis=2) > CAST_LIT_LEVEL).mean()) >= CAST_LIT_MIN
 
 
 def charge_ring(frame) -> bool:

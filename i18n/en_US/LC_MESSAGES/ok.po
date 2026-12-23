@@ -5912,3 +5912,288 @@ msgstr "The tool closed unexpectedly and the run did not finish. It is saved in 
 
 msgid "之后电脑重新开过机，可能是死机、蓝屏或断电，也可能是自己重启。已记进问题回报，可以发给作者看。"
 msgstr "The PC was started again after that: it may have frozen, shown a blue screen or lost power, or been restarted by hand. It is saved in the problem report, which you can send to the author."
+
+msgid "格鲁Talk"
+msgstr "GluTalk"
+
+msgid "主页左上角的格鲁Talk：用完每天 3 次免费相遇（所有角色共用），自动回讯息、跳过剧情；先聊完聊到一半的角色，都没有新讯息时去格鲁菲餐厅找还没认识的角色。不会花钻石买次数。"
+msgstr "GluTalk at the top left of the home screen: uses the 3 free encounters a day (shared by all characters), answers the messages and skips the stories. Characters you have started come first; when nobody has a new message it looks for someone you have not met yet in the Glupy Diner. Never spends diamonds on more encounters."
+
+msgid "还有关卡没通关时，开打前先到关卡页的「角色」，按「预设」换成你选的队伍（装备跟着换），再照常连战。快速战斗不用队伍，不会换。"
+msgstr "While stages are left, your preset team (with its gear) goes in before the battles: “Characters” on the stage page, then “Preset”; the battles then run as a chain as usual. Quick battle needs no team, so nothing is changed there."
+
+msgid "鲤鱼"
+msgstr "Carp"
+
+msgid "食人鱼"
+msgstr "Piranha"
+
+msgid "宽鳍鱲"
+msgstr "Minnow"
+
+msgid "鲶鱼"
+msgstr "Catfish"
+
+msgid "北方狗鱼"
+msgstr "Pike"
+
+msgid "突眼金鱼"
+msgstr "Telescope Goldfish"
+
+msgid "太阳鱼"
+msgstr "Pumpkinseed Sunfish"
+
+msgid "大口黑鲈"
+msgstr "Largemouth Bass"
+
+msgid "虹鳟"
+msgstr "Rainbow Trout"
+
+msgid "黑鱼"
+msgstr "Snakehead"
+
+msgid "鲟鱼"
+msgstr "Sturgeon"
+
+msgid "龙鱼"
+msgstr "Arowana"
+
+msgid "内萨"
+msgstr "Nessa"
+
+msgid "巨骨舌鱼"
+msgstr "Arapaima"
+
+msgid "鲈鱼"
+msgstr "Sea Bass"
+
+msgid "海马"
+msgstr "Seahorse"
+
+msgid "小丑鱼"
+msgstr "Clownfish"
+
+msgid "蓝刺尾鱼"
+msgstr "Blue Tang"
+
+msgid "鰤鱼"
+msgstr "Yellowtail"
+
+msgid "叶海龙"
+msgstr "Leafy Seadragon"
+
+msgid "石鲷"
+msgstr "Barred Knifejaw"
+
+msgid "刺豚"
+msgstr "Puffer Fish"
+
+msgid "锤头鲨"
+msgstr "Hammerhead Shark"
+
+msgid "海龟"
+msgstr "Sea Turtle"
+
+msgid "波纹唇鱼"
+msgstr "Napoleon Fish"
+
+msgid "腔棘鱼"
+msgstr "Coelacanth"
+
+msgid "奥蕾亚"
+msgstr "Aurea"
+
+msgid "蟹妈妈幼崽"
+msgstr "Crab Mother Baby"
+
+msgid "柳叶鱼"
+msgstr "Capelin"
+
+msgid "太平洋鲱"
+msgstr "Herring"
+
+msgid "鳕鱼"
+msgstr "Cod"
+
+msgid "林延寿鱼"
+msgstr "Okhotsk Atka Mackerel"
+
+msgid "北太平洋海星"
+msgstr "Northern Pacific Seastar"
+
+msgid "鲑鱼"
+msgstr "Salmon"
+
+msgid "明太鱼"
+msgstr "Alaska Pollock"
+
+msgid "狼鱼"
+msgstr "Wolffish"
+
+msgid "马尔玛红点鲑"
+msgstr "Dolly Varden Trout"
+
+msgid "七鳃鳗"
+msgstr "Lamprey"
+
+msgid "裸海蝶"
+msgstr "Sea Angel"
+
+msgid "石蟹"
+msgstr "King Crab"
+
+msgid "弗罗斯特"
+msgstr "Frost"
+
+msgid "格陵兰睡鲨"
+msgstr "Greenland Shark"
+
+msgid "鳀鱼"
+msgstr "Anchovy"
+
+msgid "翻车鱼"
+msgstr "Ocean Sunfish"
+
+msgid "黑带刺水母"
+msgstr "Sea Nettle Jellyfish"
+
+msgid "蓝鳍金枪鱼"
+msgstr "Bluefin Tuna"
+
+msgid "鲯鳅"
+msgstr "Mahi-Mahi"
+
+msgid "青花鱼"
+msgstr "Mackerel"
+
+msgid "蓝枪鱼"
+msgstr "Blue Marlin"
+
+msgid "水滴鱼"
+msgstr "Blobfish"
+
+msgid "大白鲨"
+msgstr "Great White Shark"
+
+msgid "黄安康鱼"
+msgstr "Football Fish"
+
+msgid "桶眼鱼"
+msgstr "Barreleye"
+
+msgid "无鳍豚"
+msgstr "Finless Porpoise"
+
+msgid "布拉德"
+msgstr "Blood"
+
+msgid "鲸鲨"
+msgstr "Whale Shark"
+
+msgid "斗鱼"
+msgstr "Betta"
+
+msgid "鹦鹉螺"
+msgstr "Chambered Nautilus"
+
+msgid "蓝龙海神鳃"
+msgstr "Blue Dragon Sea Slug"
+
+msgid "神仙鱼"
+msgstr "Angelfish"
+
+msgid "罗汉鱼"
+msgstr "Flowerhorn"
+
+msgid "鲳鱼"
+msgstr "Pomfret"
+
+msgid "蝴蝶鱼"
+msgstr "Butterflyfish"
+
+msgid "鸳鸯鱼"
+msgstr "Mandarinfish"
+
+msgid "锯鲨"
+msgstr "Saw Shark"
+
+msgid "狮子鱼"
+msgstr "Lionfish"
+
+msgid "魔鬼鱼"
+msgstr "Manta Ray"
+
+msgid "丝带鳗"
+msgstr "Ribbon Eel"
+
+msgid "独角鲸"
+msgstr "Narwhal"
+
+msgid "罗泽亚"
+msgstr "Rosia"
+
+msgid "艾里斯"
+msgstr "Aris"
+
+msgid "棉云鲫鱼"
+msgstr "Cotton Cloud Crucian Carp"
+
+msgid "云雾章鱼"
+msgstr "Misty Octopus"
+
+msgid "飞鱼"
+msgstr "Flying Fish"
+
+msgid "红绿灯鱼"
+msgstr "Neon Tetra"
+
+msgid "星尘沙丁鱼"
+msgstr "Stardust Sardine"
+
+msgid "天空雀鳝"
+msgstr "Sky Gar"
+
+msgid "天空鲂鮄"
+msgstr "Sky Gurnard"
+
+msgid "银河水母"
+msgstr "Milky Way Jellyfish"
+
+msgid "雷鳗鱼"
+msgstr "Thunder Eel"
+
+msgid "云旗鱼"
+msgstr "Cloud Sailfish"
+
+msgid "银色天空海豚"
+msgstr "Silver Sky Dolphin"
+
+msgid "弗拉维亚"
+msgstr "Flavia"
+
+msgid "布兰什"
+msgstr "Blanche"
+
+msgid "自动补图鉴"
+msgstr "Fill the fish index"
+
+msgid "图鉴还缺 {n} 种"
+msgstr "{n} fish missing in the index"
+
+msgid "图鉴补满就收竿"
+msgstr "Fishing until the index is full"
+
+msgid "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿"
+msgstr "Sees which fish the index lacks, sails to their spots and stops once all are caught"
+
+msgid "这里缺的钓完了，自动换到下一个还有缺的钓场"
+msgstr "When a spot has nothing more to give, it moves on to the next one"
+
+msgid "没解锁的钓场去不了，会提醒你，然后留在原来的钓场接着钓"
+msgstr "It cannot go to locked spots: it tells you and keeps fishing where it is"
+
+msgid "时间到或背包满了照样会停"
+msgstr "It still stops when the time is up or the bag is full"
+
+msgid "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿；没解锁的钓场去不了，会提醒你，工具不会花银币去解锁。"
+msgstr "Sees which fish the index lacks, sails to their spots and stops once all are caught. It cannot go to locked spots: it tells you, and never spends silver to unlock them."

@@ -149,6 +149,8 @@ class DailyBatchTaskTest(unittest.TestCase):
             "每日精炼一次",
             "制作装备",
             "亲密度谈心",
+            # Leo 2026-12-22: 3 free 相遇 a day, all characters together.
+            "格鲁Talk",
             "跑商",
             "领取任务奖励",
             "领取通行证",

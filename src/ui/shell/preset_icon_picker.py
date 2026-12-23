@@ -13,7 +13,7 @@ from functools import lru_cache
 from typing import Callable
 
 from PySide6.QtCore import QPoint, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QGridLayout, QWidget
 
 from src.tasks.main_story import preset_icons
@@ -224,6 +224,18 @@ class IconPicker(QWidget):
         self.close()
 
     def show_below(self, anchor: QWidget) -> None:
+        """Under ``anchor``; over it where the screen ends too soon (2K
+        2026-12-23: 「好了」 was under the task bar), and never off the screen."""
         point = anchor.mapToGlobal(QPoint(0, anchor.height()))
-        self.move(point.x() - Panel.SHADOW, point.y() - Panel.SHADOW + 10)
+        x, y = point.x() - Panel.SHADOW, point.y() - Panel.SHADOW + 10
+        at = QGuiApplication.screenAt(point) or anchor.screen()
+        if at is not None:
+            room = at.availableGeometry()
+            if y + self.height() - Panel.SHADOW > room.bottom():
+                above = anchor.mapToGlobal(QPoint(0, 0)).y() - 10 - self.height() + Panel.SHADOW
+                y = above if above + Panel.SHADOW >= room.top() else (
+                    room.bottom() - self.height() + Panel.SHADOW
+                )
+            x = max(room.left() - Panel.SHADOW, min(x, room.right() - self.width() + Panel.SHADOW))
+        self.move(x, y)
         self.show()

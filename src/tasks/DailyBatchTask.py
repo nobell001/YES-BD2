@@ -26,6 +26,7 @@ from src.tasks.PVPTask import PVPTask
 from src.tasks.QuickHuntTask import QuickHuntTask
 from src.tasks.RedemptionTowerTask import RedemptionTowerTask
 from src.tasks.FreeDiamondTask import FreeDiamondTask
+from src.tasks.GluTalkTask import GluTalkTask
 from src.tasks.RewardClaimTasks import MailRewardTask, MissionRewardTask, PassRewardTask, VoteRewardTask
 from src.tasks.run_history import day_start_ts
 from src.tasks.steal import with_map_run
@@ -234,6 +235,8 @@ DAILY_BATCH_CHILDREN = (
     DailyBatchChild("制作装备", CraftGearTask, weekly=True),
     # Leo 2026-10-21: LV20 costumes talked up to 15/15, three talks a day below.
     DailyBatchChild("亲密度谈心", AffinityTalkTask),
+    # Leo 2026-12-22 「每日再多一個格魯talk」: 3 free 相遇 a day, all characters.
+    DailyBatchChild("格鲁Talk", GluTalkTask),
     # 料理 in 跑商 is a weekly mission (12-03 notice), so before 任务奖励.
     DailyBatchChild("跑商", MapTradeTask),
     # 每日结算's last item, kept at the end: missions everything above

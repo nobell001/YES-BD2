@@ -229,6 +229,7 @@ config = {
         ["src.tasks.RewardClaimTasks", "MailRewardTask"],
         ["src.tasks.RewardClaimTasks", "VoteRewardTask"],
         ["src.tasks.FreeDiamondTask", "FreeDiamondTask"],
+        ["src.tasks.GluTalkTask", "GluTalkTask"],
         ["src.tasks.EventRewardTask", "EventRewardTask"],
         ["src.tasks.CraftGearTask", "CraftGearTask"],
         ["src.tasks.DoomBookTask", "DoomBookTask"],

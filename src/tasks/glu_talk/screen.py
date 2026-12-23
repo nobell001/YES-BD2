@@ -1,0 +1,323 @@
+"""What the 格鲁Talk window shows (GLU TALK, 主页 top left).
+
+Measured on the 繁中 client, 2K clone 2026-12-22 (tests/fixtures/glu_talk),
+in 1920x1080 reference pixels.  The 简中 client's screens were not seen, so
+what decides a press is read by colour and place first, by words second:
+
+* window (390,245)-(1530,868): blue title bar, 「GLU TALK」, right of it
+  「今日剩餘相遇 N」, a 「＋」 (buys more with 钻石: never pressed) and ✕;
+* left tabs: contacts (440,354), chats (440,455);
+* chats: 「未讀訊息 N」, one row per character, 94 px apart, a light blue
+  round 「1」 at x 976 on a row with something new;
+* right pane: her messages; a question shows 「傳送訊息」 with a light blue
+  bar per answer under it (the answer can be 「……」, which OCR misses); an
+  episode's event is a card with 「♥2 進行相遇事件」; an episode ends with
+  「EP2. 對話結束」 / 「EXTRA03. 對話結束」.
+"""
+
+from __future__ import annotations
+
+import re
+
+import cv2
+import numpy as np
+
+from src.utils.ocr_utils import normalize_ocr_text
+
+# -- window -------------------------------------------------------------------
+HOME_ENTRY_ROI = (60, 80, 520, 320)
+HOME_ENTRY_POINT = (264, 262)
+HOME_ICON_ABOVE_LABEL = 37  # label 「格魯Talk」 y 299, its icon 262
+ENTRY_WORD = "talk"
+CLOSE_POINT = (1497, 274)
+TITLE_ROI = (540, 248, 200, 52)
+TITLE_WORD = "talk"
+# The empty part of the title bar, between 「GLU TALK」 and the 「?」.
+BAR_ROI = (760, 262, 460, 24)
+COUNT_ROI = (1240, 248, 260, 52)
+COUNT_DIGIT_ROI = (1404, 250, 34, 44)
+COUNT_WORDS = ("剩余", "相遇")
+CONTACTS_TAB_POINT = (440, 354)
+CHATS_TAB_POINT = (440, 455)
+CONTACTS_ICON_ROI = (422, 342, 32, 26)
+CHATS_ICON_ROI = (422, 444, 28, 26)
+# -- chats --------------------------------------------------------------------
+UNREAD_ROI = (500, 312, 440, 54)
+UNREAD_WORD = "未读"
+ROWS_ROI = (955, 385, 44, 483)
+ROW_X = 740
+LIST_SCROLL_POINT = (740 / 1920, 640 / 1080)
+PANE_ROI = (1010, 300, 520, 568)
+PANE_SCROLL_POINT = (1270 / 1920, 600 / 1080)
+SEND_WORDS = ("传送讯息", "发送消息", "发送讯息", "传送消息")
+BAR_BELOW_SEND = 47
+ANSWER_X = 1268
+SAME_ANSWER_DY = 12  # the same bar read twice
+# -- contacts -----------------------------------------------------------------
+CONTACTS_ROI = (500, 460, 470, 408)
+# Section headers (「全新緣分 1」, 「有緣 16」) start at x 522, names at 586.
+NAME_MIN_X = 572
+HEART_X = 612
+HEART_HALF = 16
+MESSAGE_BELOW_NAME = 35
+# A row cut off by the window's bottom edge: its heart may be out of sight.
+ROW_LOWEST_Y = 840
+# -- dialogs over everything --------------------------------------------------
+DIALOG_ROI = (660, 290, 600, 540)
+EVENT_CONFIRM_POINT = (1060, 683)
+EVENT_CANCEL_POINT = (858, 683)
+SKIP_CONFIRM_POINT = (1044, 779)
+SKIP_BUTTON_POINT = (1640, 60)
+# The reward is closed by a tap anywhere: on the window's own title bar, so a
+# late tap lands where nothing can be pressed.
+REWARD_TAP_POINT = (1000, 274)
+CG_BANNER_ROI = (60, 960, 460, 80)
+CG_BACK_POINT = (173, 49)
+# -- 格鲁菲餐厅 ------------------------------------------------------------------
+DINER_TITLE = ("格鲁菲餐厅",)
+DINER_CARD_WORDS = ("DINER", "GLUPY")
+DINER_TALK_POINT = (273, 160)
+GUEST_POINT = (168, 283)  # 「有緣之客」, top left
+GUEST_BUBBLE_ROI = (170, 232, 60, 44)
+GUEST_LOCK_WORD = "有缘之客"
+GUEST_LOCK_ROI = (820, 595, 280, 42)
+GUEST_LOCK_CLOSE_POINT = (960, 684)
+
+SCENE_WINDOW = "window"
+SCENE_SKIP = "skip"
+SCENE_REWARD = "reward"
+SCENE_CG = "cg"
+SCENE_EVENT = "event"
+
+# A dialog that names a price is never confirmed.
+COST_WORDS = ("钻石", "装饰币", "购买", "花费", "消耗", "补充次数")
+_TIMES = re.compile(r"次数\D{0,3}(\d+)")
+_END = re.compile(r"^(?:ep|extra)\W*[\dolis]{1,3}\W*.*(?:结束|完毕)")
+
+
+def text_of(box) -> str:
+    return normalize_ocr_text(str(getattr(box, "name", "") or ""))
+
+
+def centre(box) -> tuple[int, int]:
+    return round(float(box.x) + float(box.width) / 2), round(float(box.y) + float(box.height) / 2)
+
+
+def joined(boxes) -> str:
+    return "".join(text_of(box) for box in boxes or [])
+
+
+# -- colour -------------------------------------------------------------------
+
+
+def _hsv(frame, roi):
+    """``roi`` (reference pixels) of ``frame`` at 1080p size, in HSV."""
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return None
+    height, width = frame.shape[:2]
+    x, y, w, h = roi
+    sx, sy = width / 1920, height / 1080
+    crop = frame[round(y * sy) : round((y + h) * sy), round(x * sx) : round((x + w) * sx), :3]
+    if crop.size == 0:
+        return None
+    if crop.shape[:2] != (h, w):
+        crop = cv2.resize(crop, (w, h), interpolation=cv2.INTER_AREA)
+    return cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+
+
+def _mask(hsv, hue, saturation, value):
+    return cv2.inRange(hsv, (hue[0], saturation[0], value[0]), (hue[1], saturation[1], value[1]))
+
+
+def _patches(mask):
+    """(x, y, w, h, area) of each connected patch."""
+    count, _labels, stats, _centres = cv2.connectedComponentsWithStats(mask, 8)
+    return [tuple(int(v) for v in stats[index]) for index in range(1, count)]
+
+
+def window_lit(frame) -> bool:
+    """The window's blue title bar, not dimmed: the window is open with
+    nothing over it (lit BGR 155,79,23; under a dialog 38,17,5)."""
+    hsv = _hsv(frame, BAR_ROI)
+    if hsv is None:
+        return False
+    return cv2.countNonZero(_mask(hsv, (98, 118), (110, 255), (95, 255))) >= 0.95 * hsv.shape[0] * hsv.shape[1]
+
+
+def answer_bars(frame) -> list[tuple[int, int]]:
+    """Centre of each light blue answer bar in the chat, top first."""
+    hsv = _hsv(frame, PANE_ROI)
+    if hsv is None:
+        return []
+    found = []
+    for x, y, w, h, area in _patches(_mask(hsv, (88, 112), (50, 125), (150, 255))):
+        if w >= 300 and 26 <= h <= 90 and area >= 0.6 * w * h:
+            found.append((PANE_ROI[0] + x + w // 2, PANE_ROI[1] + y + h // 2))
+    return sorted(found, key=lambda point: point[1])
+
+
+def unread_rows(frame) -> list[int]:
+    """Reference y of each chat row with the blue round 「1」, top first."""
+    hsv = _hsv(frame, ROWS_ROI)
+    if hsv is None:
+        return []
+    found = []
+    for _x, y, w, h, area in _patches(_mask(hsv, (86, 108), (80, 255), (130, 255))):
+        if 20 <= w <= 36 and 20 <= h <= 36 and area >= 0.55 * w * h:
+            found.append(ROWS_ROI[1] + y + h // 2)
+    return sorted(found)
+
+
+def _icon_light(frame, roi) -> float:
+    hsv = _hsv(frame, roi)
+    if hsv is None:
+        return 0.0
+    return float(np.percentile(hsv[..., 2], 90))
+
+
+def chats_tab_lit(frame) -> bool:
+    """The chats icon is white and the contacts icon grey."""
+    return _icon_light(frame, CHATS_ICON_ROI) > _icon_light(frame, CONTACTS_ICON_ROI) + 40
+
+
+def contacts_tab_lit(frame) -> bool:
+    return _icon_light(frame, CONTACTS_ICON_ROI) > _icon_light(frame, CHATS_ICON_ROI) + 40
+
+
+def guest_bubble(frame) -> bool:
+    """The pink 「…」 bubble on 「有緣之客」: a character not met yet is in."""
+    hsv = _hsv(frame, GUEST_BUBBLE_ROI)
+    if hsv is None:
+        return False
+    pink = _mask(hsv, (140, 175), (50, 255), (120, 255))
+    return any(w >= 32 and h >= 22 and area >= 300 for _x, _y, w, h, area in _patches(pink))
+
+
+def _heart(frame, y: int) -> bool:
+    roi = (HEART_X - HEART_HALF, y - HEART_HALF, 2 * HEART_HALF, 2 * HEART_HALF)
+    hsv = _hsv(frame, roi)
+    if hsv is None:
+        return False
+    return cv2.countNonZero(_mask(hsv, (155, 179), (90, 255), (130, 255))) >= 120
+
+
+# -- words --------------------------------------------------------------------
+
+
+def entry_point(boxes) -> tuple[int, int] | None:
+    """主页's 格鲁Talk icon, above its label."""
+    for box in boxes or []:
+        if ENTRY_WORD in text_of(box).lower():
+            x, y = centre(box)
+            return x, y - HOME_ICON_ABOVE_LABEL
+    return None
+
+
+def meetings_left(digit_text: str, header_text: str) -> int | None:
+    """「今日剩餘相遇 | N」: the digit alone when it reads clean, else the
+    last digit of the header (its 「|」 can read as a 1; the lone 「1」 is
+    missed by the small look)."""
+    digit = normalize_ocr_text(digit_text or "")
+    if digit.isdigit() and len(digit) == 1:
+        return int(digit)
+    header = normalize_ocr_text(header_text or "")
+    for word in reversed(COUNT_WORDS):
+        if word in header:
+            header = header.rsplit(word, 1)[1]
+            digits = re.findall(r"\d", header)
+            return int(digits[-1]) if digits else None
+    return None
+
+
+def unread_count(text: str) -> int | None:
+    text = normalize_ocr_text(text or "")
+    if UNREAD_WORD not in text:
+        return None
+    digits = re.findall(r"\d+", text.split(UNREAD_WORD, 1)[1])
+    return int(digits[0]) if digits else None
+
+
+def answer_point(frame, boxes) -> tuple[int, int] | None:
+    """Where to press the first answer: its bar, else under 「传送讯息」."""
+    bars = answer_bars(frame)
+    if bars:
+        return bars[0]
+    for box in boxes or []:
+        if any(word in text_of(box) for word in SEND_WORDS):
+            return ANSWER_X, centre(box)[1] + BAR_BELOW_SEND
+    return None
+
+
+def above_answer(y: int) -> tuple[int, int, int, int]:
+    """The messages above the answer at ``y`` and its 「传送讯息」 line."""
+    left, top, width, _height = PANE_ROI
+    return left, top, width, max(40, y - BAR_BELOW_SEND - 18 - top)
+
+
+def event_button(boxes):
+    """「♥2 進行相遇事件」 on an event card (not 「已完成相遇事件」, not
+    「重播相遇事件」)."""
+    for box in boxes or []:
+        text = text_of(box)
+        if "进行" in text and "事件" in text and not any(word in text for word in ("是否", "已", "重播", "重新")):
+            return box
+    return None
+
+
+def chat_ended(boxes) -> bool:
+    """The last line of the chat is 「EPn. 对话结束」."""
+    rows = [box for box in boxes or [] if text_of(box)]
+    if not rows:
+        return False
+    return bool(_END.match(text_of(max(rows, key=lambda box: centre(box)[1])).lower()))
+
+
+def event_times(boxes) -> int | None:
+    """N of the event dialog's 「可進行次數：N次」; None: not that dialog."""
+    text = joined(boxes)
+    if "事件" not in text and "相遇" not in text:
+        return None
+    found = _TIMES.search(text)
+    return int(found.group(1)) if found else None
+
+
+def costs_something(boxes) -> bool:
+    return any(word in joined(boxes) for word in COST_WORDS)
+
+
+def dialog_scene(boxes, banner_text: str = "") -> str:
+    """Which overlay the middle of the screen (and the CG page's banner,
+    bottom left) shows; "" for none of them."""
+    text = joined(boxes)
+    has_buttons = "取消" in text and ("确认" in text or "确定" in text)
+    if "跳过" in text and has_buttons:
+        return SCENE_SKIP
+    if has_buttons and event_times(boxes) is not None:
+        return SCENE_EVENT
+    if "好感度奖励" in text:
+        return SCENE_REWARD
+    if "好感度动画" in normalize_ocr_text(banner_text or ""):
+        return SCENE_CG
+    return ""
+
+
+def unmet_names(frame, boxes) -> list[str]:
+    """Contacts not met yet: a name with no pink heart before it and no line
+    under it (a met one has both)."""
+    names = [
+        box
+        for box in boxes or []
+        if float(box.x) >= NAME_MIN_X and len(text_of(box)) >= 2 and centre(box)[1] <= ROW_LOWEST_Y
+    ]
+    found = []
+    for box in names:
+        x, y = centre(box)
+        if text_of(box).upper() in ("MAX", "MAY", "NEW") or x >= 940:
+            continue
+        # The name itself, or the line under a name whose heart is above.
+        if _heart(frame, y) or _heart(frame, y - MESSAGE_BELOW_NAME):
+            continue
+        below = [b for b in names if b is not box and 18 <= centre(b)[1] - y <= 50]
+        if not below:
+            found.append(str(getattr(box, "name", "")).strip())
+    return found

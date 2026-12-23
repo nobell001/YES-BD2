@@ -38,7 +38,7 @@
 
 ## Features
 
-- **Run All Dailies**: Daily Settlement (its one-press claim: Quick Hunt, Collect All, Regulars' Magic Crystals, free Draw, Content Rewards), Guild Check-in, Mirror Wars, Event battles, Tower of Redemption, junk gear, daily Refine, Affinity Counseling, quest rewards, Pass, Mail, Event rewards and the Popularity Vote (while it runs), in order with one press. The weeklies (Last Night, Craft Gear, weekly Steal) are in it too and are skipped once done that week.
+- **Run All Dailies**: Daily Settlement (its one-press claim: Quick Hunt, Collect All, Regulars' Magic Crystals, free Draw, Content Rewards), Guild Check-in, Mirror Wars, Event battles, Tower of Redemption, junk gear, daily Refine, Affinity Counseling, GluTalk, quest rewards, Pass, Mail, Event rewards and the Popularity Vote (while it runs), in order with one press. The weeklies (Last Night, Craft Gear, weekly Steal) are in it too and are skipped once done that week.
 - **Weekly Farming**: uses Absorb, Assemble and Overpower on the Story Packs for you, spread over the days of the week.
 - **Weekly Steal**: walks to the NPCs you can steal from in story chapters 1–8, and each character with the Steal talent steals from each of them once a week; it can also steal on the way during Weekly Farming.
 - **Daily Trade Run**: buys, cooks and sells by the sale calendar; you choose how much to keep.

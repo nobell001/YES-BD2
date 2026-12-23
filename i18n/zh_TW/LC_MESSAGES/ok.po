@@ -853,3 +853,258 @@ msgstr "工具意外關閉，沒有正常結束。已記進問題回報，可以
 
 msgid "之后电脑重新开过机，可能是死机、蓝屏或断电，也可能是自己重启。已记进问题回报，可以发给作者看。"
 msgstr "之後電腦重新開過機，可能是當機、藍屏或斷電，也可能是自己重新啟動。已記進問題回報，可以傳給作者看。"
+
+msgid "还有关卡没通关时，开打前先到关卡页的「角色」，按「预设」换成你选的队伍（装备跟着换），再照常连战。快速战斗不用队伍，不会换。"
+msgstr "還有關卡沒通關時，開打前先到關卡頁的「角色」，按「預設」換成你選的隊伍（裝備跟著換），再照常連戰。快速戰鬥不用隊伍，不會換。"
+
+msgid "鲤鱼"
+msgstr "鯉魚"
+
+msgid "食人鱼"
+msgstr "食人魚"
+
+msgid "宽鳍鱲"
+msgstr "平頜鱲"
+
+msgid "鲶鱼"
+msgstr "鯰魚"
+
+msgid "北方狗鱼"
+msgstr "小梭魚"
+
+msgid "突眼金鱼"
+msgstr "龍睛金魚"
+
+msgid "太阳鱼"
+msgstr "瓜仁太陽魚"
+
+msgid "大口黑鲈"
+msgstr "大口黑鱸"
+
+msgid "虹鳟"
+msgstr "虹鱒"
+
+msgid "黑鱼"
+msgstr "蛇頭魚"
+
+msgid "鲟鱼"
+msgstr "鱘魚"
+
+msgid "龙鱼"
+msgstr "龍魚"
+
+msgid "内萨"
+msgstr "內薩"
+
+msgid "巨骨舌鱼"
+msgstr "巨骨舌魚"
+
+msgid "鲈鱼"
+msgstr "鱸魚"
+
+msgid "海马"
+msgstr "海馬"
+
+msgid "小丑鱼"
+msgstr "小丑魚"
+
+msgid "蓝刺尾鱼"
+msgstr "藍刺尾魚"
+
+msgid "鰤鱼"
+msgstr "青甘魚"
+
+msgid "叶海龙"
+msgstr "葉形海龍"
+
+msgid "石鲷"
+msgstr "條石鯛"
+
+msgid "刺豚"
+msgstr "氣球魚"
+
+msgid "锤头鲨"
+msgstr "錘頭雙髻鯊"
+
+msgid "海龟"
+msgstr "海龜"
+
+msgid "波纹唇鱼"
+msgstr "拿破崙魚"
+
+msgid "腔棘鱼"
+msgstr "腔棘魚"
+
+msgid "奥蕾亚"
+msgstr "奧芮雅"
+
+msgid "蟹妈妈幼崽"
+msgstr "幼年螃蟹媽媽"
+
+msgid "柳叶鱼"
+msgstr "毛鱗魚"
+
+msgid "太平洋鲱"
+msgstr "鯡魚"
+
+msgid "鳕鱼"
+msgstr "大頭鱈"
+
+msgid "林延寿鱼"
+msgstr "花魚"
+
+msgid "北太平洋海星"
+msgstr "多棘海盤車"
+
+msgid "鲑鱼"
+msgstr "鮭魚"
+
+msgid "明太鱼"
+msgstr "黃線狹鱈"
+
+msgid "狼鱼"
+msgstr "狼鰻"
+
+msgid "马尔玛红点鲑"
+msgstr "花羔紅點鮭"
+
+msgid "七鳃鳗"
+msgstr "七星鰻"
+
+msgid "裸海蝶"
+msgstr "裸海蝶"
+
+msgid "石蟹"
+msgstr "帝王蟹"
+
+msgid "弗罗斯特"
+msgstr "弗洛斯特"
+
+msgid "格陵兰睡鲨"
+msgstr "格陵蘭鯊"
+
+msgid "鳀鱼"
+msgstr "鯷魚"
+
+msgid "翻车鱼"
+msgstr "翻車魚"
+
+msgid "黑带刺水母"
+msgstr "海刺水母"
+
+msgid "蓝鳍金枪鱼"
+msgstr "太平洋黑鮪"
+
+msgid "鲯鳅"
+msgstr "鬼頭刀"
+
+msgid "青花鱼"
+msgstr "鯖魚"
+
+msgid "蓝枪鱼"
+msgstr "旗魚"
+
+msgid "水滴鱼"
+msgstr "水滴魚"
+
+msgid "大白鲨"
+msgstr "大白鯊"
+
+msgid "黄安康鱼"
+msgstr "深海鮟鱇"
+
+msgid "桶眼鱼"
+msgstr "桶眼魚"
+
+msgid "无鳍豚"
+msgstr "江豚"
+
+msgid "布拉德"
+msgstr "布拉德"
+
+msgid "鲸鲨"
+msgstr "鯨鯊"
+
+msgid "斗鱼"
+msgstr "鬥魚"
+
+msgid "鹦鹉螺"
+msgstr "鸚鵡螺"
+
+msgid "蓝龙海神鳃"
+msgstr "海蛞蝓"
+
+msgid "神仙鱼"
+msgstr "天使魚"
+
+msgid "罗汉鱼"
+msgstr "花羅漢"
+
+msgid "鲳鱼"
+msgstr "銀鯧"
+
+msgid "蝴蝶鱼"
+msgstr "蝶魚"
+
+msgid "鸳鸯鱼"
+msgstr "七彩麒麟魚"
+
+msgid "锯鲨"
+msgstr "鋸鯊"
+
+msgid "狮子鱼"
+msgstr "獅子魚"
+
+msgid "魔鬼鱼"
+msgstr "鬼蝠魟"
+
+msgid "丝带鳗"
+msgstr "彩帶鰻"
+
+msgid "独角鲸"
+msgstr "大獨角鯨"
+
+msgid "罗泽亚"
+msgstr "羅澤亞"
+
+msgid "艾里斯"
+msgstr "艾里斯"
+
+msgid "棉云鲫鱼"
+msgstr "棉雲鯽魚"
+
+msgid "云雾章鱼"
+msgstr "雲霧章魚"
+
+msgid "飞鱼"
+msgstr "飛魚"
+
+msgid "红绿灯鱼"
+msgstr "霓虹脂鯉"
+
+msgid "星尘沙丁鱼"
+msgstr "星塵沙丁魚"
+
+msgid "天空雀鳝"
+msgstr "天空鮠魚"
+
+msgid "天空鲂鮄"
+msgstr "天空角魚"
+
+msgid "银河水母"
+msgstr "銀河水母"
+
+msgid "雷鳗鱼"
+msgstr "雷鳴鰻魚"
+
+msgid "云旗鱼"
+msgstr "雲朵旗魚"
+
+msgid "银色天空海豚"
+msgstr "銀光天空海豚"
+
+msgid "弗拉维亚"
+msgstr "芙拉薇亞"
+
+msgid "布兰什"
+msgstr "布蘭琪"

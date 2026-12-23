@@ -5238,3 +5238,288 @@ msgstr "ツールが予期せず閉じ、正常に終了しませんでした。
 
 msgid "之后电脑重新开过机，可能是死机、蓝屏或断电，也可能是自己重启。已记进问题回报，可以发给作者看。"
 msgstr "その後 PC が再起動されています。フリーズ、ブルースクリーン、停電、または手動の再起動が考えられます。問題報告に記録したので、作者に送れます。"
+
+msgid "格鲁Talk"
+msgstr "GluTalk"
+
+msgid "主页左上角的格鲁Talk：用完每天 3 次免费相遇（所有角色共用），自动回讯息、跳过剧情；先聊完聊到一半的角色，都没有新讯息时去格鲁菲餐厅找还没认识的角色。不会花钻石买次数。"
+msgstr "ホーム左上のGluTalk：1日3回の無料の出会い（全キャラ共通）を使い、メッセージに返信してストーリーをスキップします。途中のキャラを先に進め、新しいメッセージがなければグルピィ・ダイナーでまだ出会っていないキャラを探します。ダイヤで回数を買うことはありません。"
+
+msgid "还有关卡没通关时，开打前先到关卡页的「角色」，按「预设」换成你选的队伍（装备跟着换），再照常连战。快速战斗不用队伍，不会换。"
+msgstr "未クリアのステージがある間は、戦う前にステージ画面の「キャラクター」→「プリセット」で選んだ編成（装備も一緒）に変えてから、いつも通り連戦します。クイック戦闘は編成を使わないので変えません。"
+
+msgid "鲤鱼"
+msgstr "鯉"
+
+msgid "食人鱼"
+msgstr "ピラニア"
+
+msgid "宽鳍鱲"
+msgstr "オイカワ"
+
+msgid "鲶鱼"
+msgstr "ナマズ"
+
+msgid "北方狗鱼"
+msgstr "カワカマス"
+
+msgid "突眼金鱼"
+msgstr "デメキン"
+
+msgid "太阳鱼"
+msgstr "パンプキンブルーギル"
+
+msgid "大口黑鲈"
+msgstr "オオクチバス"
+
+msgid "虹鳟"
+msgstr "ニジマス"
+
+msgid "黑鱼"
+msgstr "ライギョ"
+
+msgid "鲟鱼"
+msgstr "カラチョウザメ"
+
+msgid "龙鱼"
+msgstr "アロワナ"
+
+msgid "内萨"
+msgstr "ネッサ"
+
+msgid "巨骨舌鱼"
+msgstr "ピラルク"
+
+msgid "鲈鱼"
+msgstr "スズキ"
+
+msgid "海马"
+msgstr "タツノオトシゴ"
+
+msgid "小丑鱼"
+msgstr "クマノミ"
+
+msgid "蓝刺尾鱼"
+msgstr "ナンヨウハギ"
+
+msgid "鰤鱼"
+msgstr "ブリ"
+
+msgid "叶海龙"
+msgstr "リーフィーシードラゴン"
+
+msgid "石鲷"
+msgstr "イシダイ"
+
+msgid "刺豚"
+msgstr "ハリセンボン"
+
+msgid "锤头鲨"
+msgstr "シュモクザメ"
+
+msgid "海龟"
+msgstr "ウミガメ"
+
+msgid "波纹唇鱼"
+msgstr "ナポレオンフィッシュ"
+
+msgid "腔棘鱼"
+msgstr "シーラカンス"
+
+msgid "奥蕾亚"
+msgstr "アウレア"
+
+msgid "蟹妈妈幼崽"
+msgstr "クラブマザーベビー"
+
+msgid "柳叶鱼"
+msgstr "カラフトシシャモ"
+
+msgid "太平洋鲱"
+msgstr "ニシン"
+
+msgid "鳕鱼"
+msgstr "タラ"
+
+msgid "林延寿鱼"
+msgstr "ホッケ"
+
+msgid "北太平洋海星"
+msgstr "キヒトデ"
+
+msgid "鲑鱼"
+msgstr "サケ"
+
+msgid "明太鱼"
+msgstr "スケトウダラ"
+
+msgid "狼鱼"
+msgstr "オオカミウオ"
+
+msgid "马尔玛红点鲑"
+msgstr "イワナ"
+
+msgid "七鳃鳗"
+msgstr "ヤツメウナギ"
+
+msgid "裸海蝶"
+msgstr "クリオネ"
+
+msgid "石蟹"
+msgstr "タラバガニ"
+
+msgid "弗罗斯特"
+msgstr "フロスト"
+
+msgid "格陵兰睡鲨"
+msgstr "ニシオンデンザメ"
+
+msgid "鳀鱼"
+msgstr "カタクチイワシ"
+
+msgid "翻车鱼"
+msgstr "マンボウ"
+
+msgid "黑带刺水母"
+msgstr "アトランティックシーネットル"
+
+msgid "蓝鳍金枪鱼"
+msgstr "クロマグロ"
+
+msgid "鲯鳅"
+msgstr "シイラ"
+
+msgid "青花鱼"
+msgstr "サバ"
+
+msgid "蓝枪鱼"
+msgstr "マカジキ"
+
+msgid "水滴鱼"
+msgstr "ニュウドウカジカ"
+
+msgid "大白鲨"
+msgstr "ホホジロザメ"
+
+msgid "黄安康鱼"
+msgstr "チョウチンアンコウ"
+
+msgid "桶眼鱼"
+msgstr "デメニギス"
+
+msgid "无鳍豚"
+msgstr "スナメリ"
+
+msgid "布拉德"
+msgstr "ブラッド"
+
+msgid "鲸鲨"
+msgstr "ジンベエザメ"
+
+msgid "斗鱼"
+msgstr "ベタ"
+
+msgid "鹦鹉螺"
+msgstr "オウムガイ"
+
+msgid "蓝龙海神鳃"
+msgstr "ムカデミノウミウシ"
+
+msgid "神仙鱼"
+msgstr "エンゼルフィッシュ"
+
+msgid "罗汉鱼"
+msgstr "フラワーホーン"
+
+msgid "鲳鱼"
+msgstr "マナガツオ"
+
+msgid "蝴蝶鱼"
+msgstr "チョウチョウウオ"
+
+msgid "鸳鸯鱼"
+msgstr "ニシキテグリ"
+
+msgid "锯鲨"
+msgstr "ノコギリザメ"
+
+msgid "狮子鱼"
+msgstr "ミノカサゴ"
+
+msgid "魔鬼鱼"
+msgstr "オニイトマキエイ"
+
+msgid "丝带鳗"
+msgstr "ハナヒゲウツボ"
+
+msgid "独角鲸"
+msgstr "オオツノイッカク"
+
+msgid "罗泽亚"
+msgstr "ロージア"
+
+msgid "艾里斯"
+msgstr "アリス"
+
+msgid "棉云鲫鱼"
+msgstr "綿雲フナ"
+
+msgid "云雾章鱼"
+msgstr "雲霧タコ"
+
+msgid "飞鱼"
+msgstr "トビウオ"
+
+msgid "红绿灯鱼"
+msgstr "ネオンテトラ"
+
+msgid "星尘沙丁鱼"
+msgstr "星くずイワシ"
+
+msgid "天空雀鳝"
+msgstr "スカイガー"
+
+msgid "天空鲂鮄"
+msgstr "スカイホウボウ"
+
+msgid "银河水母"
+msgstr "銀河クラゲ"
+
+msgid "雷鳗鱼"
+msgstr "カミナリウナギ"
+
+msgid "云旗鱼"
+msgstr "雲バショウカジキ"
+
+msgid "银色天空海豚"
+msgstr "銀空イルカ"
+
+msgid "弗拉维亚"
+msgstr "フラヴィア"
+
+msgid "布兰什"
+msgstr "ブランシュ"
+
+msgid "自动补图鉴"
+msgstr "図鑑を自動で埋める"
+
+msgid "图鉴还缺 {n} 种"
+msgstr "図鑑の残り {n} 種"
+
+msgid "图鉴补满就收竿"
+msgstr "図鑑が埋まったら終了"
+
+msgid "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿"
+msgstr "図鑑に足りない魚を確認し、その釣り場へ行って釣り、全部釣れたら終了します"
+
+msgid "这里缺的钓完了，自动换到下一个还有缺的钓场"
+msgstr "その釣り場の分が終わると、次の釣り場へ自動で移動します"
+
+msgid "没解锁的钓场去不了，会提醒你，然后留在原来的钓场接着钓"
+msgstr "未解放の釣り場には行けないため、お知らせして今の釣り場で釣り続けます"
+
+msgid "时间到或背包满了照样会停"
+msgstr "時間になるかバッグがいっぱいになれば終了します"
+
+msgid "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿；没解锁的钓场去不了，会提醒你，工具不会花银币去解锁。"
+msgstr "図鑑に足りない魚を確認し、その釣り場で釣り、全部釣れたら終了します。未解放の釣り場には行けないため、お知らせします。銀貨で解放することはありません。"

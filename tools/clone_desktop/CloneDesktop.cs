@@ -118,6 +118,271 @@ public class RdpBox : AxHost
     }
 }
 
+// The user's own mouse and keyboard while the viewer is open (YES-BD2 #173,
+// 2026-12-23: clicks on title bars and other programs did nothing until
+// Ctrl+Alt+Del, and viewer.log could not say who held the mouse; Alt+F4 went
+// into the clone, where the game closed).
+// - The mouse still captured by the viewer with another window in front and
+//   no button pressed is let go.
+// - A mouse button that reads as held for long is logged, with the program in
+//   front and who has the mouse (program and window class only, no titles).
+// - Alt+F4 on the viewer closes the viewer (it asks first), not the game.
+static class InputWatch
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo
+    {
+        public int Size;
+        public int Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public Rect CaretRect;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyInfo { public int Key, Scan, Flags, Time; public IntPtr Extra; }
+
+    delegate IntPtr HookProc(int code, IntPtr message, IntPtr data);
+    delegate bool EnumProc(IntPtr window, IntPtr data);
+
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+    const int KeyboardHook = 13, KeyF4 = 0x73, AltDown = 0x20, KeyReleased = 0x80;
+    const uint CancelMode = 0x001F;
+    // Two polls (2 s each) in a row: never in the middle of a click.
+    const int CaptureLooks = 2;
+    const double HeldSeconds = 10;
+
+    static readonly int[] Buttons = { 0x01, 0x02, 0x04, 0x05, 0x06 };
+    static readonly string[] ButtonNames = { "left", "right", "middle", "X1", "X2" };
+    static readonly DateTime[] heldSince = new DateTime[5];
+    static readonly bool[] heldLogged = new bool[5];
+    static int captureLooks;
+    // The RDP control puts its own keyboard hook on when its picture gets the
+    // focus, and the newest hook is asked first.  2K 2026-12-23: with ours put
+    // on again only every 2 s, Alt+F4 0.05-1.6 s after a click into the
+    // picture still went into the clone.  So: again at every fast look for a
+    // while after the focus moved, then now and then.
+    public const int FastLookMs = 50;
+    const double RehookSeconds = 3, RehookEverySeconds = 2;
+    // Alt+F4 held down repeats: one question until F4 is up (2K: 8 in 1.5 s).
+    // An up that never came is given up after this long without a repeat.
+    const double KeyGoneSeconds = 1.5;
+    static IntPtr lastFocus = IntPtr.Zero;
+    static DateTime focusMoved = DateTime.MinValue, hookedAt = DateTime.MinValue, keySeen = DateTime.MinValue;
+    static IntPtr hook = IntPtr.Zero;
+    static HookProc hookProc;  // kept: Windows calls it as long as the hook is on
+    static Form viewer;
+
+    static GuiThreadInfo InfoOf(uint thread)
+    {
+        var info = new GuiThreadInfo();
+        info.Size = Marshal.SizeOf(typeof(GuiThreadInfo));
+        return GetGUIThreadInfo(thread, ref info) ? info : new GuiThreadInfo();
+    }
+
+    static IntPtr CaptureOf(uint thread) { return InfoOf(thread).Capture; }
+
+    static string Describe(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return "none";
+        var name = new StringBuilder(128);
+        GetClassName(window, name, name.Capacity);
+        uint process;
+        GetWindowThreadProcessId(window, out process);
+        string program = "pid " + process;
+        try
+        {
+            using (var running = System.Diagnostics.Process.GetProcessById((int)process)) program = running.ProcessName;
+        }
+        catch { }
+        return program + "/" + name;
+    }
+
+    // The window of the viewer (the RDP control may use its own thread) that
+    // has the mouse captured.
+    static IntPtr ViewerCapture(Form form, out uint owner)
+    {
+        uint process;
+        uint own = GetWindowThreadProcessId(form.Handle, out process);
+        var threads = new System.Collections.Generic.List<uint>();
+        threads.Add(own);
+        EnumChildWindows(form.Handle, delegate(IntPtr window, IntPtr data)
+        {
+            uint child;
+            uint thread = GetWindowThreadProcessId(window, out child);
+            if (thread != 0 && !threads.Contains(thread)) threads.Add(thread);
+            return true;
+        }, IntPtr.Zero);
+        foreach (uint thread in threads)
+        {
+            IntPtr window = CaptureOf(thread);
+            if (window != IntPtr.Zero) { owner = thread; return window; }
+        }
+        owner = 0;
+        return IntPtr.Zero;
+    }
+
+    static bool Pressed()
+    {
+        foreach (DateTime since in heldSince) if (since != DateTime.MinValue) return true;
+        return false;
+    }
+
+    // Each fast look: a button that stays down.
+    static void LookAtButtons(IntPtr front)
+    {
+        for (int i = 0; i < Buttons.Length; i++)
+        {
+            int state = GetAsyncKeyState(Buttons[i]);
+            // The low bit: pressed again since the last look, so a new press.
+            bool again = (state & 1) != 0 && heldSince[i] != DateTime.MinValue;
+            if ((state & 0x8000) == 0 || again)
+            {
+                if (heldLogged[i])
+                    Program.Log("mouse: " + ButtonNames[i] + " button up after " +
+                                (int)(DateTime.Now - heldSince[i]).TotalSeconds + " s");
+                heldLogged[i] = false;
+                heldSince[i] = (state & 0x8000) == 0 ? DateTime.MinValue : DateTime.Now;
+                continue;
+            }
+            if (heldSince[i] == DateTime.MinValue) heldSince[i] = DateTime.Now;
+            else if (!heldLogged[i] && (DateTime.Now - heldSince[i]).TotalSeconds >= HeldSeconds)
+            {
+                heldLogged[i] = true;
+                uint process;
+                uint thread = GetWindowThreadProcessId(front, out process);
+                Program.Log("mouse: " + ButtonNames[i] + " button reads as held for " + (int)HeldSeconds + " s, front " +
+                            Describe(front) + ", mouse captured there by " + Describe(CaptureOf(thread)));
+            }
+        }
+    }
+
+    // Each poll of the viewer's timer.
+    public static void LookAtCapture(Form form)
+    {
+        IntPtr front = GetForegroundWindow();
+        LookAtButtons(front);
+        uint frontProcess;
+        GetWindowThreadProcessId(front, out frontProcess);
+        bool ours;
+        using (var self = System.Diagnostics.Process.GetCurrentProcess()) ours = frontProcess == (uint)self.Id;
+        uint owner = 0;
+        IntPtr captured = ours || Pressed() ? IntPtr.Zero : ViewerCapture(form, out owner);
+        if (captured == IntPtr.Zero) { captureLooks = 0; return; }
+        if (++captureLooks < CaptureLooks) return;
+        captureLooks = 0;
+        Program.Log("mouse: still captured by the viewer (" + Describe(captured) + ") with " + Describe(front) +
+                    " in front and no button pressed, letting go");
+        PostMessage(captured, CancelMode, IntPtr.Zero, IntPtr.Zero);
+        if (owner == GetCurrentThreadId()) ReleaseCapture();
+    }
+
+    // Any key of the keyboard; below 8 are the mouse buttons.
+    public static bool KeyDown()
+    {
+        for (int key = 8; key < 255; key++) if ((GetAsyncKeyState(key) & 0x8000) != 0) return true;
+        return false;
+    }
+
+    static bool KeyHeld() { return (DateTime.Now - keySeen).TotalSeconds < KeyGoneSeconds; }
+
+    // Every FastLookMs, and as soon as the viewer comes to the front.
+    public static void Look(Form form)
+    {
+        IntPtr front = GetForegroundWindow();
+        LookAtButtons(front);
+        viewer = form;
+        // Only while the viewer is in front: the RDP control sends every key
+        // into the clone then.
+        if (front != form.Handle)
+        {
+            lastFocus = IntPtr.Zero;
+            // Its question is up and F4 still down: the repeats must not answer it.
+            if (!KeyHeld()) StopKeys();
+            return;
+        }
+        uint process;
+        IntPtr focus = InfoOf(GetWindowThreadProcessId(front, out process)).Focus;
+        DateTime now = DateTime.Now;
+        if (focus != lastFocus || hook == IntPtr.Zero) { lastFocus = focus; focusMoved = now; }
+        if (hook != IntPtr.Zero && (now - focusMoved).TotalSeconds > RehookSeconds
+            && (now - hookedAt).TotalSeconds < RehookEverySeconds) return;
+        if (hookProc == null) hookProc = OnKey;
+        IntPtr old = hook;
+        hook = SetWindowsHookEx(KeyboardHook, hookProc, GetModuleHandle(null), 0);
+        hookedAt = now;
+        if (hook == IntPtr.Zero)
+        {
+            int error = Marshal.GetLastWin32Error();
+            if (!hookFailed) Program.Log("Alt+F4 watch not started: error " + error);
+            hookFailed = true;
+            hook = old;  // the one before still works
+            return;
+        }
+        hookFailed = false;
+        if (old != IntPtr.Zero) UnhookWindowsHookEx(old);
+    }
+
+    static bool hookFailed;
+
+    public static void StopKeys()
+    {
+        if (hook == IntPtr.Zero) return;
+        UnhookWindowsHookEx(hook);
+        hook = IntPtr.Zero;
+    }
+
+    static IntPtr OnKey(int code, IntPtr message, IntPtr data)
+    {
+        try
+        {
+            if (code == 0 && viewer != null)
+            {
+                var key = (KeyInfo)Marshal.PtrToStructure(data, typeof(KeyInfo));
+                if (key.Key == KeyF4)
+                {
+                    bool held = KeyHeld();
+                    if ((key.Flags & KeyReleased) != 0)
+                    {
+                        keySeen = DateTime.MinValue;
+                        if (held) return (IntPtr)1;  // its down was kept too
+                    }
+                    else if (held)
+                    {
+                        keySeen = DateTime.Now;
+                        return (IntPtr)1;
+                    }
+                    else if ((key.Flags & AltDown) != 0 && GetForegroundWindow() == viewer.Handle)
+                    {
+                        keySeen = DateTime.Now;
+                        viewer.BeginInvoke((MethodInvoker)delegate
+                        {
+                            Program.Log("Alt+F4 on the viewer: asking to close it, not sent into the clone");
+                            viewer.Close();
+                        });
+                        return (IntPtr)1;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { Program.Log("Alt+F4 watch: " + ex.Message); }
+        return CallNextHookEx(IntPtr.Zero, code, message, data);
+    }
+}
+
 static class Program
 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -766,7 +1031,23 @@ static class Program
             add("直接關掉", "end");
             if (canMove) add("搬回桌面", "move");
             add("取消", "cancel");
-            box.ShowDialog(owner);
+            // Answered with a key (Alt+F4, Enter): the box stays until that key
+            // is up.  Its down went to this desktop; with the box gone the up
+            // goes into the clone, and this desktop reads the key as held from
+            // then on (2K 2026-12-23, F4).  A key already stuck: not for ever.
+            DateTime answered = DateTime.MinValue;
+            using (var keys = new Timer { Interval = 20 })
+            {
+                keys.Tick += delegate { keys.Stop(); box.Close(); };
+                box.FormClosing += (sender, e) =>
+                {
+                    if (answered == DateTime.MinValue) answered = DateTime.Now;
+                    if (!InputWatch.KeyDown() || (DateTime.Now - answered).TotalSeconds > 3) return;
+                    e.Cancel = true;
+                    keys.Start();
+                };
+                box.ShowDialog(owner);
+            }
         }
         Log("close asked: " + result);
         return result;
@@ -1420,6 +1701,18 @@ static class Program
         tray.MouseClick += (sender, e) => { if (e.Button == MouseButtons.Left) show(); };
         tray.BalloonTipClicked += delegate { show(); };
 
+        var inputTimer = new Timer { Interval = InputWatch.FastLookMs };
+        Action watchInput = delegate
+        {
+            try { InputWatch.Look(form); }
+            catch (Exception ex) { Log("input watch failed: " + ex.Message); }
+        };
+        Action stopInput = delegate
+        {
+            inputTimer.Stop();
+            InputWatch.StopKeys();
+        };
+
         form.FormClosing += (sender, e) =>
         {
             // Closing always ends the clone, so nothing is left running in it (Leo, 2026-10-03).
@@ -1427,6 +1720,8 @@ static class Program
             {
                 string answer = e.CloseReason == CloseReason.UserClosing ? AskClose(form, moveUri != null) : "end";
                 if (answer == "cancel") { e.Cancel = true; return; }
+                // Signing out takes seconds: no hook on this busy thread meanwhile.
+                stopInput();
                 try
                 {
                     SignOutChild(answer == "move");
@@ -1435,14 +1730,23 @@ static class Program
                 catch (Exception ex) { Log("close failed: " + ex.Message); }
             }
             wantReconnect = false;
+            stopInput();
             timer.Stop();
             tray.Visible = false;
             if (launchPending) { launchPending = false; WriteLaunchResult("failed 分身視窗在登入前關掉了"); }
             Log("viewer closing (" + e.CloseReason + ")");
         };
 
+        form.Activated += delegate { watchInput(); };
+        inputTimer.Tick += delegate { watchInput(); };
+        inputTimer.Start();
         timer.Tick += delegate
         {
+            try
+            {
+                InputWatch.LookAtCapture(form);
+            }
+            catch (Exception ex) { Log("mouse watch failed: " + ex.Message); }
             try
             {
                 if (!closingForReal && File.Exists(endRequestPath))
@@ -1454,6 +1758,7 @@ static class Program
                     bool move = asked == "move" && moveUri != null;
                     Log("end asked by the tool in the clone: " + asked);
                     closingForReal = true;
+                    stopInput();
                     try
                     {
                         SignOutChild(move);

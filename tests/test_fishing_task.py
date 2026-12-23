@@ -172,7 +172,7 @@ class FakeGame:
                  stuck_after_fish=(), cast_after_fish=(), stuck_cast=False, sail_minutes=None, ignore_taps=0, spot=0, pin_dy=0, holds=(), ice_at=None,
                  rare=0, legend=0, filter_stuck=False, baits=None, game_auto=False, hide=None, deaf=0.0,
                  ghost_bite=None, repeat_every=0, buy_ask=False, silver=1_000_000, buy_ignored=False, ice_flash=None, splash=None, first_extra=0.03,
-                 refused_fish=(), notice_hud_gone=False, spot_unread=0):
+                 refused_fish=(), notice_hud_gone=False, spot_unread=0, edge=None, edge_blocked=()):
         self.clock = clock
         # Every Nth minigame screenshot is the one before again (live 2K
         # round 9: ~15 % of looks).
@@ -188,6 +188,15 @@ class FakeGame:
         self.countdown = countdown
         self.bag_full_after = bag_full_after
         self.bag_toast_until = 0.0
+        # YES-BD2 #174: a big boat; every sail starts at (0, 0), its middle,
+        # and a cast is refused with a toast until the character stands
+        # ``edge`` s of walking from there.  edge_blocked: keys that lead
+        # into something in the way.
+        self.edge = edge
+        self.edge_blocked = tuple(edge_blocked)
+        self.place = [0.0, 0.0]
+        self.walks = []
+        self.edge_toasts = []
         self.unlocked = unlocked
         self.no_bar = no_bar
         self.delay = delay  # from the key to the game taking it
@@ -329,6 +338,7 @@ class FakeGame:
             nxt = timed[self.state]
             if self.state == "loading_scene":
                 self.sails += 1
+                self.place = [0.0, 0.0]
                 self.sail_from, self.sail_minutes = now, 360 if self.sail_minutes is not None else None
             self.state = nxt
             if nxt == "idle":
@@ -486,6 +496,9 @@ class FakeGame:
             return [[960, 516, "鱼的体力尚未耗尽。，error:150402"], [960, 593, "确认"]]
         if self.state == "auto_result":
             return self.words["idle"] + [[960, 316, "自動釣魚結果" if self.traditional else "自动钓鱼结果"]]
+        if self.state == "idle" and self.edge_toasts and self.clock() - self.edge_toasts[-1] < 2.0:
+            text = "目前位置無法拋竿，請到船邊再試一次。" if self.traditional else "当前位置无法抛竿。请移至船边重新尝试。"
+            return self.spot_named(self.words["idle"] + [[955, 238, text]], self.spot)
         if self.state == "idle" and self.clock() < self.bag_toast_until:
             text = "背包已滿，請清理背包。" if self.traditional else "背包已满，请清理背包。"
             return self.spot_named(self.words["idle"] + [[960, 235, text]], self.spot)
@@ -539,7 +552,13 @@ class FakeGame:
             seconds = self.clock() - down
         else:
             self.tick(seconds)
-        if code == task_file.SPACE:
+        if chr(code) in "WASD":
+            key = chr(code).lower()
+            self.walks.append((key, round(seconds, 2)))
+            if key not in self.edge_blocked and self.state == "idle":
+                axis, sign = {"w": (1, 1), "s": (1, -1), "a": (0, -1), "d": (0, 1)}[key]
+                self.place[axis] = max(-self.edge, min(self.edge, self.place[axis] + sign * seconds))
+        elif code == task_file.SPACE:
             # The game takes the key as it goes down (a held one too).
             self.space(held=seconds)
         elif code == scene.BAG_KEY and self.state in ("idle", "bag_full"):
@@ -566,6 +585,9 @@ class FakeGame:
             self.silver -= cost
         self.state = "shop_buy"
 
+    def at_edge(self):
+        return self.edge is None or max(map(abs, self.place)) >= self.edge - 0.01
+
     def space(self, held=0.0):
         now = self.clock()
         s = self.state
@@ -581,6 +603,9 @@ class FakeGame:
             self.state, self.cast_at = "waiting", now
             return
         if s == "idle":
+            if not self.at_edge():
+                self.edge_toasts.append(now)
+                return
             if self.bag_full_after is not None and self.casts >= self.bag_full_after:
                 # Live 2K 12-10: no cast, a toast top middle for ~2 s.
                 self.bag_toast_until = now + 2.0
@@ -835,6 +860,7 @@ def fake_task(game, clock, count=3, sell=True, home=True, spot=None, **options):
     task._boxes = game.boxes
     task._send_game_key = game.key
     task._click_reference = game.click
+    task.cast_lit = lambda _frame: game.at_edge()
     task.sleep = lambda seconds: game.tick(max(0.0, float(seconds)))
     task.info = {}
     task.info_set = lambda key, value: task.info.__setitem__(key, value)

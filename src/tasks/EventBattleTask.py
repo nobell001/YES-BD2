@@ -33,6 +33,7 @@ from qfluentwidgets import FluentIcon
 
 from src.tasks import run_report
 from src.tasks.claim_page import BACK_BUTTON_POINT
+from src.tasks.event_battle_preset import PRESET_DEFAULTS, PRESET_ON_KEY, EventPresetMixin
 from src.tasks.recovery import recover_to_home
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
@@ -340,7 +341,7 @@ def parse_stage_number(text: str, mode: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-class EventBattleTask(_ClaimTaskBase):
+class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
     claim_log_name = "event_battle"
 
     def __init__(self, *args, **kwargs):
@@ -357,6 +358,7 @@ class EventBattleTask(_ClaimTaskBase):
                 "每次最多战斗场数": 5,
                 NORMAL_ONLY_KEY: False,
                 CHALLENGE_CAP_KEY: str(LAST_STAGE),
+                **PRESET_DEFAULTS,
                 "横幅轮播等待秒数": MAX_WAIT_SECONDS,
                 "单场战斗超时秒数": 240.0,
                 EVENT_NOTICE_KEY: False,
@@ -368,6 +370,10 @@ class EventBattleTask(_ClaimTaskBase):
                 "每次最多战斗场数": "一次运行最多进行的战斗场数（0 表示用完可用AP）。",
                 NORMAL_ONLY_KEY: "完全不打挑战战斗；普通战斗通关后，剩下的AP用快速战斗刷普通战斗15。",
                 CHALLENGE_CAP_KEY: "挑战战斗只推到这一关（快速战斗只有第5、10、15关）；到了之后剩下的AP用快速战斗刷这一关。",
+                PRESET_ON_KEY: (
+                    "还有关卡没通关时，开打前先到关卡页的「角色」，按「预设」换成你选的队伍"
+                    "（装备跟着换），再照常连战。快速战斗不用队伍，不会换。"
+                ),
                 "横幅轮播等待秒数": "横幅轮播到别的活动时，最多等待多久让它转回来。",
                 "单场战斗超时秒数": "自动战斗每一场允许的最长时间，超时视为失败。",
             }
@@ -524,6 +530,7 @@ class EventBattleTask(_ClaimTaskBase):
     def run_claim(self) -> bool:
         self._battles_done = 0
         self._why = ""
+        self._reset_preset()
         self._resume_guard()
         try:
             # _StuckOnEventPage goes on up: the run goes home and tries again
@@ -1349,6 +1356,8 @@ class EventBattleTask(_ClaimTaskBase):
             if wanted <= 0:
                 return "no_ap"
             self._defeated = False
+            if self._preset_due(state) and not self._put_preset_in(mode):
+                return "failed"
             fought = self._auto_battle(mode, wanted, state)
             if fought is None and state.get("unread"):
                 # Not the 自动战斗 page after all (a cleared stage shows only

@@ -5271,3 +5271,288 @@ msgstr "도구가 예기치 않게 닫혀 정상적으로 끝나지 않았습니
 
 msgid "之后电脑重新开过机，可能是死机、蓝屏或断电，也可能是自己重启。已记进问题回报，可以发给作者看。"
 msgstr "그 뒤 PC가 다시 시작되었습니다. 멈춤, 블루스크린, 정전이거나 직접 다시 시작했을 수 있습니다. 문제 보고에 기록했으니 제작자에게 보낼 수 있습니다."
+
+msgid "格鲁Talk"
+msgstr "GluTalk"
+
+msgid "主页左上角的格鲁Talk：用完每天 3 次免费相遇（所有角色共用），自动回讯息、跳过剧情；先聊完聊到一半的角色，都没有新讯息时去格鲁菲餐厅找还没认识的角色。不会花钻石买次数。"
+msgstr "홈 왼쪽 위의 GluTalk: 하루 3번의 무료 만남(모든 캐릭터 공용)을 사용하고, 메시지에 답하고 스토리를 건너뜁니다. 진행 중인 캐릭터를 먼저 끝내고, 새 메시지가 없으면 글루피 다이너에서 아직 만나지 않은 캐릭터를 찾습니다. 다이아로 횟수를 사지 않습니다."
+
+msgid "还有关卡没通关时，开打前先到关卡页的「角色」，按「预设」换成你选的队伍（装备跟着换），再照常连战。快速战斗不用队伍，不会换。"
+msgstr "아직 클리어하지 않은 스테이지가 있으면, 전투 전에 스테이지 화면의 「캐릭터」→「프리셋」에서 고른 파티(장비 포함)로 바꾼 뒤 평소처럼 연속 전투합니다. 빠른 전투는 파티를 쓰지 않아 바꾸지 않습니다."
+
+msgid "鲤鱼"
+msgstr "잉어"
+
+msgid "食人鱼"
+msgstr "피라냐"
+
+msgid "宽鳍鱲"
+msgstr "피라미"
+
+msgid "鲶鱼"
+msgstr "메기"
+
+msgid "北方狗鱼"
+msgstr "강꼬치고기"
+
+msgid "突眼金鱼"
+msgstr "툭눈금붕어"
+
+msgid "太阳鱼"
+msgstr "호박블루길"
+
+msgid "大口黑鲈"
+msgstr "큰입배스"
+
+msgid "虹鳟"
+msgstr "무지개송어"
+
+msgid "黑鱼"
+msgstr "가물치"
+
+msgid "鲟鱼"
+msgstr "철갑상어"
+
+msgid "龙鱼"
+msgstr "아로와나"
+
+msgid "内萨"
+msgstr "네사"
+
+msgid "巨骨舌鱼"
+msgstr "피라루쿠"
+
+msgid "鲈鱼"
+msgstr "농어"
+
+msgid "海马"
+msgstr "해마"
+
+msgid "小丑鱼"
+msgstr "흰동가리"
+
+msgid "蓝刺尾鱼"
+msgstr "블루탱"
+
+msgid "鰤鱼"
+msgstr "방어"
+
+msgid "叶海龙"
+msgstr "잎해룡"
+
+msgid "石鲷"
+msgstr "돌돔"
+
+msgid "刺豚"
+msgstr "가시복"
+
+msgid "锤头鲨"
+msgstr "귀상어"
+
+msgid "海龟"
+msgstr "바다 거북"
+
+msgid "波纹唇鱼"
+msgstr "나폴레옹 피시"
+
+msgid "腔棘鱼"
+msgstr "실러캔스"
+
+msgid "奥蕾亚"
+msgstr "아우레아"
+
+msgid "蟹妈妈幼崽"
+msgstr "크랩 머더 베이비"
+
+msgid "柳叶鱼"
+msgstr "열빙어"
+
+msgid "太平洋鲱"
+msgstr "청어"
+
+msgid "鳕鱼"
+msgstr "대구"
+
+msgid "林延寿鱼"
+msgstr "임연수어"
+
+msgid "北太平洋海星"
+msgstr "아무르불가사리"
+
+msgid "鲑鱼"
+msgstr "연어"
+
+msgid "明太鱼"
+msgstr "명태"
+
+msgid "狼鱼"
+msgstr "늑대 물고기"
+
+msgid "马尔玛红点鲑"
+msgstr "곤들매기"
+
+msgid "七鳃鳗"
+msgstr "칠성 장어"
+
+msgid "裸海蝶"
+msgstr "클리오네"
+
+msgid "石蟹"
+msgstr "왕게"
+
+msgid "弗罗斯特"
+msgstr "프로스트"
+
+msgid "格陵兰睡鲨"
+msgstr "그린란드 상어"
+
+msgid "鳀鱼"
+msgstr "멸치"
+
+msgid "翻车鱼"
+msgstr "개복치"
+
+msgid "黑带刺水母"
+msgstr "붉은 쐐기 해파리"
+
+msgid "蓝鳍金枪鱼"
+msgstr "참다랑어"
+
+msgid "鲯鳅"
+msgstr "만새기"
+
+msgid "青花鱼"
+msgstr "고등어"
+
+msgid "蓝枪鱼"
+msgstr "청새치"
+
+msgid "水滴鱼"
+msgstr "블롭피쉬"
+
+msgid "大白鲨"
+msgstr "백상아리"
+
+msgid "黄安康鱼"
+msgstr "초롱아귀"
+
+msgid "桶眼鱼"
+msgstr "데메니기스"
+
+msgid "无鳍豚"
+msgstr "상괭이"
+
+msgid "布拉德"
+msgstr "블러드"
+
+msgid "鲸鲨"
+msgstr "고래상어"
+
+msgid "斗鱼"
+msgstr "베타"
+
+msgid "鹦鹉螺"
+msgstr "앵무조개"
+
+msgid "蓝龙海神鳃"
+msgstr "푸른갯민숭달팽이"
+
+msgid "神仙鱼"
+msgstr "엔젤 피쉬"
+
+msgid "罗汉鱼"
+msgstr "플라워혼"
+
+msgid "鲳鱼"
+msgstr "병어"
+
+msgid "蝴蝶鱼"
+msgstr "나비고기"
+
+msgid "鸳鸯鱼"
+msgstr "만다린 피쉬"
+
+msgid "锯鲨"
+msgstr "톱상어"
+
+msgid "狮子鱼"
+msgstr "쏠배감펭"
+
+msgid "魔鬼鱼"
+msgstr "만타가오리"
+
+msgid "丝带鳗"
+msgstr "리본 장어"
+
+msgid "独角鲸"
+msgstr "큰 뿔 일각 고래"
+
+msgid "罗泽亚"
+msgstr "로지아"
+
+msgid "艾里斯"
+msgstr "아리스"
+
+msgid "棉云鲫鱼"
+msgstr "솜구름 붕어"
+
+msgid "云雾章鱼"
+msgstr "운무 문어"
+
+msgid "飞鱼"
+msgstr "날치"
+
+msgid "红绿灯鱼"
+msgstr "네온테트라"
+
+msgid "星尘沙丁鱼"
+msgstr "별가루 정어리"
+
+msgid "天空雀鳝"
+msgstr "하늘 가아"
+
+msgid "天空鲂鮄"
+msgstr "하늘 성대"
+
+msgid "银河水母"
+msgstr "은하수 해파리"
+
+msgid "雷鳗鱼"
+msgstr "천둥 뱀장어"
+
+msgid "云旗鱼"
+msgstr "구름 돛새치"
+
+msgid "银色天空海豚"
+msgstr "은빛 하늘 돌고래"
+
+msgid "弗拉维亚"
+msgstr "플라비아"
+
+msgid "布兰什"
+msgstr "블랑쉬"
+
+msgid "自动补图鉴"
+msgstr "도감 자동 채우기"
+
+msgid "图鉴还缺 {n} 种"
+msgstr "도감에 {n}종 남음"
+
+msgid "图鉴补满就收竿"
+msgstr "도감이 다 차면 종료"
+
+msgid "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿"
+msgstr "도감에 없는 물고기를 확인해 해당 낚시터에서 낚고, 모두 낚으면 종료합니다"
+
+msgid "这里缺的钓完了，自动换到下一个还有缺的钓场"
+msgstr "이 낚시터에서 다 낚으면 다음 낚시터로 자동 이동합니다"
+
+msgid "没解锁的钓场去不了，会提醒你，然后留在原来的钓场接着钓"
+msgstr "잠긴 낚시터에는 갈 수 없어 알려 드리고 지금 낚시터에서 계속 낚습니다"
+
+msgid "时间到或背包满了照样会停"
+msgstr "시간이 되거나 가방이 가득 차면 종료합니다"
+
+msgid "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿；没解锁的钓场去不了，会提醒你，工具不会花银币去解锁。"
+msgstr "도감에 없는 물고기를 확인해 해당 낚시터에서 낚고, 모두 낚으면 종료합니다. 잠긴 낚시터에는 갈 수 없어 알려 드리며, 은화로 해제하지 않습니다."

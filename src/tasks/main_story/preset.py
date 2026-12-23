@@ -59,6 +59,7 @@ LIST_TABS_ROI = (500, 785, 920, 55)
 PRESET_TAB_POINT = (659, 813)
 COPY_WORDS = ("复制",)  # 近期使用阵形's rows: that tab is open
 USE_WORD = "使用"
+EMPTY_SLOT_WORDS = ("未设定", "???", "？？？")  # as ``simple`` leaves them
 USE_X = (1290, 1420)  # 刪除 is at 1229, 覆蓋 at 1481
 NAME_X = (380, 1060)
 ROW_NAME_ABOVE_USE = (55, 150)  # px from a row's name up to its 使用 (live ~102)
@@ -190,6 +191,15 @@ class Row:
     @property
     def key(self) -> tuple[str, str]:
         return self.name, self.power
+
+    @property
+    def saved(self) -> bool:
+        """A preset, not an empty slot (「未設定 ×？？？」) or a row whose name
+        is scrolled out of view: 2K live 2026-12-23 both had a 使用 read, so
+        「第 4 组」 was the third saved one."""
+        if self.power:
+            return True
+        return bool(self.name) and not any(word in self.name for word in EMPTY_SLOT_WORDS)
 
 
 def _split_power(text: str) -> tuple[str, str]:
@@ -414,7 +424,7 @@ def _find_row(
             frame, boxes = _wait(
                 port, LIST_ROWS_ROI, "预设列表", lambda found: bool(preset_rows(found)), 1.5
             )
-        rows = preset_rows(boxes)
+        rows = [row for row in preset_rows(boxes) if row.saved]
         if icon and number is None:
             read_icons(frame, rows)
         new = [row for row in rows if row.key not in keys]
@@ -445,8 +455,17 @@ def _find_row(
     return None, seen
 
 
-def use_preset(port: Port, wanted: str, icon: int = 0, color: str = "") -> Outcome:
+def use_preset(
+    port: Port,
+    wanted: str,
+    icon: int = 0,
+    color: str = "",
+    *,
+    button_point: tuple[int, int] = PRESET_BUTTON_POINT,
+    button_roi: tuple[int, int, int, int] = PRESET_BUTTON_ROI,
+) -> Outcome:
     """On a battle's TURN 1: 預設 → the row → 使用 → 確認, back to the board.
+    Another page with the same button (「更換角色」) gives where it is.
 
     Every step is read before the next press; whatever does not read leaves
     by 取消 / X and the battle goes on with the team it has."""
@@ -458,11 +477,11 @@ def use_preset(port: Port, wanted: str, icon: int = 0, color: str = "") -> Outco
         picture = preset_icons.describe(icon, color)
         label = f"{label}（{picture}）" if wanted.strip() else f"{picture}的那组"
     _frame, boxes = _wait(
-        port, PRESET_BUTTON_ROI, "战斗预设按钮", lambda found: _has(found, PRESET_WORDS), 2.0
+        port, button_roi, "战斗预设按钮", lambda found: _has(found, PRESET_WORDS), 2.0
     )
     if not _has(boxes, PRESET_WORDS):
         return Outcome(False, "左下没有「预设」按钮（这场可能是固定/临时队伍），不换")
-    port.click(*PRESET_BUTTON_POINT)  # 不用确认：下一步等「预设阵形」标题，没出现就不换
+    port.click(*button_point)  # 不用确认：下一步等「预设阵形」标题，没出现就不换
     _frame, boxes = _wait(port, LIST_TITLE_ROI, "预设阵形", list_up, WAIT_LIST)
     if not list_up(boxes):
         return Outcome(False, "按了「预设」没看到「预设阵形」，不换")

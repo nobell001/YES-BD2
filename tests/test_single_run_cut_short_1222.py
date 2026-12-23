@@ -4,6 +4,7 @@ own leaves one too, and the next start says whether the PC was started again,
 with Windows' record of the bad shutdown."""
 
 import json
+import logging
 import os
 import tempfile
 import time
@@ -42,9 +43,12 @@ class SingleRunCutShortTest(unittest.TestCase):
         run_report.set_report_file(str(self.reports))
         run_alive.set_mark_file(str(self.mark))
         problem_report.set_root(str(root / "problem_report"))
-        ring = mock.patch.object(problem_report, "_ring", problem_report._Ring())
-        ring.start()
-        self.addCleanup(ring.stop)
+        ring = problem_report._Ring()
+        patch = mock.patch.object(problem_report, "_ring", ring)
+        patch.start()
+        self.addCleanup(patch.stop)
+        # run_scope puts it on the "ok" logger, where it would outlive the test.
+        self.addCleanup(logging.getLogger("ok").removeHandler, ring)
 
     def tearDown(self):
         run_report.finish(run_report.ENDED_STOPPED)

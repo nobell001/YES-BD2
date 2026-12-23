@@ -22,10 +22,12 @@ try:
 except ImportError:  # pragma: no cover - CI without OCR
     ONNXPaddleOcr = None
 
+from src.tasks.glu_talk import screen as glu_talk
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.vision import Vision
 from src.utils import field_battle, known_popups, pvp_repeat, terms_dialog, title_screen
+from src.utils.game_text import to_tool_text
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MANIFEST = FIXTURES / "pages.json"
@@ -60,6 +62,18 @@ TRADE_STATES = {
     # The BROWN DUST II logo after a login tap (live 2K 2026-11-09).
     "loading": ScreenState.LOADING,
 }
+
+
+def _glu_talk_scene(nav, frame):
+    """The dialog over the middle of the screen (its words, whole-frame read)."""
+    x, y, w, h = glu_talk.DIALOG_ROI
+    boxes = [
+        SimpleNamespace(name=to_tool_text(box.name, True), x=box.x, y=box.y, width=box.width, height=box.height)
+        for box in nav.task.ocr(frame=frame)
+        if x <= box.x + box.width / 2 <= x + w and y <= box.y + box.height / 2 <= y + h
+    ]
+    return glu_talk.dialog_scene(boxes)
+
 
 # name -> (check, the pages it says yes on)
 CHECKS = {
@@ -215,6 +229,20 @@ CHECKS = {
         lambda nav, frame: _settle_window(nav, frame, by_tabs=True),
         {"settle_hunt_menu"},
     ),
+    # 格鲁Talk (繁中 2K 2026-12-22): its window is open with nothing over it,
+    # an answer waits in the chat, someone new is in 格鲁菲餐厅; the dialogs
+    # over it by their words.
+    "格鲁Talk窗口": (
+        lambda nav, frame: glu_talk.window_lit(frame),
+        {"glu_talk_contacts", "glu_talk_chat_answer"},
+    ),
+    "格鲁Talk回答": (
+        lambda nav, frame: bool(glu_talk.window_lit(frame) and glu_talk.answer_bars(frame)),
+        {"glu_talk_chat_answer"},
+    ),
+    "格鲁菲餐厅有缘之客": (lambda nav, frame: glu_talk.guest_bubble(frame), {"part_diner_guest"}),
+    "格鲁Talk相遇确认": (lambda nav, frame: _glu_talk_scene(nav, frame) == "event", {"glu_talk_event_dialog"}),
+    "格鲁Talk好感度奖励": (lambda nav, frame: _glu_talk_scene(nav, frame) == "reward", {"glu_talk_reward"}),
 }
 
 

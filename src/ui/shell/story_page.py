@@ -15,14 +15,14 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QLineEdit, QWidget
+from PySide6.QtWidgets import QFrame, QWidget
 
 from src.tasks.main_story import options as story_options
 from src.ui.shell import actions, clone_flow, data, hotkeys, start_place
 from src.ui.shell.hero import TALL, BigNumber, ChipButton, Hero, StartBox
 from src.ui.shell.page import PAGE_GAP, Page
-from src.ui.shell.preset_icon_picker import IconPicker, IconTile
-from src.ui.shell.preset_icon_picker import describe as picker_describe
+from src.ui.shell.preset_fields import PresetFields, PresetStore
+from src.ui.shell.preset_fields import target as preset_target
 from src.ui.shell.trade_assets import StepRow, hold
 from src.ui.shell.widgets import (
     Button,
@@ -297,78 +297,35 @@ class PresetCard(Card):
         self.toggle.toggled.connect(self._toggled)
         column.addWidget(head)
 
-        self.block = QWidget(self)
-        inner = vbox(self.block, (0, 2, 0, 0), 8)
-        row = hbox(None, (0, 0, 0, 0), 12)
-        self.icon_tile = IconTile(0, "", 46, self._open_picker)
-        row.addWidget(self.icon_tile, 0, Qt.AlignVCenter)
-        well = QFrame(self.block)
-        well.setProperty("stepper", True)
-        well.setAttribute(Qt.WA_StyledBackground, True)
-        well.setFixedHeight(40)
-        edit_row = hbox(well, (12, 0, 12, 0), 0)
-        self.edit = QLineEdit(well)
-        self.edit.setObjectName("stepperEdit")
-        self.edit.setAlignment(Qt.AlignCenter)
-        self.edit.setFrame(False)
-        self.edit.setMaxLength(story_options.PRESET_NAME_MAX)
-        # Leo 2026-12-22 「對話框裡面要提示 要打隊伍名稱」.
-        self.edit.setPlaceholderText(t("输入队伍名称"))
-        self.edit.setFocusPolicy(Qt.ClickFocus)
-        self.edit.setText(story_options.battle_preset_name())
-        self.edit.editingFinished.connect(self._named)
-        edit_row.addWidget(self.edit, 1)
-        row.addWidget(well, 1)
-        inner.addLayout(row)
-        self.target_line = Text("", "muted", elide=True)
-        inner.addWidget(self.target_line)
+        self.block = self.fields = PresetFields(
+            PresetStore(
+                story_options.battle_preset_on,
+                story_options.battle_preset_name,
+                story_options.set_battle_preset_name,
+                story_options.battle_preset_icon,
+                story_options.set_battle_preset_icon,
+            ),
+            self.refresh,
+        )
+        self.icon_tile, self.edit = self.fields.icon_tile, self.fields.edit
+        self.target_line = self.fields.target_line
         column.addWidget(self.block)
-        self.refresh()
-
-    def _open_picker(self) -> None:
-        if not story_options.battle_preset_on():
-            return
-        number, color = story_options.battle_preset_icon()
-        IconPicker(number, color, self._picked, self.window()).show_below(self.icon_tile)
-
-    def _picked(self, number: int, color: str) -> None:
-        story_options.set_battle_preset_icon(number, color)
         self.refresh()
 
     def _toggled(self, on: bool) -> None:
         story_options.set_battle_preset_on(on)
         self.refresh()
 
-    def _named(self) -> None:
-        story_options.set_battle_preset_name(self.edit.text())
-        self.refresh()
-
     def refresh(self) -> None:
         on = story_options.battle_preset_on()
         self.toggle.set_checked_quietly(on)
-        if not self.edit.hasFocus():
-            self.edit.setText(story_options.battle_preset_name())
-        number, color = story_options.battle_preset_icon()
-        self.icon_tile.set_icon(number, color)
-        attach_hint(self.icon_tile, t("选图示") + " · " + picker_describe(number, color))
-        self.target_line.set_text(tf("会换成 {name}", name=self.target()))
+        self.fields.refresh()
         fade(self.block, on)
         attach_hint(self.toggle, tf(self.ON_LINE, name=self.target()) if on else t(self.OFF_LINE))
 
     @staticmethod
     def target() -> str:
-        """「ap推图」, 第3组, 第一组 or 「ap推图」（图示 5 · 蓝）: what the battle will get."""
-        name = story_options.battle_preset_name()
-        if name.isdigit():
-            return tf("从上数第 {n} 组", n=int(name))
-        number, color = story_options.battle_preset_icon()
-        if not name:
-            if number:
-                return tf("名字前是{icon}的第一组", icon=picker_describe(number, color))
-            return t("第一组")
-        if number:
-            return f"「{name}」（{picker_describe(number, color)}）"
-        return f"「{name}」"
+        return preset_target(story_options.battle_preset_name(), *story_options.battle_preset_icon())
 
 
 class StoryPage(Page):
