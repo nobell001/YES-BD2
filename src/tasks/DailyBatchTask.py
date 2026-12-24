@@ -66,6 +66,7 @@ CLOSE_CLONE_HOW_KEY = "关闭分身方式"
 # A player asked (2026-11-16, Leo forwarded it): 打开就自动跑日常 can run in
 # the 桌面分身 instead of on the player's own desktop.  Shown on 首页 under the
 # box; 定时启动 has its own choice (scheduled_start.Settings.in_clone).
+FIRST_OPEN_KEY = "分身仅在游戏日首次打开时自动跑"
 AUTO_WHERE_KEY = "打开就跑在哪"
 AUTO_WHERE_HERE = "在桌面跑"
 AUTO_WHERE_CLONE = "在桌面分身跑"
@@ -348,6 +349,7 @@ class ChildBatchTask(BaseTask):
                 # Ticked on 首页 (src/ui/shell/autorun.py, Leo 2026-10-09).
                 "打开工具时自动开始": False,
                 AUTO_WHERE_KEY: AUTO_WHERE_HERE,
+                FIRST_OPEN_KEY: False,
                 **{key: True for key in child_keys},
             }
         )
@@ -1571,6 +1573,7 @@ class WeeklyBatchTask(ChildBatchTask):
             "完成日常后自动关机",
             "打开工具时自动开始",
             AUTO_WHERE_KEY,
+            FIRST_OPEN_KEY,
         ):
             self.default_config.pop(key, None)
             self.config_description.pop(key, None)

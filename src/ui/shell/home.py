@@ -187,7 +187,16 @@ class HomePage(Page):
                 checkable=True,
             )
         )
-        self.auto_clone_chip.toggled.connect(autorun.set_in_clone)
+        self.auto_clone_chip.toggled.connect(self._clone_switched)
+        self.first_chip = add(
+            ChipButton(
+                "每天仅首次",
+                "calendar-check",
+                hint="每个游戏日只在首次打开时自动跑分身日常，取消倒数也算一次。可手动补跑，不影响定时启动。",
+                checkable=True,
+            )
+        )
+        self.first_chip.toggled.connect(autorun.set_first_only)
         # Leo 2026-10-14 「這裡要可以引導到教學」.
         self.guide_chip = add(
             ChipButton(
@@ -298,6 +307,9 @@ class HomePage(Page):
         shown = [self.time_chip, self.schedule_chip, self.auto_chip]
         if auto and clone_flow.available():
             shown.append(self.auto_clone_chip)
+            if autorun.in_clone_chosen():
+                self.first_chip.set_checked_quietly(autorun.first_only())
+                shown.append(self.first_chip)
         if start_place.in_clone():
             shown.append(self.guide_chip)
         self._show_chips(*shown)
@@ -379,6 +391,10 @@ class HomePage(Page):
     def _set_included(self, key: str, on: bool) -> None:
         """The icon in the list and the switch beside the settings."""
         data.set_included(data.task_by_name(data.DAILY_BATCH), key, on)
+        self.refresh()
+
+    def _clone_switched(self, on: bool) -> None:
+        autorun.set_in_clone(on)
         self.refresh()
 
     def _auto_switched(self, on: bool) -> None:
