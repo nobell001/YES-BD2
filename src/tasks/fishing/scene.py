@@ -99,7 +99,9 @@ RESULT_TAP_POINT = (960, 560)
 BAG_FULL_WORDS = ("背包已满", "背包已滿", "清理背包")
 # Live 2K 12-10 (round4 L1_bagfull_toast): 「背包已滿，請清理背包。」 at y≈235,
 # x 840-1080, for ~2 s after each cast press.
-BAG_FULL_ROI = (700, 180, 520, 110)
+# The English 「Casting disabled at the current location. Please retry from the
+# edge of the ship.」 runs from x 518 to 1400 (2K 2026-12-23).
+BAG_FULL_ROI = (480, 180, 960, 110)
 # The same toast row: 「当前位置无法抛竿。请移至船边重新尝试。」, x 750-1160,
 # y 238 (a second one above it at 195), ~2 s after each press (YES-BD2 #174).
 # 繁中 (live 2K 2026-12-23): 「目前位置無法拋竿，請到船邊再試一次。」.
@@ -113,6 +115,8 @@ BAG_BACK_POINT = (170, 46)
 TITLE_ROI = (100, 20, 600, 70)
 BAG_TITLE_WORDS = ("钓鱼背包", "钓鱼包")
 SELL_ROW_ROI = (1300, 975, 560, 60)
+# 60 px high cut the English line in two (「Select I」 「Item」, 2K 2026-12-22).
+SELL_ROW_ROI_EN = (1300, 960, 560, 90)
 SELL_ALL_WORDS = ("一键出售",)
 SELECT_ROI = (150, 965, 700, 80)
 SELECT_WORDS = ("选择欲出售", "选择要出售")
@@ -309,6 +313,9 @@ CANCEL_WORDS = ("取消",)
 # the coins).  While the bait works the button bottom right shows seconds,
 # so it is not read there.
 BAIT_COUNT_ROI = (1005, 34, 105, 44)
+# English writes the bare number on the same pill: from x 1005 the icon's edge
+# eats the first digit (「114」 read 「14」 on two of four frames, 2K 2026-12-22).
+BAIT_COUNT_ROI_EN = (1030, 34, 110, 44)
 BAIT_COUNT_PATTERN = re.compile(r"\d+")
 
 # Buying 面鱼饵 (Leo 12-11 「可以設定成自動買魚餌 最大量 最少量」; live 2K 繁中
@@ -362,6 +369,25 @@ def buy_line(text: str) -> tuple[int, int | None] | None:
     total = found.group(2)
     digits = re.sub(r"\D", "", total) if total else ""
     return int(found.group(1)), (int(digits) if digits else None)
+
+
+def buy_line_en(text: str, unit: int) -> tuple[int, int] | None:
+    """The English box writes 「10 ◎ 3,000」, no 个.  The coin reads as a digit
+    behind the count (「100 3,000」), as the count (「2 2,100」 for 7) or takes
+    it along (「1,200」), while the total read right at every amount (2K
+    2026-12-22): the count is the total over ``unit``.  A line glued to one
+    number (「206,000」, 「1300」) is the one count whose own total ends it."""
+    parts = re.findall(r"\d[\d,，.]*", text or "")
+    if not parts:
+        return None
+    total = int(re.sub(r"\D", "", parts[-1]))
+    whole = len(parts) > 1 or re.fullmatch(r"\d{1,3}([,，.]\d{3})+", parts[-1])
+    if whole and total % unit == 0 and total <= BUY_MAX_ONCE * unit:
+        return total // unit, total
+    digits = re.sub(r"\D", "", text)
+    found = [n for n in range(BUY_MAX_ONCE + 1) if re.fullmatch(rf"{n}\d?{n * unit}", digits)]
+    return (found[0], found[0] * unit) if len(found) == 1 else None
+
 
 # F5 = the game's own 自动钓鱼 (round4/ui e01-e06): 「自动钓鱼中」 bottom
 # left and 「结束自动钓鱼 ESC」 bottom right; Esc ends it and shows
@@ -422,6 +448,10 @@ SCENE_SPOT_ROI = (150, 80, 300, 50)
 # to the boat, the sail kept (2K 12-15: 「-」 read for the spot name, the
 # map opened on the spot the boat was on, its 移动 is grey there).
 MAP_BACK_POINT = (170, 50)
+# English names are longer (「Shallow Coastal Waters」) and 「Change」 follows the
+# name: 「Misty Lake」 222-402, 「Change」 389-483 (2K 2026-12-22).
+SCENE_SPOT_ROI_EN = (150, 80, 620, 50)
+CHANGE_SPOT_POINT_EN = (436, 104)
 CHANGE_SPOT_ROI = (330, 80, 120, 50)
 CHANGE_SPOT_WORDS = ("更改", "变更")
 CHANGE_SPOT_POINT = (385, 104)

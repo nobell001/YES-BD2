@@ -1,10 +1,10 @@
-from time import monotonic
 
 import cv2
 import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks import daily_settle
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.map_trade.models import TemplateSpec

@@ -6,7 +6,6 @@ import re
 from dataclasses import replace
 from math import ceil
 from pathlib import Path
-from time import monotonic
 from types import SimpleNamespace
 from typing import Iterable
 
@@ -14,6 +13,7 @@ import cv2
 import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils import click_jitter
 from src.tasks.map_trade.models import (
     MAP_TRADE_REFERENCE,
@@ -22,6 +22,7 @@ from src.tasks.map_trade.models import (
 )
 from src.utils import fast_match, ocr_count, task_vision
 from src.utils.calibration import FHD_1080
+from src.utils.cartridge_quick_switch import complete_tab_names, relative_row
 from src.utils.home_confirmation import grey_picture_gain, screen_whitest
 from src.utils.image_utils import (
     brightness_matched_similarity,
@@ -1333,6 +1334,9 @@ class Vision:
                 "width": getattr(box, "width", None),
                 "height": getattr(box, "height", None),
             }
+            game_raw = getattr(box, "game_raw", None)
+            if game_raw is not None:  # what was read before game_text turned it into 简中
+                values["game_raw"] = game_raw
             raw_box = getattr(box, "box", None)
             if any(values[key] is None for key in ("x", "y", "width", "height")):
                 if raw_box is not None and len(raw_box) >= 4:
@@ -1380,6 +1384,11 @@ class Vision:
             )
         ]
         text = " ".join(value for value in values if value)
+        if roi is None and relative_roi is None:
+            text = complete_tab_names(text, None, lambda row: " ".join(
+                str(getattr(box, "name", ""))
+                for box in self.ocr_boxes(frame, name, relative_roi=relative_row(row))
+            ))
         self._status(f"{name} OCR", text or "-")
         return text
 

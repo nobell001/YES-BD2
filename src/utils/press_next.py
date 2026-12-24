@@ -28,9 +28,9 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from time import monotonic
 from typing import Any, Callable, Sequence
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils.press_confirm import CONFIRM_TIMEOUT_SECONDS, POLL_SECONDS, RETRY_AFTER_SECONDS
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 

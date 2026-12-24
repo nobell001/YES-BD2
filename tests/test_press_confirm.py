@@ -1,6 +1,11 @@
 import unittest
 
-from src.utils.press_confirm import RETRY_AFTER_SECONDS, press_and_confirm, wait_for
+from src.utils.press_confirm import (
+    CONFIRM_TIMEOUT_SECONDS,
+    RETRY_AFTER_SECONDS,
+    press_and_confirm,
+    wait_for,
+)
 
 
 class FakeGame:
@@ -66,8 +71,9 @@ class PressAndConfirmTest(unittest.TestCase):
 
         self.assertTrue(outcome)
         self.assertEqual((2, "confirmed-after-retry"), (outcome.presses, outcome.reason))
-        self.assertIn(RETRY_AFTER_SECONDS, game.sleeps)
+        self.assertGreaterEqual(game.landed_at, CONFIRM_TIMEOUT_SECONDS + RETRY_AFTER_SECONDS)
         self.assertEqual(1.5, RETRY_AFTER_SECONDS)
+        self.assertTrue(any("补按一次" in line for line in game.logs))
 
     def test_a_slow_screen_that_catches_up_is_not_pressed_again(self):
         # landed on the first press, but the game takes 4 s to show it
@@ -77,6 +83,19 @@ class PressAndConfirmTest(unittest.TestCase):
 
         self.assertTrue(outcome)
         self.assertEqual((1, "late"), (outcome.presses, outcome.reason))
+
+    def test_a_slow_screen_is_seen_as_soon_as_it_comes(self):
+        # 2K 2026-12-23 公会入口: the page came during the 1.5 s before the
+        # second press; the tool looked away for all of it, and its log said a
+        # second press was made when there was none.
+        game = FakeGame(lands=(1,), shows_after=3.3)
+
+        outcome = game.run(timeout=3.0)
+
+        self.assertEqual((1, "late"), (outcome.presses, outcome.reason))
+        self.assertLess(game.now, 4.0)
+        self.assertFalse([line for line in game.logs if "后补按" in line or "补按一次" in line])
+        self.assertTrue(any("不用补按" in line for line in game.logs))
 
     def test_no_second_press_once_the_screen_moved_elsewhere(self):
         game = FakeGame(lands=(), moves_on_after=1.0)

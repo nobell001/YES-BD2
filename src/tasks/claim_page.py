@@ -16,12 +16,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from time import monotonic
 from types import SimpleNamespace
 
 import cv2
 import numpy as np
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils import click_jitter, server_wait
 from src.tasks.task_vision_mixin import (
     LOADING_TEMPLATE,
@@ -257,6 +257,7 @@ class ClaimPageMixin(TaskVisionMixin):
         return [
             SimpleNamespace(
                 name=getattr(box, "name", ""),
+                game_raw=getattr(box, "game_raw", ""),
                 x=float(box.x) * sx,
                 y=float(box.y) * sy,
                 width=float(box.width) * sx,

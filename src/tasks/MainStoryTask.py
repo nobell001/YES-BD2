@@ -720,7 +720,7 @@ class MainStoryTask(_ClaimTaskBase):
                         return True
                     if not seeking_next:
                         seeking_next = True
-                        self.log_info(f"{LABEL}：这张卡带的三个难度都完成了，去收藏集推下一张卡带（设定）。")
+                        self.log_info(f"{LABEL}：这张卡带的三个难度都完成了，去收藏集推下一张卡带（设置）。")
                 if kind in (Kind.GUIDE, Kind.FIELD, Kind.PROMPT) and options.next_cartridge() and screen.replay_quest(boxes):
                     # E here plays the done cartridge again from 普通: never (Leo 「不要重打」).
                     self.info_set("状态", "这张卡带已经打完了")
@@ -881,7 +881,7 @@ class MainStoryTask(_ClaimTaskBase):
                 ladder = LADDERS.get(kind, ())
                 if kind == Kind.BOOK and reading.stay is not None and reading.why != screen.ALL_DONE and options.book_stay():
                     ladder = BOOK_STAY_LADDER
-                    reading = screen.Reading(kind, reading.stay, f"继续进行（设定）{reading.why}", reading.stay)
+                    reading = screen.Reading(kind, reading.stay, f"继续进行（设置）{reading.why}", reading.stay)
                 if now - last_press_at < (DIALOG_GAP if kind == Kind.DIALOG else PRESS_GAP) and step:
                     self.sleep(LOOK_GAP)
                     continue

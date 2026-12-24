@@ -19,10 +19,10 @@ shows, so a stopped run goes on where it was (src/tasks/powder_plan.py).
 from __future__ import annotations
 
 import re
-from time import monotonic
 
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks import powder_plan as plan
 from src.tasks.claim_page import BACK_BUTTON_POINT
 from src.tasks.CraftGearTask import (
@@ -151,7 +151,7 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         super().__init__(*args, **kwargs)
         self.name = LABEL
         self.description = (
-            "背包 → 装备制作：把选好的 N 装备制作、强化到设定的等级，再自动分解成精炼粉末。"
+            "背包 → 装备制作：把选好的 N 装备制作、强化到设置的等级，再自动分解成精炼粉末。"
             "只分解这次做出来的装备，背包里原有的不会动。"
         )
         self.icon = FluentIcon.DEVELOPER_TOOLS

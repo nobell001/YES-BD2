@@ -433,7 +433,7 @@ class FishingPage(Page):
                 t(line)
                 for line in (
                     "从主页、码头或钓鱼场景都能开始",
-                    "钓鱼时也能改设定，这条鱼钓完就照新的",
+                    "钓鱼时也能改设置，这条鱼钓完就照新的",
                     "只看画面，不改游戏",
                     "卡住会自己恢复接着钓",
                     "上锁的鱼永远不卖",
@@ -521,7 +521,7 @@ class FishingPage(Page):
             "star",
             "卖鱼时也卖没上锁的传说鱼（三颗彩色贝壳，美人鱼也是传说）；想留的鱼先在游戏里上锁",
         )
-        add(rights, keys.CLEAR_FIRST_KEY, "开始前先清背包", "trash-2", "开始钓之前先卖一次鱼（照卖鱼的设定）")
+        add(rights, keys.CLEAR_FIRST_KEY, "开始前先清背包", "trash-2", "开始钓之前先卖一次鱼（照卖鱼的设置）")
         add(
             lefts,
             keys.BAIT_KEY,

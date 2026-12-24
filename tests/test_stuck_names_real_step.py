@@ -185,7 +185,7 @@ class SettingsStillHoldTest(unittest.TestCase):
         task, fought = self._task({event_module.CHALLENGE_CAP_KEY: "10"}, page)
         self.assertEqual("failed", task._run_mode(event_module.CHALLENGE_MODE))
         self.assertEqual([], fought)
-        self.assertIn("为了不超过设定没开打", task._why)
+        self.assertIn("为了不超过设置没开打", task._why)
 
     def test_cap_reached_stays_capped(self):
         page = {"stage": 10, "free_ap": 5, "bonus_ap": 0, "auto": False, "quick": True}

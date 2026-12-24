@@ -1599,7 +1599,7 @@ class FishingRunTest(unittest.TestCase):
         # and back in 3 times (~65 s) could not change that.
         ok, task, game = self.run_task(count=5, bag_full_after=1, unlocked=0, rare=4, home=False)
         self.assertFalse(ok)
-        self.assertIn("剩下的都是没设定卖的稀有鱼、传说鱼或上锁的鱼", task.info["状态"])
+        self.assertIn("剩下的都是没设置卖的稀有鱼、传说鱼或上锁的鱼", task.info["状态"])
         self.assertIn(task_file.SELL_RARE_KEY, task.info["状态"])
         self.assertEqual(0, task.recoveries)
         self.assertEqual(0, game.sold)
@@ -1917,7 +1917,7 @@ class ChangedWhileFishingTest(unittest.TestCase):
         ok, task, game, spots = self.run_task({}, spot=3)
         self.assertTrue(ok, task.info.get("状态"))
         self.assertEqual(([3, 3, 3, 3], 0), (spots, game.map_backs))
-        self.assertFalse([text for text in task.logs if "改了设定" in text])
+        self.assertFalse([text for text in task.logs if "改了设置" in text])
 
     def test_in_the_clone_the_file_is_read(self):
         # The page the player presses belongs to the tool outside.

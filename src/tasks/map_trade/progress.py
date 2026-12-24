@@ -115,6 +115,10 @@ class ProgressState:
     # kept as read: only it says the day is used up (Leo 2026-10-20
     # 「以遊戲為準」).  ``observed_counts`` above stays the settling origin.
     game_counts: dict[str, tuple[int, int]] = field(default_factory=dict)
+    # Cards that played their opening story when 跑图 entered them (YES-BD2
+    # #177): the player has not cleared them.  The story plays only once, so
+    # it is remembered, over the weeks too, until a map of the card is done.
+    story_unfinished: list[str] = field(default_factory=list)
 
     def completed_targets(self, card_id: str) -> set[str]:
         allowed = VALID_TARGET_KEYS.get(card_id, frozenset())
@@ -185,6 +189,7 @@ class ProgressStore:
                 weekly_key=week,
                 daily_key=day,
                 archived_action_records=archived,
+                story_unfinished=self._sanitize_card_ids(raw.get("story_unfinished", [])),
             )
             self.save()
             return self.state
@@ -252,6 +257,7 @@ class ProgressStore:
             observed_counts=self._sanitize_observed_counts(raw.get("observed_counts", {})),
             observed_limits=self._sanitize_observed_limits(raw.get("observed_limits", {})),
             game_counts=self._sanitize_observed_counts(raw.get("game_counts", {})),
+            story_unfinished=self._sanitize_card_ids(raw.get("story_unfinished", [])),
         )
         if self.state.daily_key != day:
             self._archive_daily_actions()
@@ -290,6 +296,12 @@ class ProgressStore:
             completed = {str(value) for value in values if str(value) in allowed}
             cards[str(card)] = sorted(completed)
         return cards
+
+    @staticmethod
+    def _sanitize_card_ids(raw_cards) -> list[str]:
+        if not isinstance(raw_cards, list):
+            return []
+        return sorted({str(value) for value in raw_cards} & VALID_CARD_IDS)
 
     @staticmethod
     def _sanitize_favorite_cards(raw_cards) -> list[str]:
@@ -575,6 +587,7 @@ class ProgressStore:
             "game_counts": {
                 action: list(value) for action, value in self.state.game_counts.items()
             },
+            "story_unfinished": sorted(set(self.state.story_unfinished) & VALID_CARD_IDS),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -1343,6 +1356,8 @@ class ProgressStore:
         # 21).  Only the game's count ends the day (``reconcile_pending``).
         completed.add(target_key)
         state.cards[card_id] = sorted(completed)
+        if card_id in state.story_unfinished:
+            state.story_unfinished.remove(card_id)  # it has its skills now
         state.daily_submaps += 1
         if is_battle:
             state.daily_summons += 1
@@ -1558,8 +1573,16 @@ class ProgressStore:
         state.observed_counts = {}
         state.game_counts = {}
         state.observed_limits = {}
+        state.story_unfinished = []
         self.save()
         return backup
+
+    def note_story_unfinished(self, card_id: str) -> None:
+        """This card played its opening story on the way in."""
+        state = self._require_state()
+        if card_id in VALID_CARD_IDS and card_id not in state.story_unfinished:
+            state.story_unfinished = sorted([*state.story_unfinished, card_id])
+            self.save()
 
     def mark_depleted_today(self) -> None:
         self._require_state().depleted_today = True

@@ -23,12 +23,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from time import monotonic
 
 import cv2
 import numpy as np
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.DoomBookTask import (
     CARTRIDGE_SLOT_POINT,
     COLLECTION_TITLE_KEYWORDS,
@@ -39,7 +39,7 @@ from src.tasks.DoomBookTask import (
 )
 from src.tasks import run_report
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
-from src.utils import image_io
+from src.utils import game_language, image_io
 from src.utils.image_utils import template_match_response
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 from src.utils.stage_walk import MARKER_TARGET, NUDGE_SEQUENCE, plan_step
@@ -150,6 +150,14 @@ DIALOG_TITLE_ROI = (700, 250, 520, 70)
 REWARD_LINE_ROI = (640, 322, 300, 44)
 BATTLE_BUTTON_ROI = (885, 778, 315, 56)
 BATTLE_BUTTON_POINT = (1042, 806)
+# The English dialog is taller (its texts wrap to one more line): the title
+# and 「1 Battle Rewards」 sit higher, the two buttons lower (2K 2026-12-22).
+# MAX and 「-」 stay where they are.
+DIALOG_TITLE_ROI_EN = (700, 215, 520, 70)
+REWARD_LINE_ROI_EN = (640, 286, 300, 44)
+BATTLE_BUTTON_ROI_EN = (885, 814, 315, 56)
+BATTLE_BUTTON_POINT_EN = (1042, 842)
+DIALOG_CANCEL_POINT_EN = (804, 842)
 BATTLE_KEYWORDS = ("战斗", "戰鬥")
 MAX_POINT = (1169, 543)
 # The 「-」 next to the count (one battle less); changes only the count.
@@ -359,10 +367,16 @@ def marker_red_ratio(patch: np.ndarray, mask: np.ndarray) -> float:
     return float(red[inside].mean()) if inside.any() else 0.0
 
 
+def _dialog_place(name: str):
+    """A place on the 快速战斗 dialog, as this client draws it."""
+    return globals()[f"{name}_EN" if game_language.client_is_english() else name]
+
+
 class RedemptionTowerTask(CartridgeFieldTask):
     claim_log_name = "redemption_tower"
     label = LABEL
     card_template = CARD_TEMPLATE
+    card_playing_template = None
     card_side_width = CARD_SIDE_WIDTH
     # Evil Castle is the 战斗玩法 bar's second card, as on 游戏卡珍藏集.
     quick_slot_guess = QUICK_SLOT_XS[1]
@@ -450,10 +464,34 @@ class RedemptionTowerTask(CartridgeFieldTask):
 
     def _dialog_visible(self, frame) -> bool:
         """The 快速战斗 dialog: its title, or else its 「战斗N次奖励」 line."""
-        text = self._text_in(frame, DIALOG_TITLE_ROI, "快速战斗弹窗")
+        text = self._text_in(frame, _dialog_place("DIALOG_TITLE_ROI"), "快速战斗弹窗")
         if keyword_match_count(text, QUICK_BATTLE_KEYWORDS, fuzzy_ratio=0.8) >= 1:
-            return True
-        return parse_reward_count(self._text_in(frame, REWARD_LINE_ROI, "快速战斗奖励")) is not None
+            # The English result screen's 「Quick Battle(9)」 lies in the same
+            # place (2K 2026-12-24: 「窗口没有关」 after nine battles won).
+            return not (game_language.client_is_english() and self._result_visible(frame))
+        return self._reward_count(frame) is not None
+
+    def _reward_count(self, frame) -> int | None:
+        """N of the dialog's 「战斗N次奖励」 line."""
+        x, y, width, height = roi = _dialog_place("REWARD_LINE_ROI")
+        if not game_language.client_is_english():
+            return parse_reward_count(self._text_in(frame, roi, "快速战斗奖励"))
+        # 「1 Battle Rewards」 starts with the number: against the crop's edge
+        # 「1」 read as 7 or nothing in 5 of 24 crops, with a border in none.
+        boxes = self._quick_vision().ocr_boxes(
+            frame,
+            "快速战斗奖励",
+            relative_roi=(
+                x / REFERENCE_WIDTH,
+                y / REFERENCE_HEIGHT,
+                (x + width) / REFERENCE_WIDTH,
+                (y + height) / REFERENCE_HEIGHT,
+            ),
+            target_height=0,
+            ocr_scale=min(1.0, REFERENCE_HEIGHT / max(1, frame.shape[0])),
+            bordered=True,
+        )
+        return parse_reward_count(" ".join(str(getattr(box, "name", "")) for box in boxes))
 
     # -- fallbacks for the way in -------------------------------------------------
 
@@ -723,7 +761,7 @@ class RedemptionTowerTask(CartridgeFieldTask):
             return True
 
         button = self._box_with(
-            self._reference_boxes(self.capture_frame(), BATTLE_BUTTON_ROI, "快速战斗按钮"),
+            self._reference_boxes(self.capture_frame(), _dialog_place("BATTLE_BUTTON_ROI"), "快速战斗按钮"),
             BATTLE_KEYWORDS,
         )
         if button is not None:
@@ -731,7 +769,7 @@ class RedemptionTowerTask(CartridgeFieldTask):
         elif self._dialog_visible(self.capture_frame()):
             # Still the dialog: its 战斗 button sits at its fixed place.
             self.log_info(f"{LABEL}：没读到「战斗」字，点它的固定位置。")
-            point = BATTLE_BUTTON_POINT
+            point = _dialog_place("BATTLE_BUTTON_POINT")
         else:
             self._note_why("场数窗口不见了，没按战斗")
             return False
@@ -850,9 +888,7 @@ class RedemptionTowerTask(CartridgeFieldTask):
         """「战斗N次奖励」 read the same on two looks; None when unread."""
 
         def read() -> int | None:
-            return parse_reward_count(
-                self._text_in(self.capture_frame(), REWARD_LINE_ROI, "快速战斗奖励")
-            )
+            return self._reward_count(self.capture_frame())
 
         for _attempt in range(3):
             first = read()
@@ -953,7 +989,7 @@ class RedemptionTowerTask(CartridgeFieldTask):
         for _attempt in range(2):
             if not self._dialog_visible(self.capture_frame()):
                 return
-            self._click_reference(*DIALOG_CANCEL_POINT, after_sleep=1.0)  # 不用确认：循环重看窗口
+            self._click_reference(*_dialog_place("DIALOG_CANCEL_POINT"), after_sleep=1.0)  # 不用确认：循环重看窗口
         if self._dialog_visible(self.capture_frame()):
             self.log_info(f"{LABEL}：点取消没关掉快速战斗窗口，改按 Esc。")
             self.tap_escape(after_sleep=1.0)

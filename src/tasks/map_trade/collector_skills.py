@@ -3,10 +3,10 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import replace
-from time import monotonic
 
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.map_trade.action_icons import (
     ABSORB_ICON,
     SEARCH_ICON,
@@ -24,7 +24,6 @@ from src.tasks.map_trade.collector_constants import (
     ACTION_FAILURE_FEEDBACK,
     ACTION_FAILURE_MARKERS,
     ACTION_FEEDBACK_CHARACTER_RATIO,
-    ACTION_FEEDBACK_RELATIVE_ROI,
     ACTION_FEEDBACK_SUCCESS_DELAY_SECONDS,
     ACTION_FEEDBACK_TIMEOUT,
     ACTION_ICON_DETECTION_INTERVAL,
@@ -50,6 +49,7 @@ from src.tasks.map_trade.collector_constants import (
     SkillAction,
     SkillExecutionResult,
     SkillFeedbackObservation,
+    action_feedback_relative_roi,
 )
 from src.tasks.map_trade.models import (
     DAILY_ABSORB_LIMIT,
@@ -1214,7 +1214,7 @@ class SkillExecutionMixin:
             text = self.vision.ocr_text(
                 self.vision.capture(),
                 f"{action.name}执行反馈",
-                relative_roi=ACTION_FEEDBACK_RELATIVE_ROI,
+                relative_roi=action_feedback_relative_roi(),
                 target_height=ocr_size.READ_HEIGHT,
             )
             # OCR 只输出简体中文（繁体转换已取消）；引擎可能粘连相邻文本，

@@ -380,6 +380,16 @@ class FlowTest(unittest.TestCase):
         self.assertIn(("scroll",), task.calls)
         self.assertFalse([c for c in task.calls if c[0] == "click" and c[1] != "常规礼包"])
 
+    def test_the_weeks_claimed_card_is_not_todays(self):
+        # English client 2K 2026-12-24: today's title unread, 「今天已领过」 from
+        # the week's 1/1 below.
+        top = [("???", 774, 306, 160, 28)] + [row for row in GRID_CN if row[0] != "免费钻礼包1"]
+        below = [("购买完成", 780, 620, 80, 28), ("每周可购买1/1次", 780, 675, 152, 20), ("免费", 834, 712, 42, 21)]
+        task = self.task(top, scrolled_rows=below)
+        self.assertIsNone(task._claim_on_shop_page())
+        self.assertIn(("diag", "free_diamond_title_unread"), task.calls)
+        self.assertNotIn(("click", "免费"), task.calls)
+
     def test_tw_regular_tab_is_pressed(self):
         # 2K clone 2026-12-21: the 繁中 tab is 「常態禮包」; the section opened on
         # 限時禮包 (no free card there).

@@ -117,7 +117,7 @@ def tag_text(slot: Slot) -> str:
     if slot.tasks is not None:
         parts.append(tf("自选 {n} 项", n=_count_cards(slot.tasks)))
     if slot.settings:
-        parts.append(t("有自己的设定"))
+        parts.append(t("有自己的设置"))
     return " · ".join(parts)
 
 
@@ -779,7 +779,7 @@ class SlotEditor(Floating):
             n = _count_cards(self.slot.tasks)
         text = tf("{n} 项", n=n)
         if self.slot.settings:
-            text = f"{text} · {t('有自己的设定')}"
+            text = f"{text} · {t('有自己的设置')}"
         self.what.set_label(text)
 
     def _changed(self, _index: int = 0) -> None:
@@ -899,8 +899,8 @@ class ScheduleDialog(Floating):
         self.shutdown = CheckBox("做完关机", self.working.shutdown)
         # A player asked (2026-11-29): 跑失败也关 shuts the PC down too, so
         # both boxes follow the one 什么时候关 switch.
-        attach_hint(self.shutdown, t("定时启动跑的那次做完才会做，什么时候关照一键日常的设定"))
-        attach_hint(self.close_game, t("定时启动跑的那次做完才会做，什么时候关照一键日常的设定"))
+        attach_hint(self.shutdown, t("定时启动跑的那次做完才会做，什么时候关照一键日常的设置"))
+        attach_hint(self.close_game, t("定时启动跑的那次做完才会做，什么时候关照一键日常的设置"))
         # 什么时候关 right here too (Leo 2026-11-06 「排程自動日常的時候能不能
         # 也設定失敗的時候也關」): the same setting as 一键日常's window and
         # 任务设定, shown while 做完关闭游戏 or 做完关机 is ticked.

@@ -5,12 +5,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from math import ceil
 from statistics import median
-from time import monotonic
 
 import cv2
 import numpy as np
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils import player_fix
+from src.tasks import story_skip
 from src.tasks.map_trade import story_card_art
 from src.tasks.map_trade.card_status import (
     CardActionState,
@@ -108,6 +109,8 @@ from src.tasks.map_trade.navigator_constants import (
     STORY_CATEGORY_HIGHLIGHT_MIN_RATIO,
     STORY_CATEGORY_HIGHLIGHT_REGION,
     STORY_CATEGORY_POINT,
+    STORY_SKIP_BOX_REGION,
+    TALK_DIALOG_SKIP_KEY,
     LocatedStoryCard,
     ProbedStoryCard,
     StoryBadgeCandidate,
@@ -2360,6 +2363,8 @@ class StoryCardNavigationMixin:
             self.vision.click_client(skip.center, frame.shape, after_sleep=0.8)
             self._status("导航状态", "跳过首次卡带对话")
             return True
+        if self._skip_opening_story(frame):
+            return True
 
         boxes = self.vision.ocr_boxes(frame, "首次卡带确认", roi=FIRST_CARD_CONFIRM_REGION)
         texts = [normalize_text(self.vision.simplify(str(getattr(b, "name", "")))) for b in boxes]
@@ -2388,9 +2393,55 @@ class StoryCardNavigationMixin:
             self.vision.click_client(
                 (round(x + width / 2), round(y + height / 2)), frame.shape, after_sleep=0.8
             )
+            if story_skip.says_skip_box(dialog):
+                self.opening_story_skipped = True
             self._status("导航状态", "确认首次卡带对话")
             return True
         return False
+
+    def _skip_opening_story(self, frame: np.ndarray) -> bool:
+        """The cartridge's opening story, or its 「跳过对话」 box, on the way in:
+        one press on it.  False = neither shows.
+
+        YES-BD2 #177 (2026-12-23, 简中 1080p): 角色卡3's story in a pale room
+        never matched FIRST_CARD_SKIP_TEMPLATE (a white icon over the bare
+        scene) and the entry waited 45 s in front of it.  The F1/F2/F3 row by
+        its caps' letters and the talk's own F2/F3 caps do not depend on what
+        is behind them; F2 brought the box up on that very screen.
+        """
+        reading = story_skip.reading_of(frame)
+        if reading is not None and reading.kind == story_skip.SKIP_DIALOG:
+            if not self._skip_box_words(frame):
+                return False  # not the story's box: the paid-words check below decides
+            # Only the story's own box proves a story: 跑图 leaves such a
+            # card out, so a skip icon misread in one frame must not count.
+            self.opening_story_skipped = True
+            self._status("导航状态", "跳过首次卡带剧情")
+            if story_skip.confirm_box(self.task, self.vision, reading, "进卡带") == "left":
+                self._opening_story_left = True
+            return True
+        point = reading.point if reading is not None else None
+        if point is None and not self._talk_dialog_shown(frame):
+            return False
+        self._status("导航状态", "跳过首次卡带剧情")
+        presses = getattr(self, "_opening_story_presses", 0)
+        self._opening_story_presses = presses + 1
+        tap_key = getattr(self.task, "tap_key", None)
+        # F2 and the skip icon in turn: a key the game did not take is
+        # followed by a click, and the other way round.
+        if callable(tap_key) and (point is None or presses % 2 == 0):
+            self.task.log_info("进卡带：正在播放这张卡带的开场剧情，按 F2 跳过。")
+            tap_key(TALK_DIALOG_SKIP_KEY, after_sleep=0.8)  # 不用确认：进卡带的等待会再看，还在就换点跳过按钮
+        elif point is not None:
+            self.task.log_info("进卡带：正在播放这张卡带的开场剧情，点右上角的跳过按钮。")
+            story_skip.click_1080(self.task, point, "进卡带：剧情跳过按钮")  # 不用确认：进卡带的等待会再看，还在就换按 F2
+        return True
+
+    def _skip_box_words(self, frame: np.ndarray) -> bool:
+        """The box over the screen says 「跳过对话」 itself."""
+        return story_skip.says_skip_box(
+            self.vision.ocr_text(frame, "跳过对话框", roi=STORY_SKIP_BOX_REGION)
+        )
 
     def _refuse_story_card_dialog(self, frame: np.ndarray, words: list[str]) -> NavigationResult:
         """Leave a dialog that may spend something untouched and stop."""
@@ -2591,6 +2642,8 @@ class StoryCardNavigationMixin:
         located: LocatedStoryCard,
     ) -> NavigationResult:
         self._menu_confirmed = None
+        self.opening_story_skipped = False
+        self._opening_story_presses = 0
         card = located.card
         confirmed = self._confirm_story_badge_before_click(
             located.frame,

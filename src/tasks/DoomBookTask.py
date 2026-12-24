@@ -20,15 +20,15 @@ chosen way does not get there, the other one is tried.
 from __future__ import annotations
 
 from pathlib import Path
-from time import monotonic
 
 import cv2
 import numpy as np
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.tasks.task_vision_mixin import BACK_LOOK_SECONDS, REFERENCE_HEIGHT, REFERENCE_WIDTH
-from src.utils import image_io
+from src.utils import game_language, image_io
 from src.utils.cartridge_quick_switch import (
     BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
     BATTLE_GAMEPLAY_CATEGORY_LABEL,
@@ -75,6 +75,14 @@ CARD_TEMPLATE = (
 CARD_MIN_SCORE = 0.8
 # Width of each logo end matched (the middle may hold the ▶ icon).
 CARD_SIDE_WIDTH = 55
+# On the English client 「Now Playing」 lies over the whole LAST NIGHT logo of
+# the cartridge in use, so its two ends do not match (0.01, 2K 2026-12-22:
+# the second try after a failed run never found the card).  The dimmed horns
+# left of the ▶ are matched instead: 1.00 and 0.99 on two shelf positions,
+# at most 0.72 without the card.
+CARD_PLAYING_TEMPLATE_EN = CARD_TEMPLATE.parent / "last_night_card_playing_en.png"
+# From that crop's top left to the logo's centre, where the card is pressed.
+CARD_PLAYING_OFFSET_EN = (94, 92)
 # A card centre above this sits under the page title bar.
 CARD_MIN_Y = 150
 FIELD_HUD_ROI = (250, 70, 450, 100)
@@ -83,6 +91,8 @@ DOOM_TITLE_KEYWORDS = ("末日之书",)
 GO_BATTLE_ROI = (1470, 955, 300, 70)
 GO_BATTLE_TEXT = "去战斗"
 BATTLE_TEXT_ROI = (60, 950, 330, 90)
+# 「Attacking 2 out of 20 times」 ends at x 432 (2K 2026-12-22).
+BATTLE_TEXT_ROI_EN = (60, 950, 420, 90)
 BATTLE_KEYWORDS = ("攻击中", "还剩")
 # Skip button: grey (p95 ~128) while the battle loads, white (255) once it
 # can be pressed.
@@ -256,6 +266,7 @@ class CartridgeFieldTask(_ClaimTaskBase):
     label = LABEL
     card_template = CARD_TEMPLATE
     card_side_width = CARD_SIDE_WIDTH
+    card_playing_template: Path | None = CARD_PLAYING_TEMPLATE_EN
     # The 战斗玩法 quick-switch slot the cartridge normally sits in, clicked
     # only when the card in use is not recognised; None = never guessed.
     quick_slot_guess: int | None = None
@@ -374,6 +385,10 @@ class CartridgeFieldTask(_ClaimTaskBase):
             frame = cv2.resize(self.capture_frame()[:, :, :3], (REFERENCE_WIDTH, REFERENCE_HEIGHT))
             grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             score, here = card_cover_match(grey, template, self.card_side_width)
+            if score < CARD_MIN_SCORE and self.card_playing_template is not None:
+                score, here = max(
+                    (score, here), self._playing_card_match(grey), key=lambda found: found[0]
+                )
             self.info_set(f"{self.label}卡带", f"{score:.2f} @ {here}")
             if score >= CARD_MIN_SCORE:
                 # Same spot twice: the page has stopped scrolling.
@@ -385,6 +400,16 @@ class CartridgeFieldTask(_ClaimTaskBase):
                 previous = None
             self.sleep(0.6)
         return None
+
+    def _playing_card_match(self, grey) -> tuple[float, tuple[int, int]]:
+        """The card with 「Now Playing」 over its logo (English client only)."""
+        if not game_language.client_is_english():
+            return 0.0, (0, 0)
+        template = image_io.read(self.card_playing_template, cv2.IMREAD_GRAYSCALE)
+        if template is None:
+            return 0.0, (0, 0)
+        _low, score, _where, (x, y) = cv2.minMaxLoc(template_match_response(grey, template))
+        return float(score), (x + CARD_PLAYING_OFFSET_EN[0], y + CARD_PLAYING_OFFSET_EN[1])
 
     def _enter_cartridge(self) -> bool:
         for notches in (0, 5, -10):
@@ -736,7 +761,7 @@ class CartridgeFieldTask(_ClaimTaskBase):
                 continue
             reference = cv2.resize(frame[:, :, :3], (REFERENCE_WIDTH, REFERENCE_HEIGHT))
             if skip_ready(reference):
-                text = self._text_in(frame, BATTLE_TEXT_ROI, "战斗进度")
+                text = self._text_in(frame, BATTLE_TEXT_ROI_EN if game_language.client_is_english() else BATTLE_TEXT_ROI, "战斗进度")
                 if keyword_match_count(text, BATTLE_KEYWORDS, fuzzy_ratio=0.8) >= 1:
                     self.info_set("当前阶段", "跳过战斗")
                     self._click_reference(*SKIP_POINT, after_sleep=1.5)

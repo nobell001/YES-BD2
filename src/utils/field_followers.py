@@ -23,12 +23,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
-from time import monotonic
 from typing import Callable
 
 import cv2
 import numpy as np
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils.game_day import DAILY_REFRESH_HOUR, GAME_TZ
 from src.utils.vision_models import TemplateSpec
 

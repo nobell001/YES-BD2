@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from time import monotonic
 
 import numpy as np
 
-from src.utils import player_fix
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
+from src.utils import game_language, player_fix
 from src.tasks import run_report
 from src.tasks.map_trade.calendar import (
     PURCHASE_STOCK_REFRESH_HOUR,
@@ -32,6 +32,7 @@ from src.tasks.map_trade.trader_constants import (
     BUY_CONFIRM_INTERVAL,
     BUY_CONFIRM_KEYWORDS,
     BUY_CONFIRM_POINT,
+    BUY_CONFIRM_POINT_EN,
     BUY_CONFIRM_POST_CLICK_DELAY,
     BUY_CONFIRM_PRE_CLICK_DELAY,
     BUY_CONFIRM_TIMEOUT,
@@ -39,9 +40,9 @@ from src.tasks.map_trade.trader_constants import (
     BUY_TO_SELL_POST_CLICK_DELAY,
     BUY_TO_SELL_PRE_CLICK_DELAY,
     BUY_TO_SELL_SOLD_OUT_STABLE_HITS,
-    BUY_TO_SELL_SOLD_OUT_TEMPLATE,
     BUY_TO_SELL_TIMEOUT,
     SELL_MODE_POINT,
+    sold_out_template,
 )
 from src.tasks.map_trade.vision import normalize_text
 
@@ -61,6 +62,10 @@ ALREADY_BOUGHT_NOTE = (
     "买：今天的商品已经买过了（商店显示售罄），"
     f"每天{PURCHASE_STOCK_REFRESH_HOUR:02d}:00刷新后才会再买"
 )
+
+
+def buy_confirm_point() -> tuple[float, float]:
+    return BUY_CONFIRM_POINT_EN if game_language.client_is_english() else BUY_CONFIRM_POINT
 
 
 class BuyFlowMixin:
@@ -141,8 +146,8 @@ class BuyFlowMixin:
                 self.task.log_info("卖：购买完成后已处于出售页，直接继续出售。")
                 return True
 
-            last_match = self.vision.match(frame, BUY_TO_SELL_SOLD_OUT_TEMPLATE)
-            matched = self.vision.passes(last_match, BUY_TO_SELL_SOLD_OUT_TEMPLATE)
+            last_match = self.vision.match(frame, sold_out_template())
+            matched = self.vision.passes(last_match, sold_out_template())
             sold_out_hits = sold_out_hits + 1 if matched else 0
             self._status(
                 "买后售罄模板",
@@ -260,8 +265,8 @@ class BuyFlowMixin:
         # 售罄 covers the bought favourites' stars, so only the gray ones of
         # the rest are read: that page is a done buy, not "no favourites".
         if self.vision.passes(
-            self.vision.match(frame, BUY_TO_SELL_SOLD_OUT_TEMPLATE),
-            BUY_TO_SELL_SOLD_OUT_TEMPLATE,
+            self.vision.match(frame, sold_out_template()),
+            sold_out_template(),
         ):
             return None
         states = [
@@ -287,7 +292,7 @@ class BuyFlowMixin:
         sold-out labels on the bought favourites say whether it worked."""
         self.task.log_info("买：读不到购买确认弹窗，按确认的固定位置，再看商品是否售罄。")
         self.task.sleep(BUY_CONFIRM_PRE_CLICK_DELAY)
-        self.task.operate_click(*BUY_CONFIRM_POINT, after_sleep=BUY_CONFIRM_POST_CLICK_DELAY)  # 不用确认：售罄 is checked below
+        self.task.operate_click(*buy_confirm_point(), after_sleep=BUY_CONFIRM_POST_CLICK_DELAY)  # 不用确认：售罄 is checked below
         return self._sold_out_after_buy()
 
     def _press_purchase_confirm(self) -> bool:
@@ -299,7 +304,7 @@ class BuyFlowMixin:
             # A second press only while the same dialog is still up: it is
             # the one purchase, never a repeat.
             self.task.operate_click(
-                *BUY_CONFIRM_POINT,
+                *buy_confirm_point(),
                 after_sleep=BUY_CONFIRM_POST_CLICK_DELAY,
             )
             if self._wait_purchase_dialog_closed():
@@ -313,8 +318,8 @@ class BuyFlowMixin:
         end_at = monotonic() + max(0.0, timeout)
         hits = 0
         while True:
-            match = self.vision.match(self.vision.capture(), BUY_TO_SELL_SOLD_OUT_TEMPLATE)
-            hits = hits + 1 if self.vision.passes(match, BUY_TO_SELL_SOLD_OUT_TEMPLATE) else 0
+            match = self.vision.match(self.vision.capture(), sold_out_template())
+            hits = hits + 1 if self.vision.passes(match, sold_out_template()) else 0
             if hits >= BUY_TO_SELL_SOLD_OUT_STABLE_HITS:
                 self.task.log_info("买：收藏的商品已显示售罄，确认买到。")
                 return True
@@ -367,8 +372,8 @@ class BuyFlowMixin:
             text = " ".join(value for value in texts if value)
             self._status("一键购买全部收藏按钮 OCR", text or "-")
             last_text = text or last_text
-            sold_out = self.vision.match(frame, BUY_TO_SELL_SOLD_OUT_TEMPLATE)
-            sold_out_passed = self.vision.passes(sold_out, BUY_TO_SELL_SOLD_OUT_TEMPLATE)
+            sold_out = self.vision.match(frame, sold_out_template())
+            sold_out_passed = self.vision.passes(sold_out, sold_out_template())
             sold_out_hits = sold_out_hits + 1 if sold_out_passed else 0
             if sold_out_passed:
                 self._note_progress()

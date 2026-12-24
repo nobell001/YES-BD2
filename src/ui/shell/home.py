@@ -291,7 +291,7 @@ class HomePage(Page):
         self.schedule_chip.set_lit(on)
         trouble = schedule_ui.problem if settings.enabled else ""
         self.schedule_chip.set_icon("circle-alert" if trouble else "calendar-check")
-        self.schedule_chip.set_hint(trouble or (day if on else "点这里设定几点自动跑"))
+        self.schedule_chip.set_hint(trouble or (day if on else "点这里设置几点自动跑"))
         auto = autorun.enabled()
         self.auto_chip.set_checked_quietly(auto)
         self.auto_clone_chip.set_checked_quietly(autorun.in_clone_chosen())

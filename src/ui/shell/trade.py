@@ -415,7 +415,7 @@ class BargainDialog(Floating):
         # so the loop runs the full count (no 传说 / 升星 stop).
         hints = (
             "最好先站在第一章商人（无聊收集狂大叔）面前再开始，会直接砍价",
-            "会跑完设定的次数：砍价经验游戏会存起来，不用升星，到传说也不会停",
+            "会跑完设置的次数：砍价经验游戏会存起来，不用升星，到传说也不会停",
         )
         hint = "\n".join(t(line) for line in hints)
         self.column.addWidget(OptionRow("次数", self.spin, hint, grow=True, line=False))

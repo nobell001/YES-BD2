@@ -906,7 +906,9 @@ class CollectionCardTest(unittest.TestCase):
         )
         vision = self._first_card_vision(frame, ["确认"], "确认", client_clicks)
         vision.match = lambda _frame, spec: (
-            self.assertEqual(FIRST_CARD_SKIP_TEMPLATE, spec) or next(matches)
+            next(matches)
+            if spec == FIRST_CARD_SKIP_TEMPLATE
+            else MatchResult(-1.0, (0, 0), (0, 0))  # the story's F2/F3 caps: none
         )
         navigator = Navigator(task, vision)
         states = iter(

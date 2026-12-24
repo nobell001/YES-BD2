@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from math import hypot
-from time import monotonic
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.steal import map_walk, week_check, week_record
 from src.tasks.steal import panel as screen

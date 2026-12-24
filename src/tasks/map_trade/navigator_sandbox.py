@@ -3,13 +3,14 @@ from __future__ import annotations
 import difflib
 import re
 from dataclasses import replace
-from time import monotonic
 
 import cv2
 import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils import player_fix
+from src.tasks import story_skip
 from src.tasks.BaseBD2Task import CartridgeSpecialPageResult
 from src.tasks.map_trade.action_icons import (
     ACTION_SLOT_CENTERS_REFERENCE,
@@ -1172,6 +1173,11 @@ class SandboxNavigationMixin:
                     if isinstance(handled, NavigationResult):
                         return handled
                     if handled:
+                        if getattr(self, "_opening_story_left", False):
+                            # The opening story ended: the field loads now,
+                            # with the whole wait of its own.
+                            self._opening_story_left = False
+                            end_at = min(max(end_at, monotonic() + stall), walk_cap)
                         continue
             if interval > 0:
                 self.task.sleep(interval)
@@ -4368,7 +4374,15 @@ class SandboxNavigationMixin:
         "" when none shows, "skipped" once it is gone, "stuck" when it
         stays.  Esc does not close a talk (2K 桌面分身 2026-12-08: Esc ×2,
         still up); F2 is pressed only while its own cap is read, never on
-        the field, where F2 is a shop's key."""
+        the field, where F2 is a shop's key.
+
+        In a story the same F2 opens the 「跳过对话」 box, which hides the
+        caps too: "gone" was read there and the way home stood in front of
+        the box until the run failed (YES-BD2 #177).  The box is confirmed,
+        also one that was already open."""
+        box = self._confirm_story_skip_box(step)
+        if box:
+            return box
         if not self._talk_dialog_shown():
             return ""
         tap_key = getattr(self.task, "tap_key", None)
@@ -4379,10 +4393,30 @@ class SandboxNavigationMixin:
             self.task.log_info(f"{step}：画面上是 NPC 对话，按 F2 跳过（第 {press + 1} 次）。")
             if not tap_key(TALK_DIALOG_SKIP_KEY, after_sleep=1.0):  # 不用确认：下一行看对话框还在不在
                 return "stuck"
+            box = self._confirm_story_skip_box(step, opened_by_f2=True)
+            if box:
+                return box
             if not self._talk_dialog_shown():
                 return "skipped"
         self.task.log_warning(f"{step}：NPC 对话按 F2 跳过 {TALK_DIALOG_SKIP_PRESSES} 次还在。")
         return "stuck"
+
+    def _confirm_story_skip_box(self, step: str, *, opened_by_f2: bool = False) -> str:
+        """The story's 「跳过对话」 box: "" when it is not on screen, "skipped"
+        once confirmed and gone, "stuck" when it stays.  A box the tool did
+        not open must also say 「跳过对话」."""
+        capture = getattr(self.vision, "capture", None)
+        if not callable(capture):
+            return ""
+        frame = capture()
+        reading = story_skip.reading_of(frame)
+        if reading is None or reading.kind != story_skip.SKIP_DIALOG:
+            return ""
+        if not opened_by_f2 and not self._skip_box_words(frame):
+            return ""
+        self._status("小地图导航", "剧情的「跳过对话」框挡住了画面，确认跳过")
+        left = story_skip.confirm_box(self.task, self.vision, reading, step)
+        return "skipped" if left == "left" else "stuck"
 
     def _npc_panel_over_hud(self, step: str) -> str:
         """An NPC's 天赋技能 panel over the field: "" when none is read,

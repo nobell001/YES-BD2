@@ -72,10 +72,11 @@ def started_alone(task) -> bool:
     return executor is not None and getattr(executor, "current_task", None) is task
 
 
-def _home_traditional(task, frame) -> bool:
-    """True only when home is on screen and its labels read 繁中.
+def _home_client(task, frame) -> str:
+    """The game language home's labels say (繁中 or 英文); "" when home is not
+    on screen or the game is in 简中.
 
-    game_text turns 繁中 OCR into 简中 words and notes the raw text with
+    game_text turns 繁中 and English OCR into 简中 words and notes the raw text with
     game_language on the way, so home is recognised either way and the
     client comes from game_language (never from a player's name alone: two
     different 繁中-only characters in one read).
@@ -94,8 +95,8 @@ def _home_traditional(task, frame) -> bool:
             ocr_scale=GACHA_OCR_SCALE,
         )
         if not home_gacha_ocr_matches(gacha):
-            return False  # not home
-    return game_language.client_is_traditional()
+            return ""  # not home
+    return game_language.client_label()
 
 
 def _remind(task, text: str, notify: bool = True) -> None:
@@ -163,7 +164,7 @@ def accounts_stop(task) -> str:
 def look(task, now: float | None = None) -> str:
     """Look at the game before the run; the reminder that stops it, else "".
 
-    Nothing stops a run now: 繁中 is noted for the report (two frames, so a
+    Nothing stops a run now: 繁中 or English is noted for the report (two frames, so a
     misread never labels a 简中 game), and the colours get a reminder.
     """
     now = time.monotonic() if now is None else now
@@ -171,11 +172,12 @@ def look(task, now: float | None = None) -> str:
         frame = task.next_frame()
         if frame is None:
             return ""
-        if _home_traditional(task, frame):
+        client = _home_client(task, frame)
+        if client:
             second = task.next_frame()
-            if second is not None and _home_traditional(task, second):
+            if second is not None and _home_client(task, second) == client:
                 try:
-                    task.info_set(game_language.INFO_KEY, game_language.TRADITIONAL_LABEL)
+                    task.info_set(game_language.INFO_KEY, client)
                 except Exception:
                     pass
         _check_colours(task, frame, now)

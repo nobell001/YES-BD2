@@ -10,18 +10,22 @@ N weapon); the result dialog closes with 确认.
 from __future__ import annotations
 
 import re
-from time import monotonic
+from types import SimpleNamespace
 
+import cv2
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.claim_page import BACK_BUTTON_POINT, PAGE_TITLE_ROI
 from src.tasks.enhance_dialog import (
     ENHANCE_CANCEL_POINT,
     RESULT_ROI,
     EnhanceDialogMixin,
+    crop_reference,
 )
 from src.tasks.GearTasks import EQUIPMENT_TITLE_KEYWORDS, DailyRefineTask
 from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.stop_exc import reraise_if_stopping
 from src.utils.wait_limits import STUCK_SECONDS, StillTimer
 
 # 1920x1080 reference coordinates / ROIs.
@@ -33,6 +37,11 @@ CRAFT_LIST_SCROLL_POINT = (1250 / 1920, 600 / 1080)
 # Rarity section headers (SR / R / N) sit in the list's left margin; the
 # cells' own rarity letters start at x≈815, outside this strip.
 SECTION_HEADER_ROI = (700, 90, 90, 980)
+# The lone 「N」 went unread in the whole strip on a real page (2K 2026-12-22).
+# Its lower part, where N, the last section, always is, reads at twice the
+# size on every variant tried (at 1x one letter of noise decides).
+N_HEADER_ROI = (700, 600, 90, 470)
+N_HEADER_SCALE = 2
 # Live: N header centre (735, 779), first N cell (780, 864).
 N_FIRST_CELL_X = 780
 N_FIRST_CELL_DY = 85
@@ -75,7 +84,8 @@ def is_n_recipe(boxes) -> bool:
     if not title_line:
         return False
     first = normalize_ocr_text(min(title_line, key=lambda b: b.x).name)
-    return re.fullmatch(rf"n(?:[{_CJK}].*)?", first) is not None
+    # English: 「N Mercenary Gloves」, sometimes read as one word.
+    return re.fullmatch(rf"n(?:(?:[{_CJK}]|mercenary).*)?", first) is not None
 
 
 def parse_craft_result(text: str) -> tuple[int, int] | None:
@@ -135,6 +145,8 @@ class NGearCraftMixin:
             )
             boxes = self._reference_boxes(self.capture_frame(), SECTION_HEADER_ROI, "装备分区")
             cell = n_first_cell(boxes)
+            if cell is None:
+                cell = n_first_cell(self._n_header_boxes(self.capture_frame()))
             if cell is not None:
                 break
         else:
@@ -151,6 +163,29 @@ class NGearCraftMixin:
                 return False
         self.log_info(f"{LABEL}：未能打开 N 装备的制作页。")
         return False
+
+    def _n_header_boxes(self, frame) -> list:
+        """The lower part of the header strip read at twice the size, in
+        reference pixels."""
+        x, y, w, h = N_HEADER_ROI
+        size = (w * N_HEADER_SCALE, h * N_HEADER_SCALE)
+        crop = cv2.resize(crop_reference(frame, N_HEADER_ROI), size, interpolation=cv2.INTER_CUBIC)
+        try:
+            boxes = self.ocr(frame=crop, threshold=0.2, target_height=0, log=False, name="装备分区", reread=False)
+        except Exception as exc:
+            reraise_if_stopping()
+            self.info_set("装备分区 OCR 错误", str(exc))
+            boxes = []
+        return [
+            SimpleNamespace(
+                name=box.name,
+                x=x + box.x / N_HEADER_SCALE,
+                y=y + box.y / N_HEADER_SCALE,
+                width=box.width / N_HEADER_SCALE,
+                height=box.height / N_HEADER_SCALE,
+            )
+            for box in boxes or []
+        ]
 
     def _recipe_page_state(self) -> str:
         """ "n" (N recipe open), "other" (another recipe open) or "closed"."""

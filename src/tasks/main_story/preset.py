@@ -43,6 +43,7 @@ import cv2
 import numpy as np
 
 from src.tasks.main_story import preset_icons
+from src.utils import game_language
 from src.utils.chinese import to_simplified
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.press_confirm import wait_for
@@ -59,7 +60,7 @@ LIST_TABS_ROI = (500, 785, 920, 55)
 PRESET_TAB_POINT = (659, 813)
 COPY_WORDS = ("复制",)  # 近期使用阵形's rows: that tab is open
 USE_WORD = "使用"
-EMPTY_SLOT_WORDS = ("未设定", "???", "？？？")  # as ``simple`` leaves them
+EMPTY_SLOT_WORDS = ("未设定", "notset", "???", "？？？")  # as ``simple`` leaves them (English: 「Not set」)
 USE_X = (1290, 1420)  # 刪除 is at 1229, 覆蓋 at 1481
 NAME_X = (380, 1060)
 ROW_NAME_ABOVE_USE = (55, 150)  # px from a row's name up to its 使用 (live ~102)
@@ -70,6 +71,9 @@ DIALOG_TITLE_ROI = (320, 245, 300, 60)
 DIALOG_TITLE_WORDS = ("使用预设",)
 DIALOG_TEXT_ROI = (960, 600, 680, 200)
 DIALOG_ASK_WORDS = ("是否要使用",)
+# The English client (2K 2026-12-22): 「Would you like to use the {name}
+# preset?」, read before game_text would turn a name in it into 简中.
+DIALOG_ASK_WORDS_EN = ("would you like to use the",)
 DIALOG_BUTTONS_ROI = (1060, 785, 440, 55)
 CONFIRM_WORDS = ("确认", "确定")
 CONFIRM_POINT = (1388, 812)
@@ -143,6 +147,14 @@ def simple(text: object) -> str:
 
 def _name(box) -> str:
     return simple(getattr(box, "name", ""))
+
+
+def _own_name(box) -> str:
+    """The text as the player sees it: on the English client a preset called
+    「Story」 stays that, not 剧情."""
+    if game_language.client_is_english():
+        return simple(getattr(box, "game_raw", "") or getattr(box, "name", ""))
+    return _name(box)
 
 
 def _centre(box) -> tuple[int, int]:
@@ -239,7 +251,7 @@ def preset_rows(boxes) -> list[Row]:
                 if len(digits) >= 4:  # a power; 1-3 digits = the slot's position badge
                     powers.append((bx, digits, by))
             else:
-                names.append((bx, text, by))
+                names.append((bx, _own_name(box), by))
         name, power = _split_power(min(names)[1]) if names else ("", "")
         if not power and powers:
             power = min(powers)[1]
@@ -288,7 +300,7 @@ def pick_row(rows: list[Row], wanted: str, icon: int = 0, color: str = "") -> Ro
     return next((row for row in rows if same_name(row.name, wanted)), None)
 
 
-ASK_NAME = re.compile(r"是否要使用(.+?)预设[?？]")
+ASK_NAME = re.compile(r"(?:是否要使用(.+?)预设|wouldyouliketousethe(.+?)preset)[?？]")
 
 
 def dialog_up(boxes) -> bool:
@@ -298,6 +310,8 @@ def dialog_up(boxes) -> bool:
     for box in boxes or ():
         text = _name(box)
         if any(simple(word) in text for word in DIALOG_ASK_WORDS):
+            return True
+        if any(simple(word) in _own_name(box) for word in DIALOG_ASK_WORDS_EN):
             return True
         if text in {simple(word) for word in DIALOG_TITLE_WORDS} and _in_roi(box, DIALOG_TITLE_ROI):
             return True
@@ -318,14 +332,14 @@ def dialog_names(boxes, row_name: str) -> bool:
     must not match the word 預設 the question always has."""
     asked = [box for box in boxes or () if _in_roi(box, DIALOG_TEXT_ROI)]
     text = "".join(
-        _name(box) for box in sorted(asked, key=lambda b: (round(float(b.y) / 20), float(b.x)))
+        _own_name(box) for box in sorted(asked, key=lambda b: (round(float(b.y) / 20), float(b.x)))
     )
-    if not any(simple(word) in text for word in DIALOG_ASK_WORDS):
+    if not any(simple(word) in text for word in DIALOG_ASK_WORDS + DIALOG_ASK_WORDS_EN):
         return False
     if not row_name.strip():
         return True
     found = ASK_NAME.search(text)
-    return found is not None and same_name(found.group(1), row_name)
+    return found is not None and same_name(found.group(1) or found.group(2), row_name)
 
 
 # -- the team on the board ---------------------------------------------------
@@ -391,6 +405,14 @@ def _wait(port: Port, roi, name: str, ready: Callable[[list], bool], timeout: fl
     return last[0]
 
 
+def _recent_tab(boxes) -> bool:
+    """近期使用阵形 is open: its rows have 复制, or in a field battle only a
+    使用 where 预设's rows have 覆盖 (English 2K 2026-12-22)."""
+    return _has(boxes, COPY_WORDS) or any(
+        _name(box) == simple(USE_WORD) and _centre(box)[0] > USE_X[1] for box in boxes or ()
+    )
+
+
 def _close_list(port: Port) -> None:
     """X on 「預設陣形」, never Esc (the battle's pause menu)."""
     port.click(*LIST_CLOSE_POINT)  # 不用确认：下面等标题消失
@@ -418,7 +440,7 @@ def _find_row(
         frame, boxes = _wait(
             port, LIST_ROWS_ROI, "预设列表", lambda found: bool(preset_rows(found)), 1.5
         )
-        if scroll == 0 and _has(boxes, COPY_WORDS):
+        if scroll == 0 and _recent_tab(boxes):
             port.click(*PRESET_TAB_POINT)  # 不用确认：近期使用阵形开着，接着读列表的「使用」
             port.sleep(0.6)
             frame, boxes = _wait(

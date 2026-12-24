@@ -19,13 +19,13 @@ Unknown pages are skipped, with a diagnostic picture.
 from __future__ import annotations
 
 import re
-from time import monotonic
 from types import SimpleNamespace
 
 import cv2
 import numpy as np
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.BaseBD2Task import TEMPLATE_DIR
 from src.tasks.claim_page import find_red_badges
 from src.tasks.RewardClaimTasks import _ClaimTaskBase

@@ -394,12 +394,14 @@ def environment(executor) -> dict:
             info["ui_language"] = LANGUAGE_LABELS.get(mode, mode)
     except Exception:
         pass
-    # The game client, so whoever reads the report knows it ran on 繁中.
+    # The game client, so whoever reads the report knows it ran on 繁中 or
+    # English.
     try:
         from src.utils import game_language
 
-        if game_language.client_is_traditional():
-            info["game_language"] = game_language.TRADITIONAL_LABEL
+        label = game_language.client_label()
+        if label:
+            info["game_language"] = label
     except Exception:
         pass
     return info

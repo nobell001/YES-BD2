@@ -25,10 +25,10 @@ two answers (the first is pressed), the guest not being in.
 
 from __future__ import annotations
 
-from time import monotonic
 
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks import run_report
 from src.tasks.BaseBD2Task import KEY_TAP_SECONDS
 from src.tasks.glu_talk import screen

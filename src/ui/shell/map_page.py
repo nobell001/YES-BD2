@@ -97,7 +97,7 @@ class CartridgeTile(QWidget):
         self._hover = motion.HoverFade(self, self.update)
         self._on = motion.Tween(self, self.update, 180, 1.0)
         self.setCursor(Qt.PointingHandCursor)
-        attach_hint(self, tf("{name} · 点一下设定跑不跑这张", name=t(card.name)))
+        attach_hint(self, tf("{name} · 点一下设置跑不跑这张", name=t(card.name)))
         policy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)

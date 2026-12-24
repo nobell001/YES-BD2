@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import re
-from time import monotonic
 
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils import player_fix
 from src.tasks.BaseBD2Task import (
     CARTRIDGE_RECENT_ENTRY_POINT,
@@ -91,7 +91,6 @@ from src.tasks.map_trade.navigator_constants import (
 from src.tasks.map_trade.trade_place import PLACE_CHAPTER1, trade_place
 from src.tasks.map_trade.trader_constants import (
     BUY_TO_SELL_SOLD_OUT_STABLE_HITS,
-    BUY_TO_SELL_SOLD_OUT_TEMPLATE,
     COOKING_BACK_POINT,
     SALE_AVAILABLE_PATTERN,
     SALE_CLOSE_POINT,
@@ -99,6 +98,7 @@ from src.tasks.map_trade.trader_constants import (
     SALE_DIALOG_TIMEOUT,
     SALE_OCR_INTERVAL,
     SALE_OWNED_PATTERN,
+    sold_out_template,
 )
 from src.tasks.map_trade.home_house import find_house
 from src.tasks.map_trade.vision import normalize_text
@@ -1401,10 +1401,10 @@ class TradeNavigationMixin:
                 sold_out_hits = 0
             else:
                 consecutive_hits = 0
-                sold_out = self.vision.match(frame, BUY_TO_SELL_SOLD_OUT_TEMPLATE)
+                sold_out = self.vision.match(frame, sold_out_template())
                 sold_out_passed = not popup_present and self.vision.passes(
                     sold_out,
-                    BUY_TO_SELL_SOLD_OUT_TEMPLATE,
+                    sold_out_template(),
                 )
                 sold_out_hits = sold_out_hits + 1 if sold_out_passed else 0
                 self._status(

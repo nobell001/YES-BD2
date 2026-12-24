@@ -140,7 +140,8 @@ def player_still_for(now: float | None = None) -> float:
 
 
 def add_waited(seconds: float) -> None:
-    """Time spent waiting for the player's mouse: not part of any step."""
+    """Time spent waiting for the player's mouse, or for a game that draws
+    nothing (BaseBD2Task._next_picture): not part of any step."""
     global _waited_total
     with _lock:
         _waited_total += max(0.0, float(seconds))
@@ -152,8 +153,8 @@ def waited_total() -> float:
 
 
 def clock() -> float:
-    """time.monotonic() without the time spent waiting for the player's mouse:
-    the clock every 「卡住 10 秒」 and step wait counts on."""
+    """time.monotonic() without the time spent waiting for the player's mouse
+    or for a game that draws nothing (add_waited): the clock every 「卡住 10 秒」 and step wait counts on."""
     return time.monotonic() - waited_total()
 
 

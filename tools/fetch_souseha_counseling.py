@@ -28,8 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SITE = "https://browndust2-db.souseha.com"
 OUT = ROOT / "src" / "tasks" / "affinity" / "data" / "counseling.json"
 CHARACTERS = ROOT / "src" / "tasks" / "fiend_hunt" / "data" / "characters.json"
-# The tool reads the 简体 and 繁體 clients only.
-LANGUAGES = ("cn", "tw")
+# The tool reads the 简体, 繁體 and English clients.
+LANGUAGES = ("cn", "tw", "en")
 
 NODE_DUMP = """
 const details = await import(process.argv[2]);

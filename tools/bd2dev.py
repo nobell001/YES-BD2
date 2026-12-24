@@ -9,6 +9,8 @@ scaled to the real client size, matching ``TaskVisionMixin._click_reference``.
     python tools/bd2dev.py click X Y [--shot name]
     python tools/bd2dev.py crop name X Y W H     # cut a template from a shot
     python tools/bd2dev.py ocr name [X Y W H]    # OCR a saved shot (optional ROI)
+    python tools/bd2dev.py page name [note]      # full-size JPEG + every line read,
+                                                 # for tools/i18n/en_gaps.py
 
 Background-input probes (never move the real cursor, never raise the game;
 they print where the real cursor was and which window was in front, so a
@@ -288,6 +290,42 @@ def ocr(name: str, roi: tuple[int, int, int, int] | None) -> None:
         print(f"({cx:6.0f},{cy:5.0f}) {score:.2f} {text}")
 
 
+def save_page(hwnd: int, name: str, note: str = "") -> None:
+    """One game page for the word tables: a full-size JPEG (small enough to
+    share) and what the tool's own recognizer reads on it, before any word
+    table (boxes in 1920x1080 reference pixels)."""
+    import json
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from src.compat.ocr_models import install_v6_recognizer
+
+    install_v6_recognizer()
+    from onnxocr.onnx_paddleocr import ONNXPaddleOcr
+
+    frame = capture(hwnd)
+    folder = OUT_DIR.parent / "pages"
+    folder.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(folder / f"{name}.jpg"), frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    height, width = frame.shape[:2]
+    lines = []
+    engine = ONNXPaddleOcr(use_angle_cls=False, use_openvino=True, use_npu=False)
+    for corners, (text, score) in engine.ocr(frame)[0] or []:
+        xs = [p[0] * REF_W / width for p in corners]
+        ys = [p[1] * REF_H / height for p in corners]
+        lines.append(
+            {
+                "text": text,
+                "score": round(float(score), 3),
+                "box": [round(min(xs)), round(min(ys)), round(max(xs) - min(xs)), round(max(ys) - min(ys))],
+            }
+        )
+    data = {"page": name, "note": note, "size": [width, height], "lines": lines}
+    (folder / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"saved {folder / name}.jpg/.json ({width}x{height}, {len(lines)} lines)")
+    for line in lines:
+        print(line["box"], line["score"], line["text"])
+
+
 def main(argv: list[str]) -> None:
     if not argv:
         raise SystemExit(__doc__)
@@ -312,6 +350,8 @@ def main(argv: list[str]) -> None:
     elif command == "shot":
         name = args[0] if args and not args[0].startswith("--") else time.strftime("%H%M%S")
         save_shot(hwnd, name, full="--full" in args)
+    elif command == "page":
+        save_page(hwnd, args[0], " ".join(args[1:]))
     elif command in ("click", "scroll", "hold"):
         if command == "click":
             click(hwnd, float(args[0]), float(args[1]))

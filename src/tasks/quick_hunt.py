@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from time import monotonic
 
 import cv2
 import numpy as np
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.map_trade.models import TemplateSpec
 from src.tasks.task_vision_mixin import (
     REFERENCE_HEIGHT,
@@ -365,7 +365,7 @@ class QuickHuntConfigMixin:
     }
 
     quick_hunt_config_description = {
-        '执行快速狩猎': "消耗免费米饭和火把：米饭全部（MAX）打设定的地方，火把打圣石洞穴。",
+        '执行快速狩猎': "消耗免费米饭和火把：米饭全部（MAX）打设置的地方，火把打圣石洞穴。",
         '金币双倍时': "只有金币航线双倍时，免费米饭全部打这里。",
         '史莱姆双倍时': "只有史莱姆航线双倍时，免费米饭全部打这里。",
         '都双倍时': "金币和史莱姆航线都双倍时，免费米饭全部打这里。",
@@ -916,7 +916,7 @@ class QuickHuntFeatureMixin:
         key = QUICK_HUNT_TARGET_KEYS[case]
         target = str(self.config.get(key, QUICK_HUNT_TARGET_DEFAULTS[key]) or "")
         if target not in QUICK_HUNT_TARGETS:
-            self.log_info(f"快速狩猎：{key}的设定「{target}」看不懂，按默认打。")
+            self.log_info(f"快速狩猎：{key}的设置「{target}」看不懂，按默认打。")
             target = QUICK_HUNT_TARGET_DEFAULTS[key]
         self.log_info(f"快速狩猎：{key}，米饭全部打{target}。")
         self._status_set("快速狩猎米饭目标", f"{key}：{target}")
@@ -952,11 +952,11 @@ class QuickHuntFeatureMixin:
         chosen = str(self.config.get(QUICK_HUNT_STONE_KEY, QUICK_HUNT_STONE_LEAST) or "")
         if chosen in QUICK_HUNT_STONE_ELEMENTS:
             # A picked element needs no count read.
-            self.log_info(f"快速狩猎：圣石属性设定为{chosen}，火把全部打{chosen}属性洞穴。")
-            self._status_set("快速狩猎圣石数量", f"设定={chosen}")
+            self.log_info(f"快速狩猎：圣石属性设置为{chosen}，火把全部打{chosen}属性洞穴。")
+            self._status_set("快速狩猎圣石数量", f"设置={chosen}")
             return chosen
         if chosen != QUICK_HUNT_STONE_LEAST:
-            self.log_info(f"快速狩猎：圣石属性的设定「{chosen}」看不懂，按最少的打。")
+            self.log_info(f"快速狩猎：圣石属性的设置「{chosen}」看不懂，按最少的打。")
         stone_counts = self._quick_hunt_stone_counts()
         if stone_counts is None:
             return None

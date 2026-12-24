@@ -1,12 +1,12 @@
 import re
 from pathlib import Path
-from time import monotonic
 
 import cv2
 import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils import player_fix
 from src.tasks.BaseBD2Task import (
     FIEND_HUNT_REWARD_DISMISS_TEXT,
@@ -17,7 +17,7 @@ from src.tasks.BaseBD2Task import (
 )
 from src.tasks.map_trade.models import MatchResult, TemplateSpec
 from src.tasks import run_report
-from src.utils import known_popups, task_vision
+from src.utils import game_language, known_popups, task_vision
 from src.utils.calibration import FHD_1080, HD_720, QHD_1440
 from src.utils.chinese import to_simplified
 from src.utils.cartridge_collection import (
@@ -49,6 +49,7 @@ from src.utils.cartridge_quick_switch import (
     RECENT_CATEGORY_LABEL,
     STORY_CATEGORY_LABEL,
     lit_tab_ratio,
+    complete_tab_names,
 )
 from src.utils.colour_rules import switch_knob_side, switch_yellow_ratio
 from src.utils.free_switch import ensure_free_switch_on
@@ -164,6 +165,8 @@ PVP_STAGE_BACK_REFERENCE_POINT = (150, 50)
 # Card 1 of the quick bar (40 px higher since 2026-12-03).
 PVP_CARTRIDGE_SLOT_POINT = (152 / REFERENCE_WIDTH, 930 / REFERENCE_HEIGHT)
 PVP_AUTO_BATTLE_SCREEN_ROI = (1470, 910, 170, 150)
+# 「Repeat Battle」 is wider than 自动战斗 (x 1451..1588; 「Rotate」 ends 1433).
+PVP_AUTO_BATTLE_SCREEN_ROI_EN = (1438, 910, 202, 150)
 # Reference ROI for the multiplier value in the main auto-battle popup. The value
 # sits directly left of the settings gear (reference x ≈ 868 at 1280x720); the ROI
 # must exclude the gear, otherwise the OCR det box merges it into the value and the
@@ -197,6 +200,8 @@ PVP_MULTIPLIER_CONFIRM_SCREEN_POINT = (1383, 1007)  # 2560×1440 参考
 PVP_SETTING_CONFIRM_REFERENCE_ROI = (700, 700, 600, 100)  # 1920×1080 参考
 PVP_SETTING_CONFIRM_PATTERNS = [r"^确[认定]$"]
 PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI = (327, 165, 417, 156)  # 1280×720 参考
+# 「Use Free Blood Cocktail Only」 runs up to its switch.
+PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI_EN = (327, 165, 520, 156)  # 1280×720 参考
 PVP_BATTLE_ONGOING_OCR_REFERENCE_ROI = (50, 576, 203, 69)  # 1280×720 参考
 PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI = (451, 101, 379, 184)  # 1280×720 参考
 PVP_MULTIPLIER_SETTING_VALUE_OCR_REFERENCE_ROI = (596, 372, 105, 50)  # 1280×720 参考
@@ -1176,12 +1181,25 @@ class PVPTask(BaseBD2Task):
         mode = str(self.config.get("舞台移动方式", STAGE_MOVE_CLICK))
         return mode if mode in STAGE_MOVE_OPTIONS else STAGE_MOVE_CLICK
 
+    @staticmethod
+    def _auto_battle_label_roi() -> tuple[int, int, int, int]:
+        """Where the pre-battle screen writes 自动战斗, in the client's language."""
+        if game_language.client_is_english():
+            return PVP_AUTO_BATTLE_SCREEN_ROI_EN
+        return PVP_AUTO_BATTLE_SCREEN_ROI
+
+    def _auto_battle_menu_roi(self) -> tuple[int, int, int, int]:
+        """The top of the 自动战斗 dialog, with 仅使用免费鲜血鸡尾酒 in it."""
+        if game_language.client_is_english():
+            return self._mf_roi(*PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI_EN)
+        return self._mf_roi(*PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI)
+
     def _pre_battle_visible(self) -> bool:
         found, _text = self._wait_for_ocr_patterns(
             [r"自动战斗", r"自动"],
             timeout=0.6,
             name="PVP 战前画面",
-            roi=PVP_AUTO_BATTLE_SCREEN_ROI,
+            roi=self._auto_battle_label_roi(),
         )
         return found
 
@@ -1498,7 +1516,7 @@ class PVPTask(BaseBD2Task):
                 [r"自动战斗", r"自动"],
                 timeout=menu_timeout,
                 name="PVP 自动战斗",
-                roi=PVP_AUTO_BATTLE_SCREEN_ROI,
+                roi=self._auto_battle_label_roi(),
             )
             self.info_set("PVP 自动战斗 OCR", text or "-")
             if found_auto:
@@ -1540,7 +1558,7 @@ class PVPTask(BaseBD2Task):
         if switched:
             move_mode_note(self, STAGE_MOVE_WASD, first_still)
 
-        menu_roi = self._mf_roi(*PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI)
+        menu_roi = self._auto_battle_menu_roi()
         # 2026-09 客户端改版把按钮热区收到图标/背板上（RPT-20260905-201103），
         # OCR 标签中心点击不再打开弹窗；先点校准图标位，未验证到弹窗再兜底
         # 标签中心。BUG-20260906-01：网络波动会整枪吞掉点击，两级各一枪仍
@@ -1558,7 +1576,7 @@ class PVPTask(BaseBD2Task):
                 lambda: self._click_ocr_pattern_center(  # 不用确认：循环里轮流两种落点重点
                     [r"自动战斗", r"自动"],
                     name="PVP 自动战斗",
-                    roi=PVP_AUTO_BATTLE_SCREEN_ROI,
+                    roi=self._auto_battle_label_roi(),
                     after_sleep=1.0,
                 ),
             ),
@@ -1632,7 +1650,7 @@ class PVPTask(BaseBD2Task):
         Nothing is clicked blind: an unread button is left for recovery,
         which also only presses 取消/关闭.
         """
-        menu_roi = self._mf_roi(*PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI)
+        menu_roi = self._auto_battle_menu_roi()
         for _layer in range(2):
             open_, _text = self._wait_for_ocr_patterns(
                 [r"鲜血鸡尾酒"], timeout=1.0, name="PVP 自动战斗菜单", roi=menu_roi
@@ -1774,7 +1792,7 @@ class PVPTask(BaseBD2Task):
         free_before = getattr(self, "_verified_free", None)
         if free_before is None:
             return False
-        menu_roi = self._mf_roi(*PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI)
+        menu_roi = self._auto_battle_menu_roi()
         for look in range(2):
             if look:
                 self.sleep(0.5)
@@ -1795,7 +1813,7 @@ class PVPTask(BaseBD2Task):
 
     def _start_dialog_gone(self) -> bool:
         """Neither the dialog's 鲜血鸡尾酒 nor 战斗开始 is read on two looks."""
-        menu_roi = self._mf_roi(*PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI)
+        menu_roi = self._auto_battle_menu_roi()
         for look in range(2):
             if look:
                 self.sleep(0.5)
@@ -2285,7 +2303,7 @@ class PVPTask(BaseBD2Task):
                 self.log_info(f"镜中之战：未能把战斗次数设为 {count}。")
                 return False
             if reached < count:
-                self.log_info(f"镜中之战：免费鸡尾酒只够 {reached} 场（设定 {count} 场）。")
+                self.log_info(f"镜中之战：免费鸡尾酒只够 {reached} 场（设置 {count} 场）。")
             count = reached
         return self._verify_free_cost(multiplier, count)
 
@@ -2365,7 +2383,7 @@ class PVPTask(BaseBD2Task):
             if cost != multiplier:
                 problems.append(f"每场消耗 {cost} 不等于倍数 {multiplier}")
             if count > 0 and battles != count:
-                problems.append(f"场数 {battles} 不是设定的 {count}")
+                problems.append(f"场数 {battles} 不是设置的 {count}")
             if total > free:
                 problems.append(f"合计 {total} 超过免费鸡尾酒 {free}")
                 if len(problems) == 1 and free < multiplier:
@@ -3702,15 +3720,18 @@ class PVPTask(BaseBD2Task):
         roi: tuple[int, int, int, int] | None = None,
         ocr_scale: float = 1.0,
     ) -> str:
-        return " ".join(
-            label
-            for label, _confidence in self._ocr_entries(
-                frame,
-                name,
-                roi,
-                ocr_scale=ocr_scale,
+        def read(area) -> str:
+            return " ".join(
+                label
+                for label, _confidence in self._ocr_entries(
+                    frame,
+                    name,
+                    area,
+                    ocr_scale=ocr_scale,
+                )
             )
-        )
+
+        return complete_tab_names(read(roi), roi, read)
 
     def _ocr_entries(
         self,

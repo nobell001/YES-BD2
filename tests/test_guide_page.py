@@ -130,6 +130,23 @@ class GuidePageTest(unittest.TestCase):
         self.assertNotIn("minimap_small", SOURCE)
         self.assertIn("四个技能放同一组", SOURCE)
 
+    def test_map_topic_asks_for_a_cleared_story_and_open_circles(self):
+        # Leo 2026-12-24 「跑圖的使用說明多一條:使用本功能建議須通關，且手動開啟
+        # 所有傳送陣，否則高機率報錯」, his words in every interface language.
+        from src.ui.traditional import to_traditional
+
+        line = "使用本功能建议须通关，且手动开启所有传送阵，否则高概率报错"
+        self.assertIn(f'"{line}"', SOURCE)
+        self.assertLess(SOURCE.index("def _build_map"), SOURCE.index(line))
+        self.assertLess(SOURCE.index(line), SOURCE.index("四个技能放同一组"))
+        self.assertEqual(
+            "使用本功能建議須通關，且手動開啟所有傳送陣，否則高機率報錯", to_traditional(line)
+        )
+        for lang in ("en_US", "ja_JP", "ko_KR"):
+            with self.subTest(lang=lang):
+                catalog = gettext.translation("ok", CATALOG_ROOT, languages=[lang])
+                self.assertNotEqual(line, catalog.gettext(line))
+
     def test_map_skills_card_says_where_the_cooking_skill_goes(self):
         # Leo 2026-11-28: 跑商 kept failing with no cooking skill on the
         # bottom-right bar; the 跑图 skills card now says to put it there.
@@ -138,7 +155,7 @@ class GuidePageTest(unittest.TestCase):
         line = "跑商要做料理：料理技能也要放在右下角（哪一组、哪一格都可以）"
         self.assertIn(f'"{line}"', SOURCE)
         self.assertLess(SOURCE.index("四个技能放同一组"), SOURCE.index(line))
-        self.assertLess(SOURCE.index(line), SOURCE.index("战场角色设定"))
+        self.assertLess(SOURCE.index(line), SOURCE.index("战场角色设置"))
         self.assertEqual(
             "跑商要做料理：料理技能也要放在右下角（哪一組、哪一格都可以）",
             to_traditional(line),

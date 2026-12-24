@@ -12,6 +12,7 @@ from src.tasks.map_trade.action_icons import (
     ActionIconSpec,
 )
 from src.tasks.map_trade.models import TemplateSpec
+from src.utils import game_language
 from src.utils.calibration import FHD_1080
 
 SEARCH_COUNTDOWN_TIMEOUT = 3.0
@@ -88,6 +89,19 @@ SEARCH_COUNTDOWN_RELATIVE_ROI = _relative_reference_roi(
 # and 压制 that worked was reported as failed.
 ACTION_FEEDBACK_REFERENCE_ROI = (735, 165, 1182 - 735, 270 - 165)
 ACTION_FEEDBACK_RELATIVE_ROI = _relative_reference_roi(ACTION_FEEDBACK_REFERENCE_ROI)
+# The English toasts are longer (「Detects the location of hidden objects for
+# 240 seconds.」 x 642..1272, 2K 2026-12-22).
+ACTION_FEEDBACK_REFERENCE_ROI_EN = (560, 165, 1360 - 560, 270 - 165)
+ACTION_FEEDBACK_RELATIVE_ROI_EN = _relative_reference_roi(ACTION_FEEDBACK_REFERENCE_ROI_EN)
+
+
+def action_feedback_relative_roi() -> tuple[float, float, float, float]:
+    """Where a skill's toast shows, in the client's language."""
+    if game_language.client_is_english():
+        return ACTION_FEEDBACK_RELATIVE_ROI_EN
+    return ACTION_FEEDBACK_RELATIVE_ROI
+
+
 ACTION_SUCCESS_FEEDBACK = {
     "探查": ("在秒内确认隐藏物品的位置",),
     "吸收": ("吸收周围的拾取物",),

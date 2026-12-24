@@ -25,12 +25,12 @@ stays unchanged (STUCK_SECONDS).
 from __future__ import annotations
 
 from dataclasses import replace
-from time import monotonic
 from types import SimpleNamespace
 
 import cv2
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks import run_report
 from src.tasks.affinity import answers, plan, record, screen, story
 from src.tasks.BaseBD2Task import KEY_TAP_SECONDS, PROBE_OUTPUT_DIR
@@ -1076,7 +1076,7 @@ class AffinityTalkTask(_ClaimTaskBase):
                 pick = (
                     answers.Pick(0, False, "LV20 直接选第一个")
                     if first_answer
-                    else answers.pick_answer([c.name for c in choices], bank_costume, text)
+                    else answers.pick_answer([as_read(c) for c in choices], bank_costume, " ".join(as_read(b) for b in boxes))
                 )
                 chosen = choices[pick.index]
                 self.info_set("谈心选项", " / ".join(c.name for c in choices))
@@ -1171,6 +1171,12 @@ class AffinityTalkTask(_ClaimTaskBase):
 
 def _numbers(detail: screen.Detail) -> tuple:
     return detail.level, detail.record, detail.daily, detail.locked
+
+
+def as_read(box) -> str:
+    """An answer or line as the game shows it: on the English client the word
+    table rewrites single names inside a sentence, the bank has it whole."""
+    return str(getattr(box, "game_raw", "") or getattr(box, "name", "") or "")
 
 
 def choice_line(box, known: frozenset = frozenset()) -> bool:

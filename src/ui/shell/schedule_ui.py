@@ -74,7 +74,7 @@ def store(new: Settings) -> str:
         scheduled_start.apply(new)
     except scheduled_start.TaskError as exc:
         logger.error(f"scheduled start: Windows task not changed ({exc})")
-        return tf("Windows 没有接受这个设定：{why}", why=str(exc) or t("原因不明"))
+        return tf("Windows 没有接受这个设置：{why}", why=str(exc) or t("原因不明"))
     scheduled_start.save(new)
     _settings = new
     problem = ""
@@ -703,7 +703,7 @@ class TaskPickDialog(Floating):
             keys = [part.key for part in _card_parts(cards[key])] if key in cards else [key]
             own = any(self._settings.get(each) for each in keys)
             gear.set_own(own)
-            gear.setToolTip(t("这个时段自己的设定（已改）") if own else t("这个时段自己的设定"))
+            gear.setToolTip(t("这个时段自己的设置（已改）") if own else t("这个时段自己的设置"))
 
     def _tick_all(self, on: bool) -> None:
         for box in self.boxes:
@@ -815,7 +815,7 @@ class ItemSettingsDialog(Floating):
         head.addWidget(HeadTile("settings", 40), 0, Qt.AlignTop)
         titles = vbox(None, (0, 0, 0, 0), 2)
         titles.addWidget(Text(item.name, "h2"))
-        titles.addWidget(Text("只在这个时段这样跑，任务本身的设定不变", "sub", wrap=True))
+        titles.addWidget(Text("只在这个时段这样跑，任务本身的设置不变", "sub", wrap=True))
         head.addLayout(titles, 1)
         column.addLayout(head)
         self.forms = []

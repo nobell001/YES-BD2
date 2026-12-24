@@ -410,7 +410,7 @@ _last_refix = {"at": float("-inf")}
 
 def drifted_message(size: tuple[int, int]) -> str:
     return (
-        f"跑到一半游戏窗口变成了 {size[0]}×{size[1]}（游戏会自己套回它设定里的分辨率），"
+        f"跑到一半游戏窗口变成了 {size[0]}×{size[1]}（游戏会自己套回它设置里的分辨率），"
         "已重新调成 1920×1080，跑完照样改回原来的窗口。"
     )
 

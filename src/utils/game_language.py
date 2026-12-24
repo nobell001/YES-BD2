@@ -1,4 +1,4 @@
-"""Which Chinese client the game is: 繁中 or 简中.
+"""Which language the game is set to: 繁中, 简中 or English.
 
 Every keyword the tool reads is the 简中 client's text.  A player on the 繁中
 client (YES-BD2 issue #3, 2026-10-09) saw the tool stop at the home check.
@@ -7,13 +7,19 @@ into the 简中 client's words (game_text), and this module remembers which
 client the latest text came from, so game_text also rewrites words both
 clients spell the same but use differently (繁中 搜索 = 简中 探查).
 
-Problem reports note the client, so a failure on 繁中 is easy to spot.
+English (Leo 2026-12-22) works the same way: 主页's own English labels say so,
+and game_text_en turns the English words into the 简中 ones.
+
+Problem reports note the client, so a failure on 繁中 or English is easy to
+spot.
 """
 
 from __future__ import annotations
 
 import threading
 import time
+
+from src.utils import game_text_en
 
 # Characters only the 繁中 client shows (their 简中 forms differ), picked from
 # common UI words: 抽抽樂 格魯 街機遊戲 經營 公會 圖鑑 戰鬥 裝備 領取 獎勵 ...
@@ -39,9 +45,16 @@ SIMPLIFIED_HOME_LABELS = ("格鲁", "街机游戏", "抽抽乐", "经营管理")
 
 INFO_KEY = "游戏语言"
 TRADITIONAL_LABEL = "繁体中文"
+ENGLISH_LABEL = "英文"
+# Two of 主页's labels in one read: one alone may be a player's own text.
+MIN_ENGLISH_HOME_LABELS = 2
+# Once the game is known to be in English, leaving that needs two labels too:
+# the English gacha and pass pages keep a Chinese legal line at the bottom
+# (「本抽抽乐的…」, 2K 2026-12-22), which alone read as a Chinese client.
+MIN_CHINESE_LABELS_AFTER_ENGLISH = 2
 
 _lock = threading.Lock()
-_state = {"seen_at": 0.0, "simplified_at": 0.0}
+_state = {"seen_at": 0.0, "simplified_at": 0.0, "english_at": 0.0}
 
 
 def _count(text: object, characters: frozenset) -> int:
@@ -67,43 +80,73 @@ def traditional_home_labels(text: object) -> int:
 
 
 def note_text(text: object, now: float | None = None) -> bool:
-    """Called with raw OCR text; remembers which client home's labels read."""
-    traditional = looks_traditional(text) and traditional_home_labels(text) > 0
+    """Called with raw OCR text; remembers which client home's labels read.
+    True only for 繁中."""
+    needed = MIN_CHINESE_LABELS_AFTER_ENGLISH if client_is_english() else 1
+    traditional = looks_traditional(text) and traditional_home_labels(text) >= needed
     simplified = (
         not traditional
         and looks_simplified(text)
-        and _labels(text, SIMPLIFIED_HOME_LABELS) > 0
+        and _labels(text, SIMPLIFIED_HOME_LABELS) >= needed
     )
-    if not traditional and not simplified:
+    english = (
+        not traditional
+        and not simplified
+        and game_text_en.home_label_hits(text) >= MIN_ENGLISH_HOME_LABELS
+    )
+    if not traditional and not simplified and not english:
         return False
     with _lock:
         stamp = time.monotonic() if now is None else now
-        _state["seen_at" if traditional else "simplified_at"] = stamp
+        _state["seen_at" if traditional else "simplified_at" if simplified else "english_at"] = stamp
     return traditional
+
+
+def _latest() -> str:
+    """The state key of the latest clear reading, "" before the first."""
+    with _lock:
+        key = max(_state, key=_state.get)
+        return key if _state[key] else ""
 
 
 def client_is_traditional() -> bool:
     """The latest clear reading was 繁中 text."""
-    with _lock:
-        return bool(_state["seen_at"]) and _state["seen_at"] > _state["simplified_at"]
+    return _latest() == "seen_at"
+
+
+def client_is_english() -> bool:
+    """The latest clear reading was the English client's 主页."""
+    return _latest() == "english_at"
+
+
+def client_unknown() -> bool:
+    """主页 has not been read yet (login screens, notices before it)."""
+    return not _latest()
+
+
+def client_label() -> str:
+    """The game language for a problem report; "" for 简中 or not known yet."""
+    return {"seen_at": TRADITIONAL_LABEL, "english_at": ENGLISH_LABEL}.get(_latest(), "")
 
 
 def seen_since(started: float) -> bool:
+    """繁中 or English was read since then (the two the report names)."""
     with _lock:
-        seen_at = _state["seen_at"]
+        seen_at = max(_state["seen_at"], _state["english_at"])
     return bool(seen_at) and seen_at >= started
 
 
 def warn_after_failure(task, started: float, now: float | None = None) -> str:
-    """After a failed run on the 繁中 client: notes the client for the report.
+    """After a failed run on the 繁中 or English client: notes the client for
+    the report.
 
-    The 繁中 client is supported now, so there is nothing to tell the player
-    to change; the note only helps whoever reads the problem report.
+    Both are supported, so there is nothing to tell the player to change; the
+    note only helps whoever reads the problem report.
     """
     if not seen_since(started):
         return ""
     try:
-        task.info_set(INFO_KEY, TRADITIONAL_LABEL)
+        task.info_set(INFO_KEY, client_label() or TRADITIONAL_LABEL)
     except Exception:
         pass
     return ""
@@ -111,4 +154,4 @@ def warn_after_failure(task, started: float, now: float | None = None) -> str:
 
 def reset() -> None:
     with _lock:
-        _state.update(seen_at=0.0, simplified_at=0.0)
+        _state.update(seen_at=0.0, simplified_at=0.0, english_at=0.0)

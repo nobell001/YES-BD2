@@ -13,10 +13,10 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from time import monotonic
 
 import cv2
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.compat.safe_json import write_text_atomic
 from src.tasks.enhance_dialog import crop_reference
 from src.utils import accounts

@@ -1,8 +1,8 @@
 from pathlib import Path
-from time import monotonic
 
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.task_vision_mixin import BACK_LOOK_SECONDS, LOADING_TEMPLATE, TaskVisionMixin, loading_gone_seconds
 from src.utils import day_record

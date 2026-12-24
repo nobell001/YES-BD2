@@ -24,11 +24,11 @@ header as the second cue) → 梦幻广场, a field with the quick-switch button
 from __future__ import annotations
 
 from dataclasses import replace
-from time import monotonic
 from types import SimpleNamespace
 
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils import known_popups, pvp_repeat, task_vision
 from src.utils.calibration import FHD_1080
 from src.utils.cartridge_collection import (

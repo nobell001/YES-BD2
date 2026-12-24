@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 import shiboken6
 from ok import Logger
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 
@@ -376,19 +376,16 @@ class Shell(QObject):
             home.show_report(report)
 
     def _tell_single_cut_short(self, report: dict) -> None:
-        """Stays until closed: the player may be away when the tool opens."""
-        from qfluentwidgets import InfoBar, InfoBarPosition
-
+        """Stays until closed: the player may be away when the tool opens.
+        In its own row, not over the page (window_notice)."""
         from src.ui.shell.widgets import t, tf
+        from src.ui.shell.window_notice import show_above_page
 
         name = t(str(report.get("label") or ""))
-        bar = InfoBar.warning(
+        bar = show_above_page(
+            self.window,
             tf("上次跑「{name}」时断掉了", name=name),
             t(SINGLE_RESTARTED if report.get("pc_restarted") else SINGLE_CLOSED),
-            orient=Qt.Orientation.Vertical,
-            parent=self.window,
-            position=InfoBarPosition.TOP,
-            duration=-1,
         )
         self._cut_short = (bar, report)
 

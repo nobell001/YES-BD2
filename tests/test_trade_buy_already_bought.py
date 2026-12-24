@@ -129,7 +129,7 @@ class NothingToSellNoteTest(unittest.TestCase):
         trader._entry_allowed = lambda _entry, _names: True
         note = self._note(trader)
         self.assertIn("29号", note)
-        self.assertIn("出售设定", note)
+        self.assertIn("出售设置", note)
 
 
 if __name__ == "__main__":

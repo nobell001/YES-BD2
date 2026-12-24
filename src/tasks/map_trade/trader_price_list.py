@@ -13,11 +13,11 @@ Coordinates are 1920x1080 references measured on the 4K client.
 from __future__ import annotations
 
 import re
-from time import monotonic
 
 import cv2
 import numpy as np
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.map_trade.vision import normalize_text
 from src.utils.image_utils import relative_roi_frame
 from src.utils.press_confirm import press_and_confirm

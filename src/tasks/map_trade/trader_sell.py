@@ -4,13 +4,13 @@ import os
 import re
 from dataclasses import replace
 from difflib import SequenceMatcher
-from time import monotonic
 from types import SimpleNamespace
 
 import cv2
 import numpy as np
 
-from src.utils import click_jitter
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
+from src.utils import click_jitter, game_language
 from src.tasks import run_report
 from src.tasks.map_trade import trade_detail
 from src.tasks.map_trade.asset_keep import (
@@ -66,7 +66,11 @@ from src.tasks.map_trade.trader_constants import (
     SALE_COMPLETION_INTERVAL,
     SALE_COMPLETION_STABLE_HITS,
     SALE_COMPLETION_TIMEOUT,
+    SALE_COIN_HSV_HIGH,
+    SALE_COIN_HSV_LOW,
+    SALE_COIN_MIN_SIZE,
     SALE_CONFIRM_POINT,
+    SALE_COUNT_LINE_REGION,
     SALE_DIALOG_OPEN_MAX_CLICKS,
     SALE_DIALOG_REGION,
     SALE_DIALOG_TIMEOUT,
@@ -220,6 +224,29 @@ def owned_name_owner(
     if len(scores) > 1 and scores[1][0] >= scores[0][0]:
         return None
     return scores[0][1]
+
+
+def count_left_of_coin(frame: np.ndarray) -> np.ndarray | None:
+    """The part of the sale dialog's count line left of its gold coin.
+
+    The line is centred, so the coin moves with the length of the count."""
+    left, top, line = relative_roi_frame(frame, SALE_COUNT_LINE_REGION)
+    if line.size == 0:
+        return None
+    hsv = cv2.cvtColor(line, cv2.COLOR_BGR2HSV)
+    gold = cv2.inRange(hsv, np.array(SALE_COIN_HSV_LOW), np.array(SALE_COIN_HSV_HIGH))
+    # The coin has shading and an outline: closed into one blob.
+    gold = cv2.morphologyEx(gold, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    _count, _labels, stats, _centres = cv2.connectedComponentsWithStats(gold)
+    size = SALE_COIN_MIN_SIZE * frame.shape[0] / FHD_1080.height
+    coins = [
+        int(stat[cv2.CC_STAT_LEFT])
+        for stat in stats[1:]
+        if stat[cv2.CC_STAT_WIDTH] >= size and stat[cv2.CC_STAT_HEIGHT] >= size
+    ]
+    if not coins or min(coins) < size:
+        return None
+    return np.ascontiguousarray(line[:, : min(coins)])
 
 
 class SellFlowMixin:
@@ -597,7 +624,7 @@ class SellFlowMixin:
             # (Leo 2026-10-28 「29 30 31 沒有東西賣 報表要寫清楚 例如 29號不販售」).
             if sellable:
                 run_report.add_current_note(
-                    f"卖：{calendar_date.day}号价表上的商品都被出售设定（白名单、黑名单或出售清单）排除了，所以没卖"
+                    f"卖：{calendar_date.day}号价表上的商品都被出售设置（白名单、黑名单或出售清单）排除了，所以没卖"
                 )
             else:
                 run_report.add_current_note(f"卖：{calendar_date.day}号不贩售")
@@ -2865,12 +2892,7 @@ class SellFlowMixin:
         # How many this sale sells, for the run's 卖了 line (YES-BD2 #6).
         self._last_selected_sale_quantity = None
         while True:
-            text = self.vision.ocr_text(
-                self.vision.capture(),
-                "出售弹窗已选数量",
-                relative_roi=SALE_DIALOG_REGION,
-            )
-            selected = self._selected_quantity_from_text(text)
+            selected = self._selected_quantity(self.vision.capture())
             if selected is not None and selected > 0:
                 if expected is None or selected == expected:
                     self._status("出售已选数量", str(selected))
@@ -2879,6 +2901,25 @@ class SellFlowMixin:
             if monotonic() >= end_at:
                 return False
             self.task.sleep(SALE_OCR_INTERVAL)
+
+    def _selected_quantity(self, frame: np.ndarray) -> int | None:
+        """The count this sale sells, as the dialog shows it."""
+        if game_language.client_is_english():
+            # 「1 (coin) 55 62」: no 个 after the count, so it is the number
+            # left of the coin, read alone (2K 2026-12-22).
+            strip = count_left_of_coin(frame)
+            if strip is None:
+                return None
+            # Enlarged: a lone 「1」 at its own size is not found at all.
+            scale = 3.0 * FHD_1080.height / frame.shape[0]
+            text = self.vision.ocr_text(
+                strip, "出售弹窗已选数量", ocr_scale=scale, bordered=True
+            )
+            return self._quantity_from_text(text) if re.fullmatch(r"[\d,，.\s]+", text) else None
+        text = self.vision.ocr_text(
+            frame, "出售弹窗已选数量", relative_roi=SALE_DIALOG_REGION
+        )
+        return self._selected_quantity_from_text(text)
 
     @staticmethod
     def _selected_quantity_from_text(text: str) -> int | None:
@@ -3107,12 +3148,7 @@ class SellFlowMixin:
         previous = None
         end_at = monotonic() + max(0.0, timeout)
         while True:
-            text = self.vision.ocr_text(
-                self.vision.capture(),
-                "出售弹窗已选数量",
-                relative_roi=SALE_DIALOG_REGION,
-            )
-            selected = self._selected_quantity_from_text(text)
+            selected = self._selected_quantity(self.vision.capture())
             if selected is not None and selected > 0 and selected == previous:
                 return selected
             if monotonic() >= end_at:

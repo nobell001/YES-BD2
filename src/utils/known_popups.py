@@ -247,6 +247,10 @@ def _exact(named, text: str):
     return next((box for name, box in named if name == wanted), None)
 
 
+def _y(box) -> float:
+    return float(getattr(box, "y", 0) or 0)
+
+
 def is_quit_dialog(boxes) -> bool:
     """The game asks whether to quit: 游戏 with a quit verb, and a 取消 button."""
     named = _named(boxes)
@@ -262,11 +266,13 @@ def lobby_confirm(boxes):
     """The 确认 of the 「是否前往大厅？」 dialog, or None.  Three cues: the
     question, 确认 and 取消, and no spend word on it."""
     named = _named(boxes)
-    if _exact(named, CANCEL_TEXT) is None:
+    cancel = _exact(named, CANCEL_TEXT)
+    # The one beside 取消: the English result page behind it has a 「Confirm」
+    # of its own, which pays (game_text_en._paid_confirm).
+    confirms = [box for name, box in named if name == normalize_ocr_text(CONFIRM_TEXT)]
+    if cancel is None or not confirms:
         return None
-    confirm = _exact(named, CONFIRM_TEXT)
-    if confirm is None:
-        return None
+    confirm = min(confirms, key=lambda box: abs(_y(box) - _y(cancel)))
     text = "".join(name for name, _box in named)
     if not any(normalize_ocr_text(word) in text for word in LOBBY_WORDS):
         return None

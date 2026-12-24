@@ -32,11 +32,12 @@ ENTRY_WORD = "talk"
 CLOSE_POINT = (1497, 274)
 TITLE_ROI = (540, 248, 200, 52)
 TITLE_WORD = "talk"
-# The empty part of the title bar, between 「GLU TALK」 and the 「?」.
-BAR_ROI = (760, 262, 460, 24)
+# The empty part of the title bar, between 「GLU TALK」 and the 「?」 (the English
+# client's 「Today's remaining Encounters」 begins at x ~1060).
+BAR_ROI = (760, 262, 260, 24)
 COUNT_ROI = (1240, 248, 260, 52)
 COUNT_DIGIT_ROI = (1404, 250, 34, 44)
-COUNT_WORDS = ("剩余", "相遇")
+COUNT_WORDS = ("剩余", "相遇", "encounters")  # the English line is cut at its left
 CONTACTS_TAB_POINT = (440, 354)
 CHATS_TAB_POINT = (440, 455)
 CONTACTS_ICON_ROI = (422, 342, 32, 26)
@@ -91,6 +92,7 @@ SCENE_EVENT = "event"
 
 # A dialog that names a price is never confirmed.
 COST_WORDS = ("钻石", "装饰币", "购买", "花费", "消耗", "补充次数")
+COST_WORDS_EN = re.compile(r"\b(?:dias?|diamonds?|purchase|buy|cost|spend)\b", re.IGNORECASE)
 _TIMES = re.compile(r"次数\D{0,3}(\d+)")
 _END = re.compile(r"^(?:ep|extra)\W*[\dolis]{1,3}\W*.*(?:结束|完毕)")
 
@@ -208,9 +210,25 @@ def entry_point(boxes) -> tuple[int, int] | None:
     """主页's 格鲁Talk icon, above its label."""
     for box in boxes or []:
         if ENTRY_WORD in text_of(box).lower():
-            x, y = centre(box)
+            x, y = _label_x(box), centre(box)[1]
             return x, y - HOME_ICON_ABOVE_LABEL
     return None
+
+
+def _label_x(box) -> int:
+    """Middle of 「GluTalk」 in its line.  The three labels side by side can
+    come as one box (「GluTalk Rapport Arcade」, English client 2K 2026-12-22),
+    whose own middle is 亲密度."""
+    line = str(getattr(box, "game_raw", "") or getattr(box, "name", "") or "")
+    found = re.search(r"\S{0,3}?\s?" + ENTRY_WORD, line, re.IGNORECASE)
+    if found is None or len(line.strip()) <= len(found.group()) + 1:
+        return centre(box)[0]
+
+    def width(text: str) -> float:  # a CJK character is two letters wide
+        return sum(2.0 if ord(char) > 0x2E80 else 1.0 for char in text)
+
+    middle = width(line[: found.start()]) + width(found.group()) / 2
+    return round(float(box.x) + float(box.width) * middle / width(line))
 
 
 def meetings_left(digit_text: str, header_text: str) -> int | None:
@@ -282,7 +300,9 @@ def event_times(boxes) -> int | None:
 
 
 def costs_something(boxes) -> bool:
-    return any(word in joined(boxes) for word in COST_WORDS)
+    text = joined(boxes)
+    raw = " ".join(str(getattr(box, "game_raw", "") or getattr(box, "name", "") or "") for box in boxes or [])
+    return any(word in text for word in COST_WORDS) or bool(COST_WORDS_EN.search(raw))
 
 
 def dialog_scene(boxes, banner_text: str = "") -> str:

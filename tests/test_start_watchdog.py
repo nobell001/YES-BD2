@@ -104,7 +104,7 @@ class StuckStepTest(_WatchdogCase):
         self.assertEqual(1, len(started))
         self.assertEqual("task", started[0].task)
         ((message, title, *_rest),) = self.bus.emitted("notification")
-        self.assertIn("「检查显卡滤镜设定」卡了", message)
+        self.assertIn("「检查显卡滤镜设置」卡了", message)
         self.assertIn("直接开始跑", message)
         # The stuck step returned later: its own done is not shown again.
         self.assertTrue(controller._ok_bd2_start_run.finished)
@@ -114,7 +114,7 @@ class StuckStepTest(_WatchdogCase):
         self.assertEqual([], started)
         ((done, error, _seconds),) = self.bus.emitted("starting")
         self.assertTrue(done)
-        self.assertIn("「检查显卡滤镜设定」卡了", error)
+        self.assertIn("「检查显卡滤镜设置」卡了", error)
         self.assertIn("游戏也还没连上", error)
         self.assertIn("ok-bd2.log", error)
 

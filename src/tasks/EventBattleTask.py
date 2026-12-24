@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from time import monotonic
 from types import SimpleNamespace
 
 import cv2
@@ -31,6 +30,7 @@ from ok import Config
 from ok.util.file import get_relative_path
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks import run_report
 from src.tasks.claim_page import BACK_BUTTON_POINT
 from src.tasks.event_battle_preset import PRESET_DEFAULTS, PRESET_ON_KEY, EventPresetMixin
@@ -579,7 +579,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
                 continue
             if result == "capped":
                 farm = (mode, self._stage_cap(mode))
-                done_text = f"{mode}已推到设定的第{farm[1]}关"
+                done_text = f"{mode}已推到设置的第{farm[1]}关"
                 break
             if result != "cleared":
                 return self._finish(f"{mode}已推进")
@@ -589,7 +589,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
             note = "；".join(stuck) + "。活动AP留着没用（不会拿去快速战斗还没推到的关卡）"
             self.log_warning(f"活动每日战斗：{note}", notify=True)
             run_report.add_current_note(note)
-            return self._finish("没推到设定的关卡，没有快速战斗")
+            return self._finish("没推到设置的关卡，没有快速战斗")
         if farm and self._battle_budget() > 0:
             mode, stage = farm
             label = f"{mode}{stage}快速战斗"
@@ -1315,7 +1315,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
             if cap < LAST_STAGE and state["stage"] is not None and (
                 state["stage"] > cap or (state["stage"] == cap and not state["auto"])
             ):
-                self.log_info(f"活动每日战斗：{mode}已推到设定的第{cap}关，不再往后打。")
+                self.log_info(f"活动每日战斗：{mode}已推到设置的第{cap}关，不再往后打。")
                 return "capped"
             if not state["auto"] and state["stage"] != LAST_STAGE:
                 # A cleared stage before the last whose next one could not be
@@ -1343,12 +1343,12 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
                 again = self._stable_stage_state(mode)
                 if again["stage"] is None:
                     return self._failed(
-                        f"设定只打到第{cap}关，但读不到{mode}现在是第几关，"
-                        "为了不超过设定没开打"
+                        f"设置只打到第{cap}关，但读不到{mode}现在是第几关，"
+                        "为了不超过设置没开打"
                     )
                 state = dict(state, stage=again["stage"])
                 if state["stage"] > cap or (state["stage"] == cap and not again["auto"]):
-                    self.log_info(f"活动每日战斗：{mode}已推到设定的第{cap}关，不再往后打。")
+                    self.log_info(f"活动每日战斗：{mode}已推到设置的第{cap}关，不再往后打。")
                     return "capped"
             if cap < LAST_STAGE and state["stage"] is not None:
                 # The chain moves on a stage per win: stop it at the cap.

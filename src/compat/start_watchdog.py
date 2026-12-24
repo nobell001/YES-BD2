@@ -52,7 +52,7 @@ STEP_READY = "等游戏可以截图"
 STEP_CHECK = "检查游戏画面"
 STEP_CAPTURE = "截一张游戏画面"
 STEP_RESIZE = "调整游戏窗口大小"
-STEP_GPU = "检查显卡滤镜设定"
+STEP_GPU = "检查显卡滤镜设置"
 STEP_EXECUTOR = "开始执行任务"
 WAIT_STEPS = (STEP_WINDOW, STEP_READY)
 # How long one step may take before it counts as stuck.  The two waits stop

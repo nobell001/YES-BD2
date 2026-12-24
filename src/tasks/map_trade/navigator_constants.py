@@ -1390,6 +1390,8 @@ FIRST_CARD_CONFIRM_REGION = (626, 368, 186, 293)
 # something up; such a dialog stops the step instead (review #11).
 FIRST_CARD_DIALOG_REGION = (240, 120, 800, 541)
 FIRST_CARD_PAID_WORDS = ("购买", "钻石", "鸡尾酒", "消耗", "使用", "付费")
+# The story's 「跳过对话」 box (1280x720), whole: its title and question.
+STORY_SKIP_BOX_REGION = (333, 80, 614, 547)
 FIRST_CARD_PAID_DIALOG_MESSAGE = "进入卡带时出现可能花费资源的确认框，没有按确认"
 # The card menu itself never opened (主页 → 最近卡带 → 快速切换).  That is the
 # tool's way in failing, not the account missing the card: a 镜中之战 恭喜晋级

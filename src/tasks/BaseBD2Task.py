@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
-from time import monotonic
 from typing import Any, Callable
 
 import cv2
@@ -18,6 +17,7 @@ from ok.task.exceptions import FinishedException, TaskDisabledException
 from ok.util.file import get_relative_path
 from PIL import Image
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.scene.BD2Scene import BD2Scene
 from src.scene.ScreenPosition import ScreenPosition
 from src.tasks import failure_reason, hang_watch, problem_report
@@ -72,7 +72,7 @@ from src.utils.press_confirm import POLL_SECONDS as LOOK_AGAIN_POLL_SECONDS
 from src.utils.press_confirm import SERVER_WAIT, SLOW_PC_GRACE_SECONDS, PressOutcome, wait_for
 from src.utils.press_confirm import press_and_confirm as _press_and_confirm
 from src.utils.template_resolution import offline_template_scale
-from src.utils.wait_limits import STUCK_SECONDS, scene, set_loading_reader, set_popup_closer
+from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, scene, set_loading_reader, set_popup_closer
 from src.utils import ocr_size
 from src.utils.stop_exc import reraise_if_stopping
 
@@ -132,6 +132,13 @@ KEY_FRONT_ROUNDS = 2
 # 「人物在移动的时候 我的鼠标会卡住 没办法正常操控」.  Leo 2026-11-07
 # 「那最少滑鼠要可以」 (main_story/borrow.py, which never held it).
 KEY_PRESS_OPERATE = {"block": False, "restore_cursor": False, "cursor": False}
+# One look for a picture (ok-script's next_frame) counts at least and at most
+# this long towards the wait for a game that draws nothing (_next_picture).
+NO_PICTURE_LOOK_MIN = 1.0
+NO_PICTURE_LOOK_MAX = 10.0
+# Waited to the end once without a picture: going home and the next items do
+# not each wait that long again until one comes.
+_no_picture = {"gave_up": False}
 # How often a press looks whether the player's mouse stood still (Leo 2026-12-04).
 MOUSE_LOOK_SECONDS = 0.1
 # A wait this long goes to the log (shorter ones only show on the task card).
@@ -990,7 +997,7 @@ class BaseBD2Task(BaseTask):
             keep = constructed and not problem_report.is_trigger(self)
             # A failure after the home checks read 繁中 text says to switch the
             # game to 简体中文 (Leo 2026-10-09: warn now, support 繁中 later).
-            started = monotonic()
+            started = time.monotonic()
             # Where this run's log lines begin and its 状态 before it, for the
             # reason a failure is given (failure_reason).
             begun = time.time()
@@ -1277,17 +1284,72 @@ class BaseBD2Task(BaseTask):
             return RuntimeError("未能从 BD2 截取画面：游戏窗口不见了，游戏可能被关掉了。")
         return RuntimeError("未能从 BD2 截取画面。")
 
-    def capture_frame(self, screenshot_name: str | None = None):
+    def _picture_can_come(self) -> bool:
+        """No picture came: is it worth waiting for one?"""
+        if problem_report.is_trigger(self):
+            return False  # looks again on its next turn; must not hold a run up
+        manager = getattr(getattr(self, "executor", None), "device_manager", None)
+        window = getattr(manager, "hwnd_window", None)
+        if window is None or not getattr(window, "exists", False):
+            return False
+        from src.utils import game_process
+
+        return game_process.game_running() is not False
+
+    def _next_picture(self):
+        """The next picture; a game that draws nothing for a while is waited for.
+
+        While it loads on a slow PC the game stops drawing, and Windows hands
+        over a picture only when something is drawn: YES-BD2 #176 (12-22 and
+        12-23, 每周跑图 ×3, 镜中之战 ×1) got none for ok-script's 6 s right
+        after a press that loads a page, the whole item failed, and the
+        picture was back seconds later.  So it is waited for as long as a
+        loading screen, while the game is open; that time is not step time
+        (mouse_guard.clock), or the page wait around it would be over before
+        its first look."""
+        from src.utils import mouse_guard
+
+        started = time.monotonic()
         frame = self.next_frame()
-        if frame is None:
-            raise self._no_frame_error()
+        if frame is not None:
+            _no_picture["gave_up"] = False
+            return frame
+        looked = 0.0
+        told = False
+        look_from = started
+        try:
+            while frame is None:
+                now = time.monotonic()
+                # A look the player paused in lasts as long as the pause.
+                looked += min(max(now - look_from, NO_PICTURE_LOOK_MIN), NO_PICTURE_LOOK_MAX)
+                look_from = now
+                if looked >= LOADING_MAX_SECONDS:
+                    _no_picture["gave_up"] = True
+                if _no_picture["gave_up"] or not self._picture_can_come():
+                    raise self._no_frame_error()
+                if not told:
+                    told = True
+                    self.log_info(
+                        "游戏暂时没有新画面（可能在加载，或电脑比较卡），"
+                        f"继续等，最多 {LOADING_MAX_SECONDS:.0f} 秒。"
+                    )
+                # A window that shrank below what can be captured gives no
+                # picture at all until it is set back (YES-BD2 #143).
+                game_size.keep_fixed(self)
+                frame = self.next_frame()
+        finally:
+            mouse_guard.add_waited(time.monotonic() - started)
+        _no_picture["gave_up"] = False
+        self.log_info(f"等了 {time.monotonic() - started:.1f} 秒，画面回来了，接着做（这段时间不算卡住）。")
+        return frame
+
+    def capture_frame(self, screenshot_name: str | None = None):
+        frame = self._next_picture()
         # A run's window that the game set back to another size is set to
         # 1920x1080 again, and looked at anew (player 2026-12-07: 塔洛斯 ran
         # at 1980x1113 and read no turn).
         if game_size.keep_fixed(self):
-            frame = self.next_frame()
-            if frame is None:
-                raise self._no_frame_error()
+            frame = self._next_picture()
 
         # Every wait asks the task looking at the game whether a still screen
         # shows the loading ring or a loading word before calling it stuck.

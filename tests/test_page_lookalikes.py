@@ -22,6 +22,7 @@ try:
 except ImportError:  # pragma: no cover - CI without OCR
     ONNXPaddleOcr = None
 
+from src.tasks import story_skip
 from src.tasks.glu_talk import screen as glu_talk
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
@@ -198,6 +199,12 @@ CHECKS = {
     "剧情跳过列": (
         lambda nav, frame: _story_row(frame),
         {"story_scene"},
+    ),
+    # Enter is pressed on the story's 「跳过对话」 box, on the way into a
+    # cartridge and on every way home too (YES-BD2 #177).
+    "跳过对话框": (
+        lambda nav, frame: getattr(story_skip.reading_of(frame), "kind", None) == story_skip.SKIP_DIALOG,
+        {"story_skip_box"},
     ),
     # 推剧情 keeps pressing Enter on black narration with no F1/F2/F3 row, by
     # its middle lines (player 2026-12-04 「黑色背景纯文字的画面…卡住不动」).

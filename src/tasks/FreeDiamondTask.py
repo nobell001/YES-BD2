@@ -33,6 +33,7 @@ real OCR at 1920x1080); 繁中 words pass through ``to_simplified``.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from qfluentwidgets import FluentIcon
@@ -99,6 +100,7 @@ FREE_WORD = "免费"
 TITLE_WORD = "礼包"
 TITLE_MAX_CHARS = 12
 COUNT_WORD = "可购买"
+DAILY = "每日"
 
 # A dialog the 「免费」 press opened: 取消 beside its confirm button.
 DIALOG_ROI = (260, 160, 1400, 820)
@@ -137,10 +139,17 @@ class FreeCard:
     bought: int | None
     limit: int | None
     done: bool = False  # 「购买完成」 tick over the card
+    period: str = ""  # 每日 / 每周 / 每月, from its count line
 
     @property
     def title_text(self) -> str:
         return _text(self.title) if self.title is not None else ""
+
+    @property
+    def identity(self) -> tuple[str, str]:
+        """The three cards differ by one digit in the title, which can go
+        unread (「Free Dia Package 1」, 2K 2026-12-24); their period too."""
+        return self.title_text, self.period
 
     @property
     def used_up(self) -> bool:
@@ -153,6 +162,11 @@ class FreeCard:
         # A press needs the card's own 「免费…礼包」 title read: never a 「免费」
         # word whose card is unknown.
         return self.title is not None and self.button is not None and not self.used_up
+
+    @property
+    def unclaimed_unread(self) -> bool:
+        """Its count says there is one to claim, its title was not read."""
+        return self.title is None and self.button is not None and self.bought is not None and not self.used_up
 
 
 def _is_title(box) -> bool:
@@ -192,6 +206,11 @@ def _nearest_above(button, boxes, span: tuple[int, int], keep):
     return min(found, key=lambda box: float(button.y) - float(box.y)) if found else None
 
 
+def _period_of(box) -> str:
+    found = re.search("每[日周月]", _text(box)) if box is not None else None
+    return found.group() if found else ""
+
+
 def _count_of(box) -> tuple[int | None, int | None]:
     count = parse_count(_text(box)) if box is not None else None
     return count if count is not None else (None, None)
@@ -213,7 +232,7 @@ def free_cards(boxes) -> list[FreeCard]:
         bought, limit = _count_of(count_box)
         if title is not None:
             titled.add(id(title))
-        cards.append(FreeCard(title, button, bought, limit, done))
+        cards.append(FreeCard(title, button, bought, limit, done, _period_of(count_box)))
     for title in boxes:
         if not _is_title(title) or id(title) in titled:
             continue
@@ -222,7 +241,7 @@ def free_cards(boxes) -> list[FreeCard]:
             None,
         )
         bought, limit = _count_of(count_box)
-        cards.append(FreeCard(title, None, bought, limit))
+        cards.append(FreeCard(title, None, bought, limit, period=_period_of(count_box)))
 
     def where(card):
         box = card.title if card.title is not None else card.button
@@ -392,6 +411,14 @@ class FreeDiamondTask(_ClaimTaskBase):
             self.log_info(f"领取免费钻石：已领取 {'、'.join(claimed)}（钻石进邮箱）。")
             return True
         used = [card for card in seen if card.used_up]
+        if any(card.unclaimed_unread and card.period == DAILY for card in seen) and not any(
+            card.period in (DAILY, "") for card in used
+        ):
+            # Only the week's and the month's 1/1 seen, today's still 0/1 with
+            # its title unread (English client 2K 2026-12-24): not claimed.
+            self._note_why("今天的「免费」礼包还没领，但它的名字读不到，没有按")
+            self._save_flow_diagnostic("free_diamond_title_unread")
+            return None
         if used:
             # The same cards are read again on every scroll: list each reading once.
             counts = "、".join(
@@ -451,8 +478,8 @@ class FreeDiamondTask(_ClaimTaskBase):
                 return boxes, min(claimable, key=lambda card: "钻" not in card.title_text), seen
         return boxes, None, seen
 
-    def _same_card_claimable(self, title_text: str) -> bool:
-        return any(card.claimable and card.title_text == title_text for card in free_cards(self._grid()))
+    def _same_card_claimable(self, identity: tuple[str, str]) -> bool:
+        return any(card.claimable and card.identity == identity for card in free_cards(self._grid()))
 
     def _dialog(self):
         return dialog_choice(self._reference_boxes(self.capture_frame(), DIALOG_ROI, "免费钻石确认"))
@@ -466,12 +493,12 @@ class FreeDiamondTask(_ClaimTaskBase):
         self._sleep_after_recognition()
         self.info_set("当前阶段", "领取免费钻石：点「免费」")
         self.log_info(f"领取免费钻石：按「{button.name}」（{card.title.name}）。")
-        title = card.title_text
+        same = card.identity
         outcome = self.press_and_confirm(
             LABEL,
             lambda: self._click_reference_box(button, after_sleep=1.0),
-            lambda: self._dialog() is not None or not self._same_card_claimable(title),
-            still_before=lambda: self._dialog() is None and self._same_card_claimable(title),
+            lambda: self._dialog() is not None or not self._same_card_claimable(same),
+            still_before=lambda: self._dialog() is None and self._same_card_claimable(same),
         )
         if not outcome:
             self._note_why("按了「免费」，画面没有变化，没领到")
@@ -484,7 +511,7 @@ class FreeDiamondTask(_ClaimTaskBase):
         # The same card (same title) still free = not claimed; another free
         # card taking its place (每周 after 每日, 2K clone 2026-12-21) is the next one.
         self._wait_grid(timeout=2.0)
-        if self._same_card_claimable(title):
+        if self._same_card_claimable(same):
             self._note_why(f"按了「免费」又回到礼包页，「{card.title.name}」还是「免费」，没领到")
             self._save_flow_diagnostic("free_diamond_still_free")
             return None

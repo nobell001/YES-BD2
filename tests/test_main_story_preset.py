@@ -288,6 +288,7 @@ class UsePresetTest(unittest.TestCase):
     def test_a_saved_one_may_be_called_like_an_empty_slot(self):
         self.assertTrue(preset.Row("未设定", "53949", (0, 0)).saved)
         self.assertFalse(preset.Row("", "", (0, 0)).saved)
+        self.assertFalse(preset.Row("notset", "", (0, 0)).saved)  # English 「Not set ×???」
 
     def test_name_not_there_closes_list_without_use(self):
         game = FakeGame(TW, ["ap推圖", "預設", None, None, None])

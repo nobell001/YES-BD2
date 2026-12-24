@@ -51,6 +51,7 @@ from src.tasks.fishing import rods
 from src.tasks.fishing import scene
 from src.tasks.fishing import species
 from src.utils import cartridge_collection as collection
+from src.utils import game_language
 from src.utils import known_popups
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 from src.utils.stop_exc import reraise_if_stopping
@@ -784,11 +785,11 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             if self._time_is_up():
                 break
             if not self._go_to_picked_place():
-                if recover_or_stop("改了设定，换钓场没成功"):
+                if recover_or_stop("改了设置，换钓场没成功"):
                     continue
                 if self._wait_for_login(keep_counts=True):
                     return True
-                return self._stop("改了设定，换钓场没成功，停在这里。")
+                return self._stop("改了设置，换钓场没成功，停在这里。")
             if not self._renew_sail_if_ending():
                 if recover_or_stop("出航时间快用完，回码头重新出航没成功"):
                     continue
@@ -812,15 +813,15 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                     full = True
                     break
                 if not self.config.get(SELL_KEY, True):
-                    return self._stop("背包满了，没有设定卖鱼，停在这里。")
+                    return self._stop("背包满了，没有设置卖鱼，停在这里。")
                 if self.sell_fish():
                     continue
                 if self._nothing_to_sell:
                     # Going home and back in leaves the bag as it is (4K long1
                     # 12-12: 276 稀有 + 24 传说, 3 tries ~65 s, then stopped).
                     left = "、".join(KIND_NAMES[k] for k in ("rare", "legend") if not self._sells(k))
-                    hint = f"想一直挂着钓，请在设定打开「{SELL_RARE_KEY}」。" if not self._sells("rare") else ""
-                    return self._stop(player_fix.mark(f"背包满了，剩下的都是{f'没设定卖的{left}或' if left else ''}上锁的鱼，停在这里。{hint}"))
+                    hint = f"想一直挂着钓，请在设置打开「{SELL_RARE_KEY}」。" if not self._sells("rare") else ""
+                    return self._stop(player_fix.mark(f"背包满了，剩下的都是{f'没设置卖的{left}或' if left else ''}上锁的鱼，停在这里。{hint}"))
                 why = "背包满了，卖鱼没有完成"
             elif outcome == "not_idle":
                 why = f"等了 {IDLE_WAIT_SECONDS:.0f} 秒画面都没回到可以抛竿的样子（上方没看到银币栏）"
@@ -924,7 +925,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if not changed:
             return
         self._seen = now
-        self.log_info(f"{LABEL}：钓鱼时改了设定（{'、'.join(sorted(changed))}），从下一条鱼开始照新的。")
+        self.log_info(f"{LABEL}：钓鱼时改了设置（{'、'.join(sorted(changed))}），从下一条鱼开始照新的。")
         if changed & {STOP_KEY, HOURS_KEY}:
             self._reckon_hours()
         if changed & {BAIT_KEY, BUY_BAIT_KEY} and self._bait_off:
@@ -2359,7 +2360,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             here = self._until(read, 1.0, step=0.2)
             if here == wanted + 1:
                 return True
-            self.log_info(f"{LABEL}：现在的钓场读到「{self._words(self.next_frame(), scene.SCENE_SPOT_ROI, '钓场名') or '-'}」，要去的是「{scene.SPOTS[wanted][0]}」，换钓场。")
+            self.log_info(f"{LABEL}：现在的钓场读到「{self._spot_words(self.next_frame()) or '-'}」，要去的是「{scene.SPOTS[wanted][0]}」，换钓场。")
             if not self._change_spot():
                 return False
             if here is None and self._until(lambda: self._panel_spot() == wanted, 1.0, step=0.2):
@@ -2556,7 +2557,11 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         return getattr(self, "_stay_spot", None)
 
     def _scene_spot(self, frame) -> int | None:
-        return scene.spot_of(self._words(frame, scene.SCENE_SPOT_ROI, "钓场名"))
+        return scene.spot_of(self._spot_words(frame))
+
+    def _spot_words(self, frame) -> str:
+        roi = scene.SCENE_SPOT_ROI_EN if game_language.client_is_english() else scene.SCENE_SPOT_ROI
+        return self._words(frame, roi, "钓场名")
 
     def _panel_spot(self) -> int | None:
         return scene.spot_of(self._words(self.next_frame(), scene.MAP_PANEL_ROI, "地图右侧钓场名"))
@@ -2578,11 +2583,13 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self.info_set("当前阶段", "换钓场")
 
         def press():
-            box = self._find(self._boxes(self.next_frame(), scene.CHANGE_SPOT_ROI, "更改"), scene.CHANGE_SPOT_WORDS)
+            english = game_language.client_is_english()
+            roi = scene.SCENE_SPOT_ROI_EN if english else scene.CHANGE_SPOT_ROI
+            box = self._find(self._boxes(self.next_frame(), roi, "更改"), scene.CHANGE_SPOT_WORDS)
             if box is not None:
                 self._click_reference_box(box)  # 不用确认：_press_until 看选择钓鱼地区标题
             else:
-                self._click_reference(*scene.CHANGE_SPOT_POINT)  # 不用确认：_press_until 看选择钓鱼地区标题
+                self._click_reference(*(scene.CHANGE_SPOT_POINT_EN if english else scene.CHANGE_SPOT_POINT))  # 不用确认：_press_until 看选择钓鱼地区标题
 
         if not self._press_until("更改钓场", press, lambda: self._has(self._title(self.next_frame()), scene.MAP_TITLE)):
             return self._fail("钓场左上角按了「更改」没看到「选择钓鱼地区」。")
@@ -2758,7 +2765,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             self.log_info(f"{LABEL}：卖掉了背包里没上锁的{'、'.join(sold)}。")
         elif not failed:
             self._nothing_to_sell = True
-            self.log_info(f"{LABEL}：背包里没有能卖的{'、'.join(KIND_NAMES[k] for k in kinds)}（剩下的是没设定卖的或上锁的）。")
+            self.log_info(f"{LABEL}：背包里没有能卖的{'、'.join(KIND_NAMES[k] for k in kinds)}（剩下的是没设置卖的或上锁的）。")
         closed = self._close_bag()
         return bool(sold) and closed
 
@@ -2766,8 +2773,12 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         """The 卖鱼 settings sell ``kind`` too ("rare" / "legend")."""
         return bool(self.config.get({"rare": SELL_RARE_KEY, "legend": SELL_LEGEND_KEY}[kind], False))
 
+    @staticmethod
+    def _sell_row():
+        return scene.SELL_ROW_ROI_EN if game_language.client_is_english() else scene.SELL_ROW_ROI
+
     def _sell_button(self):
-        return self._find(self._boxes(self.next_frame(), scene.SELL_ROW_ROI, "一键出售"), scene.SELL_ALL_WORDS)
+        return self._find(self._boxes(self.next_frame(), self._sell_row(), "一键出售"), scene.SELL_ALL_WORDS)
 
     def _selecting(self) -> bool:
         return self._has(self._words(self.next_frame(), scene.SELECT_ROI, "请选择出售"), scene.SELECT_WORDS)
@@ -2852,7 +2863,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         high = scene.grid_high(self.next_frame())  # 全选 hides the grid's height
         button = self._until(self._sell_button, 2.0)
         if button is None:
-            self.log_warning(f"{LABEL}：背包里没看到「一键出售」。")
+            seen = self._words(self.next_frame(), self._sell_row(), "一键出售") or "看不到字"
+            self.log_warning(f"{LABEL}：背包里没看到「一键出售」（右下角读到「{seen}」）。")
             return "failed"
         if not self._press_until("一键出售", lambda: self._click_reference_box(button), self._selecting):  # 不用确认：_press_until 看「请选择…」
             return "failed"
@@ -2906,7 +2918,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
     def bait_count(self, frame=None) -> int | None:
         """面鱼饵 left, read on the scene's top bar (None: not read)."""
         frame = self.next_frame() if frame is None else frame
-        return scene.bait_count(self._words(frame, scene.BAIT_COUNT_ROI, "鱼饵数量"))
+        roi = scene.BAIT_COUNT_ROI_EN if game_language.client_is_english() else scene.BAIT_COUNT_ROI
+        return scene.bait_count(self._words(frame, roi, "鱼饵数量"))
 
     def restock_bait(self) -> bool:
         """At idle: fewer 面鱼饵 than BAIT_MIN_KEY → buy up to BAIT_MAX_KEY in
@@ -2960,8 +2973,12 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             return boxes
         return None
 
-    def _buy_amount(self) -> tuple[int, int | None] | None:
-        return scene.buy_line(self._words(self.next_frame(), scene.BUY_LINE_ROI, "购买数量"))
+    def _buy_amount(self, unit: int = scene.BAIT_PRICE) -> tuple[int, int | None] | None:
+        """``unit``: the price of one, needed to read the English line."""
+        text = self._words(self.next_frame(), scene.BUY_LINE_ROI, "购买数量")
+        if game_language.client_is_english():
+            return scene.buy_line_en(text, unit)
+        return scene.buy_line(text)
 
     def _buy_bait(self, want: int) -> bool:
         """Shop → 购买 → 面鱼饵 → set ``want`` → check 「N个 ◎ N×300」 → 购买."""
@@ -2977,13 +2994,13 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if not self._press_until("面鱼饵", lambda: self._click_reference(*scene.BAIT_CELL_POINT), self._buy_box, seconds=2.0):  # 不用确认：_press_until 看购买框
             return False
         if not self._set_buy_amount(want):
-            self._click_reference(*scene.BUY_CLOSE_POINT)  # 不用确认：之后 _back_from_shop 回场景
+            self._close_buy_box(self._buy_box)
             return False
         amount = self._buy_amount()
         if amount is None or amount[0] != want or amount[1] != want * scene.BAIT_PRICE:
             # Only silver at 300 each is bought: anything else is not pressed.
             self.log_warning(f"{LABEL}：购买框读到「{self._words(self.next_frame(), scene.BUY_LINE_ROI, '购买数量') or '-'}」，不是 {want} 个 {want * scene.BAIT_PRICE} 银币，不买。")
-            self._click_reference(*scene.BUY_CLOSE_POINT)  # 不用确认：之后 _back_from_shop 回场景
+            self._close_buy_box(self._buy_box)
             return False
         before = self._buy_box()
 
@@ -2999,7 +3016,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if before is None or not self._press_until("购买", lambda: self._click_reference(*scene.BUY_POINT), done, seconds=3.0, tries=1):  # 不用确认：done 看购买框关掉
             # The box stayed: whatever happened is checked on the count.
             if self._buy_box() is not None:
-                self._click_reference(*scene.BUY_CLOSE_POINT)  # 不用确认：之后 _back_from_shop 回场景
+                self._close_buy_box(self._buy_box)
         return True
 
     def _set_buy_amount(self, want: int) -> bool:
@@ -3029,12 +3046,17 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             return False
         return True
 
+    def _close_buy_box(self, box) -> None:
+        """✕, then wait for the fade: a rod's cell lies under the ✕, and a
+        second press on the fading box opened that rod's own (2K 2026-12-22)."""
+        self._click_reference(*scene.BUY_CLOSE_POINT)  # 不用确认：之后 _back_from_shop 再看
+        self._until(lambda: box() is None, 1.5)
+
     def _back_from_shop(self) -> None:
         """Out of the shop to the scene (top-left back arrow, Esc as backup)."""
         for _ in range(3):  # 会补点：最多 3 次
             if self._buy_box() is not None:
-                self._click_reference(*scene.BUY_CLOSE_POINT)  # 不用确认：下一圈再看
-                self.sleep(0.4)
+                self._close_buy_box(self._buy_box)
                 continue
             if not self._shop_open():
                 return
@@ -3150,10 +3172,10 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             seconds=2.0,
         ):
             return False
-        amount = self._buy_amount()
+        amount = self._buy_amount(rod.price)
         if amount is None or amount[0] != 1 or amount[1] != rod.price:
             self.log_warning(f"{LABEL}：购买框读到「{self._words(self.next_frame(), scene.BUY_LINE_ROI, '购买数量') or '-'}」，不是 1 个 {rod.price:,} 银币，不买。")
-            self._click_reference(*scene.BUY_CLOSE_POINT)  # 不用确认：之后 _back_from_shop 回场景
+            self._close_buy_box(lambda: self._rod_box(rod))
             return False
 
         def done():
@@ -3167,7 +3189,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
 
         if not self._press_until("购买钓竿", lambda: self._click_reference(*scene.BUY_POINT), done, seconds=3.0, tries=1):  # 不用确认：done 看购买框关掉
             if self._rod_box(rod) is not None:
-                self._click_reference(*scene.BUY_CLOSE_POINT)  # 不用确认：之后 _back_from_shop 回场景
+                self._close_buy_box(lambda: self._rod_box(rod))
             self.log_warning(f"{LABEL}：按了购买，{rod.cn}的购买框没关掉，当作没买成。")
             return False
 

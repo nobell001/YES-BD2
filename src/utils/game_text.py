@@ -1,4 +1,4 @@
-"""Turn what OCR reads on the 繁中 game client into the 简中 client's words.
+"""Turn what OCR reads on the 繁中 or English client into the 简中 client's words.
 
 Every keyword the tool looks for is the 简中 client's text.  Leo 2026-10-09
 asked for the 繁中 client to work too, so each OCR result passes through here
@@ -14,6 +14,9 @@ before any task compares it (BaseBD2Task.fix_texts):
 Step 2 runs only on text that is clearly 繁中: a box with traditional
 characters, or any box while the game was last seen in 繁中 (game_language).
 A 简中 client's text is never rewritten by the table.
+
+The English client (Leo 2026-12-22) has its own step and table, game_text_en;
+this module only decides when it applies.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from src.utils import game_language
+from src.utils import game_language, game_text_en
 from src.utils.chinese import to_simplified
 
 TABLE_PATH = Path(__file__).resolve().parents[2] / "assets" / "game_text" / "zh_tw.json"
@@ -100,6 +103,13 @@ def note_boxes(boxes) -> None:
 
 def fix_boxes(boxes) -> None:
     """Rewrite each box's name in place."""
+    if game_language.client_is_english():
+        game_text_en.fix_boxes(boxes)
+        return
+    if game_language.client_unknown():
+        # Login screens and notices come before 主页 says the language: only
+        # whole lines the English table knows (a 简中 client shows none).
+        game_text_en.fix_known_lines(boxes)
     traditional_client = game_language.client_is_traditional()
     for box in boxes:
         name = str(getattr(box, "name", "") or "")

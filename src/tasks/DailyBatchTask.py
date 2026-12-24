@@ -75,7 +75,7 @@ CLOSE_CLONE_KEEP = "不关"
 CLOSE_CLONE_JUST = "关闭游戏"
 CLOSE_CLONE_MOVE = "在桌面重开"
 CLOSE_CLONE_HOW_OPTIONS = (CLOSE_CLONE_JUST, CLOSE_CLONE_MOVE)
-CLOSE_CLONE_NOTE = "跑完了，照设定关闭桌面分身"
+CLOSE_CLONE_NOTE = "跑完了，照设置关闭桌面分身"
 # The 结算 report and the 跑完通知 go out first.
 CLOSE_CLONE_DELAY_SECONDS = 5.0
 # 跑完通知 (设置 page) shown once to players from before it (Leo 2026-10-22
@@ -86,9 +86,9 @@ SCHEDULE_NOTICE_KEY = "_定时启动新设定提示"
 # 游戏里显示执行状态 (设置) likewise (Leo 2026-10-28 「預設關閉 但是更新後要提示用戶
 # 這裡可以開啟」).
 STATUS_BAR_NOTICE_KEY = "_游戏状态条新设定提示"
-CLOSE_GAME_NOTE = "全部做完了，照设定关闭了游戏"
+CLOSE_GAME_NOTE = "全部做完了，照设置关闭了游戏"
 CLOSE_GAME_FAILED_NOTE = "全部做完了，但游戏没能关掉，请自己关闭"
-CLOSE_GAME_AFTER_FAIL_NOTE = "跑完了（有几项失败），照设定关闭了游戏"
+CLOSE_GAME_AFTER_FAIL_NOTE = "跑完了（有几项失败），照设置关闭了游戏"
 CLOSE_GAME_AFTER_FAIL_FAILED_NOTE = "跑完了，但游戏没能关掉，请自己关闭"
 # Leo 2026-10-21 「這次新增兩個功能 更新上去和以前一樣 要跳窗告訴用戶」: a
 # player from before 救赎之塔 and 亲密度谈心 is shown them once.
@@ -650,7 +650,7 @@ class ChildBatchTask(BaseTask):
         notice = setup_check.accounts_stop(self)
         reason = "账号清单读不出来"
         if not notice:
-            self.info_set("状态", f"{self.batch_label}：开跑前看一眼游戏设定。")
+            self.info_set("状态", f"{self.batch_label}：开跑前看一眼游戏设置。")
             notice = setup_check.look(self)
             reason = "开跑前检查没过"
         if not notice:
@@ -996,7 +996,7 @@ class ChildBatchTask(BaseTask):
         if self._title_screen_hit:
             return "游戏回到了标题画面，登录后再跑"
         if not bool(self.config.get("失败后继续", True)):
-            return "前面有一项失败，设定是失败就停"
+            return "前面有一项失败，设置是失败就停"
         return "前面有一项失败且回不到主页，没有跑"
 
     def _note_recovery(self, child: DailyBatchChild, stopped: bool) -> None:
@@ -1310,7 +1310,7 @@ class ChildBatchTask(BaseTask):
         if not getattr(self, "config", None) or not self._close_game_wanted():
             return
         if not self._close_even_after_failure():
-            self.log_info(f"{self.batch_label}：有几项失败，设定是全部成功才关，不关闭游戏。")
+            self.log_info(f"{self.batch_label}：有几项失败，设置是全部成功才关，不关闭游戏。")
             return
         if self._resume_after_login_set():
             self.log_info(f"{self.batch_label}：重新登录后还要接着跑，先不关闭游戏。")
@@ -1360,7 +1360,7 @@ class ChildBatchTask(BaseTask):
                 return
         else:
             if not self._close_even_after_failure():
-                self.log_info(f"{self.batch_label}：有几项失败，设定是全部成功才关，不关闭分身。")
+                self.log_info(f"{self.batch_label}：有几项失败，设置是全部成功才关，不关闭分身。")
                 return
             if self._resume_after_login_set():
                 self.log_info(f"{self.batch_label}：重新登录后还要接着跑，先不关闭分身。")
@@ -1422,7 +1422,7 @@ class ChildBatchTask(BaseTask):
             return
         if self._close_even_after_failure():
             self._shutdown_now(
-                f"{self.batch_label}跑完了，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后照设定自动关机。"
+                f"{self.batch_label}跑完了，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后照设置自动关机。"
             )
             return
         if not self._all_done_today(completed, pre_completed, "自动关机"):
@@ -1438,7 +1438,7 @@ class ChildBatchTask(BaseTask):
         if not getattr(self, "config", None) or not self._shutdown_wanted():
             return
         if not self._close_even_after_failure():
-            self.log_info(f"{self.batch_label}：有几项失败，设定是全部成功才关，不关机。")
+            self.log_info(f"{self.batch_label}：有几项失败，设置是全部成功才关，不关机。")
             return
         if self._resume_after_login_set():
             self.log_info(f"{self.batch_label}：重新登录后还要接着跑，先不关机。")
@@ -1446,7 +1446,7 @@ class ChildBatchTask(BaseTask):
         if self._others_in_line("自动关机"):
             return
         self._shutdown_now(
-            f"{self.batch_label}跑完了，有几项失败，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后照设定自动关机。"
+            f"{self.batch_label}跑完了，有几项失败，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后照设置自动关机。"
         )
 
     def _shutdown_now(self, status: str) -> None:

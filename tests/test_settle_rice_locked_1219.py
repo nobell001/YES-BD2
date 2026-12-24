@@ -25,7 +25,7 @@ from tests.test_settle_quick_hunt import GOBLIN_WINDOW_CN, WindowFlow, frame
 PLAYER = cv2.imread(
     str(Path(__file__).parent / "fixtures/daily_settle/settle_1219_cn_goblin_extreme_locked_player.jpg")
 )
-NOTE = "哥布林遗迹极难关卡未解锁，米饭未消耗，请至设定页修改关卡"
+NOTE = "哥布林遗迹极难关卡未解锁，米饭未消耗，请至设置页修改关卡"
 
 
 class ConfirmGreyTest(unittest.TestCase):

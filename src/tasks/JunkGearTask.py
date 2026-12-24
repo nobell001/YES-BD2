@@ -21,7 +21,6 @@ import time
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
-from time import monotonic
 from types import SimpleNamespace
 
 import cv2
@@ -29,6 +28,7 @@ import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.compat.safe_json import write_text_atomic
 from src.tasks import run_report
 from src.tasks.bag_filter import BagFilterMixin
@@ -51,7 +51,7 @@ from src.tasks.GearTasks import (
     DailyRefineTask,
 )
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
-from src.utils import accounts, image_io
+from src.utils import accounts, game_language, image_io
 from src.utils.colour_check import (
     check_settled,
     distorted_colour_warning,
@@ -306,6 +306,13 @@ def new_items_kept_note(count: int, kept_reasons, junk_left: str = "") -> str:
     return "；".join(parts)
 
 
+# 按自定义标记排序 in use: 有自定义标记优先↓, pressed again 无自定义标记优先↑
+# (繁中 依有自訂標記排序↓ / 依無自訂標記排序↑).  One character apart, they were
+# taken for the same and the player's 无 came back as 有; and the ↑ is not
+# always read, but only the option in use has the 有 / 无 (2K 2026-12-22).
+MARK_FIRST = re.compile(r"[按依]?(有|无|無|没有|沒有)(.+?)(?:优先|優先|排序)")
+
+
 def sort_label_core(text: str) -> str:
     """The Chinese part of a sort label; OCR adds arrows such as ↓ or ▼."""
     return re.sub(r"[^一-鿿]", "", str(text))
@@ -319,6 +326,9 @@ def sort_category(label: str) -> str:
     2026-09-28), so 按/阶段/排序 and the direction are all dropped.
     """
     core = sort_label_core(label)
+    mark_first = MARK_FIRST.fullmatch(core)
+    if mark_first:
+        return mark_first.group(2)
     core = core.split("从", 1)[0]
     # 依 is 按 on the 繁中 client (依强化阶段排序, 10-25); one character is too
     # short for the word table, so it is dropped here like 按.
@@ -329,6 +339,9 @@ def sort_category(label: str) -> str:
 
 def sort_direction(label: str) -> str:
     core = sort_label_core(label)
+    mark_first = MARK_FIRST.fullmatch(core)
+    if mark_first:
+        return "有" if mark_first.group(1) == "有" else "无"
     return core.split("从", 1)[1].replace("排序", "") if "从" in core else ""
 
 
@@ -356,9 +369,62 @@ def active_sort_label(boxes) -> str | None:
     for box in boxes:
         raw = str(getattr(box, "name", "")).strip()
         text = sort_label_core(raw)
-        if text and raw[-1] in SORT_ARROWS:
+        if text and (raw[-1] in SORT_ARROWS or MARK_FIRST.fullmatch(text)):
             return text
     return None
+
+
+def newest_first(label: str | None) -> bool:
+    return bool(label) and TIME_SORT_TEXT in label and NEWEST_FIRST_TEXT in label
+
+
+# The active option is written in the game's gold (#ffb92c on the English
+# client 2026-12-22); the others are grey.
+SORT_GOLD_LOW, SORT_GOLD_HIGH = (15, 120, 150), (35, 255, 255)  # HSV
+SORT_GOLD_SHARE = 0.03
+SORT_ARROW_RIGHT = 46  # px right of the label its arrow ends within
+SORT_ARROW_WIDTH = (8, 26)
+
+
+def sort_arrow_down(reference: np.ndarray, box) -> bool | None:
+    """The arrow after the active sort option points down (True) or up
+    (False); None when ``box`` is not the gold option or no arrow is seen.
+    ``reference`` is the 1920x1080 frame."""
+    x, y, w, h = (round(float(v)) for v in (box.x, box.y, box.width, box.height))
+    strip = reference[max(0, y) : y + h, max(0, x) : x + w + SORT_ARROW_RIGHT, :3]
+    if strip.size == 0:
+        return None
+    gold = cv2.inRange(cv2.cvtColor(strip, cv2.COLOR_BGR2HSV), SORT_GOLD_LOW, SORT_GOLD_HIGH) > 0
+    if gold.mean() < SORT_GOLD_SHARE:
+        return None
+    columns = np.flatnonzero(gold.any(axis=0))
+    gaps = np.flatnonzero(np.diff(columns) > 1)
+    start = columns[gaps[-1] + 1] if gaps.size else columns[0]
+    arrow = gold[:, start : columns[-1] + 1]
+    rows = np.flatnonzero(arrow.any(axis=1))
+    if not SORT_ARROW_WIDTH[0] <= arrow.shape[1] <= SORT_ARROW_WIDTH[1] or rows.size < 8:
+        return None
+    widths = arrow[rows[0] : rows[-1] + 1].sum(axis=1).astype(float)
+    # A narrow shaft, then the head from its full width to its tip.
+    at = np.linspace(0.0, 1.0, len(widths))
+    down = np.where(at < 0.45, 0.35, (1.0 - at) / 0.55)
+    return bool(np.abs(widths / widths.max() - down).sum() < np.abs(widths / widths.max() - down[::-1]).sum())
+
+
+def with_sort_direction(reference: np.ndarray, boxes: list) -> list:
+    """The English menu shows the active option's direction only by its
+    arrow: written out as the 简中 menu does (按获得时间从晚到早排序↓)."""
+    for box in boxes:
+        core = sort_label_core(getattr(box, "name", ""))
+        if not core.endswith("排序") or "从" in core:
+            continue
+        down = sort_arrow_down(reference, box)
+        if down is None:
+            continue
+        early_late = TIME_SORT_TEXT in core
+        words = ("从晚到早", "从早到晚") if early_late else ("从高到低", "从低到高")
+        box.name = f"{core[:-2]}{words[0 if down else 1]}排序{'↓' if down else '↑'}"
+    return boxes
 
 
 def badge_text_cells(boxes) -> set[tuple[int, int]]:
@@ -405,7 +471,7 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
             "一键日常里紧接免费抽抽乐时，先只处理带黄色!的新装备，不动背包筛选和排序；"
             "没有拆到时，背包先筛选出 R、再筛选出 SR（按获得时间排序），看最前面几件："
             "强化到 +7 并自动分解；"
-            "SR 会点开核对，只拆 3★/4★ 角色专用的；设定里开启 5★ 后，SR 不点开直接拆；"
+            "SR 会点开核对，只拆 3★/4★ 角色专用的；设置里开启 5★ 后，SR 不点开直接拆；"
             "上锁、穿戴中、已强化的一律保留，UR 不碰。"
             "背包筛选和排序会改回原样。"
             "没有可分解的烂装时，做一件 N 装备强化后分解（每日任务）。"
@@ -757,7 +823,11 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
     # -- sorting ------------------------------------------------------------------------
 
     def _sort_menu_boxes(self) -> list:
-        return self._reference_boxes(self.capture_frame(), SORT_MENU_ROI, "排序菜单")
+        frame = self.capture_frame()
+        boxes = self._reference_boxes(frame, SORT_MENU_ROI, "排序菜单")
+        if game_language.client_is_english():
+            with_sort_direction(cv2.resize(frame[:, :, :3], (REFERENCE_WIDTH, REFERENCE_HEIGHT)), boxes)
+        return boxes
 
     def _wait_sort_menu(self, timeout: float) -> list:
         end_at = monotonic() + timeout
@@ -791,7 +861,9 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
             self._click_reference_box(option, after_sleep=0.6)  # 不用确认：没变会再点一次
             end_at = monotonic() + SORT_MENU_WAIT_SECONDS
             boxes = self._sort_menu_boxes()
-            while active_sort_label(boxes) == before and monotonic() < end_at:
+            # None: the press effect still lies over the label (English client
+            # 2K 2026-12-24, taken for a change: every press flipped it back).
+            while active_sort_label(boxes) in (before, None) and monotonic() < end_at:
                 self.sleep(0.4)
                 boxes = self._sort_menu_boxes()
             if active_sort_label(boxes) != before:
@@ -966,16 +1038,18 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
                 f"{LABEL}：当前排序「{original}」没读稳，不记下"
                 "（这次中途停止的话，下次不会自动改回）。"
             )
-        for _attempt in range(3):
+        for presses in range(4):  # three presses, then a last look
             active = active_sort_label(boxes)
-            if active and TIME_SORT_TEXT in active and NEWEST_FIRST_TEXT in active:
+            if not newest_first(active):
+                boxes = self._find_sort_option(TIME_SORT_TEXT)
+                active = active_sort_label(boxes)
+            if newest_first(active):
                 self._close_sort_menu()
                 self.scroll_client((0.64, 0.52), 1, count=40, interval=0.03, after_sleep=1.0)
                 self.info_set("背包排序", f"{original} -> {active}")
                 return original
-            boxes = self._find_sort_option(TIME_SORT_TEXT)
             option = self._box_with(boxes, (TIME_SORT_TEXT,))
-            if option is None:
+            if option is None or presses == 3:
                 break
             boxes = self._pick_sort_option(option)
         self._close_sort_menu()

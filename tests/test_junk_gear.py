@@ -1129,6 +1129,29 @@ class SortLabelTest(unittest.TestCase):
         self.assertEqual(["按稀有度从高到低排序"], task.saved)
         self.assertEqual("按获得时间从晚到早排序", task.menu["active"])
 
+    def test_the_press_effect_over_the_label_is_waited_out(self):
+        # English client 2K 2026-12-24: the first look after each press read
+        # no active label, was taken for a change, and the next press flipped
+        # the sort back.
+        task = self._menu("按获得时间从早到晚排序")
+        press, look = task._click_reference_box, task._sort_menu_boxes
+        covered = []
+
+        def pressed(box, after_sleep=0):
+            press(box, after_sleep=after_sleep)
+            covered.append(True)
+
+        def boxes():
+            shown = look()
+            if covered and shown:
+                covered.pop()
+                return shown[1:]
+            return shown
+
+        task._click_reference_box, task._sort_menu_boxes = pressed, boxes
+        self.assertEqual("按获得时间从早到晚排序", task._switch_to_newest_first())
+        self.assertEqual("按获得时间从晚到早排序", task.menu["active"])
+
     def test_a_sort_that_never_reads_the_same_is_not_saved(self):
         flicker = ("按稀有从高到低排序", "按稀从高到低排序") * 2
         task = self._menu("按稀有度从高到低排序", reads=flicker)
@@ -1146,6 +1169,43 @@ class SortLabelTest(unittest.TestCase):
         task = self._menu("按获得时间从晚到早排序", kinds=("获得时间", "攻击力百分比", "攻击力"))
         self.assertTrue(task._restore_sort("按攻击力从高到低排序"))
         self.assertEqual("按攻击力从高到低排序", task.menu["active"])
+
+    def test_mark_first_and_unmarked_first_are_not_the_same(self):
+        # 2K 2026-12-22: 无自定义标记优先 was restored as 有自定义标记优先.
+        from src.tasks.JunkGearTask import same_sort, sort_category
+
+        has, none = "有自定义标记优先▼", "无自定义标记优先▲"
+        self.assertTrue(same_sort(has, "有自定义标记优先"))
+        self.assertFalse(same_sort(has, none))
+        self.assertFalse(same_sort(has, "没有自定义标记优先"))
+        for label in (has, none, "依有自定义标记排序", "依无自定义标记排序"):
+            self.assertEqual(sort_category("按自定义标记排序"), sort_category(label))
+        # 繁中 says it another way, and its ↑ was never read.
+        self.assertFalse(same_sort("依有自定义标记排序↓", "依无自定义标记排序"))
+
+        from types import SimpleNamespace as Box
+
+        from src.tasks.JunkGearTask import active_sort_label
+        from src.utils.game_text import to_tool_text
+
+        read = [Box(name=to_tool_text(text, True)) for text in ("依致命傷害排序", "依無自訂標記排序")]
+        self.assertTrue(same_sort(active_sort_label(read), "无自定义标记优先"))
+        self.assertIsNone(active_sort_label([Box(name=to_tool_text("依自訂標記排序", True))]))
+
+        task = self._menu("按获得时间从晚到早排序")
+        menu = {"active": "按获得时间从晚到早排序↓", "other": "按自定义标记排序"}
+        task._sort_menu_boxes = lambda: [Box(name=menu["active"]), Box(name=menu["other"])]
+        task._open_sort_menu = task._sort_menu_boxes
+        task._close_sort_menu = lambda: True
+
+        def pick(box, after_sleep=0):
+            flips = box.name == menu["active"]
+            menu["active"] = none if flips and menu["active"] == has else has
+            menu["other"] = "按获得时间排序"
+
+        task._click_reference_box = pick
+        self.assertTrue(task._restore_sort("无自定义标记优先"))
+        self.assertEqual(none, menu["active"])
 
     def test_a_saved_label_missing_a_character_is_restored(self):
         task = self._menu("按获得时间从晚到早排序")

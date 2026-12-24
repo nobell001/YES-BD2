@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from src.tasks.map_trade.models import MatchResult, TemplateSpec
+from src.utils import game_language
 from src.utils.calibration import FHD_1080, reference_rect_to_relative_roi
 from src.utils.wait_limits import STUCK_SECONDS
 
@@ -79,6 +80,8 @@ BUY_CONFIRM_DIALOG_REGION = (
     753 / FHD_1080.height,
 )
 BUY_CONFIRM_POINT = (1045 / FHD_1080.width, 697 / FHD_1080.height)
+# The English question takes two lines, its buttons are lower (2K 2026-12-24).
+BUY_CONFIRM_POINT_EN = (1045 / FHD_1080.width, 728 / FHD_1080.height)
 # 「一键购买全部收藏」 on the 购买 page (1920x1080 frame, 2026-10).  Pressed
 # when its words cannot be read (Leo 2026-10-19 「買如果沒有成功就點固定位置
 # 確保買到」).  「一键购买」 (everything, not only favourites) sits 240 px right.
@@ -116,6 +119,19 @@ BUY_TO_SELL_SOLD_OUT_TEMPLATE = TemplateSpec(
         510 / FHD_1080.height,
     ),
 )
+# English client: 「Sold out」 (2K 2026-12-22), the median of five stamps.
+BUY_TO_SELL_SOLD_OUT_TEMPLATE_EN = replace(
+    BUY_TO_SELL_SOLD_OUT_TEMPLATE, name="买后售罄英文", file_name="soled-out-en.png"
+)
+
+
+def sold_out_template() -> TemplateSpec:
+    """The stamp in the client's own language (never both)."""
+    if game_language.client_is_english():
+        return BUY_TO_SELL_SOLD_OUT_TEMPLATE_EN
+    return BUY_TO_SELL_SOLD_OUT_TEMPLATE
+
+
 BUY_TO_SELL_SOLD_OUT_STABLE_HITS = 2
 BUY_TO_SELL_TIMEOUT = STUCK_SECONDS
 BUY_TO_SELL_INTERVAL = 0.25
@@ -266,6 +282,16 @@ SALE_DIALOG_TITLE_REGION = (
     795 / FHD_1080.width,
     390 / FHD_1080.height,
 )
+# English client: the count line 「1 (coin) 55 62 ↑114%」, y 601..633.
+SALE_COUNT_LINE_REGION = (
+    490 / FHD_1080.width,
+    598 / FHD_1080.height,
+    965 / FHD_1080.width,
+    637 / FHD_1080.height,
+)
+SALE_COIN_HSV_LOW = (12, 110, 110)
+SALE_COIN_HSV_HIGH = (32, 255, 255)
+SALE_COIN_MIN_SIZE = 14
 SALE_DIALOG_TIMEOUT = 5.0
 SALE_DIALOG_TITLE_STABLE_HITS = 2
 SALE_DIALOG_OPEN_MAX_CLICKS = 3

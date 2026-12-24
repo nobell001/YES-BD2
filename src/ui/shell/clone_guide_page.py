@@ -64,11 +64,11 @@ def checks(
         return [Check("Windows", BAD, "家庭版不能用桌面分身，请用「这台桌面」跑")]
     rows = [Check("Windows", OK, "专业版，可以用")]
     if removed:
-        rows.append(Check("分身程序", BAD, "不见了，可能被防毒软件删掉", "第一次设定"))
+        rows.append(Check("分身程序", BAD, "不见了，可能被防毒软件删掉", "第一次设置"))
     elif not ready:
-        rows.append(Check("第一次设定", WARN, "还没设定", "第一次设定"))
+        rows.append(Check("第一次设置", WARN, "还没设置", "第一次设置"))
     else:
-        rows.append(Check("第一次设定", OK, "已设定"))
+        rows.append(Check("第一次设置", OK, "已设置"))
     if service == "missing":
         rows.append(Check("远程桌面服务", BAD, "这台电脑没有（精简版 Windows），不能用"))
     elif service == "disabled":
@@ -148,7 +148,7 @@ QUESTIONS = (
         "提示「连不上桌面分身」（代码 516 等）",
         (
             "关掉工具，重新打开再按一次",
-            "重新开机后再试（刚设定完常要重新开机）",
+            "重新开机后再试（刚设置完常要重新开机）",
             "用过系统优化／精简工具或 RDP Wrapper 的电脑，可能不能用",
         ),
         False,
@@ -157,7 +157,7 @@ QUESTIONS = (
         "提示「分身程序不见了」",
         (
             "在防毒软件（例如 360、火绒）把分身文件夹设为信任",
-            "按左边的「第一次设定」重新建立",
+            "按左边的「第一次设置」重新建立",
         ),
         True,
     ),
@@ -322,9 +322,9 @@ class CloneGuide(QWidget):
 
     def _fix(self, action: str) -> None:
         """The same fixes as starting there makes (one Windows confirmation)."""
-        if action == "第一次设定":
+        if action == "第一次设置":
             clone_desktop.run_setup()
-            done = "设定好后，回来这页看一次"
+            done = "设置好后，回来这页看一次"
         elif action == "帮我打开":
             ok = clone_desktop.enable_remote_desktop_service()
             done = (

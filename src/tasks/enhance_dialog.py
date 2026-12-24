@@ -8,14 +8,15 @@ layout with an item-count row once 自动分解 is on — 已选择装备 in the
 
 from __future__ import annotations
 
-from time import monotonic
 
 import re
 
 import cv2
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
+from src.utils import game_language
 from src.utils.colour_rules import switch_yellow_ratio
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 from src.utils.pvp_dialog import adjust_step
@@ -36,6 +37,10 @@ COUNT_ROW_ROI = (590, 560, 230, 75)
 TARGET_DIGIT_ROI = (585, 350, 60, 40)
 # Also the bag's 已选择装备 count (its row label was never confirmed by OCR).
 COUNT_DIGIT_ROI = (585, 592, 80, 38)
+# The English label takes two lines (「Indiv. Target」 「Upgrade Level」), its
+# number the third (frame 2026-12-22): row and number crops reach lower.
+TWO_LINE_LABEL_HEIGHT = 40
+TWO_LINE_LABEL_DY = 26
 COUNT_STEP_POINTS = {"plus": (1301, 586), "minus": (817, 586)}
 AUTO_LAYOUT_TEXT = "系统会根据平均成功率"
 LONE_NUMBER_PAD = 30
@@ -95,6 +100,15 @@ def row_number(boxes, label: str) -> int | None:
         return None
     numbers = [text.replace(",", "") for text in texts if re.fullmatch(r"\d[\d,]*", text)]
     return int(numbers[0]) if len(numbers) == 1 else None
+
+
+def label_on_two_lines(boxes, label: str) -> bool:
+    """``boxes`` in reference pixels: the row's label is drawn on two lines."""
+    wanted = normalize_ocr_text(label)
+    return any(
+        wanted in normalize_ocr_text(getattr(box, "name", "")) and float(box.height) >= TWO_LINE_LABEL_HEIGHT
+        for box in boxes
+    )
 
 
 def lone_number(text: str) -> int | None:
@@ -188,8 +202,14 @@ class EnhanceDialogMixin:
         for attempt in range(3):
             frame = self.capture_frame()
             boxes = self._roi_boxes(frame, roi, name)
+            digits_at = digit_roi
+            if game_language.client_is_english():
+                lower = (roi[0], roi[1], roi[2], roi[3] + TWO_LINE_LABEL_DY)
+                boxes = self._reference_boxes(frame, lower, name)
+                if digit_roi and label_on_two_lines(boxes, label):
+                    digits_at = (digit_roi[0], digit_roi[1] + TWO_LINE_LABEL_DY, *digit_roi[2:])
             row_text = self._boxes_text(boxes)
-            digit_text = self._lone_read(frame, digit_roi, f"{name}数字") if digit_roi else ""
+            digit_text = self._lone_read(frame, digits_at, f"{name}数字") if digits_at else ""
             self.info_set(f"{name} OCR", f"{row_text or '-'} | {digit_text or '-'}")
             value = dialog_row_value(
                 row_label_seen(boxes, label),

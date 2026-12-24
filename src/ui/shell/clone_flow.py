@@ -219,17 +219,17 @@ def ask_and_start(
         steps = tf(
             "分身程序不见了，可能被防毒软件（例如 360、火绒）删掉了：\n"
             "• 在防毒软件把这个文件夹设为信任：{folder}\n"
-            "• 再按「第一次设定」重新建立",
+            "• 再按「第一次设置」重新建立",
             folder=str(clone_desktop.DATA_DIR),
         )
-        yes = "第一次设定"
+        yes = "第一次设置"
     elif not clone_desktop.ready():
         steps = t((
-            "第一次要先设定：\n"
+            "第一次要先设置：\n"
             "• 会跳出 Windows 确认，请按「是」\n"
-            "• 设定好后再按一次这个按钮"
+            "• 设置好后再按一次这个按钮"
         ))
-        yes = "第一次设定"
+        yes = "第一次设置"
     elif service == "missing":
         # Nothing to fix from here: the service itself is gone (B站 2026-10-14).
         steps = t((
@@ -252,7 +252,7 @@ def ask_and_start(
         # face, fingerprint and PIN are all unavailable (2026-10-12).  Leo
         # chose a button that turns it off for them.
         steps = t((
-            "要先关掉一个 Windows 设定：\n"
+            "要先关掉一个 Windows 设置：\n"
             "• 分身要用帐户密码登录，这台电脑现在只允许 Windows Hello\n"
             "• 按「帮我关掉」，Windows 确认请按「是」\n"
             "• 第一次进分身要打帐户密码（不是 PIN），之后会记住"
@@ -316,7 +316,7 @@ def busy_in_clone() -> bool:
 
 # Why an automatic start (打开就自动跑 / 定时启动) cannot go to the 桌面分身
 # by itself; it then runs on the desktop as before (the run is the goal).
-AUTO_NOT_SET_UP = "桌面分身还没设定好"
+AUTO_NOT_SET_UP = "桌面分身还没设置好"
 AUTO_NO_SAVED_SIGN_IN = "桌面分身没有记住登录，没人在电脑前打不了密码"
 AUTO_NOT_ADMIN = "工具没有以管理员身份打开，打开分身要按 Windows 确认"
 
@@ -490,7 +490,7 @@ def open_clone(
     ``items``: the only items 一键日常 does there (每日结算's 只跑这项)."""
     global _launch
     if not clone_desktop.ready():
-        message(window, "桌面分身还没设定好，请先到「设置」按「第一次设定」", error=True)
+        message(window, "桌面分身还没设置好，请先到「设置」按「第一次设置」", error=True)
         return False
     if clone_outdated() and not busy_in_clone() and not _end_outdated_clone(window):
         return False
@@ -530,7 +530,7 @@ def open_clone(
             message(
                 window,
                 tf(
-                    "分身程序打不开，可能被防毒软件挡住了：请把 {folder} 设为信任，再到「设置」按「第一次设定」",
+                    "分身程序打不开，可能被防毒软件挡住了：请把 {folder} 设为信任，再到「设置」按「第一次设置」",
                     folder=str(clone_desktop.DATA_DIR),
                 ),
                 error=True,

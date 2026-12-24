@@ -248,7 +248,7 @@ class GuidePage(Page):
                 "打开 Server酱 网站：sct.ftqq.com/sendkey",
                 "用微信扫码登录，照网页提示关注公众号",
                 "复制 SCT 开头的那一串 SendKey",
-                "回到工具：左边「设置」→「跑完发到微信」，点「设定」",
+                "回到工具：左边「设置」→「跑完发到微信」，点「开始设置」",
                 "粘贴 SendKey，按「发测试」",
                 "微信收到测试后按「完成」，以后每次跑完都会发",
             ),
@@ -297,7 +297,7 @@ class GuidePage(Page):
                 (
                     "游戏在另一个分身窗口里跑，缩小也照跑",
                     "电脑照常用，鼠标键盘不会被抢",
-                    "要 Windows 专业版；怎么设定看上面的「桌面分身」",
+                    "要 Windows 专业版；怎么设置看上面的「桌面分身」",
                 ),
             ),
         ):
@@ -312,7 +312,7 @@ class GuidePage(Page):
         panel.layout().addWidget(Separator())
         panel.layout().addSpacing(16)
         call = hbox(None, (0, 0, 0, 0), 10)
-        call.addWidget(Heading("sliders-horizontal", "先看一次设定"))
+        call.addWidget(Heading("sliders-horizontal", "先看一次设置"))
         call.addWidget(
             Text("要跑哪些、跑几次、要不要做料理，都在这几页", "guide_note", wrap=True), 1
         )
@@ -327,6 +327,15 @@ class GuidePage(Page):
         """The two 跑图 settings.  (The minimap card went, Leo 2026-12-07:
         the tool shrinks an enlarged minimap itself.)"""
         panel = self._panel()
+        # Leo 2026-12-24 (YES-BD2 #177: 跑图 on cartridges the player had never
+        # opened): his own words, first on the page.
+        need = hbox(None, (0, 0, 0, 0), 8)
+        need.addWidget(IconLabel("info", 18, "tag_ink"), 0, Qt.AlignTop)
+        need.addWidget(
+            Text("使用本功能建议须通关，且手动开启所有传送阵，否则高概率报错", "guide", wrap=True), 1
+        )
+        panel.layout().addLayout(need)
+        panel.layout().addSpacing(12)
         panel.layout().addWidget(Text("跑图前，游戏里先设好这两样", "guide_note", wrap=True))
         panel.layout().addSpacing(16)
         left, right = halves(panel)
@@ -348,7 +357,7 @@ class GuidePage(Page):
             8,
         )
         left.addStretch(1)
-        head = Heading("users-round", "战场角色设定")
+        head = Heading("users-round", "战场角色设置")
         head.add(pill("重要", "must"))
         right.addWidget(head)
         right.addSpacing(12)

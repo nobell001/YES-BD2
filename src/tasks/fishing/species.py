@@ -25,6 +25,7 @@ import cv2
 import numpy as np
 
 from src.utils import game_text
+from src.utils.game_text_en import fold
 from src.utils.image_utils import template_match_response
 
 PICTURE_DIR = Path(__file__).resolve().parents[3] / "assets" / "fishing" / "species"
@@ -147,6 +148,24 @@ PICTURE_MIN = 0.80
 PICTURE_LEAD = 0.06
 
 
+# The English client's names, in the order of FISH (BD2DB's, 2026-12-23).
+NAMES_EN = (
+    "Carp", "Piranha", "Minnow", "Catfish", "Pike", "Telescope Goldfish", "Pumpkinseed Sunfish",
+    "Largemouth Bass", "Rainbow Trout", "Snakehead", "Sturgeon", "Arowana", "Nessa", "Arapaima", "Sea Bass",
+    "Seahorse", "Clownfish", "Blue Tang", "Yellowtail", "Leafy Seadragon", "Barred Knifejaw", "Puffer Fish",
+    "Hammerhead Shark", "Sea Turtle", "Napoleon Fish", "Coelacanth", "Aurea", "Crab Mother Baby", "Capelin",
+    "Herring", "Cod", "Okhotsk Atka Mackerel", "Northern Pacific Seastar", "Salmon", "Alaska Pollock",
+    "Wolffish", "Dolly Varden Trout", "Lamprey", "Sea Angel", "King Crab", "Frost", "Greenland Shark",
+    "Anchovy", "Ocean Sunfish", "Sea Nettle Jellyfish", "Bluefin Tuna", "Mahi-Mahi", "Mackerel",
+    "Blue Marlin", "Blobfish", "Great White Shark", "Football Fish", "Barreleye", "Finless Porpoise", "Blood",
+    "Whale Shark", "Betta", "Chambered Nautilus", "Blue Dragon Sea Slug", "Angelfish", "Flowerhorn",
+    "Pomfret", "Butterflyfish", "Mandarinfish", "Saw Shark", "Lionfish", "Manta Ray", "Ribbon Eel", "Narwhal",
+    "Rosia", "Aris", "Cotton Cloud Crucian Carp", "Misty Octopus", "Flying Fish", "Neon Tetra",
+    "Stardust Sardine", "Sky Gar", "Sky Gurnard", "Milky Way Jellyfish", "Thunder Eel", "Cloud Sailfish",
+    "Silver Sky Dolphin", "Flavia", "Blanche",
+)
+
+
 def in_spot(spot: int) -> tuple[Fish, ...]:
     return tuple(fish for fish in FISH if fish.spot == spot)
 
@@ -167,6 +186,15 @@ def _words() -> tuple[tuple[str, Fish], ...]:
     return tuple(sorted(words.items(), key=lambda pair: -len(pair[0])))
 
 
+@lru_cache(maxsize=1)
+def _words_en() -> dict[str, Fish]:
+    """The English names, as ``game_text_en.fold`` leaves them."""
+    words = {fold(name): fish for name, fish in zip(NAMES_EN, FISH)}
+    # Salmon is 跑商's 三文鱼 as well: that is what the text comes as.
+    words["三文鱼"] = words[fold("Salmon")]
+    return words
+
+
 def by_name(texts) -> Fish | None:
     """The fish one of the card's lines names, whole: 「鱼 x1」 or a name with
     a wrong character is no answer (one character tells 鲤鱼 from 鲶鱼)."""
@@ -176,6 +204,10 @@ def by_name(texts) -> Fish | None:
         for word, fish in _words():
             if line == word:
                 return fish
+        # 「Flying Fish x1」: the count's 1 may come as an l.
+        english = _words_en().get(fold(re.sub(r"[xX×*][\dIl|]*$", "", line)))
+        if english is not None:
+            return english
     return None
 
 

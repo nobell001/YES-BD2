@@ -485,7 +485,7 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
     def run(self):
         goal = self.goal()
         if goal.empty:
-            message = "无限抽抽乐：还没设定要抽到什么（想要的服装、最少 SSR 数量或范围），没有开始。"
+            message = "无限抽抽乐：还没设置要抽到什么（想要的服装、最少 SSR 数量或范围），没有开始。"
             self.info_set("状态", message)
             self.log_warning(message, notify=True)
             return False
@@ -527,7 +527,7 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
             if verdict.maybe:
                 return self._stop_maybe(frame, verdict)
             if self.draws >= total:
-                message = f"{LABEL}：已经再抽 {self.draws} 次（设定的上限），还没抽到想要的，停下。"
+                message = f"{LABEL}：已经再抽 {self.draws} 次（设置的上限），还没抽到想要的，停下。"
                 self.info_set("状态", message)
                 self.log_warning(message, notify=True)
                 return True

@@ -191,6 +191,17 @@ class WordTest(unittest.TestCase):
             self.assertEqual((264, 262), screen.entry_point(words((label, 264, 299), traditional=traditional)))
         self.assertIsNone(screen.entry_point(words(("亲密度", 362, 299))))
 
+    def test_entry_point_when_the_three_labels_come_as_one_line(self):
+        # English client, 2K 2026-12-22: 「GluTalk Rapport Arcade」 in one box,
+        # its middle is 亲密度.
+        for raw, name in (
+            ("GluTalk Rapport Arcade", "格鲁TALK 亲密度街机游戏"),
+            ("", "格鲁Talk 亲密度 街机游戏"),
+        ):
+            box = SimpleNamespace(name=name, game_raw=raw, x=220, y=286, width=280, height=26)
+            x, y = screen.entry_point([box])
+            self.assertTrue(abs(x - 264) <= 12 and abs(y - 262) <= 4, (x, y, name))
+
 
 @unittest.skipIf(ONNXPaddleOcr is None, "onnxocr not installed")
 class RealFrameTest(unittest.TestCase):

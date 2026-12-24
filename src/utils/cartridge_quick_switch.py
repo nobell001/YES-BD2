@@ -3,7 +3,9 @@ from __future__ import annotations
 import numpy as np
 
 from src.utils.calibration import FHD_1080
+from src.utils import game_language
 from src.utils.image_utils import relative_roi_frame
+from src.utils.ocr_utils import keyword_read, normalize_ocr_text
 
 REFERENCE_WIDTH = FHD_1080.width
 REFERENCE_HEIGHT = FHD_1080.height
@@ -109,6 +111,53 @@ BATTLE_GAMEPLAY_CATEGORY_OCR_ROI = _tab_ocr_roi(BATTLE_GAMEPLAY_TAB_CENTER_X)
 LIFE_GAMEPLAY_CATEGORY_POINT = tab_point(LIFE_GAMEPLAY_TAB_CENTER_X)
 LIFE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION = _tab_highlight_region(LIFE_GAMEPLAY_TAB_CENTER_X)
 LIFE_GAMEPLAY_CATEGORY_OCR_ROI = _tab_ocr_roi(LIFE_GAMEPLAY_TAB_CENTER_X)
+
+# The whole row of tab names, read on its own (see complete_tab_names).
+TAB_ROW_OCR_ROI = (0, 790, 1460, 85)
+# This many tab names in a whole-page read say the bar is up.
+TAB_ROW_MIN_NAMES = 3
+
+
+def relative_row(row: tuple[int, int, int, int]) -> tuple[float, float, float, float]:
+    """``row`` (x, y, width, height at 1920x1080) as client ratios
+    (left, top, right, bottom)."""
+    x, y, width, height = row
+    return (
+        x / REFERENCE_WIDTH,
+        y / REFERENCE_HEIGHT,
+        (x + width) / REFERENCE_WIDTH,
+        (y + height) / REFERENCE_HEIGHT,
+    )
+
+
+def complete_tab_names(text: str, roi, read_row) -> str:
+    """The English client writes 「Combat Content Pack」 and 「Life Sim Content
+    Pack」 in small dim letters: a whole-page read drops one of them (2K
+    2026-12-22, the page check timed out and went home), and the life tab's
+    own small crop reads nothing.  The tab row read on its own has all seven
+    names, so a missing name is looked for there: ``read_row(roi)`` reads it.
+    ``text`` is returned as it is on the other clients, on a page without the
+    bar and when nothing is missing."""
+    if not game_language.client_is_english():
+        return text
+    read = normalize_ocr_text(text)
+    wanted = {
+        BATTLE_GAMEPLAY_CATEGORY_OCR_ROI: (BATTLE_GAMEPLAY_CATEGORY_LABEL,),
+        LIFE_GAMEPLAY_CATEGORY_OCR_ROI: (LIFE_GAMEPLAY_CATEGORY_LABEL,),
+    }.get(tuple(roi) if roi is not None else None)
+    if wanted is None:
+        if roi is not None:
+            return text
+        found = sum(keyword_read(label, read) for label in QUICK_SWITCH_PAGE_LABELS)
+        if not TAB_ROW_MIN_NAMES <= found < len(QUICK_SWITCH_PAGE_LABELS):
+            return text
+        wanted = QUICK_SWITCH_PAGE_LABELS
+    missing = [label for label in wanted if not keyword_read(label, read)]
+    if not missing:
+        return text
+    row = normalize_ocr_text(read_row(TAB_ROW_OCR_ROI))
+    return " ".join([text, *(label for label in missing if label in row)]).strip()
+
 
 GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO = 0.05
 # Only fixed slot selections wait here; recognition-derived center clicks do not.

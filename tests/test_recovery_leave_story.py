@@ -147,8 +147,8 @@ class RecoveryLeavesTheStoryTest(unittest.TestCase):
         self.assertNotIn("esc", pressed)
 
     def test_story_never_leaves_falls_back_to_the_old_ways(self):
-        with mock.patch.object(recovery.story_screen, "read_pictures") as read:
-            read.return_value = recovery.story_screen.Reading(recovery.story_screen.Kind.SKIP, None, "test")
+        with mock.patch.object(recovery.story_skip.story_screen, "read_pictures") as read:
+            read.return_value = recovery.story_skip.story_screen.Reading(recovery.story_skip.story_screen.Kind.SKIP, None, "test")
             reached, pressed = self.recover()
         self.assertFalse(reached)
         self.assertEqual(sum(1 for p in pressed if p == ("key", "F2")), recovery.STORY_SKIP_ROUNDS)

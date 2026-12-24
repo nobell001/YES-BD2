@@ -44,7 +44,7 @@ EMPTY_BAR_FRAMES = {SQUARE_168.name, BEACH_159.name}
 
 # A line telling the player to change something in their game or settings.
 REMEDY = re.compile(
-    r"请(先|再)?(在游戏里|在游戏中|到游戏|到「设置|至设定|去设定|把|通关|手动|让角色|放到|拿到|解锁|升星|收藏|腾出|卖掉)"
+    r"请(先|再)?(在游戏里|在游戏中|到游戏|到「设置|至设置|去设置|把|通关|手动|让角色|放到|拿到|解锁|升星|收藏|腾出|卖掉)"
 )
 
 # Lines that match REMEDY but are not the player's game setup: what the tool

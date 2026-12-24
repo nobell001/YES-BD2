@@ -5,8 +5,8 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
-from time import monotonic
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.map_trade import trade_detail
 from src.tasks.map_trade.action_icons import (
     COOKING_ICON,

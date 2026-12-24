@@ -36,8 +36,8 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("不是 PIN", rows["要打的密码"].text)
 
     def test_each_known_problem_offers_its_fix(self):
-        self.assertEqual("第一次设定", _rows(ready=False)["第一次设定"].action)
-        self.assertEqual("第一次设定", _rows(removed=True)["分身程序"].action)
+        self.assertEqual("第一次设置", _rows(ready=False)["第一次设置"].action)
+        self.assertEqual("第一次设置", _rows(removed=True)["分身程序"].action)
         self.assertEqual("帮我打开", _rows(service="disabled")["远程桌面服务"].action)
         self.assertEqual(BAD, _rows(service="missing")["远程桌面服务"].tone)
         self.assertEqual("", _rows(service="missing")["远程桌面服务"].action)

@@ -290,7 +290,7 @@ class SettingsPage(Page):
         self._row(
             column,
             "移动方式",
-            "镜中之战、末日之书、救赎之塔走到战斗点的方式，跟游戏里的设定一样",
+            "镜中之战、末日之书、救赎之塔走到战斗点的方式，跟游戏里的设置一样",
             self.move_switch,
         )
         # YES-BD2 #56 (2026-10-26): the player sets how long opening the game
@@ -406,7 +406,7 @@ class SettingsPage(Page):
         self.clone_button = self._button(
             "rotate-ccw",
             "还原桌面分身",
-            "把第一次设定改的 Windows 设定全部改回去",
+            "把第一次设置改的 Windows 设置全部改回去",
             self._clone_undo,
         )
         buttons = [self.home_button, self.logs_button, self.shots_button, self.clone_button]
@@ -427,7 +427,7 @@ class SettingsPage(Page):
         opens the steps to get a Server酱 SendKey."""
         self.wechat_toggle = Toggle(self._wechat_on())
         self.wechat_toggle.toggled.connect(self._set_wechat)
-        self.wechat_setup = Button("设定", "secondary", size="sm", on_click=self._setup_wechat)
+        self.wechat_setup = Button("开始设置", "secondary", size="sm", on_click=self._setup_wechat)
         controls = QWidget()
         row = hbox(controls, (0, 0, 0, 0), 10)
         row.addWidget(self.wechat_setup)
@@ -519,7 +519,7 @@ class SettingsPage(Page):
         if ask_box.ask(
             self.window(),
             "还原桌面分身",
-            "要把桌面分身的设定改回去吗？分身里的游戏和工具会被关掉。",
+            "要把桌面分身的设置改回去吗？分身里的游戏和工具会被关掉。",
             "还原",
             icon_name="rotate-ccw",
         ):

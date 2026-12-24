@@ -6,8 +6,8 @@ success or stops later somewhere unrelated.  Every press that matters goes
 through ``press_and_confirm``:
 
 1. press, then wait for ``confirmed()`` (always looked at at least once);
-2. not confirmed, and the screen from before the press is still shown: wait
-   ``retry_after`` (Leo: 1.5 s) and press once more;
+2. not confirmed: keep looking for ``retry_after`` (Leo: 1.5 s) more, and
+   press once more when the screen from before the press is still shown;
 3. still not confirmed: report it as not confirmed and let the caller decide
    (retry from home, stop, mark the item unfinished).
 
@@ -107,14 +107,17 @@ def press_and_confirm(
         if attempt:
             if still_before is None:
                 break
-            log(f"{label}：按了没看到结果，{retry_after:g}秒后补按一次。")
-            sleep(retry_after)
-            # a slow game may show the result while we waited
-            if confirmed():
+            # A slow page may still come (2K 2026-12-23: the guild page took
+            # 5 to 7 s instead of under 3).  The log used to announce a second
+            # press here that was then never made.
+            log(f"{label}：还没看到结果，再看{retry_after:g}秒。")
+            if wait_for(confirmed, retry_after, sleep=sleep, poll=poll, clock=clock):
+                log(f"{label}：画面出来得比较慢，按{presses}次就有反应，不用补按。")
                 return PressOutcome(True, presses, "late")
             if not still_before():
                 log(f"{label}：画面已经不是按之前的样子，不再补按（未确认）。")
                 return PressOutcome(False, presses, "moved-on")
+            log(f"{label}：画面没变，补按一次。")
         press()
         presses += 1
         if wait_for(confirmed, timeout, sleep=sleep, poll=poll, clock=clock):

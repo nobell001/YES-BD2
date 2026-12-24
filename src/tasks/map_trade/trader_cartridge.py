@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
-from time import monotonic
 
 import numpy as np
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.map_trade.data import (
     SHOP_CARTRIDGE_BRIGHTNESS,
     SHOP_CARTRIDGE_PAGE_INDEX,
@@ -72,6 +72,8 @@ SHOP_SAME_SPOT_SCORE_DROP = 0.05
 # a lone number this close on the label's line is joined back (1080 reference).
 SHOP_ROW_NUMBER_MAX_DY = 12
 SHOP_ROW_NUMBER_MAX_DX = 200
+# The cartridge's picture alone, cut out of the 简中 crop of the same shop.
+SHOP_CARTRIDGE_ART_SUFFIX = "_art.png"
 
 
 def shop_cartridge_templates_for_client(reference) -> tuple[str, ...]:
@@ -79,6 +81,10 @@ def shop_cartridge_templates_for_client(reference) -> tuple[str, ...]:
     player's language is set; never both).  Every task starts from 主页, so
     the client is known by the time a shop is open."""
     templates = reference.match_templates or reference.cartridge_templates[:1]
+    if game_language.client_is_english():
+        # The crops above end with the Chinese chapter name; the picture on
+        # the cartridge is the same in every client, the OCR row says the rest.
+        return (templates[0].removesuffix(".png") + SHOP_CARTRIDGE_ART_SUFFIX,)
     if game_language.client_is_traditional() and len(templates) > 1:
         return templates[1:2]
     return templates[:1]

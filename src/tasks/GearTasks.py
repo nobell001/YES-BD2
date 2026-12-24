@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from time import monotonic
 from types import SimpleNamespace
 
 import cv2
 import numpy as np
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.claim_page import BACK_BUTTON_POINT
 from src.tasks.enhance_dialog import crop_reference, yellow_ratio
 from src.tasks.RewardClaimTasks import _ClaimTaskBase

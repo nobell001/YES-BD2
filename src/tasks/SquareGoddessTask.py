@@ -1,12 +1,12 @@
 import re
 from pathlib import Path
-from time import monotonic
 
 import cv2
 import numpy as np
 from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
+from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.BaseBD2Task import (
     QUICK_SWITCH_HOME_LOOK_SECONDS,
     QUICK_SWITCH_REPRESS_LOOK_SECONDS,
@@ -34,6 +34,7 @@ from src.utils.cartridge_quick_switch import (
     SHOPKEEPER_CATEGORY_LABEL,
     STORY_CATEGORY_LABEL,
     lit_tab_ratio,
+    complete_tab_names,
 )
 from src.utils.fantasia_square import (
     FANTASIA_SQUARE_TEMPLATE,
@@ -1283,15 +1284,18 @@ class SquareGoddessTask(BaseBD2Task):
         roi: tuple[int, int, int, int] | None = None,
         ocr_scale: float = 1.0,
     ) -> str:
-        return " ".join(
-            label
-            for label, _confidence in self._ocr_entries(
-                frame,
-                name,
-                roi,
-                ocr_scale=ocr_scale,
+        def read(area) -> str:
+            return " ".join(
+                label
+                for label, _confidence in self._ocr_entries(
+                    frame,
+                    name,
+                    area,
+                    ocr_scale=ocr_scale,
+                )
             )
-        )
+
+        return complete_tab_names(read(roi), roi, read)
 
     def _ocr_entries(
         self,

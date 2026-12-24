@@ -68,7 +68,8 @@ def asset(text: str, pattern: str) -> str:
     return match.group(1)
 
 
-def souseha_pairs() -> list[tuple[str, str]]:
+def souseha_rows() -> dict:
+    """souseha's maps, packs, materials, collections and dishes, all languages."""
     main = asset(get(f"{SITE}/"), r'src="/assets/(main-[\w-]+\.js)"')
     main_js = get(f"{SITE}/assets/{main}")
     modules = []
@@ -83,11 +84,15 @@ def souseha_pairs() -> list[tuple[str, str]]:
             paths.append(path.as_uri())
         script = Path(folder) / "dump.mjs"
         script.write_text(NODE_DUMP, encoding="utf-8")
-        raw = json.loads(
+        return json.loads(
             subprocess.run(
-                ["node", str(script), *paths], check=True, capture_output=True, text=True
+                ["node", str(script), *paths], check=True, capture_output=True, text=True, encoding="utf-8"
             ).stdout
         )
+
+
+def souseha_pairs() -> list[tuple[str, str]]:
+    raw = souseha_rows()
     pairs = []
     for row in raw["maps"]:
         pairs.append((row.get("name", ""), row.get("name_CN", "")))
