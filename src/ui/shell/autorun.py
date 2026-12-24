@@ -127,6 +127,77 @@ def in_clone_chosen(scheduled: bool = False) -> bool:
     return where() == AUTO_WHERE_CLONE
 
 
+def first_only() -> bool:
+    from src.tasks.DailyBatchTask import FIRST_OPEN_KEY
+
+    batch = data.task_by_name(data.DAILY_BATCH)
+    return bool((getattr(batch, "config", None) or {}).get(FIRST_OPEN_KEY, False))
+
+
+def set_first_only(on: bool) -> None:
+    from src.tasks.DailyBatchTask import FIRST_OPEN_KEY
+
+    batch = data.task_by_name(data.DAILY_BATCH)
+    if batch is not None:
+        batch.config[FIRST_OPEN_KEY] = bool(on)
+
+
+def _first_clone_only() -> bool:
+    from src.tasks.DailyBatchTask import AUTO_WHERE_CLONE
+
+    return first_only() and where() == AUTO_WHERE_CLONE
+
+
+def _first_open_path():
+    from pathlib import Path
+
+    from src.utils import accounts, day_record
+    return accounts.scoped(Path("configs/clone_first_open")) / day_record.game_day()
+
+
+def _claim_first_open():
+    # Count the opening even if the countdown is cancelled. Manual runs
+    # and explicitly scheduled slots remain independent of this marker.
+    try:
+        marker = _first_open_path()
+        marker.parent.mkdir(exist_ok=True, parents=True)
+        marker.touch(exist_ok=False)
+    except FileExistsError:
+        logger.info("本游戏日已打开过工具，不再自动跑分身日常")
+        return False
+    except Exception as exc:
+        logger.warning(f"无法记录首次打开，跳过自动日常：{exc}")
+        return False
+    logger.info(f"本游戏日首次打开工具：{marker.name}")
+    return True
+
+
+def defer_game_start() -> bool:
+    """Let a pending clone job start the game once, in the right session."""
+    from src.utils import clone_desktop, scheduled_start
+
+    try:
+        if clone_desktop.in_clone():
+            # A viewer opened without a job (e.g. free gacha) still needs the game.
+            defer = clone_desktop.job_waiting(600)
+        elif clone_desktop.clone_open() or clone_desktop.viewer_running():
+            defer = True
+        elif scheduled_start.launched_by_schedule:
+            defer = in_clone_chosen(True)
+        else:
+            defer = enabled() and (
+                not _first_open_path().exists()
+                if _first_clone_only()
+                else in_clone_chosen() and bool(remaining())
+            )
+    except Exception as exc:
+        logger.warning(f"无法确认游戏启动位置，跳过本次自动打开游戏：{exc}")
+        return True
+    if defer:
+        logger.info("桌面分身负责启动游戏，跳过本次独立启动")
+    return defer
+
+
 def remaining() -> list:
     """What is left today: of the slot's own items when it has them."""
     batch = data.task_by_name(data.DAILY_BATCH)
@@ -174,8 +245,13 @@ def maybe_start(scheduled: bool = False) -> bool:
         return False
     from src.tasks.DailyBatchTask import RUN_MODE_INCOMPLETE
 
-    if in_clone_chosen(scheduled) and _start_in_clone(scheduled):
-        return True
+    if not scheduled and _first_clone_only() and not in_clone_chosen():
+        clone_flow.message(_main_window(), "桌面分身不可用，这次不自动跑", error=True)
+        return False
+    if in_clone_chosen(scheduled):
+        started = _start_in_clone(scheduled)
+        if started or (not scheduled and first_only()):
+            return started
     if not actions.game_running():
         clone_flow.log_in_this_run()  # opens the game and logs in, without asking
     logger.info("auto-run on open: starting 一键完成日常 (only what is left)")
@@ -194,8 +270,12 @@ def _start_in_clone(scheduled: bool) -> bool:
     from src.ui.shell.widgets import t, tf
     from src.utils import scheduled_start
 
+    strict = not scheduled and first_only()
     why = clone_flow.auto_problem(scheduled)
     if why is not None:
+        if strict:
+            clone_flow.message(_main_window(), tf("{why}，这次不自动跑", why=t(why)), error=True)
+            return False
         logger.warning(f"auto-run on open: not in the 桌面分身 ({why}), running on the desktop")
         clone_flow.message(_main_window(), tf("{why}，这次改在桌面跑", why=t(why)), error=True)
         return False
@@ -212,6 +292,9 @@ def _start_in_clone(scheduled: bool) -> bool:
     batch = data.task_by_name(data.DAILY_BATCH)
     started = clone_flow.auto_start(_main_window(), batch, RUN_MODE_INCOMPLETE, payload)
     if not started:
+        if strict:
+            clone_flow.message(_main_window(), t("桌面分身没有启动，这次不自动跑"), error=True)
+            return False
         logger.warning("auto-run on open: the 桌面分身 did not open, running on the desktop")
         if payload is not None:
             # Back as it was, for the run here.
@@ -444,6 +527,11 @@ def schedule_on_open() -> bool:
     from src.utils import scheduled_start
 
     if not scheduled_start.launched_by_schedule:
+        from src.utils import clone_desktop
+
+        if not clone_desktop.in_clone() and enabled() and _first_clone_only():
+            if not _claim_first_open():
+                return False
         return schedule()
     moment = scheduled_start.opened_at or scheduled_start.local_now()
     jobs = scheduled_start.jobs_at(scheduled_start.load(), moment)
