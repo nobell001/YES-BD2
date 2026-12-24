@@ -47,7 +47,11 @@ def souseha_pairs() -> list[tuple[str, str]]:
 
 def character_pairs() -> list[tuple[str, str]]:
     pairs = []
-    for character in json.loads(CHARACTERS.read_text(encoding="utf-8"))["characters"]:
+    known = json.loads(CHARACTERS.read_text(encoding="utf-8"))
+    # Summoned units stand on the board too (Bunny Spectre, 塔洛斯 stage 6).
+    for summon in known.get("summons") or []:
+        pairs.append((summon.get("name_en", ""), summon.get("name_zh_cn", "")))
+    for character in known["characters"]:
         pairs.append((character.get("name_en", ""), character.get("name_zh_cn", "")))
         for costume in character.get("costumes") or []:
             pairs.append((costume.get("name_en", ""), costume.get("name_zh_cn", "")))

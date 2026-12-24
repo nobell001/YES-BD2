@@ -381,6 +381,14 @@
   "If you run away from battle, the enemies' HP will be refreshed to 100% when you try again.": "从战斗中逃跑后重新挑战时，敌人的生命力初始化为100%",
   "Do you want to abandon the battle and run away?": "是否放弃战斗逃跑",
   "Auto battle in progress": "自动战斗中",
+  "Replace": "更换",
+  "Return": "返回",
+  "The Pack wasn't properly inserted.": "未插好游戏卡",
+  "Carry Out Quick Quest": "快速进行任务",
+  "Move to Current Quest": "前往当前任务",
+  "Replay Main Quest": "再次挑战主线任务",
+  "Replay Quest": "再次挑战任务",
+  "Stop the ongoing battle?": "是否中断当前进行中的战斗",
   "End Auto Battle": "结束自动战斗",
   "Exit Game": "退出游戏",
   "Are you sure you want to exit the game?": "是否退出游戏",
@@ -489,6 +497,11 @@
    "word": "Notice",
    "with": "Guild Shop",
    "cn": "公告事项"
+  },
+  {
+   "word": "Auto",
+   "with": "Move to Current",
+   "cn": "自动进行"
   },
   {
    "word": "Talk",

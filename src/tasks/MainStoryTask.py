@@ -55,7 +55,7 @@ from src.tasks.BaseBD2Task import KEY_TAP_SECONDS, _set_foreground_attached
 from src.tasks.main_story import borrow, options, preset, screen
 from src.tasks.main_story.screen import Kind
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
-from src.utils import letterbox, player_call
+from src.utils import card_insert, letterbox, player_call
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.press_confirm import wait_for
 from src.utils.wait_limits import HeldFor, is_loading_dark
@@ -142,6 +142,7 @@ LADDERS: dict[Kind, tuple[tuple, ...]] = {
     Kind.RESULT: (("key", ENTER), ("click",), ("key", SPACE)),
     Kind.BOOK: (("key", ENTER), ("key", SPACE), ("click",)),
     Kind.SHELF: (("click",), ("click",)),
+    Kind.INSERT: (("taps",), ("taps",), ("taps",)),
     Kind.OTHER: (("key", ENTER), ("key", ENTER), ("key", SPACE)),
 }
 WAITS = {Kind.WALKING, Kind.LOADING, Kind.BATTLE, Kind.FIELD, Kind.MANUAL}
@@ -150,7 +151,7 @@ WAITS = {Kind.WALKING, Kind.LOADING, Kind.BATTLE, Kind.FIELD, Kind.MANUAL}
 # picture moving there is no sign the press did something: it started the
 # ladder over, so 奖励 got its first press only, eight times over 70 s, Enter
 # never (player 2026-12-12 「推图经常停在奖励…必须得手动点一下」).
-POPUP_KINDS = {Kind.REWARD, Kind.SKIP_DIALOG, Kind.QUICK_ASK}
+POPUP_KINDS = {Kind.REWARD, Kind.SKIP_DIALOG, Kind.QUICK_ASK, Kind.INSERT}
 
 
 # While the player does a step by hand these screens say nothing yet: the
@@ -556,6 +557,10 @@ class MainStoryTask(_ClaimTaskBase):
             x, y = reading.point
             self._click_reference(x, y)  # 不用确认：下一次看画面就是确认，没变会换下一招
             return f"点 {reading.kind.value} ({x},{y})"
+        if kind == "taps" and reading.point is not None:
+            for _ in range(card_insert.TAPS):
+                self._click_reference(*reading.point, after_sleep=card_insert.TAP_GAP)  # 不用确认：连点，下一次看画面就是确认
+            return f"连点 {card_insert.TAPS} 下"
         return ""
 
     # -- the state -------------------------------------------------------

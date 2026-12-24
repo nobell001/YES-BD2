@@ -774,9 +774,7 @@ class CollectionCardTest(unittest.TestCase):
             capture=lambda: frame,
             simplify=lambda value: value,
             ocr_text=ocr_text,
-            click_ocr=lambda patterns, roi, after_sleep, name: (
-                clicks.append((tuple(patterns), roi, after_sleep, name)) or True
-            ),
+            click_client=lambda point, _shape, after_sleep: clicks.append(point),
             match=lambda _frame, _spec: MatchResult(-1.0, (0, 0), (0, 0)),
             passes=lambda *_args: False,
         )
@@ -793,17 +791,8 @@ class CollectionCardTest(unittest.TestCase):
 
         self.assertTrue(result.success)
         self.assertEqual("Q_sp12", result.message)
-        self.assertEqual(
-            [
-                (
-                    (r"插入", r"未插好游戏卡"),
-                    FIRST_CARD_INSERT_REGION,
-                    0.8,
-                    "新卡带插入",
-                )
-            ],
-            clicks,
-        )
+        # Several quick taps: one press at a time did not start it (2K 2026-12-24).
+        self.assertEqual([(960, 655)] * 5, clicks)
         self.assertEqual([], sleeps)
 
     def _first_card_vision(self, frame, buttons, dialog, client_clicks):

@@ -3,6 +3,7 @@ blacked out): what differs from the 简中 client is where a label sits and how
 long it is, so each case reads the picture with the app's own OCR."""
 
 import unittest
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -10,23 +11,27 @@ from unittest import mock
 import cv2
 import numpy as np
 
-from src.tasks import CraftGearTask, DoomBookTask, EventBattleTask, FishingTask, FreeDiamondTask, FreeGachaTask, JunkGearTask, PVPTask, RedemptionTowerTask
+from src.tasks import CraftGearTask, DoomBookTask, EventBattleTask, FishingTask, FreeDiamondTask, FreeGachaTask, JunkGearTask, PVPTask, RedemptionTowerTask, TalosTask
 from src.tasks import enhance_dialog
 from src.tasks import PowderTask, infinite_gacha, powder_plan
 from src.tasks.InfiniteGachaTask import InfiniteGachaTask
 from src.tasks.GluTalkTask import GluTalkTask
 from src.tasks.MainStoryTask import MainStoryTask
+from src.tasks.fiend_hunt import vision as fight_vision
+from src.tasks.fiend_hunt.screen import task_ocr
 from src.tasks.fishing import rods, scene, species
 from src.tasks.glu_talk import screen as glu_screen
 from src.tasks.main_story import preset
+from src.tasks.main_story import screen as story_screen
 from src.tasks.map_trade import collector_constants, trader_buy, trader_constants, trader_sell
 from src.tasks.map_trade.data import SHOP_PURCHASE_REFERENCES
 from src.tasks.map_trade.navigator_constants import DISCOUNT_SHOP_CLOSE_KEYWORDS
 from src.tasks.map_trade.trader import Trader
 from src.tasks.map_trade.trader_cartridge import shop_cartridge_templates_for_client
 from src.tasks.steal import panel
+from src.tasks.talos import stages
 from src.utils import cartridge_quick_switch as tabs
-from src.utils import field_battle, game_language, game_text, game_text_en, known_popups
+from src.utils import card_insert, field_battle, game_language, game_text, game_text_en, known_popups
 from tests.test_page_lookalikes import navigator_with_real_ocr
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -687,6 +692,88 @@ class OtherPagesTest(EnglishPages):
         names = [box.name for box in self.vision.ocr_boxes(page("event_reward_puzzle"), "x")]
         self.assertIn("全部解锁", names)
         self.assertIn("即刻刷新", names)  # 「Renew」 over 「Now」
+
+    def test_story_battle_tip_is_no_defeat(self):
+        """2K 2026-12-24: the tip 「Use your Characters' skills to defeat your
+        enemies!」 stopped 推剧情 as a lost battle on its first turn."""
+
+        def kind(name):
+            frame = page(name)
+            return story_screen.read(frame, self.vision.ocr_boxes(frame, "x")).kind
+
+        self.assertEqual(story_screen.Kind.BATTLE, kind("story_battle_tip"))
+        self.assertEqual(story_screen.Kind.BATTLE, kind("story_battle_turn1"))
+        self.assertEqual(story_screen.Kind.DEFEAT, kind("story_battle_defeat"))
+        # Won, and its mission line says 「Defeat Ran」: taken for a lost one.
+        self.assertEqual(story_screen.Kind.RESULT, kind("story_battle_victory"))
+        turn1 = page("story_battle_turn1")
+        self.assertTrue(story_screen.turn_one(turn1, self.vision.ocr_boxes(turn1, "x")))
+
+    def test_pack_not_inserted_page(self):
+        frame = page("pack_not_inserted")
+        boxes = self.vision.ocr_boxes(frame, "x")
+        self.assertIn("未插好游戏卡", " ".join(box.name for box in boxes))
+        reading = story_screen.read(frame, boxes)
+        self.assertEqual((story_screen.Kind.INSERT, (960, 655)), (reading.kind, reading.point))
+        self.assertIsNone(story_screen.read_pictures(frame))
+        # Its line in words nobody has seen yet: the key cap on black tells it.
+        cap = [box for box in boxes if "SPACE" in box.name.upper()]
+        self.assertTrue(card_insert.shown(frame, cap))
+        self.assertFalse(card_insert.shown(page("travel_confirm"), cap))
+        for size in ((1280, 720), (1920, 1080), (2560, 1440)):
+            taps = []
+            navigator = self.navigator
+            with mock.patch.object(self.vision, "click_client", lambda point, *_a, **_k: taps.append(point)):
+                sized = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+                with mock.patch.object(navigator, "_status", lambda *_a: None):
+                    self.assertIs(True, navigator._handle_story_card_intermediate(sized))
+            self.assertEqual([(size[0] // 2, round(655 * size[1] / 1080))] * card_insert.TAPS, taps)
+
+    def test_story_quick_quest_pages(self):
+        """2K 2026-12-24: 「Carry Out Quick Quest」 was not known, 推剧情 pressed E
+        on the same step over and over."""
+
+        def read(name):
+            frame = page(name)
+            boxes = self.vision.ocr_boxes(frame, "x")
+            return story_screen.read(frame, boxes), boxes
+
+        reading, boxes = read("story_quick_quest")
+        self.assertEqual(story_screen.Kind.QUICK, reading.kind)
+        self.assertLess(abs(reading.point[0] - 1717) + abs(reading.point[1] - 208), 12)
+        self.assertRegex(story_screen.quest_text(boxes), r"^cookwithfresh")
+        reading, _boxes = read("story_step_list")
+        self.assertEqual(story_screen.Kind.LIST_AUTO, reading.kind)
+        self.assertLess(abs(reading.point[0] - 1660) + abs(reading.point[1] - 1006), 12)
+        # Playing a done story again is the player's choice.
+        self.assertEqual(story_screen.Kind.CHAPTER_DONE, read("story_replay_box")[0].kind)
+
+    def test_talos_stage_window(self):
+        frame = page("talos_stage_window")
+        task = self.task(TalosTask.TalosTask, frame)
+        self.assertTrue(task._popup_visible(frame, stage=1))
+        self.assertFalse(task._popup_visible(frame, stage=2))
+        self.assertIsNotNone(
+            task._box_with(task._reference_boxes(frame, TalosTask.POPUP_BATTLE_ROI, "x"), TalosTask.BATTLE_KEYWORDS)
+        )
+        today = date(2026, 12, 24)
+        for line in ("0 Event 20天. left", "Event 20 day(s) left", "0 活动还剩20天"):
+            self.assertEqual(date(2027, 1, 13), stages.period_end(line, today), line)
+
+    def test_talos_fight_pages(self):
+        frame = page("talos_leave_dialog")
+        task = self.task(TalosTask.TalosTask, frame)
+        self.assertTrue(task._leave_dialog_visible(frame))
+        buttons = task._reference_boxes(frame, TalosTask.LEAVE_DIALOG_ROI, "x")
+        self.assertIsNotNone(task._box_with(buttons, TalosTask.CONFIRM_WORDS))
+        fight = page("talos_turn1")
+        self.assertTrue(fight_vision.single_team(fight, task_ocr(self.task(TalosTask.TalosTask, fight))))
+        won = page("talos_victory")
+        self.assertTrue(fight_vision.victory_visible(won) or fight_vision.battle_end_visible(won))
+        # The same pill leaves 活动每日战斗's result page.
+        event = self.task(EventBattleTask.EventBattleTask, won)
+        buttons = event._roi_boxes(won, EventBattleTask.RESULT_BUTTONS_ROI, "x")
+        self.assertIsNotNone(event._box_with(buttons, (EventBattleTask.RESULT_BACK_TEXT,)))
 
 
 class OtherClientsTest(unittest.TestCase):

@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
-from src.utils import player_fix
+from src.utils import card_insert, player_fix
 from src.tasks import story_skip
 from src.tasks.map_trade import story_card_art
 from src.tasks.map_trade.card_status import (
@@ -2348,15 +2348,13 @@ class StoryCardNavigationMixin:
             )
         )
         if "未插好游戏卡" in prompt:
-            clicked = self.vision.click_ocr(
-                [r"插入", r"未插好游戏卡"],
-                roi=FIRST_CARD_INSERT_REGION,
-                after_sleep=0.8,
-                name="新卡带插入",
-            )
-            if clicked:
-                self._status("导航状态", "处理未插好游戏卡")
-                return True
+            height, width = frame.shape[:2]
+            x, y = card_insert.TAP_POINT
+            point = (round(x * width / 1920), round(y * height / 1080))
+            for _ in range(card_insert.TAPS):
+                self.vision.click_client(point, frame.shape, after_sleep=card_insert.TAP_GAP)
+            self._status("导航状态", "处理未插好游戏卡")
+            return True
 
         skip = self.vision.match(frame, FIRST_CARD_SKIP_TEMPLATE)
         if self.vision.passes(skip, FIRST_CARD_SKIP_TEMPLATE):

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 
-from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.ocr_utils import normalize_ocr_text, title_word_read
 
 RESULT_TITLES = ("victory", "defeat")
 RESULT_REWARD = "reward"
@@ -101,7 +101,8 @@ def leave_button(boxes):
 
 def _win_back_button(names, boxes, text):
     """「返回」 of a won stage battle's result (see WIN_BACK_TEXTS), or None."""
-    if any(word in text for word in WIN_NOT_TITLES):
+    # A mission line may say 「Defeat …」.
+    if title_word_read(boxes, WIN_NOT_TITLES) and not title_word_read(boxes, WIN_TITLES[:1]):
         return None
     if not any(word in text for word in WIN_TITLES):
         return None

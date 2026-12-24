@@ -63,6 +63,22 @@ def covers_monitor(hwnd: int, backend: "Win32WindowBackend | None" = None) -> bo
     return rect == bounds
 
 
+def fills_monitor(hwnd: int, backend: "Win32WindowBackend | None" = None) -> bool:
+    """The game's picture area is as large as its whole monitor.
+
+    False when it cannot tell.
+    """
+    backend = backend or Win32WindowBackend()
+    try:
+        if not hwnd or not backend.is_window(hwnd):
+            return False
+        width, height = (int(value) for value in backend.get_client_size(hwnd))
+        left, top, right, bottom = (int(value) for value in backend.get_monitor_bounds(hwnd))
+    except Exception:
+        return False
+    return width > 0 and height > 0 and (width, height) == (right - left, bottom - top)
+
+
 def _text(template: str, size: tuple[int, int]) -> str:
     """A message with a size in it, in the tool's language."""
     return ui_text(template).format(size=format_resolution(size))

@@ -9,10 +9,11 @@ from ok.util.GlobalConfig import create_basic_options
 
 from src import GAME_EXE, HWND_CLASS
 from src.capture.hdr_wgc import install as install_hdr_aware_capture
+from src.compat.about_tab_layout import install_about_tab_layout
 from src.compat.bitblt_gdi import install as install_plain_gdi_bitblt
 from src.compat.elevate import allow_game_start_in_clone
-from src.compat.about_tab_layout import install_about_tab_layout
 from src.compat.launcher_update_notice import install_launcher_update_notice
+from src.compat.letterbox_capture import install as install_letterbox_capture
 from src.compat.main_window_geometry import install_main_window_geometry_debounce
 from src.compat.ocr_memory import install_ocr_memory_cap
 from src.compat.quiet_scheduled_open import install as install_quiet_scheduled_open
@@ -52,6 +53,9 @@ install_plain_gdi_bitblt()
 # Windows HDR: capture 16-bit float and convert back to the game's SDR image
 # (8-bit WGC frames come out over-exposed and every colour check drifts).
 install_hdr_aware_capture()
+# A screen or window that is not 16:9: the game's black bars are cut off every
+# frame and added back to every press (player 2026-12-24, 16:10 screen).
+install_letterbox_capture()
 # OCR memory: cap OpenVINO's per-input-size kernel cache (grew to 9.6 GB).
 install_ocr_memory_cap()
 enable_starter_launch_uri()

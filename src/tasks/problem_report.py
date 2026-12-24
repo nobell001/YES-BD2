@@ -1135,17 +1135,31 @@ def _steps(current: dict, until: float) -> list[dict]:
     return found[-STEP_LINES:]
 
 
+def keep_fix(text: str) -> None:
+    """A 【需要你处理】 line that holds for the whole run (the game's size):
+    every problem of the run keeps it, however long ago it was logged; ""
+    when it no longer holds."""
+    with _lock:
+        if _current is not None:
+            _current["standing_fix"] = str(text or "")
+
+
 def _logs(current: dict, until: float, count: int = LOG_LINES) -> list[dict]:
     lines = [
         line for line in recent_lines(current.get("started"), current.get("thread"))
         if line[0] <= until + 0.5
     ]
     folded = fold(lines)[-count:]
-    return [
+    kept = [
         {"at": entry["at"], "level": entry["level"], "text": entry["text"][:NOTE_CHARS],
          "count": entry["count"]}
         for entry in folded
     ]
+    standing = str(current.get("standing_fix") or "")[:NOTE_CHARS]
+    if standing and not any(entry["text"].endswith(standing) for entry in kept):
+        at = float(current.get("started") or until)
+        kept.insert(0, {"at": at, "level": logging.WARNING, "text": standing, "count": 1})
+    return kept
 
 
 def end(task, ended: str | None, error: str = "", ok: bool = True) -> dict | None:

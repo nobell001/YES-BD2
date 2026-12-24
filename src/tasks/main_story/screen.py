@@ -46,9 +46,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.utils import field_battle, image_io
+from src.utils import card_insert, field_battle, image_io
 from src.utils.image_utils import template_match_response
-from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.ocr_utils import normalize_ocr_text, title_word_read
 from src.utils.wait_limits import LOADING_DARK_P95, logo_loading_dark
 
 REF_W, REF_H = 1920, 1080
@@ -109,6 +109,9 @@ TALENT_WORDS = ("天赋技能", "天賦技能", "偷窃", "偷竊")
 TALENT_BOX = (60, 640, 560, 1040)
 CHAPTER_DONE_WORDS = ("再次挑战主线任务", "再次挑戰主線任務", "再次挑战任务", "再次挑戰任務")
 MAIN_MARK = "主"  # 主線 / 主线, often read cut: 「主」「主系」「Ⅲ主」
+MAIN_MARK_EN = re.compile(r".{0,3}main")  # 「OMain」: its ◆ and Ⅰ read as letters
+QUEST_ENGLISH = re.compile(r"[a-z]{4}")
+QUEST_CAP_READ = re.compile(r"[^a-z0-9](?=[a-z])")  # the E cap before an English quest
 E_KEY = "e"
 # The quest line's text, right of the E cap (the last way when E does nothing).
 QUEST_LINE_FROM_E = (70, 0)
@@ -276,7 +279,8 @@ def auto_running(reading, boxes) -> bool:
 SP_PATTERN = re.compile(r"sp\d{1,2}/\d{1,2}")  # 不是次数：只用来认出战斗画面，不读数
 SP_COUNT = re.compile(r"\d{1,2}/\d{1,2}")  # 不是次数：只比前后有没有变
 SP_BOX = (500, 1030, 1200, 1080)
-RESULT_WORDS = ("missioncompleted", "victory")
+RESULT_WORDS = ("missioncompleted",)
+RESULT_TITLES = ("victory",)
 LEAVE_WORDS = ("離開", "离开")
 # 「TURN.1 BATTLE」 bottom right: the battle waits for the player's first turn.
 TURN_BOX = (1500, 930, 1920, 1080)
@@ -285,6 +289,9 @@ TURN_ONE_PATTERN = re.compile(r"turn\.?[1il|](?!\d)")  # 不是次数：只看�
 # the battle starts by itself).
 AUTO_POINT = (1488, 52)
 DEFEAT_WORDS = ("defeat",)
+# The lost battle's title stands in the middle (958, 500); the English step
+# list has 「11.Defeat t…」 down its left side (2K 2026-12-24).
+DEFEAT_BOX = (500, 350, 1420, 650)
 
 # 主页's words in either language (home_confirmation has simplified ones
 # only, so on a 繁中 game its check stays quiet): two groups of these is 主页.
@@ -323,6 +330,7 @@ class Kind(Enum):
     DIALOG = "对话"  # Enter, line after line (no F2 row on this kind)
     FIELD = "场地（没有主线引导）"  # wait, then stop
     BOOK = "冒险指南"  # Enter (next difficulty) or the end
+    INSERT = "未插好游戏卡"  # several quick taps
     SHELF = "游戏卡带收藏集"  # click the cartridge marked 遊戲中
     OTHER = "其他画面"  # Enter
 
@@ -942,6 +950,9 @@ def read(frame_1080: np.ndarray, boxes) -> Reading:
     if leaving is not None:
         return Reading(Kind.EXIT_MENU, None, leaving.name)
 
+    if card_insert.shown(frame_1080, boxes):
+        return Reading(Kind.INSERT, card_insert.TAP_POINT, "未插好游戏卡")
+
     done = _find(boxes, CHAPTER_DONE_WORDS)
     if done is not None:
         return Reading(Kind.CHAPTER_DONE, None, done.name)
@@ -965,11 +976,14 @@ def read(frame_1080: np.ndarray, boxes) -> Reading:
             cx, cy = _centre(other)
             return Reading(Kind.SKIP, (cx - from_f2, max(y1, cy - 43)), cap)
 
-    if any(word in text for word in DEFEAT_WORDS):
+    # VICTORY's mission lines may say 「Defeat …」, a DEFEAT page never says VICTORY.
+    middle = [box for box in boxes if _inside(box, DEFEAT_BOX)]
+    if title_word_read(middle, DEFEAT_WORDS) and not title_word_read(boxes, RESULT_TITLES):
         return Reading(Kind.DEFEAT, None, "DEFEAT")
 
     leave = _find(boxes, LEAVE_WORDS, (1300, 900, 1920, 1080))
-    if any(word in text for word in RESULT_WORDS) or (leave is not None and "reward" in text):
+    won = any(word in text for word in RESULT_WORDS) or title_word_read(boxes, RESULT_TITLES)
+    if won or (leave is not None and "reward" in text):
         return Reading(Kind.RESULT, _centre(leave) if leave else None, "VICTORY")
 
     tap = _find(boxes, REWARD_TAP_WORDS)
@@ -1035,14 +1049,14 @@ def read(frame_1080: np.ndarray, boxes) -> Reading:
     seen, point, score = picture_seen(frame_1080, Kind.GUIDE)
     line = (point[0] + QUEST_LINE_FROM_E[0], point[1] + QUEST_LINE_FROM_E[1]) if seen else QUEST_LINE_POINT
     quest = [box for box in boxes if _inside(box, QUEST_BOX)]
-    if any(MAIN_MARK in getattr(box, "name", "") for box in quest) or any(
+    if any(_main_mark(box) for box in quest) or any(
         _name(box) == E_KEY for box in quest
     ):
         return Reading(Kind.GUIDE, line, "主线/E")
     if seen:
         return Reading(Kind.GUIDE, line, f"E 键图 {score:.2f}")
 
-    if any(word in text for word in FIELD_WORDS):
+    if title_word_read(boxes, FIELD_WORDS):
         return Reading(Kind.FIELD, None, "SPACE/TAB")
 
     narration = read_narration(frame_1080, boxes)
@@ -1057,6 +1071,10 @@ def quick_ask_cancel(boxes) -> tuple[int, int] | None:
     return _centre(cancel) if cancel is not None else None
 
 
+def _main_mark(box) -> bool:
+    return MAIN_MARK in getattr(box, "name", "") or MAIN_MARK_EN.fullmatch(_name(box)) is not None
+
+
 def quest_text(boxes) -> str:
     """The quest line as read, without its 主线 mark and the quick pill."""
     words = []
@@ -1064,8 +1082,13 @@ def quest_text(boxes) -> str:
         name = _name(box)
         if not _inside(box, QUEST_BOX) or not name or name == E_KEY:
             continue
-        if MAIN_MARK in getattr(box, "name", "") or any(normalize_ocr_text(word) in name for word in QUICK_WORDS):
+        if _main_mark(box) or any(normalize_ocr_text(word) in name for word in QUICK_WORDS):
             continue
+        if QUEST_ENGLISH.search(name):
+            # The E cap and the cut line's 「…」 read as 「日」 or 「↓」, another one
+            # each look: the same quest passed for a new one (2K 2026-12-24).
+            name = "".join(char for char in name if char.isalnum())
+            name = name[1:] if QUEST_CAP_READ.match(name) else name
         words.append(name)
     return "".join(words)
 

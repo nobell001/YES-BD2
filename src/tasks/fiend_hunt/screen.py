@@ -137,6 +137,7 @@ TOMBSTONE_BUSY_MIN = 40.0
 # (2026-10-01); a guessed cell below this is held after the busy ones.
 EMPTY_LOOKING_MAX = 30.0
 NAME_READS = 4  # recording: fresh reads of a name no list has, until two agree
+NAME_READ_STEP = 0.15
 # Names are compared without ASCII: the element icon can read as a stray
 # "S"/"C", and the summon's line is 魔法增幅器ET001 (so is its 简中 name on
 # souseha) while a hand-made record may say 魔法增幅器.
@@ -267,6 +268,17 @@ def _press_settle() -> float:
     return PRESS_SETTLE_CLONE if clone else PRESS_SETTLE_DESKTOP
 
 
+def _lparam(interaction, x: int, y: int) -> int:
+    """A point on the captured picture as a mouse message's lParam; the
+    interaction adds the black bars of a window that is not 16:9."""
+    make = getattr(interaction, "client_point", None)
+    if callable(make):
+        return make(x, y)
+    import win32api
+
+    return win32api.MAKELONG(x, y)
+
+
 class PostInput:
     """Posted left-button messages to the game window, cursor following."""
 
@@ -314,12 +326,11 @@ class PostInput:
             px = round(start[0] + (x - start[0]) * index / steps)
             py = round(start[1] + (y - start[1]) * index / steps)
             win32api.SetCursorPos(interaction.capture.get_abs_cords(px, py))
-            interaction.post(win32con.WM_MOUSEMOVE, 0, win32api.MAKELONG(px, py))
+            interaction.post(win32con.WM_MOUSEMOVE, 0, _lparam(interaction, px, py))
             time.sleep(settle / steps)
         self._at = (x, y)
 
     def hold(self, point: layout.Point, seconds: float) -> None:
-        import win32api
         import win32con
 
         interaction = self._interaction()
@@ -327,11 +338,12 @@ class PostInput:
 
         def action() -> None:
             self._walk_to(interaction, x, y)
-            interaction.post(win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, win32api.MAKELONG(x, y))
+            down = _lparam(interaction, x, y)
+            interaction.post(win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, down)
             try:
                 time.sleep(seconds)
             finally:
-                interaction.post(win32con.WM_LBUTTONUP, 0, win32api.MAKELONG(x, y))
+                interaction.post(win32con.WM_LBUTTONUP, 0, _lparam(interaction, x, y))
                 time.sleep(AFTER_RELEASE)
 
         self._run(action)
@@ -348,7 +360,7 @@ class PostInput:
         def action() -> None:
             self._walk_to(interaction, x1, y1)
             interaction.post(
-                win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, win32api.MAKELONG(x1, y1)
+                win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, _lparam(interaction, x1, y1)
             )
             try:
                 time.sleep(hold)
@@ -357,12 +369,12 @@ class PostInput:
                     y = round(y1 + (y2 - y1) * index / steps)
                     win32api.SetCursorPos(interaction.capture.get_abs_cords(x, y))
                     interaction.post(
-                        win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, win32api.MAKELONG(x, y)
+                        win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, _lparam(interaction, x, y)
                     )
                     time.sleep(seconds / steps)
                 time.sleep(0.2)
             finally:
-                interaction.post(win32con.WM_LBUTTONUP, 0, win32api.MAKELONG(x2, y2))
+                interaction.post(win32con.WM_LBUTTONUP, 0, _lparam(interaction, x2, y2))
                 self._at = (x2, y2)
                 time.sleep(AFTER_RELEASE)
 
@@ -1542,7 +1554,7 @@ class GameFightScreen:
         def reads():
             yield text
             for _ in range(NAME_READS - 1):
-                self.sleep(0.15)
+                self.sleep(NAME_READ_STEP)
                 again = self.capture()
                 if vision.selected_slots(again) != [slot]:
                     return
@@ -1661,6 +1673,16 @@ class GameFightScreen:
                 if not chain or name is None or name not in cells:
                     break
                 self.sleep(POLL_STEP)  # the name line may lag a frame behind the brackets
+                held = self.capture()
+                if vision.selected_slots(held) != [slot]:
+                    break
+                name = self._name(held, slot)
+            for _ in range(0 if self.learn_names else NAME_READS - 1):
+                # Caught between two pictures: the same unit read again right after
+                # was clear nine times out of nine (塔洛斯 stage 6, 2K 2026-12-24).
+                if name is not None:
+                    break
+                self.sleep(NAME_READ_STEP)
                 held = self.capture()
                 if vision.selected_slots(held) != [slot]:
                     break

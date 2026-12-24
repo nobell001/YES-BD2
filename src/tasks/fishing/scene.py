@@ -87,6 +87,15 @@ CHARGE_MIN_PART = 0.05
 
 # Where the bite 「!」 shows (over the girl's head).
 BITE_ROI = (800, 220, 320, 230)
+# The 「!」's cream (H 25-65) told from what is behind it: least S, least V.
+# The first is what every scene so far needed.  The 「!」's grey edge is only
+# 2-3 px and see-through (V ~182 over a white cloud, 2K 深淵 by day
+# 2026-12-24), so over something bright and warm the 「!」 and its backdrop can
+# be one blob with no bar in it.  The 「!」 itself is V 250-255 and S 44-80,
+# yellower than skin, cloud or sail.  YES-BD2 #179 (deduced, not seen): a
+# costume's big lit figure stands right behind the 「!」, and by day at
+# 深渊巨口 no bite was read for 40 s.
+BITE_CREAMS = ((25, 200), (25, 235), (38, 235), (55, 235))
 
 # The result card's 「点击画面关闭」 (960,998).
 RESULT_ROI = (700, 965, 520, 65)
@@ -697,7 +706,20 @@ def bite_marks(frame, roi=BITE_ROI) -> list[tuple[int, int, int, int]]:
     h = hsv[..., 0].astype(np.int16) * 2
     s = hsv[..., 1]
     v = hsv[..., 2]
-    mask = ((h >= 25) & (h <= 65) & (s >= 25) & (s <= 170) & (v >= 200)).astype(np.uint8)
+    warm = (h >= 25) & (h <= 65) & (s <= 170)
+    marks: list[tuple[int, int, int, int]] = []
+    for least_s, least_v in BITE_CREAMS:
+        mask = (warm & (s >= least_s) & (v >= least_v)).astype(np.uint8)
+        for mark in _marks_in(mask, sx, sy, roi):
+            if not any(same_mark(mark, seen) for seen in marks):
+                marks.append(mark)
+    return marks
+
+
+def _marks_in(mask, sx, sy, roi) -> list[tuple[int, int, int, int]]:
+    """The bars with their dot in one mask of the box."""
+    import cv2
+
     count, _labels, stats, _centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
     blobs = [
         (x / sx, y / sy, w / sx, hgt / sy, area / (w * hgt)) for x, y, w, hgt, area in stats[1:count] if w and hgt
@@ -728,6 +750,57 @@ def same_mark(a, b) -> bool:
     ax, ay, aw, ah = a
     bx, by, bw, bh = b
     return abs((ax + aw / 2) - (bx + bw / 2)) <= max(aw, bw, 12) and abs((ay + ah / 2) - (by + bh / 2)) <= max(ah, bh) / 2
+
+
+# The 「!」 always hangs over the girl, who stands in the middle on every boat
+# (its middle at x 957-961 on four boats).
+BITE_MIDDLE = (944, 976)
+# What came in since an earlier look: this much in one colour channel.
+BITE_NEW_STEP = 28
+
+
+def bite_box(frame, roi=BITE_ROI):
+    """A copy of the box at reference size, for new_bar."""
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return None
+    part, _sx, _sy = crop(frame, roi)
+    if part.size == 0 or part.ndim != 3:
+        return None
+    import cv2
+
+    return cv2.resize(np.ascontiguousarray(part[..., :3]), (roi[2], roi[3]), interpolation=cv2.INTER_AREA)
+
+
+def new_warm(box, earlier):
+    """The pixels of a bite_box that turned bright cream since ``earlier``,
+    in the strip the 「!」 hangs in."""
+    import cv2
+
+    left = BITE_MIDDLE[0] - BITE_ROI[0] - 20
+    strip = slice(left, left + BITE_MIDDLE[1] - BITE_MIDDLE[0] + 40)
+    now, was = box[:, strip], earlier[:, strip]
+    hsv = cv2.cvtColor(np.ascontiguousarray(now), cv2.COLOR_BGR2HSV)
+    h = hsv[..., 0].astype(np.int16) * 2
+    changed = np.abs(now.astype(np.int16) - was.astype(np.int16)).max(axis=2) >= BITE_NEW_STEP
+    return changed & (h >= 25) & (h <= 65) & (hsv[..., 1] >= 25) & (hsv[..., 1] <= 170) & (hsv[..., 2] >= 235)
+
+
+def new_bar(box, earlier) -> bool:
+    """A 「!」's bar came in over the girl since ``earlier``, whatever is
+    behind it and whether or not its dot can be told.  Looser than
+    bite_mark: only for a wait already longer than any bite."""
+    if box is None or earlier is None or box.shape != earlier.shape:
+        return False
+    import cv2
+
+    mask = new_warm(box, earlier).astype(np.uint8)
+    count, _labels, stats, _centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    left = BITE_MIDDLE[0] - 20
+    return any(
+        8 <= w <= 30 and 36 <= hgt <= 90 and hgt >= 2.2 * w and area >= 0.55 * w * hgt
+        and BITE_MIDDLE[0] <= left + x + w / 2 <= BITE_MIDDLE[1]
+        for x, _y, w, hgt, area in stats[1:count]
+    )
 
 
 def bite_mark(frame, roi=BITE_ROI, scenery=()) -> bool:

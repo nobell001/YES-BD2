@@ -4,7 +4,7 @@
 
 <h1 align="center">YES-BD2</h1>
 
-<p align="center"><b>Open the tool, press one button, and your Brown Dust 2 dailies are done.</b><br>Now works with the game in <b>Traditional Chinese</b> as well as Simplified Chinese.</p>
+<p align="center"><b>Open the tool, press one button, and your Brown Dust 2 dailies are done.</b><br>Works with the game in <b>Traditional</b> and <b>Simplified Chinese</b>; <b>English</b> is in testing.</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>English</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
@@ -14,7 +14,7 @@
   <a href="https://github.com/nobell001/YES-BD2/releases/latest"><img src="https://img.shields.io/github/v/release/nobell001/YES-BD2?label=download&color=8b7fd6" alt="Download"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-8b7fd6" alt="Windows">
   <img src="https://img.shields.io/badge/1080p%20%7C%202K%20%7C%204K-8b7fd6" alt="1080p 2K 4K">
-  <img src="https://img.shields.io/badge/Game%20language-Traditional%20%7C%20Simplified%20Chinese-8b7fd6" alt="Game language: Traditional or Simplified Chinese">
+  <img src="https://img.shields.io/badge/Game%20language-Chinese%20%28TC%2C%20SC%29%20%7C%20English%20in%20testing-8b7fd6" alt="Game language: Traditional and Simplified Chinese, English in testing">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/GPL--3.0-8b7fd6" alt="GPL-3.0"></a>
 </p>
 
@@ -23,8 +23,7 @@
 >
 > **For the PC (desktop app) version of Brown Dust 2 only**; phones and emulators are not supported.
 >
-> **Set the game language to Traditional Chinese or Simplified Chinese.** The tool reads the text on the game screen and understands both; other game languages are not supported yet.
-> The tool's own interface has 5 languages; change it under **Settings → Language** in the tool.
+> **Set the game to Traditional Chinese, Simplified Chinese, or English (in testing).** The tool reads the text on the game screen; the game in Japanese or Korean is not supported yet. See [Languages](#languages).
 
 ## Disclaimer
 
@@ -34,69 +33,82 @@
 - **Unofficial**: not related to the developers, publishers or platforms of Brown Dust 2.
 - **No profit use**: boosting, selling scripts, paid hosting or any other for-profit use is not allowed.
 
-<p align="center"><img src="docs/images/home.jpg" alt="Home" width="760"></p>
+<p align="center"><img src="docs/images/en/home.jpg" alt="Today" width="820"></p>
 
 ## Features
 
-- **Run All Dailies**: Daily Settlement (its one-press claim: Quick Hunt, Collect All, Regulars' Magic Crystals, free Draw, Content Rewards), Guild Check-in, Mirror Wars, Event battles, Tower of Redemption, junk gear, daily Refine, Affinity Counseling, GluTalk, quest rewards, Pass, Mail, Event rewards and the Popularity Vote (while it runs), in order with one press. The weeklies (Last Night, Craft Gear, weekly Steal) are in it too and are skipped once done that week.
+- **Run All Dailies**: Daily Settlement (its one-press claim: Quick Hunt, Collect All, Regulars' Magic Crystals, free Draw, Content Rewards), Guild Check-in, Mirror Wars, Event battles, Tower of Redemption, junk gear, daily Refine, Affinity Counseling, GluTalk, quest rewards, Pass, free diamonds, Mail, Event rewards and the Popularity Vote (while it runs), in order with one press. The weeklies (Last Night, Craft Gear, weekly Steal) are in it too and are skipped once done that week.
 - **Weekly Farming**: uses Absorb, Assemble and Overpower on the Story Packs for you, spread over the days of the week.
 - **Weekly Steal**: walks to the NPCs you can steal from in story chapters 1–8, and each character with the Steal talent steals from each of them once a week; it can also steal on the way during Weekly Farming.
 - **Daily Trade Run**: buys, cooks and sells by the sale calendar; you choose how much to keep.
-- **Story Progress**: pick a Story Pack and turn it on; it finds the way, talks, interacts and skips scenes through Normal, Hard and Very Hard. It waits for you at battles and steps that need a hand, and keeps going even when other windows cover the game.
+- **Story Progress**: pick a Story Pack and turn it on; it finds the way, talks, interacts and skips scenes through Normal, Hard and Very Hard. It calls you for battles and steps that need a hand, can switch back to your preset team before a battle, and keeps going even when other windows cover the game.
 - **Bargain Loop**: bargains with the merchant and closes the shop as many times as you set, without buying anything.
-- **Talos textbook**: the current stages, fought with built-in plans; cleared ones are skipped.
+- **Talos manual**: the current stages, fought with built-in plans; cleared ones are skipped.
 - **Infinite Draw**: during the Special Infinite Draw event, redraws until the costumes or the number of SSRs you want come up; buying is left to you.
+- **Auto Fishing**: casts and reels by itself at the spot you choose, until you stop it, for a set number of hours, or until the bag is full. It sells fish when the bag fills up and can buy bait and better rods (silver only). With **Fill the fish index** on, it checks which fish you are missing and goes to the right spots for them.
+- **Powder Crafting**: pick N gear, an enhancement level and an amount; it crafts, enhances and dismantles them into refining powder. It remembers how many are done, so you can stop and carry on later.
 - **Scheduled Start**: pick a time and the dailies run by themselves, even if the tool was closed.
 - **Clone Desktop**: the game runs on a separate desktop in its own window, so your mouse and keyboard stay yours.
 - **Run status in the game**: a bar over the game shows what is running, with Pause and Stop; clicks go through it.
 - **Today's Report**: what ran today, what failed and why, at a glance.
 - **Multiple accounts**: up to 5 accounts, one after another.
-- **Report a problem**: when a run gets stuck, the tool packs up what happened and the game screen at that moment, ready to copy into a comment so the author can see where it stopped.
+- **Report a problem**: when a run gets stuck, press **Report on GitHub in one click**. The tool saves the logs and the game screen at that moment as one ZIP and opens the report page in your browser; just drag the file in.
 
 ## Highlights
 
+- **Everything on one page**: on **Today** you pick tasks on the left and change their settings on the right; while it runs you only see the progress. Comes in lavender and dark.
 - **No guessing**: it only clicks once the screen is clearly recognised. When stuck it goes back Home or stops.
 - **No spending**: paid stamina, diamonds and paid items are never touched. It stops when the free attempts run out.
 - **No babysitting**: a Windows notification tells you when it's done, and it can also message you on WeChat (ServerChan).
 - **Updates itself**: every time it opens it checks for a new version, so there is nothing to download again.
 - **1080p, 2K and 4K**: any 16:9 resolution.
-- **Traditional or Simplified Chinese game client**: the tool itself comes in 5 languages.
+- **Traditional or Simplified Chinese game, English in testing**: the tool itself comes in 5 languages.
 - **Original and Standalone Client**: if both are installed, the tool asks which one to run.
+
+## Languages
+
+| Language | Game | Tool interface |
+|---|---|---|
+| English | 🧪 In testing | ✅ |
+| Traditional Chinese | ✅ | ✅ |
+| Simplified Chinese | ✅ | ✅ |
+| Japanese | — | ✅ |
+| Korean | — | ✅ |
+
+The game in English works since v0.6.4, including the dailies, Farming and the Trade Run. A few screens are still being tested, so if a run stops, please use **Report a problem**. Change the tool's own language under **Settings → Language**; it switches right away, no restart needed.
 
 ## Start in three steps
 
 1. Download **`yes-bd2-win32-online-setup.exe`** (about 5 MB) from [Releases](https://github.com/nobell001/YES-BD2/releases/latest) and install it. It downloads the rest while installing, so stay online. If Windows shows "Windows protected your PC", click **More info → Run anyway** (the installer isn't code-signed, so new releases get this warning).
-2. Set the game language to **Traditional Chinese** or **Simplified Chinese** and the graphics preset to FHD.
-3. Open the tool and press **Run All Dailies**. If the game isn't open, the tool asks whether to start it for you.
+2. Set the game language to **Traditional Chinese** or **Simplified Chinese** (or **English**, in testing) and the graphics preset to FHD.
+3. Open the tool and press **Start** on the **Today** page. If the game isn't open, the tool asks whether to start it for you.
 
-> Want to use your PC while it runs? Press **Run on Clone Desktop** (needs Windows Pro; a one-time setup the first time).
+> Want to use your PC while it runs? Choose **Clone Desktop** above the Start button, then press **Start** (needs Windows Pro; a one-time setup the first time).
 
 ## More screens
 
 <table>
   <tr>
-    <td><img src="docs/images/daily.jpg" alt="Task Setup"></td>
-    <td><img src="docs/images/trade.jpg" alt="Trade Run"></td>
-    <td><img src="docs/images/maps.jpg" alt="Farming"></td>
+    <td><img src="docs/images/en/trade.jpg" alt="Trade Run"></td>
+    <td><img src="docs/images/en/map.jpg" alt="Farming"></td>
+    <td><img src="docs/images/en/gacha.jpg" alt="Infinite Draw"></td>
   </tr>
   <tr>
-    <td align="center">Task Setup: tick what to run</td>
     <td align="center">Trade Run: buy, cook, sell</td>
     <td align="center">Farming: the week's progress at a glance</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/story.jpg" alt="Story Progress"></td>
-    <td><img src="docs/images/talos.jpg" alt="Talos textbook"></td>
-    <td><img src="docs/images/gacha.jpg" alt="Infinite Draw"></td>
-  </tr>
-  <tr>
-    <td align="center">Story Progress: pick a pack, it plays through</td>
-    <td align="center">Talos textbook: the current stages in one press</td>
     <td align="center">Infinite Draw: stops when you get what you want</td>
   </tr>
+  <tr>
+    <td><img src="docs/images/en/story.jpg" alt="Story"></td>
+    <td><img src="docs/images/en/fishing.jpg" alt="Auto Fishing"></td>
+    <td><img src="docs/images/en/powder.jpg" alt="Powder Crafting"></td>
+  </tr>
+  <tr>
+    <td align="center">Story: pick a pack, it plays through</td>
+    <td align="center">Auto Fishing: pick a spot and start</td>
+    <td align="center">Powder Crafting: choose gear and amount</td>
+  </tr>
 </table>
-
-<sub>Screenshots show the Simplified Chinese interface.</sub>
 
 ## Before you run it
 
@@ -110,10 +122,10 @@
 | Problem | What to do |
 |---|---|
 | Can't find the game | Open the game first. If it is installed somewhere unusual, see the path settings under "Run from source" below |
-| Can't recognise the screen | Check the game language is Traditional or Simplified Chinese, the resolution is 16:9, and nothing covers the game |
-| One item keeps failing | Open Today's Report for the reason and screenshot, then tell us in [Issues](https://github.com/nobell001/YES-BD2/issues) |
+| Can't recognise the screen | Check the game language is Traditional or Simplified Chinese (or English, in testing), the resolution is 16:9, and nothing covers the game |
+| One item keeps failing | Open **Reports** for the reason, then press **Report on GitHub in one click** under **Report a problem** |
 
-A screenshot of Today's Report helps most. It may show your in-game account details, so check before posting.
+The report file contains the game screen at that moment and may show your in-game account details, so check it before uploading. No GitHub account? You can send the file to the author instead.
 
 <details>
 <summary><b>Setting up the clone desktop</b></summary>
@@ -128,9 +140,9 @@ The clone desktop runs the game in a separate desktop window, so you can keep us
 
 **First time**
 
-1. On Home press "Run on Clone Desktop" → "First-time setup", and click "Yes" when Windows asks.
+1. On Today choose "Clone Desktop" and press "Start" → "First-time setup", and click "Yes" when Windows asks.
 2. On a PC with a Microsoft account limited to Windows Hello sign-in, the tool asks you to press "Turn it off for me".
-3. Press "Run on Clone Desktop" again → "Go", and click "Yes" when Windows asks.
+3. Press "Start" again → "Go", and click "Yes" when Windows asks.
 4. In the sign-in box type your Windows account password (not the PIN) and tick "Remember my credentials" so you don't have to type it again.
 5. When the clone window opens, the game and dailies start by themselves; follow progress in the tool. It keeps running when minimized; closing it with X ends the clone and closes the game and tool inside.
 

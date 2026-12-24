@@ -551,6 +551,23 @@ class ReadStateTest(unittest.TestCase):
         with self.assertRaises(ScreenReadError):
             make_screen(game, known=["海伦娜", "鲁"]).read_state(1)
 
+    def test_a_name_missed_once_is_read_again(self):
+        # 塔洛斯 stage 6, 2K 2026-12-24: read as nothing once, then nine times right
+        game = FakeGame()
+        read, missed = screen_module.vision.read_name, []
+
+        def once_blank(frame, ocr):
+            text = read(frame, ocr)
+            if text and not missed:
+                missed.append(text)
+                return ""
+            return text
+
+        with mock.patch.object(screen_module.vision, "read_name", once_blank):
+            state = make_screen(game).read_state(1)
+        self.assertEqual(1, len(missed))
+        self.assertEqual(START, state.cells)
+
     def test_dead_unit_and_its_tombstone(self):
         cells = dict(START)
         game = FakeGame(cells=cells, order=[u for u in ORDER if u != "艾尼尔"], dead=["艾尼尔"])

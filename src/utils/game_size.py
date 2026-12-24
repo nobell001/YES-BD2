@@ -42,6 +42,7 @@ import time
 from pathlib import Path
 
 from src.compat.safe_json import write_text_atomic
+from src.utils import player_fix
 
 SUPPORTED_SIZES = ((1920, 1080), (2560, 1440), (3840, 2160))
 # The smallest supported size: the one most screens fit, and it takes the
@@ -183,6 +184,32 @@ def current_size(executor) -> tuple[int, int] | None:
     return width, height
 
 
+def window_size(executor) -> tuple[int, int] | None:
+    """The game window's own size: ``current_size`` plus the black bars that
+    are cut off every picture (src/compat/letterbox_capture.py)."""
+    size = current_size(executor)
+    if size is None:
+        return None
+    from src.compat import letterbox_capture
+
+    method = getattr(getattr(executor, "device_manager", None), "capture_method", None)
+    whole = letterbox_capture.window_size(method)
+    # Bars only ever add to the picture; anything else is an old frame's.
+    if whole is None or whole[0] < size[0] or whole[1] < size[1]:
+        return size
+    return whole
+
+
+def fills_screen(executor) -> bool:
+    """The game covers its whole monitor (its own 全屏)."""
+    try:
+        from src.ui.manual_resolution import fills_monitor
+    except Exception:  # pragma: no cover - Windows-only imports
+        return False
+    window = getattr(getattr(executor, "device_manager", None), "hwnd_window", None)
+    return fills_monitor(int(getattr(window, "hwnd", 0) or 0))
+
+
 def unsupported_size(executor) -> tuple[int, int] | None:
     """The game's size when it is one the tool does not support, else None."""
     size = current_size(executor)
@@ -204,6 +231,35 @@ def stream_hint(size: tuple[int, int]) -> str:
         "串流会把电脑屏幕改成那台设备的比例，请在串流软件里把分辨率设成 16:9"
         "（例如 1920×1080），或结束串流后再跑。"
     )
+
+
+def screen_message(size: tuple[int, int], jumped_back: bool = False) -> str:
+    """The game covers a screen of a size the tool cannot use, and stays that
+    way: what is wrong and which Windows setting to change.
+
+    Players 2026-12-24 (16:10 screens) only saw the game shrink and the tool
+    press back on 主页; Leo: 「工具不會提示嗎」「好幾個跟我反映了」.
+    """
+    width, height = size
+    wide = abs(width / height - 16 / 9) <= 0.02 if height else True
+    what = f"电脑屏幕是 {width}×{height}，"
+    if not wide:
+        what += "不是 16:9，游戏四周会有黑边，"
+    what += "工具只支持 1920×1080、2560×1440、3840×2160，很容易认不准、一直点错"
+    if jumped_back:
+        what += "。已试过把游戏改成 1920×1080，游戏又自己变回全屏"
+    fits = [f"{w}×{h}" for w, h in SUPPORTED_SIZES if w <= width and h <= height]
+    if fits:
+        todo = (
+            "请在桌面空白处按右键，打开「显示设置」，把分辨率改成 "
+            + " 或 ".join(reversed(fits))
+            + "；或在游戏的 设置 → 图像 → 画面模式 改成「窗口模式」，再重新开始"
+        )
+    else:
+        todo = "这个屏幕放不下 1920×1080，请换到 1920×1080 以上的屏幕再跑"
+    # 16:10 and 3:2 are PC screens; only squarer ones are a tablet's stream.
+    stream = stream_hint(size) if width < 1.45 * height else ""
+    return player_fix.text(what, todo) + stream + "这次照常执行。"
 
 
 def message(size: tuple[int, int], reason: str = "") -> str:
@@ -370,6 +426,7 @@ def fix_or_warn(
     executor = getattr(task, "executor", None)
     size = unsupported_size(executor)
     if size is None:
+        _size_is_fine()
         if (off_screen or clone_window_off_screen)(executor):
             why = (cover or cover_clone_screen)(executor)
             if not why:
@@ -378,6 +435,11 @@ def fix_or_warn(
             else:
                 task.log_info(f"桌面分身里的游戏窗口没能铺满分身画面：{why}")
         return False
+    size = window_size(executor) or size
+    if _jumps_back(executor):
+        _tell(task, screen_message(size, jumped_back=True))
+        return True
+    full = fills_screen(executor)
     now = monotonic()
     if _last_failed_fix["at"] and now - _last_failed_fix["at"] < NOTIFY_GAP_SECONDS:
         reason = _last_failed_fix.get("reason", "")
@@ -385,6 +447,8 @@ def fix_or_warn(
         reason = (resize or resize_to_fix)(executor)
     if not reason:
         if _wait_for_supported(executor, sleep, monotonic):
+            _full_screen["tried"] = size if full else None
+            _size_is_fine()
             text = fixed_message(size, bool(_to_restore.get("borderless")))
             task.info_set(NOTICE_KEY, text)
             task.log_info(text, notify=True)
@@ -393,19 +457,51 @@ def fix_or_warn(
         reason = f"调整后画面是 {after[0]}×{after[1]}" if after else "调整后读不到画面大小"
     if not _last_failed_fix["at"] or now - _last_failed_fix["at"] >= NOTIFY_GAP_SECONDS:
         _last_failed_fix.update(at=now, reason=reason)
-    text = message(size, reason)
-    task.info_set(NOTICE_KEY, text)
-    task.log_warning(text, notify=should_notify())
+    _tell(task, screen_message(size) if full else player_fix.mark(message(size, reason)))
     return True
 
 
 # Runs going on inside ``fixed_for_run``: while one does, a size the window
 # drifts to is set back (``keep_fixed``).
-_in_run = {"depth": 0}
+# ``told``: the window size the player was last told to change.
+_in_run: dict = {"depth": 0, "told": None}
 # A drift is set back at most this often: a game that keeps jumping back is
 # not resized on every frame.
 REFIX_GAP_SECONDS = 20.0
 _last_refix = {"at": float("-inf")}
+# The game's own 全屏 puts itself back over the screen some seconds after a
+# resize.  ``tried``: the full-screen size a run changed; ``back``: that size
+# seen again, so it is not shrunk over and over (players 2026-12-24: 「画面会
+# 缩小，然后点半天」), only said what to change.
+_full_screen: dict = {"tried": None, "back": None}
+
+
+def _jumps_back(executor) -> bool:
+    """The game is over the whole screen again after a run resized it."""
+    size = window_size(executor)
+    tried = size is not None and size in (_full_screen["tried"], _full_screen["back"])
+    undone = tried and fills_screen(executor)
+    if undone:
+        _full_screen["back"] = size
+    return undone
+
+
+def _tell(task, text: str) -> None:
+    """The player's part: a pop-up (once in a while), the run's info and the
+    first line of any 问题摘要 of this run."""
+    from src.tasks import problem_report
+
+    _in_run["told"] = window_size(getattr(task, "executor", None))
+    task.info_set(NOTICE_KEY, player_fix.strip(text))
+    task.log_warning(text, notify=should_notify())
+    problem_report.keep_fix(text)
+
+
+def _size_is_fine() -> None:
+    from src.tasks import problem_report
+
+    _in_run["told"] = None
+    problem_report.keep_fix("")
 
 
 def drifted_message(size: tuple[int, int]) -> str:
@@ -432,10 +528,19 @@ def keep_fixed(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic)
     executor = getattr(task, "executor", None)
     size = unsupported_size(executor)
     if size is None:
+        if _in_run["told"] and current_size(executor) is not None:
+            _size_is_fine()
         return False
     now = monotonic()
     if now - _last_refix["at"] < REFIX_GAP_SECONDS:
         return False
+    size = window_size(executor) or size
+    if _jumps_back(executor):
+        _last_refix["at"] = now
+        if _in_run.get("told") != size:
+            _tell(task, screen_message(size, jumped_back=True))
+        return False
+    full = fills_screen(executor)
     if _last_failed_fix["at"] and now - _last_failed_fix["at"] < NOTIFY_GAP_SECONDS:
         return False
     _last_refix["at"] = now
@@ -446,6 +551,7 @@ def keep_fixed(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic)
     _to_restore.clear()
     _to_restore.update(before_run)
     if not reason and _wait_for_supported(executor, sleep, monotonic):
+        _full_screen["tried"] = size if full else None
         text = drifted_message(size)
         task.info_set(NOTICE_KEY, text)
         task.log_info(text)
@@ -454,12 +560,13 @@ def keep_fixed(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic)
         after = current_size(executor)
         reason = f"调整后画面是 {after[0]}×{after[1]}" if after else "调整后读不到画面大小"
     _last_failed_fix.update(at=now, reason=reason)
-    text = (
+    if full:
+        _tell(task, screen_message(size))
+        return False
+    _tell(task, player_fix.mark(
         f"跑到一半游戏窗口变成了 {size[0]}×{size[1]}，没能调回 1920×1080（{reason}），"
         "很容易认不准、卡住。这次照常执行。"
-    )
-    task.info_set(NOTICE_KEY, text)
-    task.log_warning(text, notify=should_notify())
+    ))
     return False
 
 
@@ -492,6 +599,8 @@ def give_back_now(task, *, restore=None) -> None:
     entry = dict(_to_restore)
     _to_restore.clear()
     why = (restore or put_back)(entry)
+    if not why:
+        _full_screen["tried"] = None  # full screen again because we put it back
     try:
         if not why:
             task.info_set(NOTICE_KEY, restored_message())

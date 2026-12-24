@@ -77,6 +77,7 @@ MARKS_SETTLE = 1.2  # the ✕ fades in after the list shows
 # The stage's popup (2K PC 2026-10-28): 「关卡N 普通」 top left, 战斗 bottom
 # right, ✕ top right.
 POPUP_TITLE_ROI = (500, 290, 260, 60)
+POPUP_TITLE = re.compile(r"(?:关卡|stage)\s*(\d+)", re.IGNORECASE)  # English client 2K 2026-12-24: 「Stage 1」
 POPUP_BATTLE_ROI = (1100, 735, 300, 75)
 POPUP_BATTLE_POINT = (1243, 770)
 POPUP_CLOSE_POINT = (1407, 280)
@@ -418,7 +419,7 @@ class TalosTask(_ClaimTaskBase):
     def _popup_visible(self, frame=None, stage: int | None = None) -> bool:
         frame = self.capture_frame() if frame is None else frame
         text = self._text_in(frame, POPUP_TITLE_ROI, "关卡标题")
-        found = re.search(r"关卡\s*(\d+)", text.replace("關", "关"))
+        found = POPUP_TITLE.search(text.replace("關", "关"))
         if found is None:
             return False
         return stage is None or int(found.group(1)) == stage

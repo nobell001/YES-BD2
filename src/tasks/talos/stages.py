@@ -137,15 +137,19 @@ def records_made(root: Path = RECORDS_DIR) -> date | None:
 
 
 _DAYS = re.compile(r"(?:还剩|還剩|剩余|剩餘|剩下)\s*(\d{1,3})\s*[天日]")
+# English 「Event 20 day(s) left」, where only 「day(s)」 may come out translated
+# (「0 Event 20天. left」, 2K 2026-12-24).
+_DAYS_EN = re.compile(r"(\d{1,3})(?:天|days?|day\(s\))[^\d]{0,2}left", re.IGNORECASE)
 _HOURS = re.compile(r"(?:还剩|還剩|剩余|剩餘|剩下)\s*\d{1,2}\s*(?:小时|小時|时|時|分)")
 
 
 def period_end(text: str, today: date) -> date | None:
     """The period's last day from the list's 「活动 还剩27天」 (None: not read)."""
-    found = _DAYS.search(text.replace(" ", ""))
+    line = text.replace(" ", "")
+    found = _DAYS.search(line) or _DAYS_EN.search(line)
     if found:
         return today + timedelta(days=int(found.group(1)))
-    if _HOURS.search(text.replace(" ", "")):
+    if _HOURS.search(line):
         return today
     return None
 

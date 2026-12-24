@@ -45,7 +45,7 @@ import numpy as np
 from src.tasks.main_story import preset_icons
 from src.utils import game_language
 from src.utils.chinese import to_simplified
-from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.ocr_utils import normalize_ocr_text, plain_latin
 from src.utils.press_confirm import wait_for
 
 # -- where things are (1920x1080) ------------------------------------------
@@ -142,7 +142,7 @@ class Outcome:
 
 # -- reading ---------------------------------------------------------------
 def simple(text: object) -> str:
-    return normalize_ocr_text(to_simplified(str(text or "")))
+    return normalize_ocr_text(to_simplified(plain_latin(text)))
 
 
 def _name(box) -> str:

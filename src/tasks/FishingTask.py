@@ -35,6 +35,7 @@ gives 34.
 from __future__ import annotations
 
 import random
+from collections import deque
 from datetime import datetime, timedelta
 from time import monotonic, perf_counter
 
@@ -42,6 +43,7 @@ from qfluentwidgets import FluentIcon
 
 from src.utils import player_fix
 from src.tasks import daily_settle
+from src.tasks import problem_report
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
 from src.tasks.fishing import bar as fish_bar
@@ -186,6 +188,13 @@ BITE_SCENERY_SECONDS = 0.8
 BITE_EARLY_SECONDS = 2.5
 BITE_LOOKS_EARLY = 3
 BITE_LOOKS = 2  # while waiting: is the line really out?
+# No bite this long (real ones 1.9-4.95 s, the 「!」 back every ~6 s): the 「!」
+# was there and not read (YES-BD2 #179).  From here on a 「!」-like scenery that
+# went away is forgotten, and a bar that newly came in over the girl counts.
+BITE_LATE_SECONDS = 7.0
+BITE_SCENERY_GONE = 1.0  # s unseen: not scenery any more
+BITE_NEW_AGE = (0.25, 1.0)  # s: how old the look is that a new bar is told from
+BITE_NEW_EVERY = 0.1  # s between the looks kept for that
 BAR_WAIT_SECONDS = 5.0  # after the bite press, for the bar to show
 # Live: a 34 s countdown at fishing Lv.35; the notes' formula
 # (stamina sum / 2 + 6) stays well under this.
@@ -311,6 +320,33 @@ class _EdgeWalk:
         longer than looking afresh)."""
         whole = sum(steps for _key, steps in self.walked)
         return tuple(self.walked) if 0 < whole <= len(EDGE_KEYS) * EDGE_STEPS * EDGE_ROUNDS else None
+
+
+class _LateBite:
+    """Has a bar come in over the girl since a moment ago?  And the look with
+    the most new bright cream there, for a 回报 of a wait without a bite."""
+
+    def __init__(self):
+        self.boxes: deque = deque()  # (when, box), at most BITE_NEW_AGE[1] old
+        self.best = None
+        self.most = 0
+
+    def look(self, frame, now: float) -> bool:
+        box = scene.bite_box(frame)
+        if box is None:
+            return False
+        while self.boxes and now - self.boxes[0][0] > BITE_NEW_AGE[1]:
+            self.boxes.popleft()
+        came = False
+        if self.boxes and now - self.boxes[0][0] >= BITE_NEW_AGE[0]:
+            earlier = self.boxes[0][1]
+            fresh = int(scene.new_warm(box, earlier).sum())
+            if fresh > self.most:
+                self.most, self.best = fresh, frame
+            came = scene.new_bar(box, earlier)
+        if not self.boxes or now - self.boxes[-1][0] >= BITE_NEW_EVERY:
+            self.boxes.append((now, box))
+        return came
 
 
 class _RingWatch:
@@ -1533,6 +1569,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         check_at = started + BITE_CHECK_SECONDS
         marks = 0
         scenery: list = []
+        seen_at: dict = {}  # a scenery 「!」 → when it was last there
+        late = _LateBite()
         watch_scenery = fresh_cast
         ring = _RingWatch()
         while True:  # 自己等：鱼上钩前浮标一直在动，是游戏在跑不是卡住，最多 BITE_MAX_SECONDS
@@ -1547,6 +1585,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 check_at = started + BITE_CHECK_SECONDS
                 marks = 0
                 scenery = []
+                seen_at = {}
+                late = _LateBite()
                 watch_scenery = False
                 ring = _RingWatch()
                 self.info_set("当前阶段", "等鱼上钩")
@@ -1556,19 +1596,38 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             # YES-BD2 #167 (浅岸): a 「!」-like shape sat in the box the whole
             # wait and every cast was pressed at 1.6 s.  What shows while the
             # line is still flying is scenery: a bite is a NEW 「!」 beside it.
-            if watch_scenery and now - started < BITE_SCENERY_SECONDS:
-                scenery.extend(m for m in scene.bite_marks(frame) if not any(scene.same_mark(m, old) for old in scenery))
+            waited = now - started
+            shapes = scene.bite_marks(frame)
+            for old in scenery:
+                if any(scene.same_mark(shape, old) for shape in shapes):
+                    seen_at[old] = now
+            if watch_scenery and waited < BITE_SCENERY_SECONDS:
+                for shape in shapes:
+                    if not any(scene.same_mark(shape, old) for old in scenery):
+                        scenery.append(shape)
+                        seen_at[shape] = now
                 marks = 0
             else:
-                marks = marks + 1 if scene.bite_mark(frame, scenery=scenery) and now - started >= BITE_EARLIEST_SECONDS else 0
+                if waited >= BITE_LATE_SECONDS:
+                    scenery = [old for old in scenery if now - seen_at[old] < BITE_SCENERY_GONE]
+                new = [shape for shape in shapes if not any(scene.same_mark(shape, old) for old in scenery)]
+                came = late.look(frame, now) and waited >= BITE_LATE_SECONDS
+                marks = marks + 1 if (new or came) and waited >= BITE_EARLIEST_SECONDS else 0
             # Live 2K round 7 (V1b f14): a 「!」 read 1.83 s after the cast
             # (69 real bites: 2.89-4.95 s) was pressed and the fish lost.
             # That early, one more look.
             if marks >= (BITE_LOOKS_EARLY if now - started < BITE_EARLY_SECONDS else BITE_LOOKS):
-                if scenery:
+                if waited >= BITE_LATE_SECONDS:
+                    how = "认出「!」" if new else "头上新冒出一条亮的"
+                    self.info_set("上钩", f"{waited:.1f}s 才看到（{how}）")
+                    self.log_info(f"{LABEL}：抛竿后 {waited:.1f} 秒才看到上钩的「!」（{how}）。")
+                elif scenery:
                     self.info_set("上钩", f"{now - started:.1f}s（旁边有 {len(scenery)} 个像「!」的景物，没算）")
                 return "bite"
             if now - started > BITE_MAX_SECONDS:
+                # The look most like a 「!」, not the boat after going home, so
+                # that a 回报 shows what the wait could not read.
+                problem_report.note_give_up(self, late.best if late.best is not None else frame)
                 return "no_bite"
             if now >= check_at:
                 check_at = now + BITE_CHECK_SECONDS
@@ -2708,9 +2767,17 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         # run then waited 45 s; let the page settle, press again every 3 s.
         self.sleep(DOCK_SETTLE_SECONDS)
         for _ in range(HOME_PRESSES):
-            self._click_reference(*scene.DOCK_HOME_POINT)  # 不用确认：下面等主页确认，没回到再按
+            self._click_reference(*scene.DOCK_HOME_POINT)  # 不用确认：下面等主页确认，还看到码头才再按
             if self._wait_for_home_confirmation(f"{LABEL}回主页", timeout=3.0):
                 return True
+            if not self._has(self._title(self.next_frame()), scene.DOCK_TITLE):
+                # The press was taken and 主页 is still fading in (live 2K
+                # 2026-12-24: 3.0 s).  A second press there opens its ≡ menu,
+                # and the auto-login of the next task sat on it for 7 minutes.
+                if self._wait_for_home_confirmation(f"{LABEL}回主页"):
+                    return True
+                if not self._has(self._title(self.next_frame()), scene.DOCK_TITLE):
+                    return False
         return self._wait_for_home_confirmation(f"{LABEL}回主页")
 
     def _fail(self, why: str) -> bool:

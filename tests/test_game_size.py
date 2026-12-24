@@ -11,8 +11,10 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from src.tasks import problem_report
 from src.tasks.BaseBD2Task import BaseBD2Task
-from src.utils import game_size
+from src.ui.shell import problem_image
+from src.utils import game_size, player_fix
 
 _real_fix_or_warn = game_size.fix_or_warn
 
@@ -74,6 +76,8 @@ def reset():
     game_size._last_failed_fix.clear()
     game_size._last_failed_fix["at"] = 0.0
     game_size._to_restore.clear()
+    game_size._in_run["told"] = None
+    game_size._full_screen.update(tried=None, back=None)
 
 
 class Clock:
@@ -641,6 +645,141 @@ class KeepFixedTest(unittest.TestCase):
         keep.assert_called_once_with(task)
         self.assertIs(fixed, frame)
         self.assertEqual("1920x1080", info["游戏分辨率"])
+
+
+class FullScreenTest(unittest.TestCase):
+    """Players 2026-12-24 on 16:10 screens: 「画面会缩小，然后点半天点不到返回主页」,
+    and Leo: 「工具不會提示嗎」.  On a screen the tool cannot use the player is
+    told what is wrong and what to change, and the game is not shrunk again
+    and again."""
+
+    def setUp(self):
+        reset()
+        game_size._in_run["depth"] = 0
+        game_size._last_refix["at"] = float("-inf")
+        self.addCleanup(game_size._in_run.update, depth=0, told=None)
+        self.full = True
+        patcher = mock.patch.object(game_size, "fills_screen", lambda _executor: self.full)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # 2880x1800 with the bars cut: the picture is 2880x1620.
+        self.found = executor(2880, 1620)
+        self.show(2880, 1620, window=(2880, 1800))
+        self.clock = Clock()
+        self.task = Recorder(self.found)
+
+    def show(self, width, height, window=None):
+        method = self.found.device_manager.capture_method
+        method.width, method.height = width, height
+        method.__dict__["_ok_bd2_window_size"] = window or (width, height)
+
+    def resize(self, reason=""):
+        calls = []
+
+        def run(_executor):
+            calls.append(1)
+            if not reason:
+                self.show(1920, 1080)
+                self.full = False
+            return reason
+
+        run.calls = calls
+        return run
+
+    def start(self, resize):
+        return game_size.fix_or_warn(
+            self.task, resize=resize, sleep=self.clock.sleep, monotonic=self.clock
+        )
+
+    def look(self, resize):
+        return game_size.keep_fixed(
+            self.task, resize=resize, sleep=self.clock.sleep, monotonic=self.clock
+        )
+
+    def check_told(self, text):
+        self.assertTrue(player_fix.is_fix(text))
+        size = "2560×1440 或 1920×1080"
+        for words in ("2880×1800", "不是 16:9", "黑边", "显示设置", size, "窗口模式"):
+            self.assertIn(words, text)
+        self.assertNotIn("3840×2160；", text)  # larger than the screen
+        self.assertNotIn("串流", text)  # a laptop's own screen
+        self.assertLessEqual(len(text), problem_report.NOTE_CHARS)
+
+    def test_a_refused_resize_says_what_to_change(self):
+        self.assertTrue(self.start(self.resize("游戏现在是全屏")))
+        (text, notify), = self.task.warnings
+        self.assertTrue(notify)
+        self.check_told(text)
+        self.assertNotIn(player_fix.PREFIX, self.task.info[game_size.NOTICE_KEY])
+
+    def test_the_game_back_at_full_screen_is_told_not_shrunk_again(self):
+        self.assertFalse(self.start(self.resize()))
+        self.assertEqual([], self.task.warnings)
+        self.assertIn("2880×1800", self.task.infos[0][0])
+        game_size._in_run["depth"] = 1
+        self.show(2880, 1620, window=(2880, 1800))  # the game's own 全屏 again
+        self.full = True
+        resize = self.resize()
+        for _ in range(4):
+            self.assertFalse(self.look(resize))
+            self.clock.now += game_size.REFIX_GAP_SECONDS + 1
+        self.assertEqual([], resize.calls)
+        (text, notify), = self.task.warnings  # once, not every 20 s
+        self.assertTrue(notify)
+        self.check_told(text)
+        self.assertIn("又自己变回全屏", text)
+        # The next task leaves the window alone too, and says so again.
+        self.assertTrue(self.start(resize))
+        self.assertEqual([], resize.calls)
+
+    def test_put_back_by_the_run_is_not_the_game_jumping_back(self):
+        game_size._to_restore.update(id=1, manager="m", result="r", borderless=True)
+        game_size._full_screen["tried"] = (2880, 1800)
+        game_size.give_back_now(self.task, restore=lambda _entry: "")
+        resize = self.resize()
+        self.assertFalse(self.start(resize))
+        self.assertEqual([1], resize.calls)
+
+    def test_a_window_is_set_back_as_before(self):
+        self.start(self.resize())
+        game_size._in_run["depth"] = 1
+        self.show(1980, 1113)  # a window, not the whole screen
+        resize = self.resize()
+        self.assertTrue(self.look(resize))
+        self.assertEqual([1], resize.calls)
+
+    def test_a_16_9_screen_of_another_size_is_not_called_non_16_9(self):
+        text = game_size.screen_message((3200, 1800))
+        self.assertNotIn("16:9", text)
+        self.assertIn("2560×1440 或 1920×1080", text)
+
+    def test_a_tablet_stream_is_still_named(self):
+        self.assertIn("串流", game_size.screen_message((2732, 2048)))
+
+    def test_a_screen_too_small_is_told_so(self):
+        text = game_size.screen_message((1680, 1050))
+        self.assertIn("放不下 1920×1080", text)
+        self.assertNotIn("显示设置", text)
+
+    def test_a_2560x1600_screen_is_told_nothing(self):
+        self.show(2560, 1440, window=(2560, 1600))
+        resize = self.resize()
+        self.assertFalse(self.start(resize))
+        self.assertEqual(([], [], []), (resize.calls, self.task.warnings, self.task.infos))
+
+    def test_every_problem_of_the_run_leads_with_it(self):
+        problem_report.install_log_ring()
+        problem_report.begin(SimpleNamespace(name="每日跑商"))
+        self.addCleanup(problem_report._drop)
+        self.start(self.resize("游戏现在是全屏"))
+        # Hundreds of lines later the summary still starts with the cause.
+        current = problem_report._current
+        logs = problem_report._logs(current, current["started"] + 9999)
+        record = {"label": "每日跑商", "problem": {"stage": "回主页", "logs": logs}}
+        self.check_told(player_fix.PREFIX + problem_image.fix_text(record))
+        self.show(1920, 1080)
+        self.start(self.resize())  # a fine size now: no longer said
+        self.assertEqual("", current["standing_fix"])
 
 
 class BatchTest(unittest.TestCase):

@@ -36,6 +36,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from src.utils.ocr_utils import plain_latin
+
 TABLE_PATH = Path(__file__).resolve().parents[2] / "assets" / "game_text" / "en.json"
 
 _FOLD = str.maketrans({"i": "l", "1": "l", "|": "l", "0": "o"})
@@ -428,6 +430,10 @@ def _paid_confirm(box, boxes) -> bool:
 def fix_boxes(boxes) -> None:
     """Rewrite one OCR read in place.  ``game_raw`` keeps what was read, for
     whoever compares whole English sentences (亲密度谈心's answers)."""
+    for box in boxes:
+        name = str(getattr(box, "name", "") or "")
+        if not name.isascii():
+            box.name = plain_latin(name)
     if isinstance(boxes, list):
         join_words(boxes)
         join_lines(boxes)

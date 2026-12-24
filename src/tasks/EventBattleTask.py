@@ -42,7 +42,7 @@ from src.utils.colour_rules import switch_yellow_ratio
 from src.utils.free_switch import ensure_free_switch_on
 from src.utils.frozen_screen import FrozenScreen
 from src.utils.image_utils import template_match_response
-from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
+from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text, title_word_read
 from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS, wait_for
 from src.utils.wait_limits import LOADING_MAX_SECONDS, ProgressWait, StillTimer, is_loading_dark
 from src.utils.stop_exc import reraise_if_stopping
@@ -88,7 +88,8 @@ QUICK_RESULT_TIMEOUT = 10.0
 # wide; either DEFEAT or 重新挑战 tells it.  返回 leaves it; 重新挑战 (another
 # battle) is never pressed.
 DEFEAT_ROI = (160, 60, 1600, 1000)
-DEFEAT_KEYWORDS = ("DEFEAT", "重新挑战", "失败", "战败", "败北")
+DEFEAT_TITLE = ("DEFEAT",)  # a box of its own: an English mission line may say 「Defeat …」
+DEFEAT_KEYWORDS = ("重新挑战", "失败", "战败", "败北")
 DEFEAT_RETRY_TEXT = "重新挑战"
 DEFEAT_WORDS = tuple(word for word in DEFEAT_KEYWORDS if word != DEFEAT_RETRY_TEXT)
 DEFEAT_LEAVE_TEXTS = ("返回", "确认", "确定", "关闭")
@@ -1551,8 +1552,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
         after the last battle frame.  Nothing is pressed."""
         if since_battle > LOADING_MAX_SECONDS:
             return False
-        text = normalize_ocr_text(self._boxes_text(boxes)).upper().replace(" ", "")
-        if VICTORY_TEXT in text:
+        if title_word_read(boxes, (VICTORY_TEXT,)):
             return True
         if not battle_seen:
             return False
@@ -1898,7 +1898,8 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
         frame = self.capture_frame() if frame is None else frame
         boxes = self._defeat_boxes(frame)
         text = self._boxes_text(boxes)
-        if keyword_match_count(text, DEFEAT_WORDS) >= 1:
+        titled = title_word_read(boxes, DEFEAT_TITLE) and not title_word_read(boxes, (VICTORY_TEXT,))
+        if titled or keyword_match_count(text, DEFEAT_WORDS) >= 1:
             return True
         # 重新挑战 alone: the defeat screen's sits at the bottom centre; the
         # win screen has one too, at the bottom right beside 返回 (player
