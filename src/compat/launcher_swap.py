@@ -5,9 +5,11 @@
 下载被取消，没换成）。这里改成工具一打开就交给一个独立的小程序，
 关掉工具也会换完，下次打开就是新启动器。
 
-换法：下载 zip → 取出 exe 核对 sha256 → 存成 <exe>.new → 旧的改名成
-<exe>.old → .new 改名成 <exe>。Windows 允许改名正在执行的 exe，所以
-启动器还开着也换得了；任何一步失败都把旧的放回去，下次开工具再试。
+换法：下载 zip → 取出 exe 核对 sha256 → 存成 <exe>.new → 一步盖掉旧的。
+只有「旧的」和「新的」两种结果，中途断电或被关掉都不会没有启动器。
+正在执行的 exe 盖不掉：工具视窗出来就会关掉启动器，所以先等它关；等不到
+才把旧的改名成 <exe>.old 再放新的（Windows 允许改名正在执行的 exe）。
+任何一步失败，旧的都还在，下次开工具再试。
 
 本文件只用标准库：工具用 ``python -I launcher_swap.py ...`` 单独跑它。
 """
@@ -22,14 +24,14 @@ import time
 import urllib.request
 import zipfile
 
-# v0.2.1 发布的启动器（1.2.9：只问 GitHub 一次、有时间上限，更新走 Windows 设定的代理）。钉在
+# v0.6.7 发布的启动器（1.2.15：安装和更新不受电脑上 pip 设定的影响）。钉在
 # 那个发布和它的检查码：更新仓库比发布附件先出来，用 latest 可能拿到旧启动器。
 # 启动器再改时，指向第一次带它的发布（tag + win32_sha256.txt），并调高
 # LAUNCHER_VERSION（要跟 scripts/prepare_pyappify_launcher.ps1 的
 # $LauncherVersion 一样）。
-LAUNCHER_VERSION = "1.2.9"
-LAUNCHER_RELEASE = "v0.2.1"
-LAUNCHER_SHA256 = "f4b702d1408f52f85f75f260915f4ef6d486e4a592f72215cb49f0871c860170"
+LAUNCHER_VERSION = "1.2.15"
+LAUNCHER_RELEASE = "v0.6.7"
+LAUNCHER_SHA256 = "f884cd70b265cae04e177189b1d57f492c9fc58e80cc93e4deaefb8ece0cceff"
 LAUNCHER_ZIP_URL = "https://github.com/nobell001/YES-BD2/releases/download/{tag}/yes-bd2-win32.zip"
 
 # 连不上 GitHub 的网络改走 YES-BD2 自己的转送站（Cloudflare 上的
@@ -41,6 +43,9 @@ DOWNLOAD_TIMEOUT = 60
 DOWNLOAD_TRIES = 3
 # 上一个换启动器的小程序还在跑（或刚死掉没清锁）时，这么久内不再开第二个。
 LOCK_STALE_SECONDS = 600
+# 启动器还开着时，每隔几秒再试着盖一次，这么多次后才走改名的做法。
+REPLACE_TRIES = 30
+REPLACE_WAIT_SECONDS = 2
 
 
 def launcher_zip_url(tag: str = LAUNCHER_RELEASE) -> str:
@@ -136,6 +141,8 @@ def sha256(data: bytes) -> str:
 def clean_leftovers(exe: str) -> None:
     """上次换完、当时还在跑的旧启动器（<exe>.old）现在通常删得掉了。"""
     folder, name = os.path.split(exe)
+    # 另一个小程序还在等启动器关闭时，.new 是它要用的，别删。
+    swapping = os.path.exists(exe + ".updating")
     try:
         entries = os.listdir(folder or ".")
     except OSError:
@@ -143,9 +150,32 @@ def clean_leftovers(exe: str) -> None:
     for entry in entries:
         if (
             entry.casefold().startswith((name + ".old").casefold())
-            or entry.casefold() == (name + ".new").casefold()
+            or not swapping
+            and entry.casefold() == (name + ".new").casefold()
         ):
             _remove(os.path.join(folder, entry))
+
+
+def _put_in_place(new: str, exe: str, sleep) -> None:
+    """用 new 换掉 exe；失败时抛错，exe 还是旧的。"""
+    for attempt in range(REPLACE_TRIES):
+        try:
+            os.replace(new, exe)  # 一步完成，没有「两个都不在」的空档
+            return
+        except PermissionError:  # 启动器还在跑
+            if attempt + 1 < REPLACE_TRIES:
+                sleep(REPLACE_WAIT_SECONDS)
+    old = exe + ".old"
+    if not _remove(old):
+        # 上一个旧启动器还在跑删不掉，换个名字放
+        old = f"{exe}.old{int(time.time())}"
+    os.replace(exe, old)
+    try:
+        os.replace(new, exe)
+    except OSError:
+        os.replace(old, exe)
+        raise
+    _remove(old)
 
 
 def swap(
@@ -154,13 +184,14 @@ def swap(
     expected_sha256: str,
     log_path: str | None = None,
     fetch=download,
+    sleep=time.sleep,
 ) -> bool:
     """换成功回 True；失败时 exe 保持原样。"""
     lock = exe + ".updating"
     if not _take_lock(lock):
         _log(log_path, "another swap is running, skipped")
         return False
-    new, old = exe + ".new", exe + ".old"
+    new = exe + ".new"
     try:
         _log(log_path, f"downloading {url}")
         data = exe_from_zip(fetch(url), os.path.basename(exe))
@@ -172,22 +203,11 @@ def swap(
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
-        if not _remove(old):
-            # 上一个旧启动器还在跑删不掉，换个名字放
-            old = f"{exe}.old{int(time.time())}"
-        os.replace(exe, old)
-        try:
-            os.replace(new, exe)
-        except OSError:
-            os.replace(old, exe)
-            raise
-        with open(exe, "rb") as file:
+        with open(new, "rb") as file:
             if sha256(file.read()) != expected_sha256:
-                os.replace(exe, new)
-                os.replace(old, exe)
-                _log(log_path, "written launcher differs, old launcher restored")
+                _log(log_path, "written launcher differs, launcher left as is")
                 return False
-        _remove(old)
+        _put_in_place(new, exe, sleep)
         _log(log_path, f"success, launcher is now {expected_sha256[:12]}")
         return True
     except Exception as exc:

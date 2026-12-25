@@ -2931,9 +2931,15 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         button = self._until(self._sell_button, 2.0)
         if button is None:
             seen = self._words(self.next_frame(), self._sell_row(), "一键出售") or "看不到字"
-            self.log_warning(f"{LABEL}：背包里没看到「一键出售」（右下角读到「{seen}」）。")
-            return "failed"
-        if not self._press_until("一键出售", lambda: self._click_reference_box(button), self._selecting):  # 不用确认：_press_until 看「请选择…」
+            self.log_info(f"{LABEL}：背包里没读到「一键出售」（右下角读到「{seen}」），按它的固定位置。")
+
+        def press_sell():
+            if button is None:
+                self._click_reference(*scene.SELL_ALL_POINT)  # 不用确认：_press_until 看「请选择…」
+            else:
+                self._click_reference_box(button)  # 不用确认：_press_until 看「请选择…」
+
+        if not self._press_until("一键出售", press_sell, self._selecting):
             return "failed"
         if not scene.select_all_on(self.next_frame()):
             self._press_until(

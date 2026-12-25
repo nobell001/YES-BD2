@@ -119,6 +119,65 @@ class ListNameMisreadTest(unittest.TestCase):
             self.assertEqual("学校1楼", answers.known_costume_name("学校1楼", "甲", path))
 
 
+class TraditionalNameMisreadTest(unittest.TestCase):
+    """Player v0.6.7 2026-12-25, 繁中 client: 「點了「客棧暖陽」沒出現談心面板」.
+    The list line is the one the 2K clone's OCR gave on 2026-11-25
+    (「客楼暖陽」 0.85); its panel read 「客棧暖陽」."""
+
+    @staticmethod
+    def read(text, x, y, tw=True):
+        """A line as the tool gets it from the 繁中 (or 简中) client."""
+        from src.utils import game_text
+
+        return box(game_text.to_tool_text(text, tw), x, y)
+
+    def card(self, costume, character, tw=True):
+        boxes = [
+            self.read(costume, 1134, 324, tw),
+            self.read(character, 1137, 348, tw),
+            self.read("LV.20(0%)", 1150, 371, tw),
+        ]
+        return screen.parse_cards(boxes)[0]
+
+    def panel(self, costume, character, tw=True):
+        header = [
+            self.read(character, 962, 112, tw),
+            self.read(costume, 970, 146, tw),
+            self.read("LV.20 MAX", 930, 175, tw),
+            self.read("諮詢紀錄 15/15" if tw else "谈心记录 15/15", 926, 255, tw),
+        ]
+        return screen.parse_detail(header, "谈心")
+
+    def test_the_players_costume_matches_its_panel(self):
+        card = self.card("客楼暖陽", "海倫娜")
+        self.assertEqual("客栈晴晖/海伦娜", card.key)
+        self.assertEqual(card.key, self.card("客棧暖陽", "海倫娜").key)
+        self.assertTrue(screen.same_costume(self.panel("客棧暖陽", "海倫娜"), card.key))
+
+    def test_every_costume_with_one_character_misread_on_either_page(self):
+        for costume in answers.bank():
+            for name, character, tw in (
+                (costume.costume_names[-1], costume.character_names[-1], True),
+                (costume.costume_names[0], costume.character_names[0], False),
+            ):
+                right = f"{costume.costume}/{costume.character}"
+                for at in range(len(name)):
+                    misread = name[:at] + "口" + name[at + 1 :]
+                    with self.subTest(costume=costume.id, misread=misread):
+                        self.assertEqual(right, self.card(misread, character, tw).key)
+                        self.assertTrue(screen.same_costume(self.panel(name, character, tw), right))
+                        self.assertEqual(right, self.panel(misread, character, tw).key)
+
+    def test_the_other_costumes_of_a_character_stay_apart(self):
+        everyone = answers.bank()
+        for one in everyone:
+            panel = self.panel(one.costume_names[-1], one.character_names[-1])
+            for other in everyone:
+                key = f"{other.costume}/{other.character}"
+                with self.subTest(panel=one.id, card=other.id):
+                    self.assertEqual(one is other, panel.key == key)
+
+
 class DetailPageTest(unittest.TestCase):
     def _detail(self, name):
         path = FIXTURES / f"{name}.jpg"
@@ -891,6 +950,14 @@ class NotOwnedTest(unittest.TestCase):
         self.assertIn("「白雷」没出现谈心面板（可能还没拥有这件服装）", text)
         self.assertEqual(task.whys, [])
 
+    def test_a_panel_with_another_name_is_not_told_as_not_owned(self):
+        from src.tasks.AffinityTalkTask import no_panel_note
+
+        note = no_panel_note(["客栈晴晖", "白雷"], {"客栈晴晖": "别的服装"})
+        self.assertIn("点了「客栈晴晖」，打开的谈心面板上读到的名字是「别的服装」", note)
+        self.assertIn("点了「白雷」没出现谈心面板（可能还没拥有这件服装），跳过了", note)
+        self.assertNotIn("「客栈晴晖」没出现", note)
+
     def test_no_panel_anywhere_still_fails(self):
         task = self.task({"白雷": "no_panel", "回归偶像": "no_panel"})
         self.assertFalse(task.run_claim())
@@ -932,6 +999,21 @@ class NotOwnedTest(unittest.TestCase):
         self.assertEqual(NO_PANEL, task._open_card(card))
         task._back_to_list = lambda: False
         self.assertIsNone(task._open_card(card))
+
+    def test_the_name_on_the_panel_that_opened_is_kept_for_the_note(self):
+        from src.tasks import AffinityTalkTask as module
+
+        task, _detail = self._seen_task(screen.Card("剑后", "席比雅", 16, (100, 100)), lambda _at: False)
+        task._other_names = {}
+        panel = screen.Detail("沙漠之花", "席比雅", 16, (5, 15), 1, False)
+        task._roi_boxes = lambda *a: []
+        task._boxes_text = lambda boxes: "谈心 1/1"
+        task._reference_boxes = lambda *a: []
+        task._settled_detail = lambda key, label: task._read_detail(key)
+        with unittest.mock.patch.object(module.screen, "parse_detail", return_value=panel):
+            card = screen.Card("剑后", "席比雅", 16, (100, 100))
+            self.assertEqual(module.NO_PANEL, task._open_card(card))
+        self.assertEqual({"剑后": "沙漠之花"}, task._other_names)
 
     def _seen_task(self, card, opens):
         from src.tasks.AffinityTalkTask import AffinityTalkTask

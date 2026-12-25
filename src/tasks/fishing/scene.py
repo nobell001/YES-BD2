@@ -126,7 +126,14 @@ BAG_TITLE_WORDS = ("钓鱼背包", "钓鱼包")
 SELL_ROW_ROI = (1300, 975, 560, 60)
 # 60 px high cut the English line in two (「Select I」 「Item」, 2K 2026-12-22).
 SELL_ROW_ROI_EN = (1300, 960, 560, 90)
-SELL_ALL_WORDS = ("一键出售",)
+# On a small window OCR drops the thin 「一」: 「键锁定 键出售」 at 1302x732, 5 of
+# 5 looks, and the full bag was never sold (YES-BD2 #184).  「出售」 stands on no
+# other button of this row (its neighbour is 一键锁定), the press only opens the
+# picking, and _selecting() must read 「请选择…出售」 after it.
+SELL_ALL_WORDS = ("一键出售", "键出售", "出售")
+# Its middle on every client (繁中 and 简中 OCR 1682-1683,1004), pressed when the
+# row reads nothing usable; 一键锁定 is 240 px to the left.
+SELL_ALL_POINT = (1683, 1004)
 SELECT_ROI = (150, 965, 700, 80)
 SELECT_WORDS = ("选择欲出售", "选择要出售")
 SELECTED_COUNT_ROI = (380, 1003, 220, 36)
@@ -145,14 +152,14 @@ FILTER_POINT = (1622, 110)
 FILTER_LIST_ROI = (1430, 140, 440, 230)
 # 简中 not seen yet: its likely words too (a wrong guess only means no sale).
 FILTER_ALL_WORDS = ("全体", "全部")
-FILTER_WORDS = {"normal": ("一般", "普通"), "rare": ("稀有",), "legend": ("传说",)}
+FILTER_WORDS = {"normal": ("一般", "普通", "般"), "rare": ("稀有",), "legend": ("传说",)}
 FILTER_KINDS = ("all", "normal", "rare", "legend")
 FILTER_LINE_WORDS = {"all": FILTER_ALL_WORDS, **FILTER_WORDS}
 FILTER_ANY_WORDS = tuple(w for ws in FILTER_LINE_WORDS.values() for w in ws)
 # The lines (live 2K 繁中 a02/a03): three show at y 186 / 247 / 310, 61-62
 # apart; 传说 is the fourth, shown by a drag up on the list (then 一般 186,
-# 稀有 247, 传说 310).  繁中 OCR reads 「一般」 as 「般」 (live 3 of 3), so a
-# line can be counted from one that reads well.
+# 稀有 247, 传说 310).  繁中 OCR reads 「一般」 as 「般」 (live 3 of 3): that
+# is taken too, and a line can be counted from one that reads well.
 FILTER_ROW_X = 1648
 FILTER_ROW_STEP = 62
 FILTER_ROW_SPAN = (165, 335)

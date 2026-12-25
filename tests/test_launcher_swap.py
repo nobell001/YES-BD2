@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from src.compat import launcher_self_update, launcher_swap
 from src.compat.launcher_self_update import start_launcher_swap
@@ -34,8 +34,11 @@ class LauncherVersionTest(unittest.TestCase):
     def test_only_older_launchers_are_swapped(self):
         self.assertTrue(needs_swap("1.2.3"))
         self.assertTrue(needs_swap("v1.1.9"))
+        # Numbers, not text: every launcher shipped so far is older.
+        for shipped in ("1.2.9", "1.2.10", "1.2.14"):
+            self.assertTrue(needs_swap(shipped), shipped)
         self.assertFalse(needs_swap(LAUNCHER_VERSION))
-        self.assertFalse(needs_swap("1.2.10"))
+        self.assertFalse(needs_swap("1.2.16"))
 
     def test_unreadable_version_leaves_the_launcher_alone(self):
         self.assertFalse(needs_swap(None))
@@ -45,7 +48,7 @@ class LauncherVersionTest(unittest.TestCase):
         # Never "latest": the update repository is filled before a release's
         # assets go up.  Never the upstream zip (points installs at ok-bd2).
         self.assertEqual(
-            "https://github.com/nobell001/YES-BD2/releases/download/v0.2.1/yes-bd2-win32.zip",
+            "https://github.com/nobell001/YES-BD2/releases/download/v0.6.7/yes-bd2-win32.zip",
             launcher_zip_url(),
         )
         self.assertRegex(LAUNCHER_SHA256, r"^[0-9a-f]{64}$")
@@ -110,12 +113,55 @@ class SwapTest(unittest.TestCase):
         launcher_swap.os.replace = replace
         try:
             self.assertFalse(
-                swap(self.exe, "url", self.good_sha, self.log, fetch=lambda _: zipped())
+                swap(
+                    self.exe,
+                    "url",
+                    self.good_sha,
+                    self.log,
+                    fetch=lambda _: zipped(),
+                    sleep=lambda _: None,
+                )
             )
         finally:
             launcher_swap.os.replace = real_replace
         self.assertEqual(OLD_EXE, Path(self.exe).read_bytes())
         self.assertEqual(["swap.log", "yes-bd2.exe"], self.files())
+
+    def _swap_while_running(self, closes_after=None):
+        """The launcher runs: Windows refuses to overwrite it, not to rename it."""
+        real_replace, steps = os.replace, []
+
+        def replace(source, target):
+            steps.append((os.path.basename(source), os.path.basename(target)))
+            running = closes_after is None or len(steps) <= closes_after
+            if target == self.exe and running and os.path.exists(target):
+                raise PermissionError("in use")
+            return real_replace(source, target)
+
+        with patch.object(launcher_swap.os, "replace", replace):
+            done = swap(
+                self.exe,
+                "url",
+                self.good_sha,
+                self.log,
+                fetch=lambda _: zipped(),
+                sleep=lambda _: None,
+            )
+        self.assertTrue(done)
+        self.assertEqual(NEW_EXE, Path(self.exe).read_bytes())
+        return steps
+
+    def test_waits_for_the_launcher_to_close_then_replaces_it_in_one_step(self):
+        # Never moved aside: cut off at any moment, a launcher is still there.
+        steps = self._swap_while_running(closes_after=3)
+        self.assertEqual([("yes-bd2.exe.new", "yes-bd2.exe")] * 4, steps)
+
+    def test_a_launcher_that_stays_open_is_moved_aside(self):
+        steps = self._swap_while_running()
+        self.assertEqual(
+            [("yes-bd2.exe", "yes-bd2.exe.old"), ("yes-bd2.exe.new", "yes-bd2.exe")], steps[-2:]
+        )
+        self.assertEqual(launcher_swap.REPLACE_TRIES + 2, len(steps))
 
     def test_second_swap_waits_for_the_first(self):
         Path(self.exe + ".updating").touch()
@@ -151,7 +197,7 @@ class SwapTest(unittest.TestCase):
         self.assertEqual(b"zip", launcher_swap.download(url, opener=opener, sleep=lambda _: None))
         self.assertEqual(relay, opener.call_args.args[0])
         self.assertEqual(
-            launcher_swap.UPDATE_RELAY + "/nobell001/YES-BD2/releases/download/v0.2.1/yes-bd2-win32.zip",
+            launcher_swap.UPDATE_RELAY + "/nobell001/YES-BD2/releases/download/v0.6.7/yes-bd2-win32.zip",
             relay,
         )
 
@@ -170,6 +216,13 @@ class SwapTest(unittest.TestCase):
             Path(self.folder.name, name).touch()
         clean_leftovers(self.exe)
         self.assertEqual(["yes-bd2.exe"], self.files())
+
+    def test_opening_the_tool_again_leaves_a_running_swap_its_new_launcher(self):
+        # The first swap may still be waiting for the launcher to close.
+        for name in ("yes-bd2.exe.new", "yes-bd2.exe.updating"):
+            Path(self.folder.name, name).touch()
+        clean_leftovers(self.exe)
+        self.assertIn("yes-bd2.exe.new", self.files())
 
 
 class StartSwapTest(unittest.TestCase):

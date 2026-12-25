@@ -125,29 +125,40 @@ def find_costume(costume_name: str, character_name: str = "", path: Path = BANK_
 
 
 def known_costume_name(read: str, character: str = "", path: Path = BANK_FILE) -> str:
-    """The list's costume name with one OCR-swapped character put right.
+    """The costume's 简中 name for a name read on the list or the panel, one
+    OCR-swapped character put right.
 
     Leo's 4K 简中 daily 2026-12-05: the list read 白雷 as 「自雷」 while the
     panel read 「白雷」, so the panel was taken for another costume and 白雷
     was skipped.  Only a name the bank does not know is changed, and only to
-    the one bank name of the same character (exact) that has the same length
-    and differs in exactly one character; two bank names (1楼/3楼-like pairs)
-    are never merged, and a costume newer than the bank stays as read."""
+    the one bank costume of the same character (exact) with a name of the same
+    length that differs in exactly one character; two bank costumes
+    (1楼/3楼-like pairs) are never merged, and a costume newer than the bank
+    stays as read.
+
+    Always the 简中 name, never the 繁中 one: the 繁中 client's 客棧暖陽 reaches
+    here as 客栈晴晖 (game_text's word table), but misread as 「客楼暖陽」 the
+    table does not know it; put right to 「客栈暖阳」 it no longer matched its
+    own panel (player v0.6.7 2026-12-25; the same misread is on the 2K clone's
+    list of 2026-11-25)."""
     read = normalize(read)
     who = normalize(character)
-    if not read or not who:
+    if not read:
         return read
     costumes = bank(path)
-    if any(read in costume.costume_names or read == costume.costume for costume in costumes):
-        return read
-    fits = set()
-    for costume in costumes:
-        if who not in (costume.character_names or (costume.character,)):
-            continue
-        for name in costume.costume_names or (costume.costume,):
-            if len(name) == len(read) and sum(a != b for a, b in zip(name, read)) == 1:
-                fits.add(name)
+    fits = {c.costume for c in costumes if read == c.costume or read in c.costume_names}
+    if not fits and who:
+        fits = {
+            c.costume
+            for c in costumes
+            if who in (c.character_names or (c.character,))
+            and any(_one_character_apart(read, name) for name in c.costume_names or (c.costume,))
+        }
     return fits.pop() if len(fits) == 1 else read
+
+
+def _one_character_apart(read: str, name: str) -> bool:
+    return len(name) == len(read) and sum(a != b for a, b in zip(name, read)) == 1
 
 
 def _best_ratio(read: str, names: tuple[str, ...]) -> float:

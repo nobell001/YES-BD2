@@ -254,9 +254,11 @@ def parse_detail(header_boxes: list, button_text: str) -> Detail:
     if level is not None and level < MAX_LEVEL:
         match = _DAILY.search(button_text.replace(" ", ""))
         daily = int(match.group(1)) if match else None
+    character = plain[0] if plain else ""
     return Detail(
-        character=plain[0] if plain else "",
-        costume=plain[1] if len(plain) > 1 else "",
+        character=character,
+        # Put right like the list's name, so both sides are compared alike.
+        costume=known_costume_name(plain[1], character) if len(plain) > 1 else "",
         level=level,
         record=record,
         daily=daily,

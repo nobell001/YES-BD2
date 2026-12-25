@@ -116,10 +116,21 @@ NO_PANEL = "no_panel"
 
 
 
-def no_panel_note(costumes: list[str]) -> str:
-    """Why costumes on the list were left alone (YES-BD2 #58)."""
-    names = "、".join(f"「{name}」" for name in dict.fromkeys(costumes))
-    return f"点了{names}没出现谈心面板（可能还没拥有这件服装），跳过了，其他服装照常谈心。"
+def no_panel_note(costumes: list[str], other_names: dict[str, str] | None = None) -> str:
+    """Why costumes on the list were left alone (YES-BD2 #58).  ``other_names``:
+    costumes whose press did open a panel, with the name read on it (player
+    2026-12-25: an owned costume was told as 「可能还没拥有」)."""
+    other_names = other_names or {}
+    costumes = list(dict.fromkeys(costumes))
+    said = [
+        f"点了「{name}」，打开的谈心面板上读到的名字是「{other_names[name]}」，两个名字对不上"
+        for name in costumes
+        if name in other_names
+    ]
+    unseen = "、".join(f"「{name}」" for name in costumes if name not in other_names)
+    if unseen:
+        said.append(f"点了{unseen}没出现谈心面板（可能还没拥有这件服装）")
+    return "；".join(said) + "，跳过了，其他服装照常谈心。"
 
 
 def unowned_note(costumes: list[str]) -> str:
@@ -184,6 +195,7 @@ class AffinityTalkTask(_ClaimTaskBase):
         self.info_set("今日剩余谈心次数", "-" if talks_left is None else talks_left)
         problems: list[str] = []
         no_panel: list[str] = []
+        self._other_names: dict[str, str] = {}  # costume pressed -> name on its panel
         opened = 0
         self._talks = 0
         for card in work.finish:
@@ -240,7 +252,7 @@ class AffinityTalkTask(_ClaimTaskBase):
                 continue
             opened += 1
         if no_panel:
-            note = no_panel_note(no_panel)
+            note = no_panel_note(no_panel, self._other_names)
             self.log_info(f"{LABEL}：{note}")
             if opened:
                 run_report.add_current_note(note)
@@ -490,6 +502,7 @@ class AffinityTalkTask(_ClaimTaskBase):
             return None
         self.info_set("当前阶段", f"打开 {card.costume}（{card.character}）")
         detail = None
+        self._other_panel = ""
         for attempt in range(2):
             self._click_reference(*target.press, after_sleep=1.0)  # 不用确认：下一行读面板
             if self._unowned_toast():
@@ -519,6 +532,8 @@ class AffinityTalkTask(_ClaimTaskBase):
             self.log_info(f"{LABEL}：点了「{card.costume}」还在列表，再点一次。")
         if not detail:
             self.log_info(f"{LABEL}：点了「{card.costume}」，没读到它的谈心面板。")
+            if self._other_panel and hasattr(self, "_other_names"):
+                self._other_names[card.costume] = self._other_panel
             # Back on the list: skip this one and go on with the others.
             return NO_PANEL if self._back_to_list() else None
         return self._read_new_story(card, detail)
@@ -750,6 +765,7 @@ class AffinityTalkTask(_ClaimTaskBase):
             return None  # 谈心记录 is n/15: anything else is a misread
         if expected_key and not screen.same_costume(detail, expected_key):
             self.log_info(f"{LABEL}：打开的是「{detail.key}」，不是「{expected_key}」。")
+            self._other_panel = detail.costume or detail.character
             return None
         self.info_set(
             "谈心面板",

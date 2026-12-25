@@ -13,6 +13,10 @@ past 5.7 GB, cap 100 levelled off near 2.0 GB.  With the same 12 sizes
 repeated, cap 100 cost ~5 ms per OCR call against no cap, cap 0 ~8 ms.
 Recognition itself is unchanged; only re-used kernels are dropped sooner.
 
+Cap 20 since 2026-12-25: on the 4K PC (4K frames, 150 mixed reads) cap 100 peaked
+at 2.65-2.68 GB, cap 20 at 2.12, cap 0 at 2.11; same texts, same median time.
+60 fixed boxes read again and again: no difference in time either.
+
 The capped cache still climbs during a run and then stays that big for as long
 as the tool is open (Leo 2026-12-24 「内存占用不清的话会累计」).  So
 ``drop_after_run`` lets the engine go when a run ends.
@@ -24,7 +28,7 @@ from ok.util.logger import Logger
 
 logger = Logger.get_logger(__name__)
 
-CPU_RUNTIME_CACHE_CAPACITY = 100
+CPU_RUNTIME_CACHE_CAPACITY = 20
 CACHE_CAPACITY_KEY = "CPU_RUNTIME_CACHE_CAPACITY"
 _PATCH_MARKER = "_ok_bd2_runtime_cache_capped"
 
