@@ -49,6 +49,7 @@ from src.ui.shell.widgets import (
     tf,
     vbox,
 )
+from src.ui.text_fit import text_px
 from src.utils import accounts, scheduled_start
 from src.utils.scheduled_start import KIND_TIME, MAX_SLOTS, Slot
 
@@ -129,7 +130,7 @@ def _ink(colour: QColor) -> QColor:
 
 def _font(base: QFont, px: int, bold: bool = False) -> QFont:
     font = theme.body_font(base)
-    font.setPixelSize(px)
+    font.setPixelSize(text_px(px))
     if bold:
         theme.strong(font, digits=True)
     return font

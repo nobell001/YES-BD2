@@ -11,11 +11,14 @@ corners from ``radius()`` / ``corner()`` instead of fixed numbers.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject
 from PySide6.QtGui import QColor, QFont
 from qfluentwidgets import Theme, isDarkTheme, qconfig
+
+from src.ui import text_fit
 
 
 def _mix(colour: str, base: str, amount: float) -> str:
@@ -301,7 +304,8 @@ SIZES = {
 
 def size(name: str) -> int:
     """A size of the shared design language (px)."""
-    return SIZES[name]
+    value = SIZES[name]
+    return text_fit.text_px(value) if name.startswith("text_") else value
 
 
 # Corners and how icons and the sidebar are drawn (both themes).
@@ -465,7 +469,16 @@ def on_theme_changed(owner, callback: Callable[[], None]) -> None:
 
 
 def style_sheet() -> str:
-    """The style shared by the sidebar and every new page."""
+    """The style shared by the sidebar and every new page, its text sizes
+    fitted to this screen (:mod:`src.ui.text_fit`)."""
+    return re.sub(
+        r"font-size: (\d+)px",
+        lambda found: f"font-size: {text_fit.text_px(int(found[1]))}px",
+        _style_sheet(),
+    )
+
+
+def _style_sheet() -> str:
     t = tokens()
     z = SIZES
     inset = int(shape("inset"))

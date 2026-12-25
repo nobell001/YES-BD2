@@ -121,6 +121,8 @@ COUNT_ACTIONS_BY_ICON = {
     SUPPRESS_ACTION.icon.name: SUPPRESS_ACTION,
 }
 ACTIONS_BY_ICON = {SEARCH_ACTION.icon.name: SEARCH_ACTION, **COUNT_ACTIONS_BY_ICON}
+# The skills with a 「used/limit」 under their icon.
+COUNT_LIMITED = frozenset(action.name for action in COUNT_ACTIONS_BY_ICON.values())
 
 
 # Action records that already count as done on their map.
@@ -136,6 +138,15 @@ SEARCH_RETRY_PAUSE_SECONDS = 1.0
 # Digits over a still-bright 探查 glyph must tick down within this pause.
 SEARCH_TICK_CONFIRM_SECONDS = 1.2
 SEARCH_TICK_MAX_DROP = 3
+# 「77」 reads as nothing at 2x on every frame of that second, at 3x it is
+# read (4K clone 2026-12-26: 探查 with 77 s left was taken as not running).
+SEARCH_COUNTDOWN_SECOND_SCALE = 3.0
+# Looks at the free slots for a running countdown, SEARCH_TICK_CONFIRM_SECONDS
+# apart: one second that cannot be read is not the end of it.
+SEARCH_MOVED_LOOKS = 4
+# A 探查 pressed this lately may still run (it counts from 240 s): not finding
+# it is no proof that the bar has none.
+SEARCH_MAYBE_RUNNING_SECONDS = 300.0
 # Leo 2026-11-02 「要有探查在倒數才吸收」: 吸收 is pressed only with at least
 # this many seconds left on 探查's countdown (the read and the press are
 # ~0.5 s apart).  Less: wait for it to end, start 探查 again, then 吸收.
@@ -373,6 +384,12 @@ class SkillExecutionMixin:
         if self._proven_bar_shows(expected_icons):
             return True
         detections, opened = inspect_window()
+        if not opened and self._placed_away_from_home(expected_icons):
+            # The places are from earlier in the run and no icon is there now:
+            # the player may have put the skills in other slots meanwhile
+            # (#186).  A number under the old place can be another skill's.
+            if self._skills_found_elsewhere(expected_icons, moved=True):
+                detections, opened = inspect_window()
         if opened or self._counts_prove_menu(expected_icons):
             self._menu_confirmed(expected_icons)
             return True
@@ -385,6 +402,9 @@ class SkillExecutionMixin:
             if opened or self._siblings_prove_menu(expected_icons, detections):
                 self._menu_confirmed(expected_icons)
                 return True
+        if self._icons_identified(expected_icons):
+            self._menu_confirmed(expected_icons)
+            return True
 
         states = ", ".join(
             f"{icon.name}={value.state.value}"
@@ -448,11 +468,15 @@ class SkillExecutionMixin:
                 *SKILL_GROUP_RELATIVE_POINTS[group], after_sleep=SKILL_GROUP_SWITCH_SETTLE_SECONDS
             )
             detections, opened = inspect_window()
+            if not opened and self._skills_found_elsewhere(expected_icons):
+                # In this group, in other slots than their usual ones.
+                detections, opened = inspect_window()
             if (
                 opened
                 or self._proven_bar_shows(expected_icons)
                 or self._counts_prove_menu(expected_icons)
                 or self._siblings_prove_menu(expected_icons, detections)
+                or self._icons_identified(expected_icons)
             ):
                 self._collection_skill_group = group
                 self._present_in_group = set()
@@ -551,27 +575,220 @@ class SkillExecutionMixin:
         if judged >= {skill for _n, _s, skill, _i in skill_layout.FIXED_SLOTS}:
             self._skill_layout_checked = True
 
-    def _skills_found_elsewhere(self, expected_icons) -> bool:
+    def _skills_found_elsewhere(self, expected_icons, *, moved: bool = False) -> bool:
         """The expected icons were not seen where they were looked for: two
         layout reads of slots 1-5 place each collection skill seen in one
         slot on both (any order, Leo 2026-12-05 「不用照順序排」).  True when
-        one of ``expected_icons`` got a new place."""
+        one of ``expected_icons`` got a new place.
+
+        YES-BD2 #186 (v0.6.7 简中 1080, 2026-12-26): group 2 held 飞奔 in slot
+        1 and 探查/吸收/召集/压制 in slots 2-5, group 1 was on screen.  This
+        look ran only on the group on screen, the groups switched to were
+        looked at in the usual slots only: every card failed with 「技能栏三组
+        里都没找到「吸收」」.  The player then moved the skills to their usual
+        slots while the run went on, and the old places stayed: 探查 was
+        pressed where 吸收 was by then.  So this runs on every group, and a
+        skill back in its usual slot gets that place again.
+
+        ``moved``: the places known are in doubt, so any collection skill
+        read counts.  4K clone 2026-12-26: 召集 and 压制 were read in their new
+        slots, 吸收 was not on that look, and all old places stayed."""
         wanted = {ICON_SKILL.get(icon.name) for icon in expected_icons}
+        reads = self._read_slots(set(skill_layout.HOME_SLOT) if moved else wanted)
+        return reads is not None and bool(self._take_places(reads) & wanted)
+
+    def _read_slots(self, wanted):
+        """Two layout reads of slots 1-5, None when one shows no ``wanted``
+        skill."""
         reads = []
         for look in range(2):
             if look:
                 self.task.sleep(ACTION_ICON_DETECTION_INTERVAL)
             layout = skill_layout.read_layout(self.action_icons, self.vision.capture())
             if not any(skill in wanted for skill in layout.values() if skill):
-                return False
+                return None
             reads.append(layout)
+        return reads
+
+    def _take_places(self, reads) -> set[str]:
+        """Each collection skill both reads show in one slot is there now;
+        the skills whose place changed."""
         moved, _wrong = skill_layout.placement(reads)
-        placed = False
+        changed = self._drop_taken_places(reads)
         for skill, slot in moved.items():
             if self._slot_of(skill) != slot:
                 self._place(skill, slot)
-                placed = placed or skill in wanted
-        return placed
+                changed.add(skill)
+        for skill, home in skill_layout.HOME_SLOT.items():
+            number = skill_layout.slot_number(skill)
+            if self._slot_of(skill) not in (None, home) and all(
+                layout[number] == skill for layout in reads
+            ):
+                self._place_home(skill)
+                changed.add(skill)
+        if changed and not any(SEARCH_ACTION.name in layout.values() for layout in reads):
+            # Its icon is not seen: covered by its countdown, maybe elsewhere.
+            slot = self._countdown_slot(reads)
+            if slot is not None and slot != (
+                self._slot_of(SEARCH_ACTION.name) or skill_layout.HOME_SLOT[SEARCH_ACTION.name]
+            ):
+                if slot == skill_layout.HOME_SLOT[SEARCH_ACTION.name]:
+                    self._place_home(SEARCH_ACTION.name)
+                else:
+                    self._place(SEARCH_ACTION.name, slot)
+                changed.add(SEARCH_ACTION.name)
+        return changed
+
+    def _icons_identified(self, expected_icons) -> bool:
+        """Every expected icon is in its place on two looks, lit or grey not
+        clear (skill_layout.IDENTIFIED): the group is right, each skill is
+        judged by itself afterwards."""
+        for look in range(2):
+            if look:
+                self.task.sleep(ACTION_ICON_DETECTION_INTERVAL)
+            frame = self.vision.capture()
+            if any(
+                self._detect(frame, icon).state not in skill_layout.IDENTIFIED
+                for icon in expected_icons
+            ):
+                return False
+        self._status("技能栏确认", "图标认出来了，只是分不清亮还是灰")
+        return True
+
+    def _drop_taken_places(self, reads) -> set[str]:
+        """A place learnt earlier where both reads show another skill is over;
+        the skill goes back to its usual slot like one not seen yet.
+
+        #186 live test (2026-12-26): the skills were moved while 探查 counted
+        down.  Its digits cover its icon, so only the other three got their
+        new places, 探查 kept the slot 吸收 is in now and was pressed there."""
+        placed = getattr(self, "_placement", None) or {}
+        dropped = set()
+        for skill, slot in list(placed.items()):
+            number = skill_layout.slot_number_of(slot)
+            held = {layout[number] for layout in reads}
+            if len(held) != 1 or held & {None, skill}:
+                continue
+            placed.pop(skill)
+            (getattr(self, "_proven_points", None) or {}).pop(skill, None)
+            dropped.add(skill)
+            self.task.log_info(
+                f"地图采集：技能栏第{number}格现在是{held.pop()}，不再当作{skill}。"
+            )
+        return dropped
+
+    def _slot_shows_another(self, action: SkillAction) -> bool:
+        """Another collection skill is where ``action`` would be pressed: its
+        icon, or a count there while ``action`` has none.  One look at that
+        slot, the whole bar takes much longer."""
+        frame = self.vision.capture()
+        slot = self._slot_of(action.name) or skill_layout.HOME_SLOT[action.name]
+        return any(
+            self.action_icons.detect(frame, skill_layout.icon_at_slot(icon, slot)).state
+            in skill_layout.IDENTIFIED
+            for _number, _home, skill, icon in skill_layout.FIXED_SLOTS
+            if skill != action.name
+        ) or self._slot_shows_count(action)
+
+    def _slot_shows_count(self, action: SkillAction) -> bool:
+        """「0/21」 under the slot of 探查, which has no count: 吸收, 召集 or
+        压制 sits there, seen or not (the text stays readable on bright sand
+        where the grey icon comes and goes, 4K clone 2026-12-26)."""
+        if action.name in COUNT_LIMITED:
+            return False
+        slot = self._slot_of(action.name) or skill_layout.HOME_SLOT[action.name]
+        frame = self.vision.capture()
+        for counted in COUNT_ACTIONS_BY_ICON.values():
+            # Each one's own box, moved to this slot: they differ a little.
+            try:
+                text = self.vision.ocr_text(
+                    frame,
+                    "栏位次数",
+                    relative_roi=skill_layout.count_roi_at(
+                        counted.fixed_count_relative_roi, counted.name, slot
+                    ),
+                    target_height=ocr_size.READ_HEIGHT,
+                    ocr_scale=SKILL_OCR_UPSCALE,
+                )
+            except AttributeError:  # vision without OCR (tests, probes)
+                return False
+            if ocr_count.parse_count(str(text)) is not None:
+                return True
+        return False
+
+    def _look_for_search_again(self) -> None:
+        """探查's slot shows another skill: read the whole bar again.  Still
+        a count there afterwards: 探查 is somewhere else, its usual slot and
+        its countdown are tried."""
+        reads = self._read_slots(set(skill_layout.HOME_SLOT)) or []
+        if reads:
+            self._take_places(reads)
+        if any(SEARCH_ACTION.name in layout.values() for layout in reads) or not (
+            self._slot_taken_by(SEARCH_ACTION) is not None or self._slot_shows_count(SEARCH_ACTION)
+        ):
+            return
+        (getattr(self, "_placement", None) or {}).pop(SEARCH_ACTION.name, None)
+        slot = self._countdown_slot(reads)
+        if slot not in (None, skill_layout.HOME_SLOT[SEARCH_ACTION.name]):
+            self._place(SEARCH_ACTION.name, slot)
+
+    def _countdown_slot(self, reads) -> str | None:
+        """The one slot whose digits tick down like a running 探查, among the
+        slots that show no collection skill and no known other skill."""
+        free = [
+            slot
+            for number, slot in skill_layout.ALL_SLOTS
+            if not any(layout[number] for layout in reads)
+        ]
+
+        first: dict[str, tuple[int, int]] = {}  # slot -> (look, digits)
+        for look in range(SEARCH_MOVED_LOOKS):
+            if look:
+                self.task.sleep(SEARCH_TICK_CONFIRM_SECONDS)
+            ticking = []
+            try:
+                frame = self.vision.capture()
+                for slot in free:
+                    if other_skills.other_skill_at(frame, slot) is not None:
+                        continue
+                    value = self._countdown_at(frame, slot)
+                    if value is None:
+                        continue
+                    seen_at, start = first.setdefault(slot, (look, value))
+                    if 0 < start - value <= SEARCH_TICK_MAX_DROP * (look - seen_at):
+                        ticking.append(slot)
+            except (AttributeError, TypeError, ValueError, IndexError):
+                return None  # vision without OCR (tests, probes)
+            if ticking:
+                return ticking[0] if len(ticking) == 1 else None
+            if look and not first:
+                return None  # no digits on two looks
+        return None
+
+    def _placed_away_from_home(self, expected_icons) -> bool:
+        return any(
+            skill is not None and self._slot_of(skill) not in (None, skill_layout.HOME_SLOT[skill])
+            for skill in (ICON_SKILL.get(icon.name) for icon in expected_icons)
+        )
+
+    def _place_home(self, skill: str) -> None:
+        self._placement.pop(skill, None)
+        (getattr(self, "_proven_points", None) or {}).pop(skill, None)
+        number = skill_layout.slot_number(skill)
+        self._status("技能栏位置", f"{skill}现在在第{number}格，就在那格按")
+        self.task.log_info(f"地图采集：{skill}现在放在技能栏第{number}格，就在那格按。")
+
+    def _forget_places(self) -> None:
+        """The game answered a press with another skill's words: what was
+        learnt about the slots is not true (any more), read them again."""
+        self.task.log_info("地图采集：按到的是别的技能，重新看一次技能栏每一格放了什么。")
+        self._placement = {}
+        self._proven_points = {}
+        self._clicked_points = {}
+        self._present_in_group = set()
+        if hasattr(self, "_skill_layout_judged"):  # a formal run that checked
+            self._skill_layout_checked = False
+            self._skill_layout_judged = set()
 
     # Player v0.5.5 (1920x1080, 简中, 2026-12-04): 每周跑图 stopped with
     # 「技能栏第4格是制作装备，不是压制，其他格也没找到压制」 while the player had
@@ -687,7 +904,7 @@ class SkillExecutionMixin:
         frame = self.vision.capture()
         for _number, slot in skill_layout.ALL_SLOTS:
             spec = skill_layout.icon_at_slot(action.icon, slot)
-            if self.action_icons.detect(frame, spec).state in skill_layout.SEEN:
+            if self.action_icons.detect(frame, spec).state in skill_layout.IDENTIFIED:
                 return False
         if self._slot_taken_by(action) is not None:
             return True
@@ -1411,9 +1628,35 @@ class SkillExecutionMixin:
                     False,
                     message="技能栏第1格上次按下去打开了别的页面，探查图标也没认出来，这次不再按",
                 )
+            # The skills may have been moved (#186): never press a slot that
+            # shows another skill, nor a 探查 that runs in another slot.
+            left = self._search_seconds_left()
+            if left is None and (
+                self._slot_shows_another(search_action)
+                or self._slot_taken_by(search_action) is not None
+            ):
+                self._look_for_search_again()
+                left = self._search_seconds_left()
+            if left is not None:
+                self._status("采集进度", f"{map_role.label}：探查还在进行，不重复按")
+                return SearchCountdownSession(self._countdown_roi(), left)
+            countdown_roi = self._countdown_roi()
             other = self._slot_taken_by(search_action)
             if other is not None:
                 found = self._find_elsewhere(search_action)
+                pressed_at = getattr(self, "_search_pressed_at", None)
+                if (
+                    found is None
+                    and pressed_at is not None
+                    and monotonic() - pressed_at < SEARCH_MAYBE_RUNNING_SECONDS
+                ):
+                    # It was on the bar a moment ago: no reason to turn the
+                    # groups or to end the run, the next look finds it.
+                    return SkillExecutionResult(
+                        False,
+                        message=f"技能栏第{self._slot_no(search_action.name)}格是{other}，"
+                        "刚才按过的探查换了位置，这次没认出在哪一格",
+                    )
                 if found is None and self._seek_in_other_groups(
                     [search_action], (SEARCH_ICON, ABSORB_ICON)
                 ):
@@ -1430,6 +1673,13 @@ class SkillExecutionMixin:
                         )
                     )
                 countdown_roi = self._countdown_roi()
+            elif self._slot_shows_count(search_action):
+                number = self._slot_no(search_action.name)
+                return SkillExecutionResult(
+                    False,
+                    message=f"技能栏第{number}格下面有次数，不是探查，"
+                    "其他格也没认出探查，这次不按",
+                )
             frame = self.vision.capture()
             center = relative_roi_center(countdown_roi, frame.shape)
             self._status("探查", "图标看不清，按固定栏位并以提示/倒计时确认")
@@ -1459,9 +1709,11 @@ class SkillExecutionMixin:
         if feedback.outcome == "success":
             self._wait_after_feedback_match(search_action, feedback)
         elif not self._search_started_without_feedback():
-            return SkillExecutionResult(
-                False, message=self._not_started_message(search_action, feedback)
-            )
+            message = self._not_started_message(search_action, feedback)
+            toast = re.sub(r"\s+", "", str(feedback.text or ""))
+            if toast and self._other_skill_toast(search_action, toast) is not None:
+                self._forget_places()  # the caller's second press looks again
+            return SkillExecutionResult(False, message=message)
         end_at = monotonic() + SEARCH_COUNTDOWN_TIMEOUT
         last_text = ""
         while monotonic() <= end_at:
@@ -1574,13 +1826,25 @@ class SkillExecutionMixin:
         if self._collection_skill_in(SEARCH_ACTION) is not None:
             self._status("探查倒计时", "那格是别的采集技能，不读")
             return None
-        text = self.vision.ocr_text(
+        return self._read_countdown_box(frame, self._countdown_roi())
+
+    def _countdown_at(self, frame, slot: str) -> int | None:
+        return self._read_countdown_box(
             frame,
-            "探查倒计时",
-            relative_roi=self._countdown_roi(),
-            target_height=ocr_size.READ_HEIGHT,
-            ocr_scale=SKILL_OCR_UPSCALE,
+            skill_layout.count_roi_at(SEARCH_COUNTDOWN_RELATIVE_ROI, SEARCH_ACTION.name, slot),
         )
+
+    def _read_countdown_box(self, frame, roi) -> int | None:
+        for scale in (SKILL_OCR_UPSCALE, SEARCH_COUNTDOWN_SECOND_SCALE):
+            text = self.vision.ocr_text(
+                frame,
+                "探查倒计时",
+                relative_roi=roi,
+                target_height=ocr_size.READ_HEIGHT,
+                ocr_scale=scale,
+            )
+            if re.search(r"\d", text):
+                break
         if "/" in text or "／" in text:
             self._status("探查倒计时", f"{text}（是次数，不是倒计时）")
             return None
@@ -1609,7 +1873,14 @@ class SkillExecutionMixin:
         if first is None:
             return None
         detection = self._detect(frame, SEARCH_ICON)
-        if detection.state is not ActionIconState.AVAILABLE:
+        # The digits cover the glyph while it runs (ZNCC under 0.45).  4K
+        # clone 2026-12-26, bright sand: an idle glyph just under the icon
+        # rules (0.940, ZNCC 0.89) was read as 「10」 and 探查 never pressed.
+        glyph = detection.state is ActionIconState.AVAILABLE or (
+            bool(detection.evidence_candidates)  # measured in this slot
+            and detection.match.zncc_score >= SEARCH_ICON.evidence_min_zncc
+        )
+        if not glyph:
             return first
         self.task.sleep(SEARCH_TICK_CONFIRM_SECONDS)
         second = self._read_search_countdown(self.vision.capture())
@@ -1733,8 +2004,13 @@ class SkillExecutionMixin:
         if self._search_running():
             self._status("采集进度", f"{map_role.label}：探查进行中，不重复按")
             return None
+        places = dict(getattr(self, "_placement", None) or {})
         if not self._open_skill_menu((ABSORB_ICON,), allow_group_one_recovery=True):
             return SkillExecutionResult(False, message="未确认采集技能栏")
+        if (getattr(self, "_placement", None) or {}) != places and self._search_running():
+            # The countdown was read in a slot 探查 is not in any more (#186).
+            self._status("采集进度", f"{map_role.label}：探查换了位置，还在进行，不重复按")
+            return None
         started = self._start_search(map_role=map_role, slot_fallback=True)
         if not isinstance(started, SkillExecutionResult):
             return started

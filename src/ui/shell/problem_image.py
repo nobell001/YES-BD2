@@ -259,6 +259,8 @@ class _Pen:
         if mono:
             font.setStyleHint(QFont.Monospace)
         font.setPixelSize(round(size))
+        # The picture has its own pixels, whatever the screen's scale is.
+        font.setHintingPreference(QFont.HintingPreference.PreferDefaultHinting)
         font.setWeight(QFont.Weight.Normal)
         if bold:
             theme.strong(font)

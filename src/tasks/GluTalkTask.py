@@ -90,6 +90,8 @@ END_HOLD_UNREAD_SECONDS = 6.0
 STORY_START_SECONDS = 10.0
 STORY_MAX_SECONDS = 60.0
 SKIP_ASK_SECONDS = 3.0
+# F2 and 跳过 each pressed twice for nothing.
+BACK_AFTER_ASKS = 4
 GUEST_LOOK_SECONDS = 5.0
 SHELF_SCROLLS = 3
 BOOK_SECONDS = 5.0
@@ -547,7 +549,12 @@ class GluTalkTask(_ClaimTaskBase):
         if kind:
             return kind
         banner = screen.joined(self._reference_boxes(frame, screen.CG_BANNER_ROI, "好感度动画"))
-        return screen.dialog_scene([], banner)
+        kind = screen.dialog_scene([], banner)
+        if kind:
+            return kind
+        # A page whose banner is not known: its button is the same on all of them.
+        button = screen.joined(self._reference_boxes(frame, screen.CG_BUTTON_ROI, "好感度动画按钮"))
+        return screen.dialog_scene([], "", button)
 
     def _event_dialog(self) -> list | None:
         """The open event dialog's text boxes, None when it is not open."""
@@ -659,6 +666,14 @@ class GluTalkTask(_ClaimTaskBase):
             if monotonic() - begin < 1.0:
                 self.sleep(0.4)  # the screen is still turning to the story
                 continue
+            # Neither moved it: a page of its own with a back arrow (#187: 60 s
+            # on 「获得心契之约！」, one press of the arrow left it).
+            if asks >= BACK_AFTER_ASKS and asks % 2 == 0 and self._back_arrow_shown(frame):
+                self.log_info(f"{LABEL}：跳过没有用，画面左上有返回箭头，点它。")
+                self._click_reference(*screen.CG_BACK_POINT, after_sleep=1.0)  # 不用确认：下一轮看画面
+                asks += 1
+                asked_at = monotonic()
+                continue
             # The story (or its fade): F2, then the button it stands for.
             if asks % 2 == 0 and self._send_game_key(KEY_F2, KEY_TAP_SECONDS):
                 self.log_info(f"{LABEL}：剧情播放中，按 F2 跳过。")
@@ -669,6 +684,12 @@ class GluTalkTask(_ClaimTaskBase):
             asked_at = monotonic()
         self.log_info(f"{LABEL}：剧情 {STORY_MAX_SECONDS:.0f} 秒没跳过。")
         return False
+
+    def _back_arrow_shown(self, frame) -> bool:
+        from src.tasks.map_trade.vision import Vision
+        from src.tasks.recovery import back_arrow_shown
+
+        return back_arrow_shown(Vision(self), frame)
 
     def _confirm_skip(self) -> None:
         def shown() -> bool:

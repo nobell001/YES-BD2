@@ -27,33 +27,49 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from src.ui import text_fit
+
 _ROUND = "YES-BD2 Round"
+# Qt keeps the fallback fonts of the first text drawn, by the FIRST family of
+# the stack: after 简中 to 繁中 without reopening, 「Segoe UI」 still fell to
+# 微软雅黑 (Leo 2026-12-26 「繁體也會」; 111 of 111 texts on 首頁 and 設定).
+# Font names have no case, that memory does: each language spells its own.
+_LATIN_SIMPLIFIED = "Segoe Ui"
+_LATIN_TRADITIONAL = "Segoe uI"
+_ROUND_JAPANESE = "YES-BD2 round"
+_ROUND_KOREAN = "YES-BD2 rounD"
 _NOTO = ("Noto Sans TC", "Noto Sans SC")
 
 _TRADITIONAL_FAMILIES = (
-    "Segoe UI",
+    _LATIN_TRADITIONAL,
     "Microsoft JhengHei UI",
     "Microsoft YaHei UI",
     *_NOTO,
 )
 # English, and every language without its own stack below.
-APP_FONT_FAMILIES = (_ROUND, *_TRADITIONAL_FAMILIES)
+APP_FONT_FAMILIES = (_ROUND, "Segoe UI", *_TRADITIONAL_FAMILIES[1:])
 _SIMPLIFIED_FAMILIES = (
-    "Segoe UI",
+    _LATIN_SIMPLIFIED,
     "Microsoft YaHei UI",
     "Microsoft JhengHei UI",
     "Noto Sans SC",
     "Noto Sans TC",
 )
 _JAPANESE_FAMILIES = (
-    _ROUND,
+    _ROUND_JAPANESE,
     "Segoe UI",
     "Yu Gothic UI",
     "Meiryo UI",
     "Microsoft JhengHei UI",
     *_NOTO,
 )
-_KOREAN_FAMILIES = (_ROUND, "Segoe UI", "Malgun Gothic", "Microsoft JhengHei UI", *_NOTO)
+_KOREAN_FAMILIES = (
+    _ROUND_KOREAN,
+    "Segoe UI",
+    "Malgun Gothic",
+    "Microsoft JhengHei UI",
+    *_NOTO,
+)
 _FONT_FILES = (
     "YesBD2Round-Regular.ttf",
     "YesBD2Round-SemiBold.ttf",
@@ -76,6 +92,14 @@ def _app_locale_name() -> str:
         return locale.name()
     except Exception:
         return ""
+
+
+def chinese_script(locale_name: str | None = None) -> str:
+    """Which Chinese ``locale_name`` is written in, "" for the round font's languages."""
+    name = _app_locale_name() if locale_name is None else locale_name
+    if name in _SIMPLIFIED_LOCALES:
+        return text_fit.SIMPLIFIED
+    return text_fit.TRADITIONAL if name in _TRADITIONAL_LOCALES else ""
 
 
 def font_families(locale_name: str | None = None) -> tuple[str, ...]:
@@ -150,6 +174,7 @@ def apply_app_font(locale_name: str | None = None) -> None:
     from qfluentwidgets import setFontFamilies
 
     families = list(font_families(locale_name))
+    text_fit.use(chinese_script(locale_name), text_fit.screen_scale())
     setFontFamilies(families, save=False)
     _install_framework_fonts(tuple(families))
 
@@ -164,4 +189,5 @@ def apply_app_font(locale_name: str | None = None) -> None:
         app.setProperty("bd2_bundled_font_loaded", all(font_id >= 0 for font_id in font_ids))
     font = app.font()
     font.setFamilies(families)
+    font.setHintingPreference(text_fit.hinting())
     app.setFont(font)

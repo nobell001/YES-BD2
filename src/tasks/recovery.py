@@ -67,6 +67,12 @@ TRANSITION_P99_MAX = 70.0
 # the screen is the black loading screen, which may take longer (Leo
 # 2026-10-15 「我說的10秒是卡死 或者辨識不到」「一定會超過10秒甚至15秒」).
 TRANSITION_WAIT_SECONDS = LOADING_MAX_SECONDS
+# A picture still black after a whole wait is no page change any more.  YES-BD2
+# #183 (12-23, 2560x1440 full screen): black for 26 min and twice for 9 min,
+# each step of the way home waiting its 45 s, until the run gave up; starting
+# again (a new capture) had a picture.  The first such wait makes the capture
+# anew, this many end the way home with the reason said.
+BLACK_WAITS_MAX = 3
 # Top-left page title beside the back arrow ("活动", "通行证", "装备"...).
 PAGE_TITLE_RELATIVE_ROI = home_confirmation.PAGE_TITLE_RELATIVE_ROI
 NAVIGATOR_STATES = frozenset(
@@ -315,6 +321,42 @@ def _wait_transition(task, navigator) -> bool:
         if not _transition_frame(navigator.vision.capture()):
             return True
     return False
+
+
+def _capture_anew(task) -> None:
+    """Drop the capture and start a new one (what the capture does by itself
+    after 10 s without any frame, but black frames keep coming)."""
+    from src.compat.windows_graphics import start_again
+
+    manager = getattr(getattr(task, "executor", None), "device_manager", None)
+    capture = getattr(manager, "capture_method", None)
+    close = getattr(capture, "close", None)
+    if not callable(close):
+        return
+    task.log_info("恢复主页：游戏画面一直是黑的，重新接一次画面再看。")
+    try:
+        close()
+        start_again(capture)
+    except (TaskDisabledException, FinishedException):
+        raise
+    except Exception as exc:
+        task.log_info(f"恢复主页：重新接画面时出错：{exc!r}")
+
+
+def _stays_black(task, black_waits: int) -> bool:
+    """A black wait ran out (the ``black_waits``-th): True to stop here."""
+    if black_waits == 1:
+        _capture_anew(task)
+        return False
+    if black_waits < BLACK_WAITS_MAX:
+        return False
+    task._recovery_why = _with_windows_facts(
+        task,
+        f"游戏画面一直是黑的（等了 {black_waits * TRANSITION_WAIT_SECONDS:.0f} 秒，重新接画面也一样），看不到画面没办法操作。"
+        "请看一下游戏窗口是不是也黑的：是的话把游戏关掉重开，再按开始",
+    )
+    task.log_warning(f"恢复主页：{task._recovery_why}。", notify=True)
+    return True
 
 
 def in_game_page(task) -> bool:
@@ -625,6 +667,7 @@ def _recover_to_home(task, attempts: int) -> bool:
     fishing_steps = 0
     boat_keys: list[str] = []  # H / Esc pressed on the boat, in turn
     story_rounds = 0
+    black_waits = 0  # waits in a row that ran out on a black picture
     for attempt in range(1, attempts + 1):
         if _home_now(navigator):
             return True
@@ -762,11 +805,19 @@ def _recover_to_home(task, attempts: int) -> bool:
             announcement_clears += 1
             _wait_home_briefly(task, navigator, BACK_HOME_POLL_SECONDS)
             continue
-        if _transition_frame(frame) and _wait_transition(task, navigator):
-            # A near-black frame is a page change still loading (leaving the
-            # event takes ~8 s at 2K): back presses there landed on home and
-            # would open the field map (live 2026-09-29).
-            continue
+        if _transition_frame(frame):
+            if _wait_transition(task, navigator):
+                # A near-black frame is a page change still loading (leaving
+                # the event takes ~8 s at 2K): back presses there landed on
+                # home and would open the field map (live 2026-09-29).
+                black_waits = 0
+                continue
+            black_waits += 1
+            if _stays_black(task, black_waits):
+                _keep_failure_picture(task, navigator)
+                return False
+        else:
+            black_waits = 0
         # One unclassified frame may just be an animation over the home
         # screen; the back arrow on home would open the field map instead.
         # After our own back press the settle is already covered below.

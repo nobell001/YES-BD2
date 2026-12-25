@@ -30,7 +30,11 @@ HOME_KEYCAP_P_ROI = (1648, 1002, 90, 86)
 HOME_KEYCAP_STEADY_FRAMES = 2
 HOME_KEYCAP_READS = 4
 
-COLLECTION_TITLE_PATTERNS = ("游戏卡珍藏集", "遊戲卡珍藏集")
+# 「…卡带收藏」: the 繁中 title is 「遊戲卡帶收藏集」 and its 集 gets lost against
+# the ⓘ icon and the quest words beside it (YES-BD2 #153 #185, 繁中 1080p:
+# 「游戏卡带收藏 1 活动任务」 on every look for 10 s, every day), so the whole
+# name is never found and game_text cannot turn it into the 简中 one.
+COLLECTION_TITLE_PATTERNS = ("游戏卡珍藏集", "遊戲卡珍藏集", "游戏卡带收藏", "遊戲卡帶收藏")
 COLLECTION_TITLE_ROI = (200, 10, 400, 80)
 BATTLE_ROW_PATTERNS = ("战斗玩法游戏卡带", "戰鬥玩法遊戲卡帶")
 # The last row: 0 GLUPY DINER, 1 FANTASIA SQUARE, 2 FISHING VOYAGE, 3

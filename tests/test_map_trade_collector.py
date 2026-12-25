@@ -1696,6 +1696,7 @@ class CollectorSkillTest(unittest.TestCase):
         # The slots 1-5 look (any order, 2026-12-05) finds nothing on this bar;
         # the scripted detections are for the group search.
         collector._skills_found_elsewhere = lambda *_args: False
+        collector._icons_identified = lambda *_args: False
 
         result = collector._start_search(map_role=CollectionMapRole.MAIN_AREA)
 
@@ -2607,7 +2608,7 @@ class SearchRunningTest(unittest.TestCase):
         return collector
 
     def test_no_digits_is_not_running(self):
-        self.assertFalse(self._collector([""], ActionIconState.AVAILABLE)._search_running())
+        self.assertFalse(self._collector(["", ""], ActionIconState.AVAILABLE)._search_running())
 
     def test_digits_over_a_covered_glyph_run_at_once(self):
         collector = self._collector(["231"], ActionIconState.ABSENT)

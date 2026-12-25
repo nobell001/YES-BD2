@@ -169,6 +169,15 @@ ACTION_ICON_EVIDENCE_MIN_GRADIENT = 0.35
 ACTION_ICON_EVIDENCE_MIN_EDGE = 0.72
 ACTION_ICON_EVIDENCE_MIN_COMPOSITE = 0.76
 ACTION_ICON_MIN_PHYSICAL_SIZE = 8
+# A used (grey, half transparent) icon on bright moving ground loses its grey
+# levels first, its lines stay: 吸收 on the sand of 第5章 (YES-BD2 #186 live
+# test, 2026-12-26) went 0.82 → 0.63 in ZNCC within a second, with gradient
+# at least 0.47 and edges at least 0.86 on every frame.  On all 16:9 test
+# pictures (3 x 4 x 5 looks each) nothing else than a real icon passes these.
+LINES_EVIDENCE_MIN_ZNCC = 0.55
+LINES_EVIDENCE_MIN_GRADIENT = 0.47
+LINES_EVIDENCE_MIN_EDGE = 0.85
+LINES_EVIDENCE_MIN_COMPOSITE = 0.74
 # A greyed (used) icon under its count reads lower: a player's 召集 at
 # 「0/7」 (v0.1.19/v0.1.21, 1080p, Q_sp1, 2026-10-11) scored p=0.649-0.650 on
 # three live samples with m=0.984, z=0.885, g=0.795, e=0.912, and the run
@@ -176,6 +185,10 @@ ACTION_ICON_MIN_PHYSICAL_SIZE = 8
 # 0.68-0.72; no frame without the icon passes on pixels above 0.57 (the
 # others with a higher pixel score fail ZNCC, edges or identity).
 LIMITED_ACTION_EVIDENCE_MIN_PIXEL = 0.62
+# Below the template score of SEARCH_ICON on purpose: an idle 探查 on bright
+# sand read 0.939-0.940 and on other bright ground 0.930-0.933 with ZNCC
+# 0.89-0.96; in slots without it the ZNCC stays under 0.50.
+SEARCH_ICON_IDENTITY_MIN_SCORE = 0.92
 SEARCH_ICON_EVIDENCE_MIN_PIXEL = 0.68
 SEARCH_ICON_EVIDENCE_MIN_ZNCC = 0.55
 SEARCH_ICON_EVIDENCE_MIN_GRADIENT = 0.30
@@ -320,6 +333,7 @@ SEARCH_ICON = ActionIconSpec(
     ),
     slot_name="search",
     search_radius_reference=ACTION_SLOT_SEARCH_RADII_REFERENCE["search"],
+    identity_min_score=SEARCH_ICON_IDENTITY_MIN_SCORE,
     evidence_min_pixel=SEARCH_ICON_EVIDENCE_MIN_PIXEL,
     evidence_min_zncc=SEARCH_ICON_EVIDENCE_MIN_ZNCC,
     evidence_min_gradient=SEARCH_ICON_EVIDENCE_MIN_GRADIENT,
@@ -567,8 +581,17 @@ class ActionIconDetector:
             return False, (
                 f"{PIXEL_EVIDENCE_LOW_PREFIX}{match.pixel_score:.3f}<{icon.evidence_min_pixel:.3f}"
             )
-        if match.zncc_score < icon.evidence_min_zncc:
-            return False, f"原始ZNCC过低：{match.zncc_score:.3f}<{icon.evidence_min_zncc:.3f}"
+        lines_clear = (
+            icon.dimmed_means_used
+            and match.gradient_zncc_score >= LINES_EVIDENCE_MIN_GRADIENT
+            and match.edge_score >= LINES_EVIDENCE_MIN_EDGE
+        )
+        min_zncc = LINES_EVIDENCE_MIN_ZNCC if lines_clear else icon.evidence_min_zncc
+        min_composite = (
+            LINES_EVIDENCE_MIN_COMPOSITE if lines_clear else icon.evidence_min_composite
+        )
+        if match.zncc_score < min_zncc:
+            return False, f"原始ZNCC过低：{match.zncc_score:.3f}<{min_zncc:.3f}"
         if match.gradient_zncc_score < icon.evidence_min_gradient:
             return False, (
                 f"梯度ZNCC过低：{match.gradient_zncc_score:.3f}"
@@ -576,10 +599,9 @@ class ActionIconDetector:
             )
         if match.edge_score < icon.evidence_min_edge:
             return False, f"边缘一致性过低：{match.edge_score:.3f}<{icon.evidence_min_edge:.3f}"
-        if match.composite_evidence_score < icon.evidence_min_composite:
+        if match.composite_evidence_score < min_composite:
             return False, (
-                f"组合证据过低：{match.composite_evidence_score:.3f}"
-                f"<{icon.evidence_min_composite:.3f}"
+                f"组合证据过低：{match.composite_evidence_score:.3f}<{min_composite:.3f}"
             )
         if margin >= 0.0 and margin < ACTION_ICON_EVIDENCE_MIN_MARGIN:
             return False, f"局部候选分差不足：{margin:.3f}<{ACTION_ICON_EVIDENCE_MIN_MARGIN:.3f}"

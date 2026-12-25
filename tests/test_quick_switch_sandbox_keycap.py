@@ -29,11 +29,11 @@ def _navigator(keycaps_pass, page_opens=True):
         passes=lambda _match, _spec: keycaps_pass,
         click_reference=lambda x, y, after_sleep=0: reference_clicks.append((x, y)),
     )
-    task = SimpleNamespace(operate_click=lambda *_a, **_k: None)
+    task = SimpleNamespace(operate_click=lambda *_a, **_k: None, sleep=lambda _s: None)
     navigator = Navigator(task, vision)
     navigator.ensure_small_minimap = lambda: True
     navigator._wait_for_current_sandbox = lambda: NavigationResult(True, ScreenState.SANDBOX)
-    navigator._wait_for_quick_switch_page = lambda: page_opens
+    navigator._wait_for_quick_switch_page = lambda **_k: page_opens
     navigator._select_story_category = lambda _category: True
     navigator.classify = lambda: ScreenState.UNKNOWN
     return navigator, template_calls, reference_clicks

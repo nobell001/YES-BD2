@@ -39,6 +39,7 @@ from pathlib import Path
 import numpy as np
 
 from src.tasks.fishing.bar import crop
+from src.utils.ocr_utils import normalize_ocr_text
 
 # 「使用时间」 under the top-left spot name (269,151).
 SCENE_WORDS_ROI = (150, 100, 360, 150)
@@ -333,6 +334,7 @@ BAIT_COUNT_ROI = (1005, 34, 105, 44)
 # eats the first digit (「114」 read 「14」 on two of four frames, 2K 2026-12-22).
 BAIT_COUNT_ROI_EN = (1030, 34, 110, 44)
 BAIT_COUNT_PATTERN = re.compile(r"\d+")
+THOUSANDS_PATTERN = re.compile(r"\d{1,3}(?:[,，.]\d{3})+")
 
 # Buying 面鱼饵 (Leo 12-11 「可以設定成自動買魚餌 最大量 最少量」; live 2K 繁中
 # round 9f shop/): scene T (or the shop icon (1374,58)) → 商店 opens on
@@ -352,6 +354,12 @@ BAIT_CELL_POINT = (420, 300)
 BUY_BOX_ROI = (470, 295, 980, 490)
 BUY_LINE_ROI = (600, 610, 300, 46)
 BUY_WORDS = ("购买",)
+# The shop's grid lies under the buy box and shows through BUY_BOX_ROI: an
+# owned rod's cell there reads its name and 「购买成功」 with no box open
+# (4K 简中 12-11: 高性能款 (480,472), 典藏款 (812,472)).  Only the 购买 button's
+# own corner proves the box.
+BUY_BUTTON_MIN_X, BUY_BUTTON_MIN_Y = 1080, 660
+OWNED_CELL_WORDS = ("成功", "完成")
 BUY_MINUS_POINT = (534, 668)
 BUY_PLUS_POINT = (954, 668)
 BUY_MIN_POINT = (573, 722)
@@ -362,6 +370,59 @@ SHOP_BACK_POINT = (171, 50)
 BAIT_PRICE = 300
 BUY_MAX_ONCE = 100
 BUY_LINE_PATTERN = re.compile(r"(\d+)\s*[个個]\D*?([\d][\d,，.]*)?$")
+
+
+def idle_silver(boxes) -> int | None:
+    """The coins of the idle top bar, never glued to the bait's number beside
+    them (「1,056」 + 「1」, 「2,701,657109」); None when not read."""
+    boxes = sorted(boxes, key=lambda box: float(box.x))
+    for box in boxes:
+        found = THOUSANDS_PATTERN.search(str(box.name).replace(" ", ""))
+        if found:
+            return int(re.sub(r"\D", "", found.group(0)))
+    for box in boxes:
+        # Under 1,000: a plain number, left of where the bait's one starts.
+        digits = re.sub(r"[^\d]", "", str(box.name))
+        if digits and float(box.x) + float(box.width) / 2 < BAIT_COUNT_ROI[0]:
+            return int(digits)
+    return None
+
+
+def buy_button_shown(boxes) -> bool:
+    """The buy box's 购买 (or 「可购买N个」 over it) at its bottom right."""
+    for box in boxes:
+        text = normalize_ocr_text(getattr(box, "name", ""))
+        if not any(normalize_ocr_text(word) in text for word in BUY_WORDS):
+            continue
+        if any(word in text for word in OWNED_CELL_WORDS):
+            continue
+        middle_x = float(box.x) + float(box.width) / 2
+        middle_y = float(box.y) + float(box.height) / 2
+        if middle_x >= BUY_BUTTON_MIN_X and middle_y >= BUY_BUTTON_MIN_Y:
+            return True
+    return False
+
+
+INNER_BOX_SLACK = 3  # reference px
+
+
+def outer_boxes(boxes) -> list:
+    """``boxes`` without the ones that repeat a part of another: OCR read the
+    bait's 「123」 as 「123」 and once more its 「1」 inside it, 1231 baits (4K
+    clone 2026-12-26, every look)."""
+
+    def repeats(box, other) -> bool:
+        name, whole = str(getattr(box, "name", "") or ""), str(getattr(other, "name", "") or "")
+        if not name or len(name) >= len(whole) or name not in whole:
+            return False
+        middle = float(box.y) + float(box.height) / 2
+        return (
+            float(other.x) - INNER_BOX_SLACK <= float(box.x)
+            and float(box.x) + float(box.width) <= float(other.x) + float(other.width) + INNER_BOX_SLACK
+            and float(other.y) <= middle <= float(other.y) + float(other.height)
+        )
+
+    return [box for box in boxes if not any(repeats(box, other) for other in boxes if other is not box)]
 
 
 def bait_count(text: str) -> int | None:

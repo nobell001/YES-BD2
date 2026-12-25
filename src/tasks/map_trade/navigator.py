@@ -664,7 +664,7 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
         店长游戏卡; the shop's list has no such word, so 每周奖励 beside one
         of the other two tabs is the bar as well.
         """
-        if "游戏卡珍藏" in text:
+        if "游戏卡珍藏" in text or "游戏卡带收藏" in text:  # 繁中 title without its 集
             return True
         beside = "店长游戏卡" in text or "最近" in text
         return beside and ("剧情游戏卡" in text or "每周奖励" in text)

@@ -53,6 +53,11 @@ HOME_SLOT = {skill: slot for _number, slot, skill, _icon in FIXED_SLOTS}
 # no skill bar, and nothing can be said yet).
 CONCLUSIVE_SLOTS = 2
 SEEN = frozenset({ActionIconState.AVAILABLE, ActionIconState.USED})
+# The icon itself passed, only lit or grey is not clear (UNKNOWN).  Enough to
+# say which skill sits in a slot: #186 live test (第5章 bright sand, 2026-12-26)
+# had a used 吸收 at brightness 0.80, between grey (0.78) and lit (0.85), and
+# three groups were searched without it.  Whether to press is asked later.
+IDENTIFIED = SEEN | {ActionIconState.UNKNOWN}
 
 
 class SkillLayoutWrong(RuntimeError):
@@ -87,10 +92,12 @@ def read_layout(detector, frame) -> dict[int, str | None]:
     """Slot number -> the one collection skill seen there (None: not clear)."""
     layout: dict[int, str | None] = {}
     for number, _slot in ALL_SLOTS:
-        seen = [
-            skill
+        states = {
+            skill: detector.detect(frame, _SPECS[(number, skill)]).state
             for _n, _s, skill, _i in FIXED_SLOTS
-            if detector.detect(frame, _SPECS[(number, skill)]).state in SEEN
+        }
+        seen = [skill for skill, state in states.items() if state in SEEN] or [
+            skill for skill, state in states.items() if state in IDENTIFIED
         ]
         layout[number] = seen[0] if len(seen) == 1 else None
     return layout

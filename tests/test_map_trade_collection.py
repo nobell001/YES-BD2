@@ -158,7 +158,7 @@ class CollectionCardTest(unittest.TestCase):
         navigator.classify = lambda: ScreenState.HOME
         navigator.return_home = lambda: NavigationResult(True, ScreenState.HOME)
         navigator._wait_for_cartridge_home = lambda: True
-        navigator._wait_for_quick_switch_page = lambda: True
+        navigator._wait_for_quick_switch_page = lambda **_k: True
         navigator._wait_for_story_category = lambda **_kwargs: True
         navigator._wait_for_story_badge_with_scroll = lambda number: (
             badge_targets.append(number) or (frame, badge)

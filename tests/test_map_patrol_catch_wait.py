@@ -85,7 +85,7 @@ class QuickSwitchLooksAgainTest(unittest.TestCase):
 
         navigator._wait_for_current_sandbox = wait
         navigator._click_quick_switch = lambda *_a: True
-        navigator._wait_for_quick_switch_page = lambda: True
+        navigator._wait_for_quick_switch_page = lambda **_k: True
         navigator._select_story_category = lambda _category: True
         result = navigator.open_story_quick_switcher_from_sandbox(category="event")
         self.assertTrue(result.success, result.message)

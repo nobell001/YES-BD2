@@ -107,7 +107,7 @@ class NavigatorTest(unittest.TestCase):
         navigator.classify = lambda: next(states)
         navigator.return_home = lambda: NavigationResult(True, ScreenState.HOME)
         navigator._wait_for_cartridge_home = lambda: True
-        navigator._wait_for_quick_switch_page = lambda: True
+        navigator._wait_for_quick_switch_page = lambda **_k: True
 
         result = navigator.ensure_card_menu()
 
@@ -1542,7 +1542,7 @@ class NavigatorTest(unittest.TestCase):
             True,
             ScreenState.SANDBOX,
         )
-        navigator._wait_for_quick_switch_page = lambda: True
+        navigator._wait_for_quick_switch_page = lambda **_k: True
         navigator._wait_for_story_category = lambda **_kwargs: True
 
         result = navigator.open_story_quick_switcher_from_sandbox()
@@ -1592,7 +1592,7 @@ class NavigatorTest(unittest.TestCase):
         navigator._wait_for_current_sandbox = lambda: self.fail(
             "the caller already confirmed the same sandbox"
         )
-        navigator._wait_for_quick_switch_page = lambda: True
+        navigator._wait_for_quick_switch_page = lambda **_k: True
         navigator._wait_for_story_category = lambda **_kwargs: True
 
         result = navigator.open_story_quick_switcher_from_sandbox(

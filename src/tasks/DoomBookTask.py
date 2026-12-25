@@ -29,6 +29,7 @@ from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.tasks.task_vision_mixin import BACK_LOOK_SECONDS, REFERENCE_HEIGHT, REFERENCE_WIDTH
 from src.utils import game_language, image_io
+from src.utils.cartridge_collection import COLLECTION_TITLE_PATTERNS
 from src.utils.cartridge_quick_switch import (
     BATTLE_GAMEPLAY_CATEGORY_HIGHLIGHT_REGION,
     BATTLE_GAMEPLAY_CATEGORY_LABEL,
@@ -66,7 +67,7 @@ CLICK_ARRIVE_SECONDS = 6.0
 
 # 1920x1080 reference coordinates / ROIs.
 CARTRIDGE_SLOT_POINT = (1693, 975)
-COLLECTION_TITLE_KEYWORDS = ("游戏卡珍藏集",)
+COLLECTION_TITLE_KEYWORDS = COLLECTION_TITLE_PATTERNS
 # The LAST NIGHT cover (1080 reference), unique on the page (next best 0.57).
 CARD_TEMPLATE = (
     Path(__file__).resolve().parents[2]

@@ -37,6 +37,7 @@ from src.ui.shell.widgets import (
     tf,
     vbox,
 )
+from src.ui.text_fit import text_px
 
 SIDE_WIDTH = 216
 ROW_HEIGHT = 40
@@ -182,7 +183,7 @@ class NavItem(QAbstractButton):
 
     def _label_font(self) -> QFont:
         font = QFont(self.font())
-        font.setPixelSize(15)
+        font.setPixelSize(text_px(15))
         font.setWeight(theme.body_weight())
         return font
 

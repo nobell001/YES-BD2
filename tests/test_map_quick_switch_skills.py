@@ -42,6 +42,7 @@ def _navigator(*, button_seen=True, keycaps=True, pages=()):
     )
     task = SimpleNamespace(
         operate_click=lambda *_a, **_k: None,
+        sleep=lambda _s: None,
         tap_key=lambda key, after_sleep=0.0: keys.append(key) or True,
     )
     navigator = Navigator(task, vision)

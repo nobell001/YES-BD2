@@ -82,10 +82,16 @@ class PlayersVillageFrameTest(unittest.TestCase):
 
     def test_the_frame_reads_as_the_report_said(self):
         layout = skill_layout.read_layout(_Host(self.image).action_icons, self.image)
-        self.assertEqual({1: None, 2: "吸收", 3: None, 4: "召集", 5: "探查"}, layout)
-        self.assertEqual([(4, "召集", "压制")], skill_layout.wrong_slots(layout))
+        # The dark 压制 is told from its shape since #186 (2026-12-26); the
+        # player's version read slot 1 as nothing.
+        self.assertEqual({1: "压制", 2: "吸收", 3: None, 4: "召集", 5: "探查"}, layout)
+
+    def without_suppress(self):
+        self.image[930:1060, 1505:1645] = 0  # slot 1
+        return skill_layout.read_layout(_Host(self.image).action_icons, self.image)
 
     def test_the_village_menu_does_not_stop_on_the_dark_suppress(self):
+        self.assertEqual([(4, "召集", "压制")], skill_layout.wrong_slots(self.without_suppress()))
         for expected in ((SEARCH_ICON, ABSORB_ICON), (ABSORB_ICON,)):
             with self.subTest([icon.name for icon in expected]):
                 host = _Host(self.image)
@@ -99,6 +105,7 @@ class PlayersVillageFrameTest(unittest.TestCase):
     def test_a_battle_menu_still_stops_when_suppress_is_nowhere(self):
         # The same bar on a battle area (压制 should be bright there): a
         # 压制 seen in no slot still stops the run, as before.
+        self.without_suppress()
         host = _Host(self.image)
         icons = tuple(action.icon for action in BATTLE_ACTIONS)
         with self.assertRaises(skill_layout.SkillLayoutWrong) as caught:

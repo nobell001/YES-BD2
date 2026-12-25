@@ -1341,12 +1341,27 @@ class BaseBD2Task(BaseTask):
                 # A window that shrank below what can be captured gives no
                 # picture at all until it is set back (YES-BD2 #143).
                 game_size.keep_fixed(self)
+                self._start_closed_capture()
                 frame = self.next_frame()
         finally:
             mouse_guard.add_waited(time.monotonic() - started)
         _no_picture["gave_up"] = False
         self.log_info(f"等了 {time.monotonic() - started:.1f} 秒，画面回来了，接着做（这段时间不算卡住）。")
         return frame
+
+    def _start_closed_capture(self) -> None:
+        """A capture that closed itself (a window too small, no frame for
+        10 s) is not asked again by ok-script: started here."""
+        manager = getattr(getattr(self, "executor", None), "device_manager", None)
+        capture = getattr(manager, "capture_method", None)
+        if capture is None or getattr(capture, "frame_pool", True) is not None:
+            return
+        from src.compat.windows_graphics import start_again
+
+        try:
+            start_again(capture)
+        except Exception as exc:
+            self.log_info(f"重新接游戏画面时出错：{exc!r}")
 
     def capture_frame(self, screenshot_name: str | None = None):
         frame = self._next_picture()

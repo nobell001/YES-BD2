@@ -37,6 +37,7 @@ from src.ui.shell.widgets import (
     tf,
     vbox,
 )
+from src.ui.text_fit import text_px
 
 TASK_NAME = "每周跑图"
 BATCH_KEY = "每周跑图"
@@ -129,7 +130,7 @@ class CartridgeTile(QWidget):
 
     def _font(self, size: int = 13):
         font = theme.body_font(self.font())
-        font.setPixelSize(size)
+        font.setPixelSize(text_px(size))
         return font
 
     def _name_box(self, width: float) -> tuple[int, int, int, int]:

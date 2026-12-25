@@ -410,6 +410,20 @@ def pull_frame(self, timeout: float = 4.0):
             time.sleep(WGC_PULL_INTERVAL)
 
 
+def start_again(capture) -> bool:
+    """Start a capture that is closed; True when it runs.  ok-script only
+    asks a capture that is connected() for a picture, so one closed inside
+    a run stayed closed until something else started it (4K clone
+    2026-12-26: 54 s without a picture, until the next click)."""
+
+    start = getattr(capture, "start_or_stop", None)
+    if not callable(start):
+        return False  # not Windows Graphics Capture: it has nothing to start
+    if getattr(capture, "frame_pool", None) is None:
+        start()
+    return getattr(capture, "frame_pool", None) is not None
+
+
 def pull_do_get_frame(self):
     """ok-script's _do_get_frame for pull mode (called under get_frame_lock)."""
 
@@ -423,7 +437,7 @@ def pull_do_get_frame(self):
         return None
     frame = pull_frame(self, WGC_FRAME_WAIT_TIMEOUT)
     if frame is None:
-        # No frame at all for a long time: start the capture again next call.
+        # No frame at all for a long time: start the capture again.
         last = max(
             float(getattr(self, "last_frame_time", 0.0) or 0.0),
             float(getattr(self, "_ok_bd2_pull_started", 0.0) or 0.0),
@@ -431,6 +445,7 @@ def pull_do_get_frame(self):
         if self.frame_pool is not None and time.time() - last > WGC_PULL_RESTART_SECONDS:
             logger.warning("no WGC frame for 10 sec, try to restart")
             self.close()
+            start_again(self)
         return None
 
     frame = self.crop_image(frame)
