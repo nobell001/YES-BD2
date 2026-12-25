@@ -81,6 +81,21 @@ def use_ascii_paths() -> None:
         pass
 
 
+def use_own_packages() -> None:
+    """玩家自己装的 Python 套件不混进来：定时启动、桌面分身不经过启动器，
+    PYTHONPATH 和玩家的套件文件夹都还在（2026-12-24 检查）。
+
+    直接跑那个文件而不是 import：import src 就会先载入别的模块，那时第三方
+    套件已经挑好了。
+    """
+    import os
+    import runpy
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    module = runpy.run_path(os.path.join(here, "src", "compat", "own_python.py"))
+    module["use_own_packages"](here)
+
+
 def _uses_pyside(module) -> bool:
     """PySide6's question "does this module use PySide6?", answered from what
     the module already holds instead of reading its .py file."""
@@ -198,6 +213,8 @@ if __name__ == "__main__":
     _opening = True
     try:
         use_ascii_paths()
+
+        use_own_packages()
         quiet_pyside_source_scan()
 
         # 以管理员身份启动：Windows 确认一次，取代 ok-script 的「需要管理员权限」
@@ -285,7 +302,11 @@ if __name__ == "__main__":
         start_launcher_swap(os.path.dirname(os.path.abspath(sys.argv[0])))
 
         # 原生崩溃（如 0xc0000005）不经过 Python 异常，必须在导入 ok 之前
-        # 启用 faulthandler，把各线程栈写入 logs/crash-*.log 供事后定位。
+        # 启用 faulthandler，把出错那条线程的栈写入 logs/crash-*.log 供事后定位。
+        # 只写出错的线程：Windows 上，被系统接住、本来没事的异常也会触发它；
+        # 那时别的线程还在跑，去读它们的栈会读到不能用的内存，工具就这样被
+        # 自己的崩溃记录弄关了（YES-BD2 #183，2026-12-25，当在 python312.dll
+        # 的 _Py_DumpTracebackThreads 里）。
         import datetime
         import faulthandler
         from pathlib import Path
@@ -293,7 +314,7 @@ if __name__ == "__main__":
         Path("logs").mkdir(exist_ok=True)
         _crash_path = Path("logs") / f"crash-{datetime.datetime.now():%Y%m%d-%H%M%S}.log"
         with open(_crash_path, "a", encoding="utf-8") as _crash_log:
-            faulthandler.enable(file=_crash_log, all_threads=True)
+            faulthandler.enable(file=_crash_log, all_threads=False)
 
             # Qt 自己说的致命原因（qFatal）也写进这个 crash log，不再只看到
             # 「Aborted」（YES-BD2 #128, 2026-12-15）。

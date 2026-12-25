@@ -164,6 +164,16 @@ class ShippedTableTest(unittest.TestCase):
     def setUp(self):
         game_text_en.table.cache_clear()
 
+    def test_title_under_a_mission_banner(self):
+        for title in ("Pack Collec", "Pack Collectid rEvent Mission", "Pack Collecti!Event Mission"):
+            boxes = [box(title), box("Event Mission")]
+            game_text_en.fix_boxes(boxes)
+            self.assertEqual("游戏卡珍藏集", boxes[0].name)
+        for title in ("Pack Collec", "Event Mission", "Daily Mission"):  # no banner, or the banner alone
+            boxes = [box(title)]
+            game_text_en.fix_boxes(boxes)
+            self.assertNotEqual("游戏卡珍藏集", boxes[0].name)
+
     def test_names(self):
         for english, cn_word in (("Lugo Inn", "卢戈旅馆"), ("Pool Party", "泳池派对场"), ("Herb Tracker", "草药猎人")):
             self.assertEqual(cn_word, game_text_en.to_cn(english))

@@ -27,11 +27,12 @@ class TradeDetailTest(unittest.TestCase):
             {
                 "sold": [["兽肉", 1980], ["红酒", None]],
                 "cooked": [["香草牛排", 260], ["透明沙拉", None]],
+                "gold": {"earned": None},  # sold, the count never read
             },
             detail.summary(),
         )
         self.assertEqual(
-            "卖了 兽肉 ×1980、红酒；做了 香草牛排 ×260、5星 透明沙拉", detail.line()
+            "卖了 兽肉 ×1980、红酒；做了 香草牛排 ×260、5星 透明沙拉；卖出收入 没读到", detail.line()
         )
 
     def test_the_result_bar_gives_how_many_were_made(self):
@@ -99,7 +100,7 @@ class TradeInReportTest(unittest.TestCase):
         run_report.row_ended("领取邮件", run_report.DONE)
         report = run_report.finish(run_report.ENDED_DONE)
         rows = {row["key"]: row for row in report["rows"]}
-        trade = {"sold": [["兽肉", 1980]], "cooked": [["香草牛排", 260]]}
+        trade = {"sold": [["兽肉", 1980]], "cooked": [["香草牛排", 260]], "gold": {"earned": None}}
         self.assertEqual(trade, rows["每日跑商"]["trade"])
         self.assertNotIn("trade", rows["领取邮件"])
         entries = {e["name"]: e for e in run_log.entries(folder=self.folder.name)}

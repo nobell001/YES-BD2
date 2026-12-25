@@ -128,6 +128,10 @@ from src.tasks.map_trade.vision import normalize_text
 from src.utils.calibration import FHD_1080
 from src.utils.image_utils import relative_roi_frame, template_match_response, to_gray
 from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS, press_and_confirm, wait_for
+from src.utils.wait_limits import STUCK_SECONDS
+
+# Equal reads in a row before the running gold count is taken as final.
+GOLD_STILL_READS = 3
 
 # 等待单个日历条目全部可售卡片 OCR 确认的总时长与轮询间隔。
 SALE_ITEM_CANDIDATES_WAIT_TIMEOUT = 8.0
@@ -553,7 +557,9 @@ class SellFlowMixin:
             self._status("未出售商品", "无（当前价表没有可出售商品）")
             self.task.log_info("卖：当前价表没有可出售商品，跳过出售。")
             return True
-        return self._sell_resolved_entries(entries)
+        result = self._sell_resolved_entries(entries)
+        self._read_gold_after_selling()
+        return result
 
     def _resolve_sale_entries(self) -> list[CalendarEntry] | None:
         try:
@@ -1331,6 +1337,9 @@ class SellFlowMixin:
         before_signature = self._sale_name_signature(entry, frame)
         before_toast_id = self._sale_toast_id(frame)
         before_gold = self._settled_gold(frame)
+        book = self._gold_book()
+        if book is not None:
+            book.about_to_sell(before_gold)
         known_toast_id = self._last_sale_toast_id
         if known_toast_id is not None:
             before_toast_id = max(before_toast_id or 0, known_toast_id)
@@ -2492,7 +2501,7 @@ class SellFlowMixin:
         )
         return False
 
-    def _sale_gold(self, frame: np.ndarray) -> int | None:
+    def _sale_gold(self, frame: np.ndarray, region=SALE_GOLD_REGION) -> int | None:
         """The gold count at the shop's top right, None when unread.
 
         A 「+N」 popup of the sale beside it is not the count: a box with the
@@ -2501,7 +2510,7 @@ class SellFlowMixin:
         """
 
         try:
-            boxes = self.vision.ocr_boxes(frame, "出售金币", relative_roi=SALE_GOLD_REGION)
+            boxes = self.vision.ocr_boxes(frame, "出售金币", relative_roi=region)
         except (AttributeError, TypeError):
             return None  # test stand-ins without a reader
         values = []
@@ -2514,7 +2523,12 @@ class SellFlowMixin:
         self._status("出售金币", "-" if gold is None else str(gold))
         return gold
 
-    def _settled_gold(self, frame: np.ndarray) -> int | None:
+    def _settled_gold(
+        self,
+        frame: np.ndarray,
+        timeout: float = SLOW_PC_GRACE_SECONDS,
+        region=SALE_GOLD_REGION,
+    ) -> int | None:
         """The gold count before a sale, once it stands still; None if unread.
 
         The count climbs for a few seconds after a sale (2K 2026-12-04:
@@ -2524,23 +2538,81 @@ class SellFlowMixin:
         was found on, then on a fresh one.  Not settled: the page cues only.
         """
 
-        reads = [self._sale_gold(frame)]
+        reads = [self._sale_gold(frame, region)]
         if reads[0] is None:
             return None
 
         def still() -> bool:
-            reads.append(self._sale_gold(self.vision.capture()))
+            reads.append(self._sale_gold(self.vision.capture(), region))
             return reads[-1] is not None and reads[-1] == reads[-2]
 
         if wait_for(
             still,
-            SLOW_PC_GRACE_SECONDS,
+            timeout,
             sleep=self.task.sleep,
             poll=SALE_OCR_INTERVAL,
             clock=monotonic,
         ):
             return reads[-1]
         return None
+
+    def _gold_book(self):
+        """The run's gold counts for 今日报表; None in test stand-ins."""
+
+        return getattr(getattr(self, "trade_detail", None), "gold", None)
+
+    def _gold_moved_from(
+        self, before: int | None, *, or_still: bool = False, region=SALE_GOLD_REGION
+    ) -> int | None:
+        """The gold count once it left ``before`` and stands still again.
+
+        Only for the report, so it never holds the run up for long: nothing
+        new read for ``SLOW_PC_GRACE_SECONDS`` ends it with None.  The count
+        runs for ~3 s after a sale (2K 2026-12-04) and slows down at its end,
+        hence three equal reads.  ``or_still``: a count that was read all
+        along and never left ``before`` is the answer too.
+        """
+
+        if before is None:
+            return None  # nothing to compare the new count with
+        reads: list[int] = []
+        unmoved = 0
+        news_at = [monotonic()]
+        self._note_progress()
+
+        def settled() -> str:
+            nonlocal unmoved
+            gold = self._sale_gold(self.vision.capture(), region)
+            unmoved += gold == before
+            if gold is not None and gold != before:
+                if not reads or gold != reads[-1]:
+                    news_at[0] = monotonic()
+                    self._note_progress()
+                reads.append(gold)
+                if len(reads) >= GOLD_STILL_READS and len(set(reads[-GOLD_STILL_READS:])) == 1:
+                    return "still"
+            return "gave up" if monotonic() - news_at[0] >= SLOW_PC_GRACE_SECONDS else ""
+
+        ended = wait_for(
+            settled, STUCK_SECONDS, sleep=self.task.sleep, poll=SALE_OCR_INTERVAL, clock=monotonic
+        )
+        if ended == "still":
+            return reads[-1]
+        return before if or_still and not reads and unmoved >= GOLD_STILL_READS else None
+
+    def _read_gold_after_selling(self) -> None:
+        """The count after the last sale, still on the shop page."""
+
+        book = self._gold_book()
+        if book is None or not book.needs_last_read:
+            return
+        known = [gold for gold in (book.after_buy, *book.sale_reads) if gold is not None]
+        # Unmoved: the last count was taken after a sale that was confirmed
+        # late (_settle_unconfirmed_sale) and holds its gold already.
+        gold = self._gold_moved_from(known[-1] if known else None, or_still=True)
+        book.done_selling(gold)
+        if gold is None:
+            self.task.log_info("卖：右上角的金币数没读到，今日报表不写这次卖了多少金币。")
 
     @staticmethod
     def _gold_shows_sale(before: int, gold: int | None, last: int | None) -> bool:

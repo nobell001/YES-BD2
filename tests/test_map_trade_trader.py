@@ -6053,7 +6053,8 @@ class BuyPhaseAndClassifyTest(unittest.TestCase):
             actions,
         )
 
-    def test_buy_quick_page_requires_all_six_labels(self):
+    def test_buy_quick_page_requires_five_of_the_six_labels(self):
+        # One may go unread (2K 2026-12-24, 「最近」), two may not.
         task = SimpleNamespace(
             config={},
             sleep=lambda *_args: None,
@@ -6061,7 +6062,7 @@ class BuyPhaseAndClassifyTest(unittest.TestCase):
         )
         text = {
             "value": (
-                "最近 每周奖励 店长游戏卡 剧情游戏卡 角色游戏卡 战斗玩法游戏卡带"
+                "最近 每周奖励 店长游戏卡 剧情游戏卡 角色游戏卡"
             )
         }
         vision = SimpleNamespace(
@@ -6074,6 +6075,8 @@ class BuyPhaseAndClassifyTest(unittest.TestCase):
 
         self.assertFalse(navigator._wait_for_quick_switch_page(timeout=0.0))
         text["value"] += " 生活玩法游戏卡带"
+        self.assertTrue(navigator._wait_for_quick_switch_page(timeout=0.0))
+        text["value"] += " 战斗玩法游戏卡带"
         self.assertTrue(navigator._wait_for_quick_switch_page(timeout=0.0))
 
     def test_buy_story_category_requires_label_and_visual_highlight(self):

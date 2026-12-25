@@ -687,6 +687,8 @@ class ChapterDoneTest(unittest.TestCase):
             self.assertEqual(Kind.CHAPTER_DONE, screen.read(BLACK, [box(word, 1640, 165)]).kind)
         boxes = [box("再次挑战任务", 860, 300, 200, 30), box("同意", 1060, 715, 60, 28)]
         self.assertEqual(Kind.CHAPTER_DONE, screen.read(live("replay_ask_cn_live.jpg"), boxes).kind)
+        boxes = [box("重新進行任務", 860, 330, 200, 30), box("接受", 1060, 730, 60, 28)]
+        self.assertEqual(Kind.CHAPTER_DONE, screen.read(BLACK, boxes).kind)
 
     def test_it_is_never_pressed(self):
         self.assertNotIn(Kind.CHAPTER_DONE, story.LADDERS)
@@ -1420,15 +1422,15 @@ class NextCartridgeLoopTest(unittest.TestCase):
         self.assertGreater(pressed[0][1][0], pressed[0][2][0])  # right to left
         self.assertEqual((1391, STORY_ROW_Y), pressed[1] if len(pressed) > 1 else logs)
 
-    def test_replay_field_stops_with_the_choice_only(self):
+    def test_replay_field_stops(self):
         quest = [box("重新進行主線任務", 1580, 152, 160, 26)]
         guide = screen.Reading(Kind.GUIDE, (1600, 165), "E")
-        pressed, logs, ended = self.run_on([(BLACK, guide, quest)])
-        self.assertTrue(ended)
-        self.assertEqual([], pressed)
-        self.assertTrue(any("不重打" in line for line in logs))
-        pressed, _logs, ended = self.run_on([(BLACK, guide, quest)] * 3, next_on=False)
-        self.assertIn("E", pressed)  # unchanged without the choice
+        for next_on in (True, False):  # 2K 繁中 2026-12-24: E over and over without the choice
+            with self.subTest(next_cartridge=next_on):
+                pressed, logs, ended = self.run_on([(BLACK, guide, quest)], next_on=next_on)
+                self.assertTrue(ended)
+                self.assertEqual([], pressed)
+                self.assertTrue(any("不重打" in line for line in logs))
 
     def test_a_row_not_found_again_after_the_drag_stops_without_a_press(self):
         playing = screen.Reading(Kind.SHELF, (551, STORY_ROW_Y), "")

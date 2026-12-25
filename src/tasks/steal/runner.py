@@ -28,6 +28,7 @@ from src.tasks.steal.targets import (
 )
 from src.utils import minimap_nav as nav
 from src.utils.calibration import FHD_1080, reference_rect_to_relative_roi
+from src.utils.frozen_screen import FrozenScreen, ItemTooLong, watch_over_again
 from src.utils.press_confirm import press_and_confirm, wait_for
 from src.utils.stage_walk import WalkStep
 from src.utils.stop_exc import reraise_if_stopping
@@ -246,32 +247,74 @@ class StealRunner:
         order = list(targets)
         outcomes: list[NpcOutcome] = []
         current = None
+        stuck_cards: set[str] = set()
         while order:
             order = week_check.next_probe(order, self.week_check)
             target = order.pop(0)
-            if target.card_id != current:
-                number = target.card_number
-                self.status(f"进入第{number}章")
-                if in_field or current is not None:
-                    self._open_card_page_in_field()
-                entered = self.nav.select_card(target.card_id)
-                if not entered.success:
-                    why = f"进不去第{number}章（{entered.message}）"
-                    self.task.log_warning(f"{LOG}：{why}。")
-                    group = [target, *(each for each in order if each.card_id == target.card_id)]
-                    order = [each for each in order if each.card_id != target.card_id]
-                    outcomes.extend(NpcOutcome(each, why=why) for each in group)
-                    self.nav.return_home()
-                    current = None
+            try:
+                if target.card_id != current:
+                    number = target.card_number
+                    self.status(f"进入第{number}章")
+                    if in_field or current is not None:
+                        self._open_card_page_in_field()
+                    entered = self.nav.select_card(target.card_id)
+                    if not entered.success:
+                        why = f"进不去第{number}章（{entered.message}）"
+                        self.task.log_warning(f"{LOG}：{why}。")
+                        group = [target, *(each for each in order if each.card_id == target.card_id)]
+                        order = [each for each in order if each.card_id != target.card_id]
+                        outcomes.extend(NpcOutcome(each, why=why) for each in group)
+                        self._home()
+                        current = None
+                        continue
+                    current = target.card_id
+                outcome = self.steal_and_record(target)
+            except ItemTooLong:
+                raise  # the whole item is over its time
+            except FrozenScreen as exc:
+                # One still screen (a load past 45 s, YES-BD2 #180) costs this
+                # NPC, not the week's steal: 主页, the cartridge once more,
+                # then the others.
+                from src.tasks.BaseBD2Task import stuck_reason
+
+                why = stuck_reason(self.task, exc)
+                home = self._home_after_stuck(target, why)
+                current, in_field = None, False
+                if home and target.card_id not in stuck_cards:
+                    stuck_cards.add(target.card_id)
+                    order.insert(0, target)
                     continue
-                current = target.card_id
-            outcome = self.steal_and_record(target)
+                outcomes.append(NpcOutcome(target, why=why))
+                if not home:
+                    outcomes.extend(NpcOutcome(each, why="前一个卡住后回不到主页，没去") for each in order)
+                    break
+                continue
             outcomes.append(outcome)
             self.task.log_info(f"{LOG}：{self.describe(outcome)}。")
             if self.week_check.note(outcome):
                 outcomes.extend(self._week_done_elsewhere(order))
                 break
         return outcomes
+
+    def _home_after_stuck(self, target: StealTarget, why: str) -> bool:
+        from src.tasks.recovery import recover_to_home
+
+        watch_over_again(self.task)
+        self.task.log_warning(f"{LOG}：{target.label}：{why}，回主页再继续。")
+        return self._home() or bool(recover_to_home(self.task))
+
+    def _home(self) -> bool:
+        """The cartridge's own way home; a screen still on the way is "no"."""
+        try:
+            return bool(getattr(self.nav.return_home(), "success", False))
+        except ItemTooLong:
+            raise
+        except FrozenScreen as exc:
+            from src.tasks.BaseBD2Task import stuck_reason
+
+            self.task.log_warning(f"{LOG}：回主页时{stuck_reason(self.task, exc)}，改用通用退出。")
+            watch_over_again(self.task)
+            return False
 
     def _open_card_page_in_field(self) -> None:
         """Still in a cartridge: its own quick-switch button opens the card
@@ -285,8 +328,11 @@ class StealRunner:
             opened = self.nav.open_story_quick_switcher_from_sandbox(
                 sandbox_already_confirmed=True
             )
+        except ItemTooLong:
+            raise
         except Exception as exc:
             reraise_if_stopping()
+            watch_over_again(self.task)
             self.task.log_info(f"{LOG}：在卡带里直接换章出错（{exc}），改从主页进。")
             return
         if not opened.success:

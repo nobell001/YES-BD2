@@ -726,8 +726,10 @@ class MainStoryTask(_ClaimTaskBase):
                     if not seeking_next:
                         seeking_next = True
                         self.log_info(f"{LABEL}：这张卡带的三个难度都完成了，去收藏集推下一张卡带（设置）。")
-                if kind in (Kind.GUIDE, Kind.FIELD, Kind.PROMPT) and options.next_cartridge() and screen.replay_quest(boxes):
+                if kind in (Kind.GUIDE, Kind.FIELD, Kind.PROMPT) and screen.replay_quest(boxes):
                     # E here plays the done cartridge again from 普通: never (Leo 「不要重打」).
+                    # 繁中's 「重新進行主線任務」; without this E opened and closed its
+                    # dialog for a minute (2K 2026-12-24).
                     self.info_set("状态", "这张卡带已经打完了")
                     self.log_info(
                         f"{LABEL}：这张卡带三个难度都打完了（任务写着「重新进行主线任务」），不重打，推剧情结束。",

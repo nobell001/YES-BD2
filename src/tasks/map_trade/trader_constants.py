@@ -314,6 +314,15 @@ SALE_GOLD_REGION = (
     1745 / FHD_1080.width,
     85 / FHD_1080.height,
 )
+# On the 购买 page there is no % button right of it, so the count stands
+# further right (2K English 2026-12-24: 「312,770,665」 at x 1656..1785, where
+# the area above cut its last three digits).
+BUY_GOLD_REGION = (
+    1540 / FHD_1080.width,
+    30 / FHD_1080.height,
+    1800 / FHD_1080.width,
+    78 / FHD_1080.height,
+)
 SALE_GOLD_PATTERN = re.compile(r"[0-9]{1,3}(?:[,，.][0-9]{3})*")
 # Card stock number, in name-box heights from the name's top left (the
 # 1440x810 sell_page fixture: name 香草牛排 at x=435 y=149 h=20, stock 2650

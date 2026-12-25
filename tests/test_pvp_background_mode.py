@@ -8,8 +8,10 @@ way OCR results do (game_text.to_tool_text); the 简中 client's word for
 
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import cv2
+import numpy as np
 
 from src.utils.game_text import to_tool_text
 from src.utils.pvp_repeat import (
@@ -257,6 +259,43 @@ class RunInBackgroundTest(unittest.TestCase):
         self.assertEqual("background", PVPTask._battle_start_state(task, 1))
         task._background_on = False
         self.assertIsNone(PVPTask._battle_start_state(task, 1))
+
+
+class NoticeOverHomeAfterStartTest(unittest.TestCase):
+    """2K 2026-12-25: 「MERRY CHRISTMAS」 came up as the game went back to 主页."""
+
+    def _look(self, notice_looks):
+        from src.tasks.PVPTask import PVPTask
+
+        task = _task()
+        state = {"left": notice_looks, "taps": 0, "now": 0.0}
+        task.capture_frame = lambda: np.full((90, 160, 3), 120, np.uint8)
+        task._ocr_text = lambda *_a, **_k: ""
+        task._repeat_state_on = lambda _f: None if state["left"] else RepeatState(RUNNING, 0, 1)
+        task._home_confirmation_signals = lambda _f: (False, 2, 60.0, "抽抽乐")
+        task._home_p95_threshold = lambda: 185.0
+
+        def clear(**signals):
+            self.assertLess(signals["brightness"], signals["brightness_threshold"])
+            state["taps"] += 1
+            state["left"] -= 1
+            return True
+
+        def sleep(seconds):
+            state["now"] += seconds
+
+        task.clear_temporary_home_announcement_if_needed = clear
+        task.sleep = sleep
+        with mock.patch("src.tasks.PVPTask.monotonic", lambda: state["now"]):
+            return PVPTask._background_home_seen(task), state["taps"]
+
+    def test_notices_are_closed_then_the_icon_is_seen(self):
+        self.assertEqual((True, 2), self._look(2))
+
+    def test_a_notice_that_stays_is_not_tapped_for_ever(self):
+        from src.tasks.PVPTask import PVP_START_NOTICE_CLEARS
+
+        self.assertEqual((False, PVP_START_NOTICE_CLEARS), self._look(99))
 
 
 class BeforeStartTest(unittest.TestCase):

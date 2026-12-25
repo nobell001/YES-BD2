@@ -14,6 +14,25 @@ The game keeps every character's progress itself (13 episodes each), so
 nothing is remembered here: a character half way through has the new message,
 and one not met yet is only fetched when nobody has.
 
+After the chats the regulars are looked at too (Leo 2026-12-24 「格魯talk 的
+時候剛好常客滿就領鑽石」): 餐厅 → 常客笔记, 「全部获得」 pressed when it is lit
+(live 2K 繁中 2026-12-24: three full, 300 钻石, no 圣石).
+Nothing outside 餐厅 is known to say a regular is full, so 餐厅 is entered once
+per run for it.  A miss there is only noted, the talks stay done.
+
+A character's gift is a card in her chat with 「领取礼物」 and no answer bar (a
+player's 简中 picture 2026-12-25: MAX, still 「1」 unread; the run stood there
+70 s, failed, and never reached the two unread rows under her).  It is pressed;
+what comes up after it was never seen, so anything over the window is only
+tapped on the title bar or closed with Esc.  A character whose chat stands
+still twice, or whose event cannot be started any more, is left out and the
+next unread one is opened.
+
+「0 +3」 beside the count: 0 free ones and 3 bought with 钻石/装饰币 (the game's
+own help).  Both are used (Leo 2026-12-25 「0+3也要去消耗」), more are never
+bought.  The game does not take bought ones for a character of 「全新缘分」 (its
+help), so with only those left nobody new is looked for.
+
 Never pressed: 「＋」 beside the count (buys 相遇 with 钻石), 「主画面设定」 on the
 CG page (changes 主页's picture), 「重播相遇事件」.  An event is only confirmed on
 a dialog that says how many times are left (1 or more) and names no price.
@@ -31,14 +50,17 @@ from qfluentwidgets import FluentIcon
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks import run_report
 from src.tasks.BaseBD2Task import KEY_TAP_SECONDS
+from src.tasks.claim_page import CLAIM_GREY, CLAIM_NO_BUTTON, ClaimButton
 from src.tasks.glu_talk import screen
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.utils import cartridge_collection as collection
+from src.utils import game_day_login
 from src.utils.press_confirm import wait_for
 from src.utils.wait_limits import STUCK_SECONDS
 
 LABEL = "格鲁Talk"
 DINER_LABEL = "格鲁菲餐厅"
+REGULARS_LABEL = "常客笔记"
 COLLECTION_LABEL = "游戏卡珍藏集"
 HOME, DINER = "主页", "餐厅"
 KEY_F2, KEY_ENTER = 0x71, 0x0D
@@ -54,6 +76,9 @@ MAX_CHATS = 12
 REOPEN_LOOKS = 2
 NEW_MESSAGE_SECONDS = 4.0
 MAX_MEETINGS = 2
+# Characters whose chat stood still twice (about 70 s each) before giving up.
+MAX_STUCK = 2
+GIFT_CLOSE_ATTEMPTS = 4
 LIST_SCROLLS = 6
 # One chat: about 1 minute live, a question every 2-10 s.
 CHAT_MAX_SECONDS = 300.0
@@ -67,6 +92,7 @@ STORY_MAX_SECONDS = 60.0
 SKIP_ASK_SECONDS = 3.0
 GUEST_LOOK_SECONDS = 5.0
 SHELF_SCROLLS = 3
+BOOK_SECONDS = 5.0
 
 ENDED, NO_TIMES, STUCK = "ended", "no_times", "stuck"
 
@@ -79,7 +105,8 @@ class GluTalkTask(_ClaimTaskBase):
         self.name = "格鲁Talk"
         self.description = (
             "主页左上角的格鲁Talk：用完每天 3 次免费相遇（所有角色共用），自动回讯息、跳过剧情；"
-            "先聊完聊到一半的角色，都没有新讯息时去格鲁菲餐厅找还没认识的角色。不会花钻石买次数。"
+            "先聊完聊到一半的角色，都没有新讯息时去格鲁菲餐厅找还没认识的角色。"
+            "聊完再去餐厅看常客笔记，有常客来访满 3 次就领每位 100 钻石。不会花钻石买次数。"
         )
         self.icon = FluentIcon.CHAT
 
@@ -89,10 +116,15 @@ class GluTalkTask(_ClaimTaskBase):
         self._where = HOME
         self._events = 0
         self._met = 0
+        self._free = None  # today's free 相遇 left, None: not read
+        self._gifts = 0
+        self._left_out: list[str] = []
         if not self._open_window():
             return self._claim_fail(f"打开{LABEL}")
         done = self._talk_all()
-        self.info_set(f"{LABEL}结果", f"完成 {self._events} 次相遇事件，新认识 {self._met} 个角色")
+        gifts = f"，领了 {self._gifts} 份礼物" if self._gifts else ""
+        self.info_set(f"{LABEL}结果", f"完成 {self._events} 次相遇事件，新认识 {self._met} 个角色{gifts}")
+        self._claim_regulars()
         if not self._go_home():
             self._note_why("聊完后没回到主页")
             return self._claim_fail(f"{LABEL}返回主页")
@@ -103,48 +135,64 @@ class GluTalkTask(_ClaimTaskBase):
     def _talk_all(self) -> bool:
         """Until the day's 相遇 are used or nobody has anything to say."""
         reopened = 0
-        stuck = 0
+        stuck = 0  # characters given up
+        stuck_name = None  # stood still once, tried again
         chats = 0
         fresh = False  # just closed and opened again: her message may be on its way
         while chats < MAX_CHATS:
             left = self._meetings_left()
             row = self._unread_row(wait=fresh and left != 0)
             if row is None and left == 0:
-                return self._finished("今天的免费相遇已经用完")
+                return self._used_up() and not stuck
             if row is None and reopened < REOPEN_LOOKS:
                 reopened += 1
                 if not self._reopen():
                     return False
                 fresh = True
                 continue
+            if row is None and left and self._free == 0:
+                return self._finished(f"剩下的 {left} 次补充来的相遇，没有角色可以用") and not stuck
             if row is None:
                 met = self._meet_new(left)
                 if met is not True:
-                    return met is None
+                    return met is None and not stuck
                 reopened = 0
                 continue
             reopened = 0
             chats += 1
             self.info_set("当前阶段", f"{LABEL}：聊天（第{chats}段）")
-            outcome = self._chat(row)
+            name = self._row_name(self.capture_frame(), row)
+            outcome = self._chat(row, name)
             if outcome == NO_TIMES:
-                return self._finished("今天的免费相遇已经用完")
-            if outcome == STUCK:
-                stuck += 1
-                if stuck >= 2:
-                    return False
+                # Others may still have a gift or a chat that needs no 相遇.
+                self.log_info(f"{LABEL}：「{name}」的相遇事件没有次数可用，看别的角色。")
+                self._left_out.append(name)
+            elif outcome == STUCK and stuck_name != name:
+                stuck_name = name
                 self.log_info(f"{LABEL}：聊天停住了，关掉重开再试一次。")
+            elif outcome == STUCK:
+                stuck += 1
+                if stuck >= MAX_STUCK:
+                    return False
+                self.log_info(f"{LABEL}：「{name}」又停住了，换下一个有新讯息的角色。")
+                self._left_out.append(name)
             if not self._reopen():
                 return False
             fresh = True
         self.log_info(f"{LABEL}：已经聊了 {MAX_CHATS} 段，今天先到这里。")
-        return True
+        return not stuck
 
     def _finished(self, why: str) -> bool:
         self.log_info(f"{LABEL}：{why}（这次做了 {self._events} 次相遇事件）。")
         if not self._events:
             run_report.add_current_note(why)
         return True
+
+    def _used_up(self) -> bool:
+        if not self._events and game_day_login.on_old_day():
+            self._note_why(f"今日剩余相遇显示 0：{game_day_login.OLD_DAY_WHY}")
+            return False
+        return self._finished("今天的免费相遇已经用完")
 
     # -- window ---------------------------------------------------------------------
 
@@ -233,16 +281,23 @@ class GluTalkTask(_ClaimTaskBase):
     # -- lists ----------------------------------------------------------------------
 
     def _meetings_left(self) -> int | None:
+        """The 相遇 left, bought ones included; ``_free``: the free ones."""
+
         def read():
             frame = self.capture_frame()
+            bought_shown = screen.bought_shown(frame)
             digit = screen.joined(self._reference_boxes(frame, screen.COUNT_DIGIT_ROI, "剩余相遇数字"))
             header = screen.joined(self._reference_boxes(frame, screen.COUNT_ROI, "今日剩余相遇"))
+            if bought_shown:
+                free = screen.joined(self._reference_boxes(frame, screen.FREE_DIGIT_ROI, "免费相遇数字"))
+                return screen.free_and_bought(free, digit, header)
             left = screen.meetings_left(digit, header)
-            return None if left is None else (left,)
+            return None if left is None else (left, 0)
 
         found = self._wait(read, 2.0)
-        left = found[0] if found else None
-        self.info_set("今日剩余相遇", "-" if left is None else left)
+        self._free = found[0] if found else None
+        left = sum(found) if found else None
+        self.info_set("今日剩余相遇", "-" if left is None else f"{found[0]}+{found[1]}" if found[1] else left)
         if left is None:
             # Not a reason to stop: the event's own dialog says the number again.
             self.log_info(f"{LABEL}：没读到今日剩余相遇，继续看有没有新讯息。")
@@ -271,12 +326,12 @@ class GluTalkTask(_ClaimTaskBase):
         )
 
     def _unread_row(self, wait: bool = False) -> int | None:
-        """The first chat row with a blue 「1」; ``wait``: her next message may
-        still be on its way."""
+        """The first chat row with a blue 「1」 whose character was not left out;
+        ``wait``: her next message may still be on its way."""
         if not self._show_tab("对话", screen.CHATS_TAB_POINT, self._chats_shown):
             self.log_info(f"{LABEL}：没切到对话分页，照样看有没有新讯息。")
         rows = self._wait(
-            lambda: screen.unread_rows(self.capture_frame()), NEW_MESSAGE_SECONDS if wait else 1.5
+            lambda: self._rows_to_open(self.capture_frame()), NEW_MESSAGE_SECONDS if wait else 1.5
         )
         if rows:
             return rows[0]
@@ -284,20 +339,31 @@ class GluTalkTask(_ClaimTaskBase):
             screen.joined(self._reference_boxes(self.capture_frame(), screen.UNREAD_ROI, "未读讯息"))
         )
         self.info_set("未读讯息", "-" if count is None else count)
-        if not count:
+        if not count or count <= len(self._left_out):
             return None
         for step in range(1, LIST_SCROLLS + 1):
             self.info_set("当前阶段", f"{LABEL}：往下找有新讯息的角色（第{step}次）")
             self.scroll_client(screen.LIST_SCROLL_POINT, -1, count=3, interval=0.05, after_sleep=0.8)
-            rows = screen.unread_rows(self.capture_frame())
+            rows = self._rows_to_open(self.capture_frame())
             if rows:
                 return rows[0]
         self.log_info(f"{LABEL}：上面写着未读 {count}，列表里没找到有蓝色数字的角色。")
         return None
 
+    def _row_name(self, frame, row: int) -> str:
+        """The character's name on chat row ``row``; its place when unread."""
+        text = screen.joined(self._reference_boxes(frame, screen.row_name_roi(row), "角色名字"))
+        return text.removesuffix("max") or f"y{row}"
+
+    def _rows_to_open(self, frame) -> list[int]:
+        rows = screen.unread_rows(frame)
+        if not self._left_out:
+            return rows
+        return [row for row in rows if not screen.name_in(self._row_name(frame, row), self._left_out)]
+
     # -- one chat -------------------------------------------------------------------
 
-    def _chat(self, row: int) -> str:
+    def _chat(self, row: int, name: str = "") -> str:
         """Answer until the episode ends (ENDED), its event needs a 相遇 that is
         not left (NO_TIMES), or nothing moves any more (STUCK)."""
 
@@ -307,12 +373,16 @@ class GluTalkTask(_ClaimTaskBase):
         open_row()
         started = monotonic()
         quiet = 0
+        self._gift_taken = False
         while monotonic() - started < CHAT_MAX_SECONDS:  # 自己等：每轮看回答、相遇事件、结束，各自处理
             before = self._region_thumbs(self.capture_frame(), (screen.PANE_ROI,))
             step = self._wait(self._chat_step, STUCK_SECONDS)
             if step is None:
                 if self._thumbs_changed(before, self._region_thumbs(self.capture_frame(), (screen.PANE_ROI,))):
                     continue  # still writing
+                if self._gift_taken:
+                    self.log_info(f"{LABEL}：礼物领完了，后面没有新讯息。")
+                    return ENDED
                 quiet += 1
                 if quiet == 1:
                     self.scroll_client(screen.PANE_SCROLL_POINT, -1, count=5, interval=0.05, after_sleep=0.8)
@@ -334,6 +404,11 @@ class GluTalkTask(_ClaimTaskBase):
                     if quiet >= 3:
                         break
                 continue
+            if kind == "gift":
+                if self._take_gift(what):
+                    quiet = 0
+                    continue
+                break
             if kind == "event":
                 if self._meetings_left() == 0:
                     return NO_TIMES  # pressing it now could only offer to buy more
@@ -346,7 +421,8 @@ class GluTalkTask(_ClaimTaskBase):
             if not self._pass_story(self._window_open, started=True):
                 return STUCK
             quiet = 0
-        self._note_why("对话停住了，没有出现可以按的回答，也没有「对话结束」")
+        who = f"「{name}」的" if name else ""
+        self._note_why(f"{who}对话停住了，没有出现可以按的回答，也没有「对话结束」")
         self._save_flow_diagnostic("glu_talk_chat_failed")
         return STUCK
 
@@ -355,7 +431,7 @@ class GluTalkTask(_ClaimTaskBase):
 
     def _chat_step(self):
         """What the chat asks for now: ("answer", point), ("event", box),
-        ("end", None), ("story", kind) or None."""
+        ("gift", box), ("end", None), ("story", kind) or None."""
         frame = self.capture_frame()
         if not screen.window_lit(frame):
             kind = self._scene(frame)
@@ -370,6 +446,9 @@ class GluTalkTask(_ClaimTaskBase):
         point = screen.answer_point(frame, boxes)
         if point is not None:
             return "answer", point
+        gift = None if self._gift_taken else screen.gift_button(boxes)
+        if gift is not None:
+            return "gift", gift
         if screen.chat_ended(boxes) and self._end_holds(frame):
             return "end", None
         return None
@@ -412,6 +491,48 @@ class GluTalkTask(_ClaimTaskBase):
             )
         )
 
+    # -- a gift ------------------------------------------------------------------------
+
+    def _take_gift(self, button) -> bool:
+        """Press 「领取礼物」 and get back to the chat.  What the game shows then
+        was not seen: with the window covered, only its title bar is tapped,
+        then Esc; never a button of what came up."""
+
+        def waiting() -> bool:
+            frame = self.capture_frame()
+            return screen.window_lit(frame) and screen.gift_button(self._pane(frame)) is not None
+
+        self.info_set("当前阶段", f"{LABEL}：领取礼物")
+        self.log_info(f"{LABEL}：对话里有礼物，按「领取礼物」。")
+        pressed = self.press_and_confirm(
+            "领取礼物",
+            lambda: self._click_reference_box(button, after_sleep=0.8),
+            lambda: not waiting(),
+            still_before=waiting,
+        )
+        if not pressed:
+            self._note_why("按了「领取礼物」没有反应")
+            self._save_flow_diagnostic("glu_talk_gift_failed")
+            return False
+        self._gift_taken = True
+        self._gifts += 1
+        for attempt in range(GIFT_CLOSE_ATTEMPTS):
+            # The reward can come a moment after the press.
+            if not self._wait(lambda: not self._window_open(), 1.5):
+                return True
+            if self._scene() in (screen.SCENE_SKIP, screen.SCENE_CG):
+                return True  # the chat's own loop passes these
+            boxes = self._dialog_boxes()
+            if attempt == GIFT_CLOSE_ATTEMPTS - 1 or screen.has_buttons(boxes) or screen.costs_something(boxes):
+                self.tap_escape(after_sleep=1.0)
+            else:
+                self._click_reference(*screen.REWARD_TAP_POINT, after_sleep=1.0)  # 不用确认：下一轮看窗口还盖着没有
+        if self._window_open():
+            return True
+        self._note_why("按了「领取礼物」，后面的画面关不掉")
+        self._save_flow_diagnostic("glu_talk_gift_failed")
+        return False
+
     # -- the event ------------------------------------------------------------------
 
     def _dialog_boxes(self, frame=None) -> list:
@@ -445,6 +566,14 @@ class GluTalkTask(_ClaimTaskBase):
             still_before=self._window_open,
         )
         boxes = self._wait(self._event_dialog, 3.0)
+        if not boxes and self._free == 0:
+            # 「全新缘分」 does not take the bought ones; how the game says so was not seen.
+            text = self._boxes_text(self._dialog_boxes())
+            self.log_info(f"{LABEL}：只剩补充来的次数，没有出现相遇的确认框（{text[:80] or '没读到字'}）。")
+            self._save_flow_diagnostic("glu_talk_bought_refused")
+            if not self._window_open():
+                self.tap_escape(after_sleep=0.8)
+            return NO_TIMES
         if not boxes:
             return self._refuse_dialog()
         times = screen.event_times(boxes)
@@ -668,6 +797,74 @@ class GluTalkTask(_ClaimTaskBase):
             return False
         self._where = DINER
         return True
+
+    # -- the regulars' rewards, in 格鲁菲餐厅 ------------------------------------------
+
+    def _claim_regulars(self) -> None:
+        """常客笔记: take what the regulars at 3/3 visits left.  Never fails the
+        task: a miss is noted with its reason, the talks are done."""
+        talk_why, self._why = self._why, ""
+        result = self._regulars_rewards()
+        why, self._why = self._why, talk_why
+        self.info_set(f"{REGULARS_LABEL}奖励", result or "没领到")
+        if result:
+            self.log_info(f"{REGULARS_LABEL}：{result}。")
+            return
+        why = why or f"没看到{REGULARS_LABEL}"
+        self.log_warning(f"{REGULARS_LABEL}：这次没领到常客的奖励，{why}。")
+        run_report.add_current_note(f"没领到常客笔记的奖励：{why}")
+
+    def _regulars_rewards(self) -> str:
+        """What was done, or "" when it did not work (reason in ``_why``)."""
+        self.info_set("当前阶段", f"去{DINER_LABEL}看{REGULARS_LABEL}")
+        if self._where != DINER and not self._enter_diner():
+            return ""
+        if not self._close_window():
+            self._note_why(f"{LABEL}的窗口关不掉")
+            return ""
+        self._sleep_after_recognition()
+        opened = self.press_and_confirm(
+            REGULARS_LABEL,
+            lambda: self._click_reference(*screen.REGULARS_POINT, after_sleep=1.0),
+            self._in_regulars_book,
+            still_before=self._in_diner,
+            timeout=BOOK_SECONDS,
+        )
+        if not opened:
+            self._note_why(f"点了{DINER_LABEL}左上角的{REGULARS_LABEL}，没看到它的页面")
+            self._save_flow_diagnostic("glu_talk_regulars_not_open")
+            return ""
+        button = ClaimButton(screen.REGULARS_CLAIM_ROI, screen.REGULARS_CLAIM_WORDS)
+        done = self._claim_all(REGULARS_LABEL, button, screen.REGULARS_TITLE)
+        outcome = self._claim_outcome
+        self._leave_regulars_book()
+        if not done:
+            return ""
+        if outcome == CLAIM_GREY:
+            return "没有来访满 3 次的常客"
+        if outcome == CLAIM_NO_BUTTON:
+            self._note_why(f"{REGULARS_LABEL}页面上没读到「全部获得」")
+            self._save_flow_diagnostic("glu_talk_regulars_no_button")
+            return ""
+        run_report.add_current_note("有常客来访满 3 次，钻石已领取（每位 100）")
+        return "来访满 3 次的常客，钻石已领取"
+
+    def _in_regulars_book(self) -> bool:
+        frame = self.capture_frame()
+        if self._title_visible(frame, screen.REGULARS_TITLE, REGULARS_LABEL):
+            return True
+        cards = screen.joined(self._reference_boxes(frame, screen.REGULARS_CARDS_ROI, f"{REGULARS_LABEL}卡片"))
+        return any(word in cards for word in screen.REGULARS_WORDS)
+
+    def _leave_regulars_book(self) -> None:
+        """Back to 餐厅; whatever else is up is left to _go_home."""
+        if self._in_regulars_book():
+            self.press_and_confirm(
+                f"{REGULARS_LABEL}返回",
+                lambda: self._click_reference(*screen.REGULARS_BACK_POINT, after_sleep=0.8),
+                lambda: not self._in_regulars_book(),
+                still_before=self._in_regulars_book,
+            )
 
     def _life_row(self):
         boxes = self._reference_boxes(self.capture_frame(), (0, 0, 1920, 1080), COLLECTION_LABEL)

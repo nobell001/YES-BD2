@@ -12,14 +12,17 @@ import re
 
 from src.tasks import run_report
 from src.tasks.map_trade.models import OPTIONAL_COOKING_RECIPES
+from src.tasks.map_trade.trade_gold import TradeGold
 
 
 class TradeDetail:
     def __init__(self) -> None:
         self.sold: dict[str, int | None] = {}
         self.cooked: dict[str, int | None] = {}
+        self.gold = TradeGold()
 
     def add_sale(self, item: str, quantity: int | None) -> None:
+        self.gold.sale_went_through()
         if item not in self.sold:
             self.sold[item] = quantity
         elif quantity is not None:
@@ -33,10 +36,14 @@ class TradeDetail:
             self.cooked[recipe] = (self.cooked[recipe] or 0) + quantity
 
     def summary(self) -> dict:
-        return {
+        summary = {
             "sold": [[item, quantity] for item, quantity in self.sold.items()],
             "cooked": [[recipe, quantity] for recipe, quantity in self.cooked.items()],
         }
+        gold = self.gold.summary()
+        if gold:
+            summary["gold"] = gold
+        return summary
 
     def line(self) -> str:
         """For the log: 「卖了 兽肉 ×1980、红酒 ×600；做了 香草牛排、5星 透明沙拉」."""
@@ -52,6 +59,10 @@ class TradeDetail:
                     for recipe, quantity in self.cooked.items()
                 )
             )
+        gold = self.gold.summary() or {}
+        for key, words in (("earned", "卖出收入"), ("spent", "进货花费")):
+            if key in gold:
+                parts.append(f"{words} {'没读到' if gold[key] is None else f'{gold[key]:,} 金币'}")
         return "；".join(parts)
 
 
@@ -106,7 +117,7 @@ def note_dish(owner, recipe: str, result_text: str = "") -> None:
 
 def publish(task, detail: TradeDetail | None) -> None:
     """Hand the run's sales and dishes to the report (once, at the end)."""
-    if detail is None or not (detail.sold or detail.cooked):
+    if detail is None or not (detail.sold or detail.cooked or detail.gold.bought):
         return
     task.log_info(f"跑商：{detail.line()}。")
     run_report.add_trade(detail.summary())

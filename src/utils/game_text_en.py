@@ -67,6 +67,11 @@ _SAME_ON_EVERY_CLIENT = ("BATTLE", "COMPLETE")
 _GRADE_GLUED = re.compile(r"(N|R|SR|UR)([A-Z][a-z].*)")
 _LONGER_WORD = re.compile(r"[A-Za-z]{2}|[A-Za-z]'[A-Za-z]")
 
+# The banner over the top of the screen when a mission is done covers the end
+# of a long page title for some 10 s (「Event Mission … Completed!」).
+_MISSION_BANNER = re.compile(r"(?:Event|Daily|Weekly) ?Mission")
+TITLE_SPOILED_MAX = 4
+
 # Two boxes are one label on two lines (1080p: line pitch about 1.2 heights)
 # when the lower one starts within this many line heights under the upper one
 # and their middles or left edges line up within the same distance.
@@ -273,6 +278,25 @@ def to_cn(text: object, here: dict[str, str] | None = None) -> str:
     return _CJK_GAP.sub("", "".join(out)).strip()
 
 
+def _title_under_banner(text: str) -> str | None:
+    """The 简中 word of a page title whose end lies under a mission banner
+    (「Pack Collectid rEvent Mission」, 2K 2026-12-25): the start of only one
+    known title, up to the few letters the banner's edge spoils."""
+    head = _MISSION_BANNER.split(text)[0].strip()
+    stem = fold(head)
+    if " " not in head or len(stem) < CUT_NAME_MIN_NO_DOTS:
+        return None
+    known = table()
+    for spoiled in range(TITLE_SPOILED_MAX + 1):
+        start = stem[: len(stem) - spoiled]
+        if len(start) < CUT_NAME_MIN_NO_DOTS:
+            return None
+        found = {known.words[key] for key in known.ui if key not in known.single and key.startswith(start)}
+        if found:
+            return found.pop() if len(found) == 1 else None
+    return None
+
+
 def fix_known_lines(boxes) -> None:
     """Before the language is known: only lines of two or more words that the
     client's own words (not the names) cover from end to end."""
@@ -345,7 +369,8 @@ def join_words(boxes) -> None:
     """Make a title read word by word (「Daily」 「Collection」) one box again,
     in place: only words a space apart that together are one table word, or
     a line that begins with a number and the words a pattern has after it
-    (「1」 「Battle Rewards」, 「39,435 in」 「bag」)."""
+    (「1」 「Battle Rewards」, 「39,435 in」 「bag」); after a number
+    read alone the sentence may go on (「5」 「pieces of gear will be upgraded in the order…」)."""
     words = table().words
     index = 0
     while index < len(boxes):
@@ -353,6 +378,7 @@ def join_words(boxes) -> None:
         text = str(getattr(parts[0], "name", "") or "")
         joined = None
         number = text.strip()[:1].isdigit()
+        alone = bool(_NUMBER.fullmatch(text.strip()))
         while (number or _letters(text)) and len(parts) < 4:
             beside = [
                 box
@@ -368,7 +394,9 @@ def join_words(boxes) -> None:
             if (
                 fold(text) in words
                 or _title_with_number(text, beside[0], words)
-                or number and any(pattern.fullmatch(text) for pattern, _cn_word in table().patterns)
+                or number and any(
+                    pattern.match(text) if alone else pattern.fullmatch(text) for pattern, _cn_word in table().patterns
+                )
             ):
                 joined = (text, list(parts))
         if joined:
@@ -438,6 +466,7 @@ def fix_boxes(boxes) -> None:
         join_words(boxes)
         join_lines(boxes)
     here = meanings(boxes)
+    banner = any(_MISSION_BANNER.search(str(getattr(box, "name", "") or "")) for box in boxes)
     for box in boxes:
         name = str(getattr(box, "name", "") or "")
         if not name:
@@ -446,7 +475,7 @@ def fix_boxes(boxes) -> None:
             box.game_raw = name
         except AttributeError:
             pass
-        box.name = to_cn(name, here)
+        box.name = (banner and _title_under_banner(name)) or to_cn(name, here)
     for box in boxes:
         if box.name == "确认" and _paid_confirm(box, boxes):
             box.name = "确定结果"

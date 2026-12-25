@@ -46,6 +46,7 @@ from src.tasks.map_trade.navigator_constants import (
     Q_SP6_SHOP_PRIORITY_TIMEOUT,
     QUICK_SWITCH_CARTRIDGE_REGION,
     QUICK_SWITCH_PAGE_KEYWORDS,
+    QUICK_SWITCH_PAGE_MIN_NAMES,
     QUICK_SWITCH_SCROLL_FOCUS_POINT,
     QUICK_SWITCH_SCROLL_INTERVAL,
     QUICK_SWITCH_SCROLL_POINT,
@@ -995,6 +996,9 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
             )
         normalized = normalize_text(self.vision.simplify(text))
         matched = sum(keyword_read(value, normalized) for value in required)
+        needed = len(required)
+        if tuple(keywords) == QUICK_SWITCH_PAGE_KEYWORDS:
+            needed = QUICK_SWITCH_PAGE_MIN_NAMES
         self._status(f"{name} OCR命中", f"{matched}/{len(required)}")
         near_miss.note(
             getattr(self.task, "log_info", None),
@@ -1002,10 +1006,10 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
             required,
             normalized,
             matched,
-            len(required),
+            needed,
             found=keyword_read,
         )
-        return matched == len(required), text
+        return matched >= needed, text
 
     @staticmethod
     def _ocr_box_center(box) -> tuple[int, int] | None:

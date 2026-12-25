@@ -35,7 +35,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from src.utils import player_fix
+from src.utils import game_day_login, player_fix
 from src.tasks import daily_settle, run_report
 from src.tasks.quick_hunt import (
     QUICK_HUNT_DIFFICULTIES as DIFFICULTIES,
@@ -1017,6 +1017,9 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         if not outcome or count == 0:
             self._status_set(f"快速狩猎{resource}", "0，跳过")
             self.log_info(f"{label}：MAX 后还是 0 次（{resource}用完了）。")
+            if game_day_login.on_old_day():
+                self._note_why(f"{resource}显示 0：{game_day_login.OLD_DAY_WHY}")
+                return None
             return 0
         self._status_set(f"快速狩猎{resource}", f"{row.label} {count} 次")
         self.log_info(f"{label}：MAX = {count} 次。")

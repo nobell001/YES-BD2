@@ -12,6 +12,10 @@ cap 50 -> 790 MB, cap 0 -> 721 MB.  On Leo's 4K PC (240 crops) no cap went
 past 5.7 GB, cap 100 levelled off near 2.0 GB.  With the same 12 sizes
 repeated, cap 100 cost ~5 ms per OCR call against no cap, cap 0 ~8 ms.
 Recognition itself is unchanged; only re-used kernels are dropped sooner.
+
+The capped cache still climbs during a run and then stays that big for as long
+as the tool is open (Leo 2026-12-24 「内存占用不清的话会累计」).  So
+``drop_after_run`` lets the engine go when a run ends.
 """
 
 from __future__ import annotations
@@ -57,3 +61,18 @@ def install_ocr_memory_cap() -> None:
         logger.info(f"openvino not available, OCR cache cap skipped: {exc}")
         return
     patch_core_compile_model(openvino.Core)
+
+
+def drop_after_run(task: object) -> None:
+    """A run has ended: let go of the OCR engine with all its reads piled up.
+    The next read loads a new one by itself (``TaskExecutor.ocr_lib``, ~0.3 s).
+
+    Call it on the thread that reads (the run's own), so that no read is
+    between finding the engine and using it.  On Leo's 2K PC the engine was
+    1.5 of the tool's 2.1 GB; ``CompiledModel.release_memory`` gave back 0.2.
+    Loading the new one before the old is gone crept up by ~6 MB each time."""
+
+    engines = getattr(getattr(task, "executor", None), "_ocr_lib", None)
+    if engines:
+        engines.clear()
+        logger.info("OCR engine let go after the run")

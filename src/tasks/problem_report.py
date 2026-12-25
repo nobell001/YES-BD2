@@ -30,6 +30,7 @@ from pathlib import Path
 from ok import Logger
 from ok.util.file import get_relative_path
 
+from src.compat import ocr_memory
 from src.compat.safe_json import write_text_atomic
 from src.utils import image_io
 from src.utils.game_day import GAME_TZ
@@ -995,6 +996,7 @@ class run_scope:
         _depth.value = max(0, depth() - 1)
         if not self.outer:
             return False
+        ocr_memory.drop_after_run(self.task)
         if self.marked:
             from src.tasks import run_alive
 

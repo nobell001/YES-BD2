@@ -50,6 +50,7 @@ from src.utils.cartridge_quick_switch import (
     STORY_CATEGORY_LABEL,
     lit_tab_ratio,
     complete_tab_names,
+    page_names_read,
 )
 from src.utils.colour_rules import switch_knob_side, switch_yellow_ratio
 from src.utils.free_switch import ensure_free_switch_on
@@ -219,6 +220,9 @@ PVP_REPORT_PREFIX = "后台战斗"
 # Looking for 主页 with the icon after 开始战斗 (the PVP exit loading only
 # stretches it, as for every load).
 PVP_BACKGROUND_HOME_SECONDS = STUCK_SECONDS
+# Looks at a notice over 主页 (a tap a second) while the 重复战斗 icon is
+# waited for after the start.
+PVP_START_NOTICE_CLEARS = 8
 # Looks for the icon at 主页 (a frame still drawing can miss it), this far apart.
 PVP_REPEAT_LOOKS = 2
 PVP_REPEAT_LOOK_EVERY = 1.0
@@ -951,7 +955,7 @@ class PVPTask(BaseBD2Task):
                 "卡带选择页 OCR 命中",
                 f"{match_count}/{len(QUICK_SWITCH_PAGE_PATTERNS)}",
             )
-            if match_count == len(QUICK_SWITCH_PAGE_PATTERNS):
+            if match_count == len(QUICK_SWITCH_PAGE_PATTERNS) or page_names_read(normalized):
                 return True
             self.sleep(interval)
 
@@ -2623,6 +2627,7 @@ class PVPTask(BaseBD2Task):
         """After 开始战斗 with 背景模式: 主页 with the 重复战斗 icon (True) or
         the battle screen in front (False).  Loading only stretches the wait."""
         self.info_set("当前阶段", "确认背景开打（回到主页）")
+        self._start_notice_clears = 0
         wait = ProgressWait(
             monotonic(),
             stuck=PVP_BACKGROUND_HOME_SECONDS,
@@ -2646,12 +2651,36 @@ class PVPTask(BaseBD2Task):
                 if self._matches_any(battle, [PVP_BATTLE_ONGOING_PATTERN]):
                     self.log_info("镜中之战：开了背景模式，游戏却在前台开打，照旧等结算。")
                     return False
+                if self._clear_notice_over_home(frame):
+                    self.sleep(0.5)
+                    continue
             if wait.over(None, monotonic(), loading=loading):
                 self.log_info(
                     "镜中之战：开了背景模式，按开始后没看到主页的「重复战斗」，照旧等结算。"
                 )
                 return False
             self.sleep(0.5)
+
+    def _clear_notice_over_home(self, frame) -> bool:
+        """The game shows a picture notice on its way back to 主页 (2K
+        2026-12-25, 「MERRY CHRISTMAS」): 主页 is dimmed under it, the 重复战斗
+        icon can't be read and the fight was reported as failed.  Tapped
+        away the way the login does; True while one is up."""
+        clears = getattr(self, "_start_notice_clears", 0)
+        if clears >= PVP_START_NOTICE_CLEARS:
+            return False
+        _confirmed, left_hits, brightness, gacha_text = self._home_confirmation_signals(frame)
+        if not self.clear_temporary_home_announcement_if_needed(
+            left_hits=left_hits,
+            required_left_hits=HOME_LEFT_COLUMN_REQUIRED_HITS,
+            brightness=brightness,
+            brightness_threshold=self._home_p95_threshold(),
+            gacha_ocr_text=gacha_text,
+            context="镜中之战背景开打后回到主页",
+        ):
+            return False
+        self._start_notice_clears = clears + 1
+        return True
 
     def _background_started(self, multiplier: int) -> bool:
         """Leo 2026-12-05 「按下背景模式然後戰鬥後就可以放著不管進行下個動作了」:

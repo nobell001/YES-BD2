@@ -22,6 +22,11 @@ The ring is found by colour and light only, no OCR, either way:
   orange house behind it left no navy at all (live 4K 桌面分身 2026-12-19,
   scores (0.0, 0.49, 0.0)), and a 主页 picture has as much light in the arc's
   band (0.47-0.51) with no ring, so the band alone is not enough.
+
+The game draws it in fixed pixels, whatever the window's size: at 2560x1440
+its centre is 120 px above the middle and its arc 21-23 px from there, the
+same as at 1920x1080 (players YES-BD2 #152 and #182, both 2560x1440).  Looked
+for at 160 px and 27-31 px, it was never seen on a 2K full screen.
 """
 
 from __future__ import annotations
@@ -31,9 +36,9 @@ from itertools import combinations
 import cv2
 import numpy as np
 
-# Centre on a 16:9 picture as shares of its width and height (1920x1080:
-# 960, 420), and the radii on a 1080-high picture.
-CENTRE_SHARE = (960 / 1920, 420 / 1080)
+# Its centre is this far above the middle of the picture (1920x1080: 960, 420)
+# and the radii below are pixels, on every window size.
+CENTRE_ABOVE = 120
 REFERENCE_HEIGHT = 1080
 DISK_RADII = (5, 13)  # navy (the white icon sits inside 5 px)
 ARC_RADII = (18, 26)  # the turning arc
@@ -49,7 +54,7 @@ NAVY_BLUE_RANGE = (60, 200)
 LIGHT_MIN = 140
 LIGHT_SPREAD_MAX = 25
 
-# Shape: radii on a 1080-high picture (median grey on the three pictures:
+# Shape: radii in pixels (median grey on the three pictures:
 # icon 185-210 at r 0-2, disk 41-114 at r 8-14, arc 156-196 at r 20-23,
 # outside 29-150 at r 28-31).
 CENTRE_RADIUS = 2
@@ -61,7 +66,7 @@ ARC_OVER_SIDES_MIN = 40  # grey levels the arc stands above both sides on a ray
 CENTRE_OVER_INNER_MIN = 50
 RAY_SHARE_MIN = 0.35  # the arc is never a full circle
 
-# Turning: what changes between two pictures, on a 1080-high picture.  The
+# Turning: what changes between two pictures.  The
 # #171 pictures: band 0.09-0.41, disk 0.01-0.15, page around it 0.00-0.13.
 PATCH_REACH = 44  # px each side of the centre
 TURN_DIFF_MIN = 12  # grey levels a pixel must change
@@ -96,19 +101,24 @@ GIVE_UP_WORDS = "转圈等服务器"
 GIVE_UP_NOTE = "游戏一直在转圈等服务器（可能网络卡），等了 {seconds:.0f} 秒还没好"
 
 
-def _rings(height: int, width: int):
-    """(centre x, centre y, scale) for a frame of this size."""
-    scale = height / REFERENCE_HEIGHT
-    return width * CENTRE_SHARE[0], height * CENTRE_SHARE[1], scale
+def places(height: int, width: int) -> list[tuple[float, float, float]]:
+    """(centre x, centre y, scale) of each place the ring can be on a frame of
+    this size: in the game's fixed pixels, and grown with the picture (a
+    picture resized after it was taken)."""
+    return [
+        (width / 2, height / 2 - CENTRE_ABOVE * scale, scale)
+        for scale in dict.fromkeys((1.0, height / REFERENCE_HEIGHT))
+    ]
 
 
-def scores(frame) -> tuple[float, float, float] | None:
+def scores(frame, place=None) -> tuple[float, float, float] | None:
     """(navy share in the disk, light share in the arc band, navy share
-    outside), or None when the frame cannot hold the ring."""
+    outside) at ``place`` (the first of ``places``), or None when the frame
+    cannot hold the ring."""
     if frame is None or getattr(frame, "ndim", 0) != 3 or frame.shape[2] < 3:
         return None
     height, width = frame.shape[:2]
-    cx, cy, scale = _rings(height, width)
+    cx, cy, scale = place or places(height, width)[0]
     reach = int(np.ceil(OUTSIDE_RADII[1] * scale)) + 1
     x0, x1 = int(cx) - reach, int(cx) + reach + 1
     y0, y1 = int(cy) - reach, int(cy) + reach + 1
@@ -135,14 +145,14 @@ def scores(frame) -> tuple[float, float, float] | None:
     return share(navy, DISK_RADII), share(light, ARC_RADII), share(navy, OUTSIDE_RADII)
 
 
-def shape_share(frame) -> float | None:
+def shape_share(frame, place=None) -> float | None:
     """Share of rays on which the arc's band stands out above both sides,
     0 when the centre is not the bright icon; None when the frame cannot
     hold the ring."""
     if frame is None or getattr(frame, "ndim", 0) != 3 or frame.shape[2] < 3:
         return None
     height, width = frame.shape[:2]
-    cx, cy, scale = _rings(height, width)
+    cx, cy, scale = place or places(height, width)[0]
     reach = OUTER_BAND[1] * scale + 1
     if cx - reach < 0 or cy - reach < 0 or cx + reach >= width or cy + reach >= height or scale < 0.3:
         return None
@@ -166,23 +176,34 @@ def shape_share(frame) -> float | None:
 
 def ring_shown(frame) -> bool:
     """The server-wait ring is on ``frame``."""
-    found = scores(frame)
+    if frame is None or getattr(frame, "ndim", 0) != 3:
+        return False
+    return any(_ring_at(frame, place) for place in places(*frame.shape[:2]))
+
+
+def _ring_at(frame, place) -> bool:
+    found = scores(frame, place)
     if found is None:
         return False
     disk, arc, outside = found
     if disk >= DISK_NAVY_MIN and arc >= ARC_LIGHT_MIN and outside <= OUTSIDE_NAVY_MAX:
         return True
-    share = shape_share(frame)
+    share = shape_share(frame, place)
     return share is not None and share >= RAY_SHARE_MIN
 
 
 def ring_patch(frame):
-    """The picture around the ring's place at 1080 scale, kept for
-    turning; None when the frame cannot hold it."""
+    """The pictures around each of the ring's places, kept for turning; None
+    when the frame cannot hold any."""
     if frame is None or getattr(frame, "ndim", 0) != 3 or frame.shape[2] < 3:
         return None
+    patches = tuple(_patch_at(frame, place) for place in places(*frame.shape[:2]))
+    return patches if any(patch is not None for patch in patches) else None
+
+
+def _patch_at(frame, place):
     height, width = frame.shape[:2]
-    cx, cy, scale = _rings(height, width)
+    cx, cy, scale = place
     reach = PATCH_REACH * scale
     x0, x1 = round(cx - reach), round(cx + reach)
     y0, y1 = round(cy - reach), round(cy + reach)
@@ -225,15 +246,29 @@ def same_spot(one, other) -> bool:
     return all(abs(a - b) <= reach for a, b in zip(one, other))
 
 
+def _moved_pairs(patches) -> int:
+    """Pairs of these pictures (ring_patch) that show the arc moving, at the
+    place where most do."""
+    patches = [patch for patch in patches if patch is not None]
+    return max(
+        (
+            sum(
+                _arc_moved(before, after)
+                for before, after in combinations(at_place, 2)
+                if before is not None and after is not None
+            )
+            for at_place in zip(*patches)
+        ),
+        default=0,
+    )
+
+
 def nothing_turned(patches) -> bool:
     """Not one pair of these pictures shows the arc moving."""
-    patches = [patch for patch in patches if patch is not None]
-    return not any(_arc_moved(before, after) for before, after in combinations(patches, 2))
+    return not _moved_pairs(patches)
 
 
 def turning(patches) -> bool:
     """The arc turns in these pictures (ring_patch, oldest first) while
     everything beside it holds still."""
-    patches = [patch for patch in patches if patch is not None]
-    pairs = sum(_arc_moved(before, after) for before, after in combinations(patches, 2))
-    return pairs >= TURN_PAIRS_MIN
+    return _moved_pairs(patches) >= TURN_PAIRS_MIN

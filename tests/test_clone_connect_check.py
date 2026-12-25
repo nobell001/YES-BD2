@@ -128,6 +128,61 @@ class LaunchFailureTest(unittest.TestCase):
         self.assertIn('"failed noconnect " + reason', source)
 
 
+class ViewerLogTest(unittest.TestCase):
+    """viewer.log is attached to public issues (YES-BD2 #182): it held the
+    player's whole e-mail, and nothing to find a 516's cause with."""
+
+    def setUp(self):
+        self.source = (REPO / "tools" / "clone_desktop" / "CloneDesktop.cs").read_text(encoding="utf-8")
+
+    def _method(self, name):
+        start = self.source.index(f"static void {name}(")
+        return self.source[start : self.source.index("\n    }", start)]
+
+    def test_no_whole_email_is_written(self):
+        pattern = re.search(r'Regex Email =\s*new [\w.]+\(@"([^"]+)"\)', self.source)
+        self.assertIsNotNone(pattern)
+
+        def hide(text):
+            return re.sub(pattern.group(1), r"\1***@\2", text)
+
+        self.assertEqual(
+            "viewer start, user MicrosoftAccount\\p***@example.com",
+            hide("viewer start, user MicrosoftAccount\\player.one+x@example.com"),
+        )
+        self.assertEqual("viewer start, user PC\\player", hide("viewer start, user PC\\player"))
+        self.assertIn("HideAccount(message)", self._method("Log"))
+        # Nothing else writes the log, and older versions' lines are hidden.
+        self.assertEqual(1, self.source.count("File.AppendAllText(logPath"))
+        self.assertIn("HideAccountInOldLog();\n            return Run(", self.source)
+
+    def test_a_connect_failure_logs_what_windows_says(self):
+        failed = self.source.index('WriteLaunchResult("failed noconnect " + reason)')
+        shown = self.source.index("MessageBox.Show(", failed)
+        self.assertIn("LogConnectFacts(", self.source[failed:shown])  # before the box waits
+        facts = self._method("LogConnectFacts")
+        for part in ("EditionID", "CurrentBuild", "ServiceDll", "fSingleSessionPerUser", "UmRdpService", "LocalSessionManager"):
+            self.assertIn(part, facts)
+        self.assertNotIn("SetValue", facts)  # only read
+        self.assertIn("EventText(text)", self._method("LogEvents"))
+
+    def test_the_user_names_hash_and_sid_are_hidden(self):
+        # Live 2K 2026-12-25: event 1029 wrote Base64(SHA256(UserName)).
+        import base64
+        import hashlib
+        import re
+
+        start = self.source.index("static string EventText(")
+        body = self.source[start : self.source.index("\n    }", start)]
+        patterns = re.findall(r'Regex\.Replace\(text, @"([^"]+)", "([^"]*\*\*\*)"\)', body)
+        self.assertEqual(2, len(patterns))
+        digest = base64.b64encode(hashlib.sha256("player".encode("utf-16-le")).digest()).decode()
+        text = f"Base64(SHA256(UserName)) is = {digest} of S-1-5-21-111-222-333-1001 at session 5"
+        for pattern, shown in patterns:
+            text = re.sub(pattern, shown, text)
+        self.assertEqual("Base64(SHA256(UserName)) is = *** of S-1-5-21-*** at session 5", text)
+
+
 class AskAndStartTest(unittest.TestCase):
     def _ask(self, service, *, hello=False, fixed=True):
         with (

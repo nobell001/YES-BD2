@@ -129,9 +129,9 @@ from src.utils.cartridge_quick_switch import (
     LIFE_GAMEPLAY_CATEGORY_POINT,
     QUICK_SWITCH_STABLE_FRAMES,
     lit_tab_ratio,
+    page_names_read,
 )
 from src.utils.colour_rules import switch_knob_side, switch_yellow_ratio
-from src.utils.ocr_utils import keyword_read
 from src.utils.press_confirm import RETRY_AFTER_SECONDS, press_and_confirm
 from src.utils.settle import wait_settled
 from src.utils.wait_limits import STUCK_SECONDS
@@ -468,17 +468,14 @@ class StoryCardNavigationMixin:
 
     def _story_category_read(self, frame, category: str) -> tuple[bool, bool, str, float]:
         """One frame of the quick-switch bar: (``category``'s tab is the lit
-        one, the bar's tab names all show, the text read, the tab's
+        one, the bar's tab names show, the text read, the tab's
         highlight)."""
         label, _point, _region = self._card_category(category)
         text = self.vision.simplify(self.vision.ocr_text(frame, f"{label}类别"))
         ratio = self._tab_lit_ratio(frame, category)
         read = normalize_text(text)
         lit = normalize_text(label) in read and ratio >= STORY_CATEGORY_HIGHLIGHT_MIN_RATIO
-        page = all(
-            keyword_read(normalize_text(self.vision.simplify(name)), read)
-            for name in QUICK_SWITCH_PAGE_KEYWORDS
-        )
+        page = page_names_read(read)
         return lit, page, text, ratio
 
     def _tab_lit_ratio(self, frame, category: str) -> float:
@@ -2672,6 +2669,9 @@ class StoryCardNavigationMixin:
             after_sleep=1.0,
         )
         self._card_press = CardPress(badge_frame, badge, monotonic())
+        # The step before it stayed on the summary (YES-BD2 #180 and #177:
+        # 「停在：快速切换没反应，补点一次」 while the card itself was loading).
+        self._status("当前阶段", f"进入{card.label}，等载入")
         try:
             arrival = self._wait_for_story_sandbox(card.number)
         finally:

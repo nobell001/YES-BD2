@@ -6,6 +6,8 @@ what decides a press is read by colour and place first, by words second:
 
 * window (390,245)-(1530,868): blue title bar, 「GLU TALK」, right of it
   「今日剩餘相遇 N」, a 「＋」 (buys more with 钻石: never pressed) and ✕;
+  With bought 相遇 it reads 「N +M」, M in orange and N left of it (简中 player
+  picture 2026-12-25);
 * left tabs: contacts (440,354), chats (440,455);
 * chats: 「未讀訊息 N」, one row per character, 94 px apart, a light blue
   round 「1」 at x 976 on a row with something new;
@@ -37,6 +39,9 @@ TITLE_WORD = "talk"
 BAR_ROI = (760, 262, 260, 24)
 COUNT_ROI = (1240, 248, 260, 52)
 COUNT_DIGIT_ROI = (1404, 250, 34, 44)
+# 「0 +3」: the free ones, and 「+3」 in orange where the lone digit stands.
+FREE_DIGIT_ROI = (1366, 250, 28, 44)
+BOUGHT_ROI = (1392, 258, 40, 32)
 COUNT_WORDS = ("剩余", "相遇", "encounters")  # the English line is cut at its left
 CONTACTS_TAB_POINT = (440, 354)
 CHATS_TAB_POINT = (440, 455)
@@ -47,11 +52,13 @@ UNREAD_ROI = (500, 312, 440, 54)
 UNREAD_WORD = "未读"
 ROWS_ROI = (955, 385, 44, 483)
 ROW_X = 740
+ROW_NAME_ROI = (628, -34, 312, 32)  # beside the heart, above the last message
 LIST_SCROLL_POINT = (740 / 1920, 640 / 1080)
 PANE_ROI = (1010, 300, 520, 568)
 PANE_SCROLL_POINT = (1270 / 1920, 600 / 1080)
 SEND_WORDS = ("传送讯息", "发送消息", "发送讯息", "传送消息")
 BAR_BELOW_SEND = 47
+GIFT_WORD = "领取礼物"
 ANSWER_X = 1268
 SAME_ANSWER_DY = 12  # the same bar read twice
 # -- contacts -----------------------------------------------------------------
@@ -83,6 +90,17 @@ GUEST_BUBBLE_ROI = (170, 232, 60, 44)
 GUEST_LOCK_WORD = "有缘之客"
 GUEST_LOCK_ROI = (820, 595, 280, 42)
 GUEST_LOCK_CLOSE_POINT = (960, 684)
+# -- 常客笔记 (繁中 熟客錄), opened from 餐厅 ------------------------------------------
+# One card per regular, 「来访次数 n/3」; at 3/3 her 钻石×100 waits for
+# 「全部获得」 at the bottom right.  Pill grey median: lit 218, nothing due 84 (繁中
+# 2K 2026-12-24); both have no colour, so only the brightness tells them apart.
+REGULARS_POINT = (168, 152)
+REGULARS_TITLE = ("常客笔记", "熟客录")
+REGULARS_WORDS = ("来访次数", "来访奖励")
+REGULARS_CARDS_ROI = (380, 120, 1250, 100)
+REGULARS_CLAIM_ROI = (1580, 975, 210, 60)
+REGULARS_CLAIM_WORDS = ("全部获得", "全部领取")
+REGULARS_BACK_POINT = (172, 50)
 
 SCENE_WINDOW = "window"
 SCENE_SKIP = "skip"
@@ -93,7 +111,8 @@ SCENE_EVENT = "event"
 # A dialog that names a price is never confirmed.
 COST_WORDS = ("钻石", "装饰币", "购买", "花费", "消耗", "补充次数")
 COST_WORDS_EN = re.compile(r"\b(?:dias?|diamonds?|purchase|buy|cost|spend)\b", re.IGNORECASE)
-_TIMES = re.compile(r"次数\D{0,3}(\d+)")
+# 「N+M次」 with bought ones is a guess from the count's own look.
+_TIMES = re.compile(r"次数\D{0,3}(\d+)(?:[（(]?[+＋](\d+))?")
 _END = re.compile(r"^(?:ep|extra)\W*[\dolis]{1,3}\W*.*(?:结束|完毕)")
 
 
@@ -168,6 +187,12 @@ def unread_rows(frame) -> list[int]:
         if 20 <= w <= 36 and 20 <= h <= 36 and area >= 0.55 * w * h:
             found.append(ROWS_ROI[1] + y + h // 2)
     return sorted(found)
+
+
+def bought_shown(frame) -> bool:
+    """「+N」 in orange beside the count: 相遇 bought with 钻石 or 装饰币."""
+    hsv = _hsv(frame, BOUGHT_ROI)
+    return hsv is not None and cv2.countNonZero(_mask(hsv, (12, 28), (110, 255), (110, 255))) >= 40
 
 
 def _icon_light(frame, roi) -> float:
@@ -247,6 +272,35 @@ def meetings_left(digit_text: str, header_text: str) -> int | None:
     return None
 
 
+def free_and_bought(free_text: str, bought_text: str, header_text: str) -> tuple[int, int] | None:
+    """(N, M) of 「N +M」, each from its own digit, else from the header."""
+    found = re.search(r"(\d)[+＋](\d)", normalize_ocr_text(header_text or ""))
+    free = normalize_ocr_text(free_text or "")
+    bought = normalize_ocr_text(bought_text or "").lstrip("+＋")
+    values = []
+    for index, digit in enumerate((free, bought), start=1):
+        if digit.isdigit() and len(digit) == 1:
+            values.append(int(digit))
+        elif found:
+            values.append(int(found.group(index)))
+        else:
+            return None
+    return values[0], values[1]
+
+
+def row_name_roi(row: int) -> tuple[int, int, int, int]:
+    x, dy, w, h = ROW_NAME_ROI
+    return x, row + dy, w, h
+
+
+def name_in(name: str, names) -> bool:
+    """``name`` is one of ``names``, one misread character apart at most."""
+    return any(
+        name == other or (len(name) == len(other) > 3 and sum(a != b for a, b in zip(name, other)) <= 1)
+        for other in names
+    )
+
+
 def unread_count(text: str) -> int | None:
     text = normalize_ocr_text(text or "")
     if UNREAD_WORD not in text:
@@ -282,6 +336,20 @@ def event_button(boxes):
     return None
 
 
+def gift_button(boxes):
+    """「领取礼物」 on a gift card (not the taken one's 「已领取」)."""
+    for box in boxes or []:
+        text = text_of(box)
+        if GIFT_WORD in text and "已" not in text and len(text) <= len(GIFT_WORD) + 1:
+            return box
+    return None
+
+
+def has_buttons(boxes) -> bool:
+    text = joined(boxes)
+    return any(word in text for word in ("取消", "确认", "确定"))
+
+
 def chat_ended(boxes) -> bool:
     """The last line of the chat is 「EPn. 对话结束」."""
     rows = [box for box in boxes or [] if text_of(box)]
@@ -296,7 +364,7 @@ def event_times(boxes) -> int | None:
     if "事件" not in text and "相遇" not in text:
         return None
     found = _TIMES.search(text)
-    return int(found.group(1)) if found else None
+    return int(found.group(1)) + int(found.group(2) or 0) if found else None
 
 
 def costs_something(boxes) -> bool:

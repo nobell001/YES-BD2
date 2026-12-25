@@ -3,7 +3,7 @@
     # The version our patched launcher reports. Installed launchers replace
     # themselves only with a higher one (ok's update_pyappify), so bump this
     # whenever the launcher patches below change.
-    [string]$LauncherVersion = "1.2.14",
+    [string]$LauncherVersion = "1.2.15",
     [string]$BuildDir = "pyappify_build",
     [ValidateSet("zlib", "lzma")]
     [string]$NsisCompression = "lzma",
@@ -1764,6 +1764,31 @@ $pythonEnvRs = Replace-Once $pythonEnvRs `
             .or_else(|| config.get_effective_pip_index_url());
 '@ -replace "`r`n", "`n") `
     "use the other mirror on the last try"
+
+# The player's own pip settings stay out of the install (player report
+# 2026-12-24 「安装的时候遇到冲突」; found while checking it, that player's own
+# cause has no picture). clear_python_envs already drops PYTHONHOME and the
+# rest, but pip.ini and PIP_* variables were still read: a target / prefix /
+# user line there makes pip report success while the packages land where the
+# tool's Python never looks, and require-virtualenv, no-index or a dead proxy
+# stop the install. pip skips every pip.ini when PIP_CONFIG_FILE is exactly
+# Python's os.devnull, lowercase "nul" on Windows. The launcher passes its own
+# source and cache folder on the command line, and Windows' proxy setting
+# still applies.
+$pythonEnvRs = Replace-Once $pythonEnvRs `
+    (@'
+    pip_install_cmd.clear_python_envs();
+'@ -replace "`r`n", "`n") `
+    (@'
+    pip_install_cmd.clear_python_envs();
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().to_ascii_uppercase().starts_with("PIP_") {
+            pip_install_cmd.env_remove(&name);
+        }
+    }
+    pip_install_cmd.env("PIP_CONFIG_FILE", "nul");
+'@ -replace "`r`n", "`n") `
+    "keep the player's pip settings out of the install"
 
 # Download Python again, from the other source, when the archive can't be
 # unpacked (player report 2026-10-21: 「Extracting archive

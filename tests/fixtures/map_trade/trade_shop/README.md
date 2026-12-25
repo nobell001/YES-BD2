@@ -59,3 +59,9 @@ cartridge list (x < 560) is kept; everything right of it is black.  The
 event_cartridge_0{1,2,3,5,7} crops were cut from these frames' sources
 (diag/trade-e-cartridges-1216 @ba97277); tests/test_trade_event_cartridge_crops_1216.py
 checks the 13-17 rows are confirmed and only the selected one reads selected.
+
+`buy_page_gold_en_2k_1.png` and `buy_page_gold_en_2k_2.png` are the top right
+of the 购买 page on Leo's 2K clone (2026-12-24, English client, 1920x1080),
+behind the 一键购买 confirm dialog; everything else is black.  Without the %
+button of the 出售 page the gold count stands further right
+(tests/test_trade_gold_1224.py).

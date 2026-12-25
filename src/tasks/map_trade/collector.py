@@ -41,7 +41,7 @@ from src.tasks.map_trade.navigator_constants import (
 )
 from src.tasks.map_trade.navigator_sandbox import CIRCLES_NOT_OPEN, STORY_NOT_CLEARED
 from src.utils import player_fix
-from src.utils.frozen_screen import FrozenScreen, FrozenWatch, ItemTooLong
+from src.utils.frozen_screen import FrozenScreen, ItemTooLong, watch_over_again
 from src.tasks.map_trade.progress import ProgressStore
 from src.tasks.map_trade.skill_group_keeper import SkillGroupKeeper, stopping
 from src.tasks.map_trade.skill_layout import SkillLayoutWrong
@@ -190,18 +190,47 @@ class Collector(SkillExecutionMixin):
                 message="本周已支持剧情卡带均已采集并完成视觉复核",
             )
 
-        completed_this_run = 0
-        cards_this_run = 0
         self._unfinished_cards: list[str] = []
+        self._badges_unfinished: set[str] = set()
+        self._badge_only: list[str] = []
+        self._card_now = None
+        self._maps_done_now = self._cards_done_now = 0
+        cards = self._cards_with_one_retry()
+        while True:
+            try:
+                return self._collect_cards(cards)
+            except ItemTooLong:
+                raise  # the whole item is over its time
+            except FrozenScreen as exc:
+                if self._card_now is None:
+                    raise
+                from src.tasks.BaseBD2Task import stuck_reason
+
+                stopped = self._skip_stuck_card(stuck_reason(self.task, exc))
+                if stopped is not None:
+                    return stopped
+
+    def _skip_stuck_card(self, why: str) -> CollectionResult | None:
+        """A screen that stood still costs the card it was on, not the run
+        (YES-BD2 #180: 角色卡3 loaded for 84 s, the 45 s limit ended 每周跑图
+        with no card run, and the game was fine 40 s later).  From 主页 the
+        card gets its one retry, then the next cards.  None = go on."""
+        watch_over_again(self.task)
+        return self._skip_card(self._card_now, why, self._maps_done_now)
+
+    def _collect_cards(self, cards) -> CollectionResult:
+        """``cards`` one by one; called again with the rest of them after a
+        card whose screen stood still (_skip_stuck_card)."""
+        completed_this_run = self._maps_done_now
+        cards_this_run = self._cards_done_now
         # 0 = no limit beyond the daily skill counts (at most 7 cards a day).
         card_limit = max(0, int(self.task.config.get("本次最多卡带数", 0)))
         card_retries = max(
             1, int(self.task.config.get("卡带单步重试次数", CARD_RETRY_DEFAULT))
         )
         allowed = chapter_filter(self.task.config.get("跑图章节", ""))
-        self._badges_unfinished: set[str] = set()
-        self._badge_only: list[str] = []
-        for card in self._cards_with_one_retry():
+        for card in cards:
+            self._card_now = card
             if allowed is not None and card.filter_key not in allowed:
                 continue
             if card.number in UNSUPPORTED_COLLECTION_CARD_NUMBERS:
@@ -579,6 +608,7 @@ class Collector(SkillExecutionMixin):
                     )
                 completed.add(target.key)
                 completed_this_run += 1
+                self._maps_done_now = completed_this_run
                 observed_depleted = observed_depleted or result.depleted
                 if observed_depleted and any(key not in completed for key in keys):
                     self.progress.mark_depleted_today()
@@ -635,8 +665,10 @@ class Collector(SkillExecutionMixin):
                     self._skipped_cards.append(card)
             if not maps_done and self._badges_cut_off(verified):
                 cards_this_run += 1
+                self._cards_done_now = cards_this_run
                 continue
             cards_this_run += 1
+            self._cards_done_now = cards_this_run
             if maps_done:
                 # Every map done = the card is done, whatever its badges read
                 # (Leo 2026-10-21, see the check before the card).
@@ -988,8 +1020,7 @@ class Collector(SkillExecutionMixin):
             from src.tasks.BaseBD2Task import stuck_reason
 
             why = stuck_reason(self.task, exc)
-            if getattr(self.task, "_frozen_watch", None) is not None:
-                self.task._frozen_watch = FrozenWatch()
+            watch_over_again(self.task)
             return False, why
         return bool(returned.success), str(returned.message)
 

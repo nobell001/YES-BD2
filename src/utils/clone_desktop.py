@@ -19,6 +19,7 @@ import sys
 import time
 from pathlib import Path
 
+from src.compat.own_python import PYTHON_FLAGS
 from src.utils import real_registry
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
@@ -614,7 +615,9 @@ def _tool_command() -> tuple[str, str]:
     if getattr(sys, "frozen", False):
         return sys.executable, subprocess.list2cmdline(arguments)
     script = os.path.abspath(sys.argv[0])
-    return sys.executable, subprocess.list2cmdline([script, *arguments])
+    # Task Scheduler starts it in the clone with the player's own Python
+    # settings; the flags leave them out (see own_python.py).
+    return sys.executable, subprocess.list2cmdline([*PYTHON_FLAGS, script, *arguments])
 
 
 VIEWER_SOURCE = REPO / "tools" / "clone_desktop" / "CloneDesktop.cs"

@@ -21,6 +21,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from src.compat.own_python import pip_environ
+
 LOG_NAME = "dependency_guard.log"
 
 # 核心模块 -> pip 发行包。覆盖捕获/OCR/UI 主链路上没有替代路径、损坏即裸崩的包。
@@ -113,6 +115,7 @@ def force_reinstall(package: str, version: str) -> bool:
         try:
             result = subprocess.run(
                 command,
+                env=pip_environ(),
                 capture_output=True,
                 text=True,
                 errors="replace",

@@ -26,6 +26,7 @@ from src.compat import ocr_speed
 from src.utils import (
     field_battle,
     frame_recorder,
+    game_day_login,
     game_language,
     game_size,
     game_text,
@@ -1029,6 +1030,10 @@ class BaseBD2Task(BaseTask):
                     if keep and self._setup_stops():
                         scope.ended = problem_report.SETUP
                         return False
+                    # One item on its own does not open the game again as
+                    # 一键日常 does: only say what to do.
+                    if top and game_day_login.on_old_day():
+                        self.log_warning(f"{self.name}：{game_day_login.OLD_DAY_WHY}。", notify=True)
                 stepped_in = False
                 if constructed and getattr(type(self), "start_from_home", False):
                     try:

@@ -17,6 +17,7 @@ from src.tasks import PowderTask, infinite_gacha, powder_plan
 from src.tasks.InfiniteGachaTask import InfiniteGachaTask
 from src.tasks.GluTalkTask import GluTalkTask
 from src.tasks.MainStoryTask import MainStoryTask
+from src.tasks.claim_page import claim_button_dimmed
 from src.tasks.fiend_hunt import vision as fight_vision
 from src.tasks.fiend_hunt.screen import task_ocr
 from src.tasks.fishing import rods, scene, species
@@ -31,7 +32,10 @@ from src.tasks.map_trade.trader_cartridge import shop_cartridge_templates_for_cl
 from src.tasks.steal import panel
 from src.tasks.talos import stages
 from src.utils import cartridge_quick_switch as tabs
-from src.utils import card_insert, field_battle, game_language, game_text, game_text_en, known_popups
+from src.utils import card_insert, field_battle, game_language, game_text, game_text_en, home_confirmation, known_popups
+from src.utils.cartridge_collection import COLLECTION_TITLE_PATTERNS, COLLECTION_TITLE_ROI
+from src.utils.ocr_utils import normalize_ocr_text
+from src.utils.pvp_repeat import started_toast_read
 from tests.test_page_lookalikes import navigator_with_real_ocr
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -491,6 +495,17 @@ class OtherPagesTest(EnglishPages):
             self.assertIsNone(glu_screen.event_button(read(glu_screen.PANE_ROI)), name)
         self.assertEqual([], glu_screen.unmet_names(frame, read(glu_screen.CONTACTS_ROI)))
 
+    def test_regular_note_with_three_full(self):
+        frame = page("regular_note_three_full")
+        task = self.task(GluTalkTask, frame)
+        self.assertTrue(task._title_visible(frame, glu_screen.REGULARS_TITLE, "x"))
+        cards = glu_screen.joined(task._reference_boxes(frame, glu_screen.REGULARS_CARDS_ROI, "x"))
+        self.assertTrue(any(word in cards for word in glu_screen.REGULARS_WORDS), cards)
+        boxes = task._roi_boxes(frame, glu_screen.REGULARS_CLAIM_ROI, "x")
+        button = task._box_with(boxes, glu_screen.REGULARS_CLAIM_WORDS)
+        self.assertIsNotNone(button)
+        self.assertFalse(claim_button_dimmed(frame, button))
+
     def test_glu_talk_event_card(self):
         # 2K 2026-12-24: the button was not known, every talk stopped here.
         frame = page("glutalk_event_card")
@@ -547,6 +562,39 @@ class OtherPagesTest(EnglishPages):
         self.assertEqual((1, 1), CraftGearTask.parse_craft_result(text))
         frame = page("pvp_repeat_results")
         self.assertTrue(self.task(PVPTask.PVPTask, frame)._repeat_result_up())
+
+    def test_background_start_under_a_notice(self):
+        # 2K 2026-12-25: the fight had started, the daily said it failed.
+        frame = page("pvp_started_under_notice")
+        self.assertTrue(started_toast_read(self.vision.ocr_text(frame, "x")))
+        task = self.task(PVPTask.PVPTask, frame)
+        self.assertIsNone(task._repeat_state_on(frame))
+        confirmed, left_hits, brightness, gacha = task._home_confirmation_signals(frame)
+        self.assertFalse(confirmed)
+        self.assertTrue(
+            home_confirmation.home_temporary_announcement_detected(
+                left_hits=left_hits,
+                required_left_hits=home_confirmation.HOME_LEFT_COLUMN_REQUIRED_HITS,
+                brightness=brightness,
+                brightness_threshold=task._home_p95_threshold(),
+                gacha_ocr_text=gacha,
+            )
+        )
+
+    def test_pack_shelf_title_under_the_mission_banner(self):
+        # 2K 2026-12-25: 「Pack Collec|Event Mission … Completed!」 for 10 s.
+        frame = page("collection_event_banner")
+        task = self.task(PVPTask.PVPTask, frame)
+        text = task._ocr_text(frame, name="x", roi=COLLECTION_TITLE_ROI)
+        self.assertTrue(task._matches_any(text, list(COLLECTION_TITLE_PATTERNS)), text)
+
+    def test_enhance_setting_of_under_ten_pieces(self):
+        # 2K 2026-12-25: the yellow 「5」 is read alone, 「总计5件装备」 was not found
+        # and the junk gear stayed.
+        task = self.task(JunkGearTask.JunkGearTask, page("junk_setting_5"))
+        text = normalize_ocr_text(task._dialog_text())
+        self.assertIn("强化设置", text)
+        self.assertIn("总计5件装备", text)
 
     def test_free_diamond_of_the_day(self):
         frame = page("free_diamond_day_card")
@@ -745,6 +793,13 @@ class OtherPagesTest(EnglishPages):
         reading, _boxes = read("story_step_list")
         self.assertEqual(story_screen.Kind.LIST_AUTO, reading.kind)
         self.assertLess(abs(reading.point[0] - 1660) + abs(reading.point[1] - 1006), 12)
+        reading, _boxes = read("story_step_list_battle")
+        self.assertEqual(story_screen.Kind.LIST_BATTLE, reading.kind)
+        # E on a step the game does not walk to: the quick pill is pressed
+        # first, and without it the banner says the step is the player's.
+        reading, boxes = read("story_no_auto")
+        self.assertEqual(story_screen.Kind.QUICK, reading.kind)
+        self.assertTrue(any("无法自动进行" in box.name for box in boxes))
         # Playing a done story again is the player's choice.
         self.assertEqual(story_screen.Kind.CHAPTER_DONE, read("story_replay_box")[0].kind)
 

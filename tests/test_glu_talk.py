@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import cv2
 
+import src.tasks.claim_page as claim_page
 import src.tasks.GluTalkTask as module
 from src.tasks.glu_talk import screen
 from src.tasks.GluTalkTask import DINER, HOME, GluTalkTask
@@ -24,6 +25,7 @@ except Exception:  # pragma: no cover - the real OCR is optional here
     ONNXPaddleOcr = None
 
 FIXTURES = Path(__file__).parent / "fixtures" / "glu_talk"
+GIFT = "chat_gift_free0_bought3_cn"
 _frames, _reads, _engine = {}, {}, []
 
 
@@ -55,6 +57,11 @@ def read(picture, roi):
             )
         _reads[key] = found
     return _reads[key]
+
+
+def regulars_page(full):
+    """熟客錄 of the 繁中 client; ``full``: three regulars at 3/3 visits."""
+    return frame("regulars_three_full_tw" if full else "regulars_none_full_tw")
 
 
 def words(*rows, traditional=False):
@@ -134,6 +141,31 @@ class WordTest(unittest.TestCase):
             with self.subTest(digit=digit, header=header):
                 self.assertEqual(left, screen.meetings_left(digit, header))
 
+    def test_free_and_bought_ones(self):
+        for free, bought, header, counts in (
+            ("0", "3", "日的剩余相遇|0+3", (0, 3)),
+            ("2", "+1", "今日剩余相遇2+1", (2, 1)),
+            ("", "3", "今日剩余相遇|1+3", (1, 3)),
+            ("0", "", "今日剩余相遇0+2", (0, 2)),
+            ("", "3", "今日剩余相遇+3", None),
+            ("", "", "", None),
+        ):
+            with self.subTest(free=free, bought=bought, header=header):
+                self.assertEqual(counts, screen.free_and_bought(free, bought, header))
+
+    def test_gift_button(self):
+        for traditional, label, taken in ((True, "領取禮物", "已領取禮物"), (False, "领取礼物", "已领取礼物")):
+            title = ("禮物" if traditional else "礼物", 1178, 513)
+            self.assertIsNone(screen.gift_button(words(title, (taken, 1273, 778), traditional=traditional)))
+            rows = words(title, (label, 1273, 778), traditional=traditional)
+            self.assertEqual((1273, 778), screen.centre(screen.gift_button(rows)))
+        self.assertIsNone(screen.gift_button(words(("你领取礼物了吗？", 1273, 778))))
+
+    def test_same_name_one_character_misread(self):
+        self.assertTrue(screen.name_in("名人兔女郎罗安", ["名人兔女郞罗安"]))
+        self.assertFalse(screen.name_in("名人兔女郎罗安", ["代号o爱丽洁", "白日梦兔女郎墨菲亚"]))
+        self.assertFalse(screen.name_in("y425", ["y518"]))
+
     def test_unread_count(self):
         for text, traditional, count in (("未讀訊息 1", True, 1), ("未读讯息0", False, 0), ("未读消息2", False, 2), ("嚴某", True, None)):
             self.assertEqual(count, screen.unread_count(game_text.to_tool_text(text, traditional)), text)
@@ -169,6 +201,7 @@ class WordTest(unittest.TestCase):
             self.assertEqual(screen.SCENE_EVENT, screen.dialog_scene(boxes))
             self.assertEqual(times, screen.event_times(boxes))
             self.assertFalse(screen.costs_something(boxes))
+        self.assertEqual(3, screen.event_times(words(("可進行次數：0+3次", 960, 555), traditional=True) + boxes[:1]))
         self.assertTrue(screen.costs_something(words(("使用鑽石 30 補充次數", 960, 555), traditional=True)))
         self.assertTrue(screen.costs_something(words(("是否购买相遇次数？", 960, 555))))
 
@@ -219,6 +252,35 @@ class RealFrameTest(unittest.TestCase):
                 expected.get(path.stem, ""), screen.dialog_scene(read(picture, screen.DIALOG_ROI), banner), path.stem
             )
 
+    def test_regulars_page_with_and_without_a_full_one(self):
+        picture = frame("regulars_none_full_tw")
+        self.assertIn("熟客录", screen.joined(read(picture, claim_page.PAGE_TITLE_ROI)))
+        self.assertIn("来访次数", screen.joined(read(picture, screen.REGULARS_CARDS_ROI)))
+        for full in (False, True):
+            page = regulars_page(full)
+            (box,) = read(page, screen.REGULARS_CLAIM_ROI)
+            self.assertIn(screen.text_of(box), screen.REGULARS_CLAIM_WORDS)
+            self.assertEqual(not full, claim_page.claim_button_dimmed(page, box))
+
+    def test_gift_card_with_bought_ones_beside_the_count(self):
+        # A player's 简中 client, 2026-12-25.
+        for size in ((1920, 1080), (2560, 1440)):
+            picture = cv2.resize(frame(GIFT), size)
+            self.assertTrue(screen.bought_shown(picture), size)
+        picture = frame(GIFT)
+        self.assertEqual([425, 518, 706], screen.unread_rows(picture))
+        self.assertEqual("0", screen.joined(read(picture, screen.FREE_DIGIT_ROI)))
+        self.assertIn("+3", screen.joined(read(picture, screen.COUNT_ROI)))
+        boxes = read(picture, screen.PANE_ROI)
+        x, y = screen.centre(screen.gift_button(boxes))
+        self.assertTrue(abs(x - 1274) <= 10 and abs(y - 778) <= 10, (x, y))
+        self.assertFalse(screen.chat_ended(boxes))
+        names = [screen.joined(read(picture, screen.row_name_roi(row))) for row in (425, 518, 706)]
+        self.assertIn("罗安", names[0])
+        self.assertIn("内布利斯", names[1])
+        for path in sorted(FIXTURES.glob("*_tw.jpg")):
+            self.assertFalse(screen.bought_shown(frame(path.stem)), path.stem)
+
     def test_event_dialog_says_three_free_times(self):
         boxes = read(frame("event_dialog_tw"), screen.DIALOG_ROI)
         self.assertEqual(3, screen.event_times(boxes))
@@ -253,6 +315,9 @@ class Game:
         self.dialog_times = None
         self.first_chat = False  # the chat after a first meeting has no event
         self.silent = False
+        self.full = False  # a regular is at 3/3 visits
+        self.claimed = 0
+        self.book_opens = True
         self.chat = ["answer", "event", "answer", "end"]
         self.lost = 0  # answer presses the game still ignores
 
@@ -261,6 +326,10 @@ class Game:
         self.unread = self.episodes > 0 and (self.left > 0 or self.first_chat)
 
     def picture(self):
+        if self.over == "regulars_reward":
+            return frame("regulars_reward_tw")
+        if self.place == "book" and not self.over and not self.window:
+            return regulars_page(self.full)
         if self.over:
             return frame({"dialog": "event_dialog_tw", "skip": "skip_dialog_tw", "reward": "reward_tw", "cg": "cg_page_tw", "story": "home_entry_tw"}[self.over])
         if not self.window:
@@ -291,6 +360,9 @@ class Game:
     def click(self, x, y):
         self.clicks.append((x, y))
         near = lambda px, py, d=14: abs(x - px) <= d and abs(y - py) <= d  # noqa: E731
+        if self.over == "regulars_reward":
+            self.over = ""
+            return
         if self.over:
             if self.over == "dialog":
                 if near(1060, 683):
@@ -331,6 +403,13 @@ class Game:
             self.place = "diner"
         elif self.place == "diner" and near(273, 160):
             self.open_window()
+        elif self.place == "diner" and near(168, 152) and self.book_opens:
+            self.place = "book"
+        elif self.place == "book" and near(172, 50):
+            self.place = "diner"
+        elif self.place == "book" and near(1685, 1004, 30) and self.full:
+            self.full, self.over = False, "regulars_reward"
+            self.claimed += 1
         elif self.place == "diner" and near(168, 283) and self.unmet and self.guest_in:
             self.unmet, self.first_chat = False, True
             self.episodes = max(self.episodes, 4)
@@ -350,6 +429,67 @@ class Game:
         return True
 
 
+class GiftGame(Game):
+    """The player's list: a gift at 425 and two chats that only end."""
+
+    def __init__(self, clock, popup):
+        super().__init__(clock, left=0, episodes=0)
+        self.tab, self.rows, self.popup = "chats", [425, 518, 706], popup
+        self.opened, self.taken, self.dead, self.event_row = None, 0, False, None
+        self.refuses = False
+
+    def open_window(self):
+        self.window, self.opened = True, None
+
+    def picture(self):
+        if self.over == "gift":
+            # The reward page of an event, or a dimmed window with no known word.
+            return frame("reward_tw") if self.popup == "reward" else cv2.convertScaleAbs(frame(GIFT), alpha=0.25)
+        if self.over:
+            return super().picture()
+        if not self.window:
+            return super().picture()
+        picture = frame(GIFT).copy()
+        for row in (425, 518, 706):
+            if row not in self.rows:
+                picture[row - 18 : row + 18, 955:999] = picture[600:636, 955:999]
+        if self.opened != 425 or 425 not in self.rows:
+            x, y, w, h = screen.PANE_ROI
+            card = self.opened is not None and self.opened == self.event_row
+            other = frame("chat_event_card_left3_tw" if card else "chat_ended_left3_tw")
+            picture[y : y + h, x : x + w] = other[y : y + h, x : x + w]
+        return picture
+
+    def click(self, x, y):
+        if self.over == "gift":
+            self.clicks.append((x, y))
+            self.over = ""
+            return
+        if self.over:
+            before = self.events
+            super().click(x, y)
+            if self.events > before:
+                self.rows.remove(self.event_row)
+                self.event_row = None
+            return
+        if not self.window:
+            super().click(x, y)
+            return
+        self.clicks.append((x, y))
+        if abs(x - 1497) <= 14 and abs(y - 274) <= 14:
+            self.window = False
+        elif x == screen.ROW_X:
+            self.opened = y
+            if y != 425 and y != self.event_row and y in self.rows:
+                self.rows.remove(y)
+        elif self.opened == 425 and abs(x - 1274) <= 14 and abs(y - 778) <= 14 and not self.dead:
+            self.taken += 1
+            self.rows.remove(425)
+            self.over = "gift" if self.popup else ""
+        elif self.opened == self.event_row and abs(y - 812) <= 20 and not self.refuses:
+            self.over, self.after, self.steps, self.step = "dialog", [], ["event", "end"], 0
+
+
 @unittest.skipIf(ONNXPaddleOcr is None, "onnxocr not installed")
 class FlowTest(unittest.TestCase):
     # 「＋」 buys 相遇, 「主画面设定」 changes 主页's picture, 「重播相遇事件」.
@@ -364,6 +504,7 @@ class FlowTest(unittest.TestCase):
 
         for target, name, value in (
             (module, "monotonic", self.clock),
+            (claim_page, "monotonic", self.clock),
             (module, "wait_for", wait),
             (module.run_report, "add_current_note", self.notes.append),
         ):
@@ -384,6 +525,7 @@ class FlowTest(unittest.TestCase):
         task.sleep = sleep
         task.capture_frame = game.picture
         task._reference_boxes = lambda picture, roi, _name: read(picture, roi)
+        task._roi_boxes = lambda picture, roi, _name: read(picture, roi or (0, 0, 1920, 1080))
         task._sleep_after_recognition = lambda: None
         task._save_flow_diagnostic = task.saved.append
         task._wait_for_home_confirmation = lambda *_a, **_k: game.place == "home" and not game.window and not game.over
@@ -396,10 +538,11 @@ class FlowTest(unittest.TestCase):
             sleep(after_sleep)
 
         task._click_reference = click
+        task._click_box = lambda box, after_sleep=0.0: click(*screen.centre(box), after_sleep=after_sleep)
         task.scroll_client = lambda *_a, **_k: sleep(0.5)
         task._send_game_key = lambda code, _seconds: game.key(code)
         task.tap_escape = lambda after_sleep=0.0: game.key(0x1B)
-        titles = {"diner": "格鲁菲餐厅", "shelf": "游戏卡珍藏集"}
+        titles = {"diner": "格鲁菲餐厅", "shelf": "游戏卡珍藏集", "book": "熟客录"}
         task._page_title_text = lambda _frame, _name: "" if game.window or game.over else titles.get(game.place, "")
         task._wait_for_title = lambda _label, keywords, **_k: any(word in task._page_title_text(None, "") for word in keywords)
 
@@ -447,7 +590,7 @@ class FlowTest(unittest.TestCase):
         _task, result = self.run_task(game)
         self.assertTrue(result)
         self.assertIn("也没有还没认识的角色", self.notes[0])
-        self.assertNotIn((1691, 980), game.clicks)  # 餐厅 is not visited for nothing
+        self.assertNotIn((168, 283), game.clicks)
 
     def test_someone_new_is_met_in_the_diner_then_talked_to(self):
         game = Game(self.clock, left=3, episodes=0, unmet=True)
@@ -470,6 +613,82 @@ class FlowTest(unittest.TestCase):
         _task, result = self.run_task(game)
         self.assertTrue(result)
         self.assertIn("不在格鲁菲餐厅", self.notes[0])
+        self.assertNotIn((168, 283), game.clicks)
+
+    def test_a_full_regular_is_claimed_after_the_talks(self):
+        # Leo 2026-12-24 「格魯talk 的時候剛好常客滿就領鑽石」.
+        for left, unmet in ((1, False), (0, False), (3, True)):  # talked on 主页, nothing left, already in 餐厅
+            with self.subTest(left=left, unmet=unmet):
+                self.notes.clear()
+                game = Game(self.clock, left=left, episodes=0 if unmet else 1, unmet=unmet)
+                game.full = True
+                task, result = self.run_task(game)
+                self.assertTrue(result, task.logs)
+                self.assertEqual((1, 0), (game.claimed, game.left), task.logs)
+                self.assertIn("有常客来访满 3 次，钻石已领取（每位 100）", self.notes)
+                self.assertEqual([], task.saved)
+
+    def test_no_full_regular_presses_nothing_there(self):
+        game = Game(self.clock, left=1, episodes=1)
+        task, result = self.run_task(game)
+        self.assertTrue(result, task.logs)
+        self.assertIn((168, 152), game.clicks)
+        self.assertFalse([p for p in game.clicks if abs(p[0] - 1685) < 110 and abs(p[1] - 1004) < 15])
+        self.assertEqual(("没有来访满 3 次的常客", []), (task.info["常客笔记奖励"], self.notes))
+
+    def test_a_book_that_does_not_open_leaves_the_talks_done(self):
+        game = Game(self.clock, left=1, episodes=1)
+        game.book_opens = False
+        task, result = self.run_task(game)
+        self.assertTrue(result, task.logs)
+        self.assertEqual(1, game.events)
+        self.assertIn("没看到它的页面", self.notes[0])
+        self.assertEqual("", task._why)
+
+    def test_a_stuck_chat_keeps_its_own_reason(self):
+        game = Game(self.clock, left=3, episodes=9)
+        game.silent, game.book_opens = True, False
+        task, result = self.run_task(game)
+        self.assertFalse(result)
+        self.assertIn("对话停住了", task.info["状态"])
+
+    def test_a_gift_is_taken_and_the_next_unread_ones_are_opened(self):
+        # A player 2026-12-25: 「领取礼物」 of a MAX character, 「0 +3」, two more
+        # unread under her.  v0.6.5 stood there 70 s and failed.
+        for popup in ("reward", "unknown", ""):
+            with self.subTest(popup=popup):
+                game = GiftGame(self.clock, popup)
+                task, result = self.run_task(game)
+                self.assertTrue(result, task.logs)
+                self.assertEqual((1, []), (game.taken, game.rows))
+                self.assertEqual(0, game.events)
+                self.assertIn("领了 1 份礼物", task.info["格鲁Talk结果"])
+                self.assertEqual("0+3", task.info["今日剩余相遇"])
+
+    def test_a_gift_that_does_not_answer_leaves_the_others_their_turn(self):
+        game = GiftGame(self.clock, "")
+        game.dead = True
+        task, result = self.run_task(game)
+        self.assertFalse(result)
+        self.assertEqual([425], game.rows)
+        self.assertIn("领取礼物", task.info["状态"])
+
+    def test_bought_ones_are_used_too(self):
+        # Leo 2026-12-25 「0+3也要去消耗」.
+        game = GiftGame(self.clock, "")
+        game.rows, game.event_row = [518], 518
+        task, result = self.run_task(game)
+        self.assertTrue(result, task.logs)
+        self.assertEqual((1, []), (game.events, game.rows))
+        self.assertIn("完成 1 次相遇事件", task.info["格鲁Talk结果"])
+
+    def test_someone_who_takes_no_bought_ones_is_left_out(self):
+        # The game's help: 「全新缘分」 takes only the free ones.
+        game = GiftGame(self.clock, "")
+        game.rows, game.event_row, game.refuses = [518, 706], 518, True
+        task, result = self.run_task(game)
+        self.assertTrue(result, task.logs)
+        self.assertEqual((0, [518]), (game.events, game.rows))
         self.assertNotIn((168, 283), game.clicks)
 
     def test_two_answers_in_a_row_are_each_pressed_once(self):
@@ -503,7 +722,7 @@ class FlowTest(unittest.TestCase):
         game = Game(self.clock)
         game.window, game.tab, game.unread, game.steps, game.step = True, "chats", True, ["event", "end"], 0
         task = self.task(game)
-        task._where, task._events, task._met = HOME, 0, 0
+        task._where, task._events, task._met, task._free = HOME, 0, 0, 3
         plain = task._reference_boxes
         task._reference_boxes = lambda picture, roi, name: (
             dialog if roi == screen.DIALOG_ROI and game.over == "dialog" else plain(picture, roi, name)

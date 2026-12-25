@@ -35,6 +35,7 @@ from src.utils.cartridge_quick_switch import (
     STORY_CATEGORY_LABEL,
     lit_tab_ratio,
     complete_tab_names,
+    page_names_read,
 )
 from src.utils.fantasia_square import (
     FANTASIA_SQUARE_TEMPLATE,
@@ -588,7 +589,7 @@ class SquareGoddessTask(BaseBD2Task):
                 "卡带选择页 OCR 命中",
                 f"{match_count}/{len(QUICK_SWITCH_PAGE_PATTERNS)}",
             )
-            if match_count == len(QUICK_SWITCH_PAGE_PATTERNS):
+            if match_count == len(QUICK_SWITCH_PAGE_PATTERNS) or page_names_read(normalized):
                 return True
             self.sleep(interval)
 

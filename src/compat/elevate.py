@@ -24,6 +24,8 @@ import os
 import subprocess
 import sys
 
+from src.compat.own_python import PYTHON_FLAGS
+
 NO_ELEVATE_ENV = "OK_BD2_NO_ELEVATE"
 
 
@@ -57,7 +59,7 @@ def relaunch_as_admin() -> bool:
     """True when an elevated copy was started and this one should exit."""
     if sys.platform != "win32" or os.environ.get(NO_ELEVATE_ENV) or _is_admin() or _in_clone():
         return False
-    arguments = [os.path.abspath(sys.argv[0]), *sys.argv[1:]]
+    arguments = [*PYTHON_FLAGS, os.path.abspath(sys.argv[0]), *sys.argv[1:]]
     if getattr(sys, "frozen", False):
         arguments = sys.argv[1:]
     shell_execute = ctypes.windll.shell32.ShellExecuteW

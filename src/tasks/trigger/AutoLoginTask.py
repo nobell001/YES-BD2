@@ -13,6 +13,7 @@ from src.utils import click_jitter
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.map_trade.models import MatchResult, TemplateSpec
 from src.utils import (
+    game_day_login,
     game_no_picture,
     game_process,
     known_popups,
@@ -551,6 +552,11 @@ class AutoLoginTask(BaseBD2Task):
     def mark_logged_in(self) -> None:
         self._no_picture_reopens = 0
         self._server_notice_presses = []
+        clicked = getattr(self, "_login_clicked_at", None)
+        if clicked is not None:
+            # In from the title screen, not found already on 主页: the game
+            # has the counts of the day this login was pressed on.
+            game_day_login.note_login(wall_time() - (monotonic() - clicked))
         super().mark_logged_in()
 
     def _game_draws_nothing(self, frame) -> bool:

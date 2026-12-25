@@ -69,10 +69,12 @@ PROBLEM_LOG_LINES = 12
 # dump, from the Qt main loop, written the NEXT day by the same running tool;
 # 4 of its 6 crash logs since 10-14 are that.  Such a dump is not why the tool
 # went away (12-15 two players' notices said 「程序当掉时写了 crash-…log」
-# for any non-empty crash log).
+# for any non-empty crash log).  0x800401f0 (COM not started on this thread,
+# #123 #177) is the same kind.
 _FATAL_HEAD = re.compile(r"(?:Windows fatal exception|Fatal Python error): ([^\n]*)")
-_HARMLESS_DUMP = re.compile(r"^code 0x8001[0-9a-f]{4}$", re.IGNORECASE)
-_CURRENT_THREAD = re.compile(r"Current thread 0x[0-9a-fA-F]+ \(most recent call first\):\n")
+_HARMLESS_DUMP = re.compile(r"^code 0x800(?:1[0-9a-f]{4}|401f0)$", re.IGNORECASE)
+# 「Stack」 since #183: only the crashing thread is written (main.py).
+_CURRENT_THREAD = re.compile(r"(?:Current thread 0x[0-9a-fA-F]+|Stack) \(most recent call first\):\n")
 _FRAME = re.compile(r'^\s*File "([^"]*)", line (\d+) in (\S+)')
 CAUSE_FRAMES = 2
 
@@ -422,14 +424,16 @@ def crash_cause(text: str) -> dict | None:
     innermost Python lines.  None when every dump is a harmless one."""
 
     heads = list(_FATAL_HEAD.finditer(text or ""))
+    end = len(text or "")
     for head in reversed(heads):
+        dump_end, end = end, head.start()
         kind = head.group(1).strip()
         if _HARMLESS_DUMP.match(kind):
             continue
         frames = []
-        current = _CURRENT_THREAD.search(text, head.end())
+        current = _CURRENT_THREAD.search(text, head.end(), dump_end)
         if current is not None:
-            for line in text[current.end():].splitlines():
+            for line in text[current.end():dump_end].splitlines():
                 found = _FRAME.match(line)
                 if not found:
                     break

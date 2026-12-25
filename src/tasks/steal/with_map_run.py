@@ -21,6 +21,7 @@ from ok.task.exceptions import FinishedException, TaskDisabledException
 from src.tasks.steal import week_record
 from src.tasks.steal.runner import LOG, StealResult, StealRunner
 from src.tasks.steal.targets import known_targets
+from src.utils.frozen_screen import FrozenScreen, ItemTooLong, watch_over_again
 
 STEAL_IN_MAP_RUN_KEY = "跑图时顺便偷窃"
 STEAL_IN_MAP_RUN_DESCRIPTION = (
@@ -61,6 +62,13 @@ class StealAlongMapRun:
             self.runner.steal_card(card_id)
         except (TaskDisabledException, FinishedException):
             raise  # stopped, or the player took over (PlayerSteppedIn)
+        except ItemTooLong:
+            raise  # the whole item is over its time
+        except FrozenScreen as exc:
+            from src.tasks.BaseBD2Task import stuck_reason
+
+            self.task.log_warning(f"{LOG}：{card_id} 顺便偷窃时{stuck_reason(self.task, exc)}，跳过，继续跑图。")
+            watch_over_again(self.task)
         except Exception as exc:  # noqa: BLE001 - the map run goes on
             self.task.log_warning(f"{LOG}：{card_id} 顺便偷窃出错，跳过，继续跑图：{exc!r}")
 

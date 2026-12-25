@@ -27,6 +27,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from src.compat.own_python import PYTHON_FLAGS
 from src.utils.game_day import DAILY_REFRESH_HOUR, GAME_TZ
 
 FLAG = "--scheduled-start"
@@ -486,7 +487,9 @@ def tool_command(*extra: str) -> tuple[str, str, str]:
     if getattr(sys, "frozen", False):
         arguments = [FLAG, *extra]
     else:
-        arguments = [os.path.abspath(sys.argv[0]), FLAG, *extra]
+        # Windows starts this one itself, with all of the player's own Python
+        # settings; the flags leave them out (see own_python.py).
+        arguments = [*PYTHON_FLAGS, os.path.abspath(sys.argv[0]), FLAG, *extra]
     return program, subprocess.list2cmdline(arguments), os.getcwd()
 
 

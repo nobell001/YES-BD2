@@ -5895,8 +5895,8 @@ msgstr "to sell today"
 msgid "回到进度"
 msgstr "Back to progress"
 
-msgid "每天 3 次免费相遇，自动聊天、跳过剧情，绝不花钻石"
-msgstr "Uses the 3 free encounters a day, answers and skips stories, never spends diamonds"
+msgid "每天 3 次免费相遇，顺便领常客满 3 次的钻石，绝不花钻石"
+msgstr "Uses the 3 free encounters a day, claims diamonds from regulars at 3 visits, never spends any"
 
 msgid "约用 {n} 天赋神药"
 msgstr "About {n} Ability Pills"
@@ -5916,8 +5916,8 @@ msgstr "The PC was started again after that: it may have frozen, shown a blue sc
 msgid "格鲁Talk"
 msgstr "GluTalk"
 
-msgid "主页左上角的格鲁Talk：用完每天 3 次免费相遇（所有角色共用），自动回讯息、跳过剧情；先聊完聊到一半的角色，都没有新讯息时去格鲁菲餐厅找还没认识的角色。不会花钻石买次数。"
-msgstr "GluTalk at the top left of the home screen: uses the 3 free encounters a day (shared by all characters), answers the messages and skips the stories. Characters you have started come first; when nobody has a new message it looks for someone you have not met yet in the Glupy Diner. Never spends diamonds on more encounters."
+msgid "主页左上角的格鲁Talk：用完每天 3 次免费相遇（所有角色共用），自动回讯息、跳过剧情；先聊完聊到一半的角色，都没有新讯息时去格鲁菲餐厅找还没认识的角色。聊完再去餐厅看常客笔记，有常客来访满 3 次就领每位 100 钻石。不会花钻石买次数。"
+msgstr "GluTalk at the top left of the home screen: uses the 3 free encounters a day (shared by all characters), answers the messages and skips the stories. Characters you have started come first; when nobody has a new message it looks for someone you have not met yet in the Glupy Diner. Afterwards it opens the Regular Note in the diner and claims the 100 diamonds of each regular who has visited 3 times. Never spends diamonds on more encounters."
 
 msgid "还有关卡没通关时，开打前先到关卡页的「角色」，按「预设」换成你选的队伍（装备跟着换），再照常连战。快速战斗不用队伍，不会换。"
 msgstr "While stages are left, your preset team (with its gear) goes in before the battles: “Characters” on the stage page, then “Preset”; the battles then run as a chain as usual. Quick battle needs no team, so nothing is changed there."
@@ -6206,3 +6206,27 @@ msgstr "{n} h"
 
 msgid "使用本功能建议须通关，且手动开启所有传送阵，否则高概率报错"
 msgstr "Before using Farming, clear the story and open every teleport circle by hand; otherwise errors are very likely."
+
+msgid "净赚 {net} 金币（卖出 {earned}，进货 {spent}）"
+msgstr "{net} gold earned (sales {earned}, stock {spent})"
+
+msgid "净花 {net} 金币（卖出 {earned}，进货 {spent}）"
+msgstr "{net} gold spent (sales {earned}, stock {spent})"
+
+msgid "卖出 {n} 金币"
+msgstr "Sales: {n} gold"
+
+msgid "进货花了 {n} 金币"
+msgstr "Stock: {n} gold"
+
+msgid "卖出多少金币没读到"
+msgstr "Sales gold could not be read"
+
+msgid "进货花了多少金币没读到"
+msgstr "Stock cost could not be read"
+
+msgid "今天跑商净赚 {n} 金币"
+msgstr "Trade Run earned {n} gold today"
+
+msgid "今天跑商净花 {n} 金币"
+msgstr "Trade Run spent {n} gold today"

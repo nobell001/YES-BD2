@@ -76,6 +76,24 @@ def _glu_talk_scene(nav, frame):
     return glu_talk.dialog_scene(boxes)
 
 
+def _regulars_book(nav, frame):
+    """常客笔记 (繁中 熟客錄) as GluTalkTask knows it: its title, or a card's line."""
+    from src.tasks.claim_page import PAGE_TITLE_ROI, ClaimPageMixin
+
+    texts = []
+    for x, y, w, h in (PAGE_TITLE_ROI, glu_talk.REGULARS_CARDS_ROI):
+        texts.append(
+            "".join(
+                to_tool_text(box.name, True)
+                for box in nav.task.ocr(frame=frame)
+                if x <= box.x + box.width / 2 <= x + w and y <= box.y + box.height / 2 <= y + h
+            )
+        )
+    return ClaimPageMixin._title_matches(texts[0], glu_talk.REGULARS_TITLE) or any(
+        word in texts[1] for word in glu_talk.REGULARS_WORDS
+    )
+
+
 # name -> (check, the pages it says yes on)
 CHECKS = {
     "主页": (lambda nav, frame: nav._home_confirmation_signals(frame)[0], {"home"}),
@@ -249,6 +267,7 @@ CHECKS = {
     ),
     "格鲁菲餐厅有缘之客": (lambda nav, frame: glu_talk.guest_bubble(frame), {"part_diner_guest"}),
     "格鲁Talk相遇确认": (lambda nav, frame: _glu_talk_scene(nav, frame) == "event", {"glu_talk_event_dialog"}),
+    "格鲁菲餐厅常客笔记": (_regulars_book, {"regulars_book"}),
     "格鲁Talk好感度奖励": (lambda nav, frame: _glu_talk_scene(nav, frame) == "reward", {"glu_talk_reward"}),
 }
 

@@ -332,3 +332,10 @@ class FrozenWatch:
                     "（可能网络或电脑比较慢，或认不出这个画面）"
                 )
             raise FrozenScreen()
+
+
+def watch_over_again(task) -> None:
+    """A stuck screen was handled: watch from the next look on.  A watch that
+    fired raises at every later look, so what comes after would fail too."""
+    if getattr(task, "_frozen_watch", None) is not None:
+        task._frozen_watch = FrozenWatch()

@@ -35,7 +35,7 @@ from src.tasks.task_notifications import (
     log_task_completion,
     suppress_task_completion_notifications,
 )
-from src.utils import game_process, game_size, keep_awake, scheduled_start
+from src.utils import game_day_login, game_process, game_size, keep_awake, scheduled_start
 from src.utils.stop_exc import reraise_if_stopping
 
 RUN_MODE_ALL = "all"
@@ -100,6 +100,9 @@ CRASH_RESTARTS_MAX = 2
 # A closed game may be the player's doing (the taskbar, the window's X): this
 # long to press 停止 before it is opened again (decision 9 of the 10-10 plan, its default).
 REOPEN_COUNTDOWN_SECONDS = 10
+REOPEN_AFTER_CRASH = "游戏关掉了，{left} 秒后重开，按停止取消。"
+# The game was left open over 08:00 (src/utils/game_day_login.py).
+REOPEN_FOR_NEW_DAY = "游戏是早上 8 点前打开的，次数还是昨天的，{left} 秒后重开游戏，按停止取消。"
 CRASH_NOTE = "游戏闪退了"
 CRASH_DONE_NOTE = "中断前已经做完"
 
@@ -541,6 +544,8 @@ class ChildBatchTask(BaseTask):
             self.info_set("状态", "等待自动登录完成，完成后自动开始。")
             self.log_info(f"{self.batch_label}：自动登录未完成，待登录完成后自动开始。")
             return True
+        if self._reopen_for_new_day():
+            return True  # as above: the login starts this run again
         run_mode = self._take_run_mode(run_mode)
         if not getattr(self, "_resuming_after_crash", False):
             # A start by the player: the count of 闪退 restarts begins again.
@@ -1111,10 +1116,43 @@ class ChildBatchTask(BaseTask):
         self._open_game()
         return True
 
-    def _count_down_before_reopen(self) -> None:
+    def _reopen_for_new_day(self) -> bool:
+        """The game has been open since before 08:00: open it again first, or
+        every item reads yesterday's used-up counts.  True when the login
+        after it starts this run.
+
+        Once per opening and day: a countdown the player stopped, or a game
+        that would not close, is not asked again; the run then goes on with
+        the counts the game shows.
+        """
+        if getattr(self, "_resuming_after_crash", False):
+            return False
+        opening = game_day_login.opening_on_old_day()
+        if opening is None:
+            return False
+        if getattr(self, "_new_day_asked", None) == opening:
+            self.log_info(f"{self.batch_label}：游戏是早上 8 点前打开的，这次照你的不重开，直接跑。")
+            return False
+        if self._login_task() is None:
+            return False
+        self._new_day_asked = opening
+        self._count_down_before_reopen(REOPEN_FOR_NEW_DAY)
+        if not game_process.close_game():
+            self.log_warning(
+                f"{self.batch_label}：游戏没能关掉，先照现在的画面跑；{game_day_login.OLD_DAY_WHY}。",
+                notify=True,
+            )
+            return False
+        self._arm_login_after_crash("跨过早上 8 点，重新打开游戏，自动登录。")
+        self._start_after_login = True
+        self.info_set("状态", "重新打开游戏，登录后自动开始。")
+        self.log_info(f"{self.batch_label}：重新打开游戏，今天的次数更新后自动开始。")
+        self._open_game()
+        return True
+
+    def _count_down_before_reopen(self, message: str = REOPEN_AFTER_CRASH) -> None:
         """A closed game cannot be told from a 闪退: give 停止 a visible chance
         first.  Stop raises out of the sleep before anything is armed."""
-        message = "游戏关掉了，{left} 秒后重开，按停止取消。"
         self.log_warning(message.format(left=REOPEN_COUNTDOWN_SECONDS), notify=True)
         for left in range(REOPEN_COUNTDOWN_SECONDS, 0, -1):
             self.info_set("状态", message.format(left=left))
@@ -1148,20 +1186,23 @@ class ChildBatchTask(BaseTask):
         # skip ticked items done earlier today (live 2026-10-10).
         self.request_run_mode(getattr(self, "_run_mode", None) or RUN_MODE_INCOMPLETE)
 
-    def _arm_login_after_crash(self) -> bool:
-        """Log in after the restart, even with 自动登录游戏 off: for this
-        run only, as a run on the 桌面分身 does (the setting is not saved)."""
+    def _login_task(self):
         try:
             from src.tasks.trigger.AutoLoginTask import AutoLoginTask
         except ImportError:  # pragma: no cover
-            return False
-        login = self.executor.get_task_by_class(AutoLoginTask)
+            return None
+        return self.executor.get_task_by_class(AutoLoginTask)
+
+    def _arm_login_after_crash(self, why: str = "游戏闪退后重新打开，自动登录。") -> bool:
+        """Log in after the restart, even with 自动登录游戏 off: for this
+        run only, as a run on the 桌面分身 does (the setting is not saved)."""
+        login = self._login_task()
         if login is None:
             return False
         login._enabled = True
         reset = getattr(login, "_reset_login_state", None)
         if callable(reset):
-            reset("游戏闪退后重新打开，自动登录。")
+            reset(why)
         else:
             login._finished = False
         return True

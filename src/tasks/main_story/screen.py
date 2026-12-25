@@ -107,7 +107,10 @@ EXIT_WORDS = (
 # Esc only.  Its corner only: story lines and quests say these words too.
 TALENT_WORDS = ("天赋技能", "天賦技能", "偷窃", "偷竊")
 TALENT_BOX = (60, 640, 560, 1040)
-CHAPTER_DONE_WORDS = ("再次挑战主线任务", "再次挑戰主線任務", "再次挑战任务", "再次挑戰任務")
+# 繁中 says 「重新進行任務」 on that dialog (its quest line: replay_quest).
+CHAPTER_DONE_WORDS = (
+    "再次挑战主线任务", "再次挑戰主線任務", "再次挑战任务", "再次挑戰任務", "重新进行任务", "重新進行任務",
+)
 MAIN_MARK = "主"  # 主線 / 主线, often read cut: 「主」「主系」「Ⅲ主」
 MAIN_MARK_EN = re.compile(r".{0,3}main")  # 「OMain」: its ◆ and Ⅰ read as letters
 QUEST_ENGLISH = re.compile(r"[a-z]{4}")

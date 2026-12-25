@@ -1108,3 +1108,27 @@ msgstr "芙拉薇亞"
 
 msgid "布兰什"
 msgstr "布蘭琪"
+
+msgid "净赚 {net} 金币（卖出 {earned}，进货 {spent}）"
+msgstr "淨賺 {net} 金幣（賣出 {earned}，進貨 {spent}）"
+
+msgid "净花 {net} 金币（卖出 {earned}，进货 {spent}）"
+msgstr "淨花 {net} 金幣（賣出 {earned}，進貨 {spent}）"
+
+msgid "卖出 {n} 金币"
+msgstr "賣出 {n} 金幣"
+
+msgid "进货花了 {n} 金币"
+msgstr "進貨花了 {n} 金幣"
+
+msgid "卖出多少金币没读到"
+msgstr "賣出多少金幣沒讀到"
+
+msgid "进货花了多少金币没读到"
+msgstr "進貨花了多少金幣沒讀到"
+
+msgid "今天跑商净赚 {n} 金币"
+msgstr "今天跑商淨賺 {n} 金幣"
+
+msgid "今天跑商净花 {n} 金币"
+msgstr "今天跑商淨花 {n} 金幣"

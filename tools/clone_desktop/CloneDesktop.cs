@@ -485,7 +485,31 @@ static class Program
 
     internal static void Log(string message)
     {
-        try { File.AppendAllText(logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + message + Environment.NewLine); }
+        try { File.AppendAllText(logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + HideAccount(message) + Environment.NewLine); }
+        catch { }
+    }
+
+    // Players attach viewer.log to a public issue, and a Microsoft account's
+    // e-mail stood in it whole (YES-BD2 #182). The first letter and the mail
+    // service stay: enough to see a mistyped account.
+    static readonly System.Text.RegularExpressions.Regex Email =
+        new System.Text.RegularExpressions.Regex(@"([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)+)");
+
+    internal static string HideAccount(string text)
+    {
+        return string.IsNullOrEmpty(text) ? text : Email.Replace(text, "$1***@$2");
+    }
+
+    // The lines older versions wrote are hidden too.
+    static void HideAccountInOldLog()
+    {
+        try
+        {
+            if (!File.Exists(logPath)) return;
+            string text = File.ReadAllText(logPath);
+            string hidden = HideAccount(text);
+            if (hidden != text) File.WriteAllText(logPath, hidden);
+        }
         catch { }
     }
 
@@ -1410,6 +1434,125 @@ static class Program
         return Array.IndexOf(ConnectFailures, reason) >= 0;
     }
 
+    // What Windows says about a clone that could not be reached. Two players
+    // (B站 2026-10-14, YES-BD2 #182) got 516 with the service running and the
+    // password accepted, and their logs held nothing to find the cause with.
+    // Only read, never changed; every part on its own, so one that fails does
+    // not lose the rest.
+    static void LogConnectFacts(DateTime since)
+    {
+        const string windows = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        const string server = @"SYSTEM\CurrentControlSet\Control\Terminal Server";
+        const string policy = @"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services";
+        Log("facts: windows " + Hklm(windows, "EditionID") + " " + Hklm(windows, "DisplayVersion") + " " +
+            Hklm(windows, "CurrentBuild") + "." + Hklm(windows, "UBR"));
+        Log("facts: child sessions " + Enabled() + ", port " + RdpPort() +
+            ", dll " + Hklm(@"SYSTEM\CurrentControlSet\Services\TermService\Parameters", "ServiceDll"));
+        Log("facts: fDenyTSConnections " + Hklm(server, "fDenyTSConnections") + ", fSingleSessionPerUser " + Hklm(server, "fSingleSessionPerUser") +
+            ", listener fEnableWinStation " + Hklm(server + @"\WinStations\RDP-Tcp", "fEnableWinStation") +
+            ", SecurityLayer " + Hklm(server + @"\WinStations\RDP-Tcp", "SecurityLayer"));
+        Log("facts: policy " + HklmValues(policy));
+        foreach (string name in new[] { "TermService", "UmRdpService", "SessionEnv" })
+        {
+            try
+            {
+                using (var service = new System.Management.ManagementObject("Win32_Service.Name='" + name + "'"))
+                {
+                    service.Get();
+                    Log("facts: service " + name + " " + service["StartMode"] + ", " + service["State"]);
+                }
+            }
+            catch (Exception ex) { Log("facts: service " + name + ": " + ex.Message); }
+        }
+        foreach (string channel in new[]
+        {
+            "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
+            "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational",
+            "Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational",
+            "Microsoft-Windows-TerminalServices-RDPClient/Operational",
+        })
+            LogEvents(channel, since);
+    }
+
+    static string Hklm(string path, string name)
+    {
+        try
+        {
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path))
+            {
+                object value = key == null ? null : key.GetValue(name);
+                return value == null ? "-" : Convert.ToString(value);
+            }
+        }
+        catch (Exception ex) { return "(" + ex.GetType().Name + ")"; }
+    }
+
+    static string HklmValues(string path)
+    {
+        try
+        {
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path))
+            {
+                if (key == null) return "-";
+                var found = new StringBuilder();
+                foreach (string name in key.GetValueNames())
+                    if (key.GetValue(name) is int) found.Append(name + "=" + key.GetValue(name) + " ");
+                return found.Length == 0 ? "-" : found.ToString().Trim();
+            }
+        }
+        catch (Exception ex) { return "(" + ex.GetType().Name + ")"; }
+    }
+
+    // Windows' own Remote Desktop events since the connection began, newest
+    // 12 a channel, without the PC's, the domain's and the user's name
+    // (nor its hash or SID).
+    static void LogEvents(string channel, DateTime since)
+    {
+        string shortName = channel.Substring(channel.IndexOf("-Windows-") + 9).Replace("/Operational", "");
+        try
+        {
+            string when = since.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z", System.Globalization.CultureInfo.InvariantCulture);
+            var query = new System.Diagnostics.Eventing.Reader.EventLogQuery(channel,
+                System.Diagnostics.Eventing.Reader.PathType.LogName, "*[System[TimeCreated[@SystemTime>='" + when + "']]]")
+                { ReverseDirection = true };
+            using (var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(query))
+            {
+                for (int i = 0; i < 12; i++)
+                {
+                    using (var record = reader.ReadEvent())
+                    {
+                        if (record == null)
+                        {
+                            if (i == 0) Log("event " + shortName + ": none");
+                            break;
+                        }
+                        string text = null;
+                        try { text = record.FormatDescription(); } catch { }
+                        Log("event " + shortName + " " + record.Id + " " +
+                            (record.TimeCreated.HasValue ? record.TimeCreated.Value.ToString("HH:mm:ss.fff") : "") + " " + EventText(text));
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { Log("event " + shortName + ": " + ex.Message); }
+    }
+
+    internal static string EventText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+        // Event 1029 writes the user name's SHA256: a short name can be guessed
+        // back from it. A SID names the account too (live 2K 2026-12-25).
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{43}=", "***");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"S-1-5-21(-\d+)+", "S-1-5-21-***");
+        foreach (string name in new[] { Environment.UserName, Environment.MachineName, Environment.UserDomainName })
+            if (!string.IsNullOrEmpty(name))
+                text = System.Text.RegularExpressions.Regex.Replace(text,
+                    @"(?<!\w)" + System.Text.RegularExpressions.Regex.Escape(name) + @"(?!\w)", "***",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return text.Length > 300 ? text.Substring(0, 300) : text;
+    }
+
     // The clone is a Remote Desktop session of this PC to itself, so it needs
     // Windows' 「遠端桌面服務」 (TermService). Optimisers and trimmed Windows
     // builds stop, disable or remove it. Started here when it is only stopped
@@ -1520,6 +1663,7 @@ static class Program
                 else MessageBox.Show(Say("桌面分身已經開著了（看右下角的圖示）。"), Title);
                 return 1;
             }
+            HideAccountInOldLog();
             return Run(account, launchExe, launchArgs, launchDir, moveUri);
         }
     }
@@ -1843,6 +1987,8 @@ static class Program
                     {
                         // Never reached the sign-in: keep a saved password.
                         if (launchPending) { launchPending = false; WriteLaunchResult("failed noconnect " + reason); }
+                        try { LogConnectFacts(lastAttempt.AddSeconds(-2)); }
+                        catch (Exception ex) { Log("facts: " + ex.Message); }
                         // The folder path is shown as it is, never converted.
                         MessageBox.Show(Say(
                             "連不上桌面分身（不是密碼的問題）。\n\nWindows 的說明：" + why +

@@ -31,9 +31,9 @@ CHARACTER_CATEGORY_LABEL = "角色游戏卡"
 BATTLE_GAMEPLAY_CATEGORY_LABEL = "战斗玩法游戏卡带"
 LIFE_GAMEPLAY_CATEGORY_LABEL = "生活玩法游戏卡带"
 
-# Every one must be read for the page to count.  每周奖励 (new 12-03, left
-# of 店长) is left out until the 简中 client's wording is seen: the six
-# older tabs are still there in both clients.
+# The page counts with one of them unread (QUICK_SWITCH_PAGE_MIN_NAMES).
+# 每周奖励 (new 12-03, left of 店长) is left out until the 简中 client's
+# wording is seen: the six older tabs are still there in both clients.
 QUICK_SWITCH_PAGE_LABELS = (
     RECENT_CATEGORY_LABEL,
     SHOPKEEPER_CATEGORY_LABEL,
@@ -42,6 +42,10 @@ QUICK_SWITCH_PAGE_LABELS = (
     BATTLE_GAMEPLAY_CATEGORY_LABEL,
     LIFE_GAMEPLAY_CATEGORY_LABEL,
 )
+# One name may go unread: the open page read all but 「最近」 14 looks in a row
+# and the run went home and started over, 45 s (2K 繁中 2026-12-24).  No other
+# page shows more than two of the names (every picture of pages.json).
+QUICK_SWITCH_PAGE_MIN_NAMES = len(QUICK_SWITCH_PAGE_LABELS) - 1
 
 # Game update 2026-12-03 moved the whole quick bar up (live 4K 繁中 12-03,
 # 11 bar pictures, every tab): the tab names from y 875 to 832, the cards,
@@ -157,6 +161,12 @@ def complete_tab_names(text: str, roi, read_row) -> str:
         return text
     row = normalize_ocr_text(read_row(TAB_ROW_OCR_ROI))
     return " ".join([text, *(label for label in missing if label in row)]).strip()
+
+
+def page_names_read(read: str) -> bool:
+    """The normalized whole-page text ``read`` is the open selection page."""
+    names = sum(keyword_read(normalize_ocr_text(label), read) for label in QUICK_SWITCH_PAGE_LABELS)
+    return names >= QUICK_SWITCH_PAGE_MIN_NAMES
 
 
 GAMEPLAY_CATEGORY_HIGHLIGHT_MIN_RATIO = 0.05

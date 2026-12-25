@@ -36,6 +36,7 @@ from src.tasks.map_trade.trader_constants import (
     BUY_CONFIRM_POST_CLICK_DELAY,
     BUY_CONFIRM_PRE_CLICK_DELAY,
     BUY_CONFIRM_TIMEOUT,
+    BUY_GOLD_REGION,
     BUY_TO_SELL_INTERVAL,
     BUY_TO_SELL_POST_CLICK_DELAY,
     BUY_TO_SELL_PRE_CLICK_DELAY,
@@ -45,6 +46,7 @@ from src.tasks.map_trade.trader_constants import (
     sold_out_template,
 )
 from src.tasks.map_trade.vision import normalize_text
+from src.utils.wait_limits import MISS_GRACE_SECONDS
 
 # 点击"购买全部收藏"后等待确认弹窗出现前的停顿。
 BUY_ALL_FAVORITES_CLICK_AFTER_SLEEP = 0.3
@@ -103,11 +105,18 @@ class BuyFlowMixin:
         self._status("当前阶段", "一键购买全部收藏")
         purchase_state = self._wait_for_buy_all_favorites_state()
         if purchase_state is None:
+            self._read_gold_before_buying()
             completed = self._buy_all_favorites_at_fixed_point()
             self._buy_completed_in_current_shop = completed is True
+            self._read_gold_after_buying(completed)
             return completed
         if purchase_state[0] is None:
             self._buy_completed_in_current_shop = True
+            book = self._gold_book()
+            if book is not None and book.before_buy is not None:
+                # This run pressed 购买 before and could not confirm it: it
+                # did go through.
+                self._read_gold_after_buying(True)
             run_report.add_current_note(ALREADY_BOUGHT_NOTE)
             return True
         rebuild_cycle = str(self.task.config.get("收藏重建周期", "永不"))
@@ -124,9 +133,27 @@ class BuyFlowMixin:
         # The button was just read twice: press it now.  Reading it again
         # took a slow 1080p PC past the 10 s stuck guard on the still page
         # (player 问题摘要 2026-10-16, two days in a row).
+        self._read_gold_before_buying()
         completed = self.buy_all_favorites(located=purchase_state)
         self._buy_completed_in_current_shop = completed is True
+        self._read_gold_after_buying(completed)
         return completed
+
+    def _read_gold_before_buying(self) -> None:
+        """The shop's gold count before 一键购买, for 今日报表."""
+        book = self._gold_book()
+        if book is not None:
+            book.about_to_buy(
+                self._settled_gold(self.vision.capture(), MISS_GRACE_SECONDS, BUY_GOLD_REGION)
+            )
+
+    def _read_gold_after_buying(self, completed) -> None:
+        """The count the purchase left.  Unread, the first count of 卖 stands
+        in for it (TradeGold.spent)."""
+        book = self._gold_book()
+        if book is None or completed is not True:
+            return
+        book.done_buying(self._gold_moved_from(book.before_buy, region=BUY_GOLD_REGION))
 
     def _switch_from_completed_buy_to_sell(
         self,
