@@ -285,7 +285,15 @@ class RealPageTest(unittest.TestCase):
             height, width = image.shape[:2]
             x0, y0, x1, y1 = relative_roi
             part = image[round(y0 * height) : round(y1 * height), round(x0 * width) : round(x1 * width)]
-            return [SimpleNamespace(name=str(item[1][0])) for item in engine.ocr(part)[0] or []]
+            left = round(x0 * width)
+            return [
+                SimpleNamespace(
+                    name=str(item[1][0]),
+                    x=left + min(point[0] for point in item[0]),
+                    width=max(point[0] for point in item[0]) - min(point[0] for point in item[0]),
+                )
+                for item in engine.ocr(part)[0] or []
+            ]
 
         trader = object.__new__(Trader)
         trader.task = SimpleNamespace(info_set=lambda *_a: None)
@@ -308,6 +316,27 @@ class RealPageTest(unittest.TestCase):
                 frame = cv2.imread(str(SHOP / name))
                 self.assertEqual(gold, trader._sale_gold(frame, BUY_GOLD_REGION))
                 self.assertIsNone(trader._sale_gold(frame))
+                for size in ((1280, 720), (2560, 1440), (3840, 2160)):
+                    grown = cv2.resize(frame, size)
+                    self.assertEqual(gold, trader._sale_gold(grown, BUY_GOLD_REGION), size)
+                    self.assertIsNone(trader._sale_gold(grown), size)
+
+    def test_a_cut_count_is_unread_whatever_the_reader_makes_of_it(self):
+        # Windows read 「313,046」 for the cut 313,046,665 (Build of 2026-12-25).
+        def read(*boxes):
+            trader = object.__new__(Trader)
+            trader.task = SimpleNamespace(info_set=lambda *_a: None)
+            trader.vision = SimpleNamespace(
+                ocr_boxes=lambda *_a, **_k: [
+                    SimpleNamespace(name=name, x=left, width=right - left) for name, left, right in boxes
+                ]
+            )
+            return trader._sale_gold(FRAME)
+
+        self.assertIsNone(read(("313,046", 1646, 1744)))
+        self.assertEqual(8_710_926, read(("8,710,926", 1600, 1713)))
+        # A sale's popup that lost its plus and reaches the edge is not the count.
+        self.assertEqual(8_710_926, read(("8,710,926", 1600, 1713), ("51,480", 1700, 1745)))
 
 
 class ReportTest(unittest.TestCase):
@@ -339,7 +368,10 @@ class ReportTest(unittest.TestCase):
         from src.tasks import run_log
         from src.ui.shell import report_page
 
-        def entry(finished, gold):
+        noon = 1_798_084_800  # 2026-12-24: Windows has no local time near 1970
+
+        def entry(after, gold):
+            finished = noon + after
             return {
                 "name": "每日跑商", "state": "done", "started": finished - 60, "finished": finished,
                 "duration": 60.0, "note": "", "via": "", "images": {},

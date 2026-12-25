@@ -288,6 +288,9 @@ class AutoLoginTask(BaseBD2Task):
         self._state = "waiting"
         self._home_bright_since: float | None = None
         self._login_clicked_at: float | None = None
+        # The title screen's login pressed by this task.  _login_clicked_at is
+        # only the start of the wait: clearing a popup on an open game sets it too.
+        self._title_pressed_at: float | None = None
         self._waiting_home_since: float | None = None
         self._login_retry_not_before = 0.0
         self._login_timeouts = 0
@@ -552,7 +555,7 @@ class AutoLoginTask(BaseBD2Task):
     def mark_logged_in(self) -> None:
         self._no_picture_reopens = 0
         self._server_notice_presses = []
-        clicked = getattr(self, "_login_clicked_at", None)
+        clicked = getattr(self, "_title_pressed_at", None)
         if clicked is not None:
             # In from the title screen, not found already on 主页: the game
             # has the counts of the day this login was pressed on.
@@ -1347,7 +1350,7 @@ class AutoLoginTask(BaseBD2Task):
             return False
         self.log_info("自动登录：点了以后开机画面还在、也没有 TOUCH TO START，回到叫醒开机画面。")
         self._state = "waiting"
-        self._login_clicked_at = None
+        self._login_clicked_at = self._title_pressed_at = None
         self._waiting_home_since = None
         return True
 
@@ -1370,7 +1373,7 @@ class AutoLoginTask(BaseBD2Task):
         self._title_held_for().reset()
         self._state = "waiting_loading"
         self._home_bright_since = None
-        self._login_clicked_at = monotonic()
+        self._login_clicked_at = self._title_pressed_at = monotonic()
         self._waiting_home_since = monotonic()
         self._last_clear_click_at = 0.0
         self._login_retry_not_before = 0.0
@@ -1881,7 +1884,7 @@ class AutoLoginTask(BaseBD2Task):
     def _reset_login_state(self, action: str = "重新进入自动登录识别。"):
         self._state = "waiting"
         self._home_bright_since = None
-        self._login_clicked_at = None
+        self._login_clicked_at = self._title_pressed_at = None
         self._waiting_home_since = None
         self._last_clear_click_at = 0.0
         self._clear_clicks = 0

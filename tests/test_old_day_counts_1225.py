@@ -76,7 +76,7 @@ class OnOldDayTest(OldDayCase):
 class AutoLoginNotesTest(OldDayCase):
     def login(self, clicked):
         task = object.__new__(login_module.AutoLoginTask)
-        task._login_clicked_at = clicked
+        task._title_pressed_at = clicked
         task.scene = None
         with (
             mock.patch.object(login_module, "monotonic", return_value=130.0),
@@ -88,6 +88,35 @@ class AutoLoginNotesTest(OldDayCase):
         self.login(None)  # found already on 主页
         self.assertTrue(game_day_login.on_old_day())
         self.login(100.0)  # pressed 30 s ago, 08:00:30
+        self.assertFalse(game_day_login.on_old_day())
+
+    def test_a_popup_cleared_on_an_open_game_is_no_login(self):
+        # Codex on #944, 2026-12-25: the game left open over 08:00 with a
+        # popup over 主页.  Clearing it starts the wait budget, not a login.
+        task = object.__new__(login_module.AutoLoginTask)
+        task._login_clicked_at = task._title_pressed_at = None
+        task._last_clear_click_at, task._state, task.scene = 0.0, "waiting", None
+        task._field_shown = lambda: False
+        task._set_stage = task._set_action = lambda *_a: None
+        task.close_popup_or_tap_blank = lambda *_a: "popup"
+        with (
+            mock.patch.object(login_module, "monotonic", return_value=130.0),
+            mock.patch.object(login_module, "wall_time", return_value=at(25, 8, 8)),
+        ):
+            task._clear_home_popup(0.3)
+            self.assertEqual(130.0, task._login_clicked_at)  # the budget still ends the clearing
+            task.mark_logged_in()
+        self.assertTrue(game_day_login.on_old_day())
+
+    def test_a_login_press_on_the_title_is_one(self):
+        task = object.__new__(login_module.AutoLoginTask)
+        task.scene = None
+        with (
+            mock.patch.object(login_module, "monotonic", return_value=130.0),
+            mock.patch.object(login_module, "wall_time", return_value=at(25, 8, 8)),
+        ):
+            task._enter_login_wait()
+            task.mark_logged_in()
         self.assertFalse(game_day_login.on_old_day())
 
     def test_a_login_pressed_before_08_00_is_yesterdays(self):

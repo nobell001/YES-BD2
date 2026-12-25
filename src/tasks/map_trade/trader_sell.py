@@ -132,6 +132,8 @@ from src.utils.wait_limits import STUCK_SECONDS
 
 # Equal reads in a row before the running gold count is taken as final.
 GOLD_STILL_READS = 3
+# A gold count ending this near its area's right edge (1920 wide) is cut off.
+GOLD_CUT_EDGE_PX = 5
 
 # 等待单个日历条目全部可售卡片 OCR 确认的总时长与轮询间隔。
 SALE_ITEM_CANDIDATES_WAIT_TIMEOUT = 8.0
@@ -2507,6 +2509,8 @@ class SellFlowMixin:
         A 「+N」 popup of the sale beside it is not the count: a box with the
         plus is left out, and one that lost it is smaller than the count
         (the larger number is kept).  Digits only, so 简中 and 繁中 alike.
+        A count that runs into the area's right edge is cut (「313,046,」 of
+        313,046,665, read as 313046 on Windows): unread, never a number.
         """
 
         try:
@@ -2518,10 +2522,23 @@ class SellFlowMixin:
             text = re.sub(r"\s", "", str(getattr(box, "name", "")))
             if not SALE_GOLD_PATTERN.fullmatch(text):
                 continue
-            values.append(int(re.sub(r"\D", "", text)))
-        gold = max(values) if values else None
+            values.append((int(re.sub(r"\D", "", text)), self._runs_into_edge(box, frame, region)))
+        gold, cut = max(values) if values else (None, False)
+        if cut:
+            gold = None
         self._status("出售金币", "-" if gold is None else str(gold))
         return gold
+
+    @staticmethod
+    def _runs_into_edge(box, frame: np.ndarray, region) -> bool:
+        """The box ends at the right edge of the area it was read in.  A whole
+        count ends 12 px (购买) or 32 px (出售) before it at 1920 wide."""
+
+        x, width = getattr(box, "x", None), getattr(box, "width", None)
+        if x is None or width is None:
+            return False  # test stand-ins without a place
+        frame_width = frame.shape[1]
+        return x + width >= region[2] * frame_width - GOLD_CUT_EDGE_PX * frame_width / FHD_1080.width
 
     def _settled_gold(
         self,
