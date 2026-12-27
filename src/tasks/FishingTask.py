@@ -258,6 +258,10 @@ ESCAPED_IDLE_SECONDS = 2.0  # idle with no result card: the fish got away
 # card shows, and on the boat before calling the line out; its 确认 closes it.
 NOTICE_LOOK_SECONDS = 1.0
 NOTICE_GONE_SECONDS = 2.0
+# YES-BD2 #184, 12-23/24: after 「已耗尽体力」 (error:150302, 35 times in 1,555
+# fish) the game still showed the result card (33 times, within 1.7 s of the
+# notice going) or its bar again (once).  All were counted as got away.
+NOTICE_CARD_SECONDS = 2.5
 # ... and once it was closed the boat stayed without its HUD (only the
 # top-left panel): H and taps did nothing, Esc opened 返回码头 (2K 12-14
 # 13:37-13:51, two segments stopped on it).
@@ -1449,6 +1453,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         line may be out now), or "not_idle"."""
         end_at = monotonic() + IDLE_WAIT_SECONDS  # 自己等：结果卡淡出、银币栏滑进来要一两秒
         blank_since = monotonic()
+        card_closed = False
         ring = _RingWatch()
         while True:
             frame = self.next_frame()
@@ -1463,7 +1468,11 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 self.close_result()
                 blank_since = monotonic()
             elif self.result_card(frame):
-                self.close_result()
+                if self.close_result() == "caught" and not card_closed:
+                    card_closed = True
+                    # A card that took 15 s to go (YES-BD2 #184 12-24 23:30)
+                    # left no time for the HUD: called stuck, off to 主页.
+                    end_at = monotonic() + IDLE_WAIT_SECONDS  # 自己等：结果卡刚关掉，重新等待机
                 blank_since = monotonic()
             elif self.idle(frame):
                 if self.game_auto_on(frame):
@@ -2369,6 +2378,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         end_at = monotonic() + RESULT_MAX_SECONDS  # 自己等：最后一击后 2.3-3 秒结果卡才出来
         idle_since = None
         bar_looks = 0
+        noticed = False  # a server notice was closed: the card may still come
         ring = _RingWatch()
         notice_at = monotonic() + NOTICE_LOOK_SECONDS  # 自己等：等结果卡时隔一会儿看一次 150402 提示框
         while True:
@@ -2411,9 +2421,15 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 notice_at = now + NOTICE_LOOK_SECONDS
                 notice = self.close_server_notice(frame)
                 if notice is not None:
-                    self.log_info(f"{LABEL}：这条没算钓到（最后一下和倒数归零撞在一起时游戏会这样），算跑掉，接着钓。")
-                    return "escaped"
+                    if not noticed:
+                        end_at = monotonic() + NOTICE_CARD_SECONDS  # 自己等：关掉提示后结果卡可能才出来
+                    noticed = True
+                    idle_since = None
+                    continue
             if now >= end_at:
+                if noticed:
+                    self.log_info(f"{LABEL}：关掉提示后没有结果卡（最后一下和倒数归零撞在一起时游戏会这样），算跑掉，接着钓。")
+                    return "escaped"
                 return "no_result"
 
     # ---- getting there ------------------------------------------------

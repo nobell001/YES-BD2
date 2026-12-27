@@ -5280,12 +5280,6 @@ msgstr "Mercenary Bracelet"
 msgid "开始搓粉"
 msgstr "Start crafting"
 
-msgid "接着搓粉"
-msgstr "Continue"
-
-msgid "再做一轮"
-msgstr "Do another round"
-
 msgid "正在搓粉"
 msgstr "Crafting"
 
@@ -5297,18 +5291,6 @@ msgstr "Crafting in the clone"
 
 msgid "已选 {n} 种"
 msgstr "{n} selected"
-
-msgid "约花 {n} 金币"
-msgstr "About {n} gold"
-
-msgid "已得到 {n} 粉末"
-msgstr "{n} powder so far"
-
-msgid "进度从头算"
-msgstr "Reset progress"
-
-msgid "把选中的几种已经做的件数归零，下次开始重新做满"
-msgstr "Sets the pieces already made of the selected gear back to 0; the next start makes the full amount again"
 
 msgid "强化到 +几再分解；越高一件给的粉末越多，花的金币也越多"
 msgstr "The + level to reach before dismantling. Higher gives more powder per piece and costs more gold"
@@ -5325,14 +5307,11 @@ msgstr "Crafting list"
 msgid "在搓粉页选的装备，各自的强化等级和件数。"
 msgstr "The gear chosen on the powder page, each with its level and amount."
 
-msgid "先点要做的装备（可以多选），再设每一种强化到 +几、做几件。按开始后工具在游戏的「装备制作」一次做完制作、强化和分解。\n只分解这次做出来的装备，背包里原有的不会动。\n中途停下也没关系，下次开始会从停下的地方接着做。"
-msgstr "Click the gear to craft (several are fine), then set the + level and the amount for each. After Start, the tool crafts, enhances and dismantles in one go on the game's craft page.\nOnly the pieces just made are dismantled; gear already in the bag is never touched.\nStopping halfway is fine: the next start goes on where it stopped."
+msgid "先点要做的装备（可以多选），再设每一种强化到 +几、做几件。按开始后工具在游戏的「装备制作」一次做完制作、强化和分解。\n只分解这次做出来的装备，背包里原有的不会动。\n每次按开始都从 0 件重新算起。"
+msgstr "Click the gear to craft (several are fine), then set the + level and the amount for each. After Start, the tool crafts, enhances and dismantles in one go on the game's craft page.\nOnly the pieces just made are dismantled; gear already in the bag is never touched.\nEvery press of Start counts from 0 again."
 
 msgid "选装备"
 msgstr "Choose gear"
-
-msgid "强化到几、做几件"
-msgstr "Level and amount"
 
 msgid "装备"
 msgstr "Gear"
@@ -5346,14 +5325,8 @@ msgstr "Amount"
 msgid "进度"
 msgstr "Progress"
 
-msgid "大约得到粉末"
-msgstr "Powder (about)"
-
 msgid "已做 {n}"
 msgstr "{n} made"
-
-msgid "/ {total} 件"
-msgstr "/ {total}"
 
 msgid "可以直接输入，最多 99,999 件；－ ＋ 一次加减 1,000"
 msgstr "Type a number, up to 99,999; − and + change it by 1,000"
@@ -5898,9 +5871,6 @@ msgstr "Back to progress"
 msgid "每天 3 次免费相遇，顺便领常客满 3 次的钻石，绝不花钻石"
 msgstr "Uses the 3 free encounters a day, claims diamonds from regulars at 3 visits, never spends any"
 
-msgid "约用 {n} 天赋神药"
-msgstr "About {n} Ability Pills"
-
 msgid "Windows 不让 YES-BD2 操作现在这个游戏窗口，点击和按键都会被挡掉。请完全关掉 YES-BD2，再从桌面图标重新打开（不要从别的程序里启动）；还是这样就重新开机再试。要照样跑，就再按一次开始"
 msgstr "Windows does not let YES-BD2 control this game window, so every click and key is blocked. Quit YES-BD2 completely and open it again from its desktop icon (not from inside another program); if it stays like this, restart the PC and try again. To run anyway, press Start once more"
 
@@ -6207,6 +6177,12 @@ msgstr "{n} h"
 msgid "使用本功能建议须通关，且手动开启所有传送阵，否则高概率报错"
 msgstr "Before using Farming, clear the story and open every teleport circle by hand; otherwise errors are very likely."
 
+msgid "桌面分身画面更顺"
+msgstr "Smoother Clone Desktop picture"
+
+msgid "桌面分身窗口看起来卡时再开（有的电脑约 24 fps 变 30 fps，本来就顺的差别不大），下次打开分身时生效"
+msgstr "Turn on if the Clone Desktop window looks choppy (about 24 to 30 fps on some PCs, little change if it is already smooth). Takes effect the next time you open it."
+
 msgid "净赚 {net} 金币（卖出 {earned}，进货 {spent}）"
 msgstr "{net} gold earned (sales {earned}, stock {spent})"
 
@@ -6305,3 +6281,69 @@ msgstr "Playing Soul-Wager"
 
 msgid "自动打魂之盘：自己买单位、摆棋盘、升级、开战，一盘接一盘打到全部通关。不消耗体力和钻石。你自己打到一半的盘不会动。"
 msgstr "Plays Soul-Wager: buys, places and upgrades units and fights, one board after another until all are cleared. No stamina or diamonds. A run you started yourself is left alone."
+
+msgid "结果："
+msgstr "Result:"
+
+msgid "预计："
+msgstr "Estimate:"
+
+msgid "魂之盘是随机发牌，有可能会通关失败，会一直尝试到通关，但就算高难度的关卡也有6成以上通关率"
+msgstr "Soul-Wager deals at random, so a run can fail; the tool keeps trying until the board is cleared, and even the hard boards are cleared in over 60% of runs"
+
+msgid "全部亮着：照顺序打还没通关的。按一盘只打那一盘，再按一下回到全部。"
+msgstr "All lit: the boards not cleared yet, in order. Press one to play only that board, press it again for all."
+
+msgid "打哪几盘"
+msgstr "Boards to play"
+
+msgid "照顺序打还没通关的"
+msgstr "Not cleared yet, in order"
+
+msgid "盘，打到通关"
+msgstr "boards, played until cleared"
+
+msgid "第 {n} 盘"
+msgstr "Board {n}"
+
+msgid "还没通关"
+msgstr "Not cleared"
+
+msgid "女神之泪"
+msgstr "Tear of Goddess"
+
+msgid "精炼粉末"
+msgstr "Refining Powder"
+
+msgid "天赋神药"
+msgstr "Ability Pill"
+
+msgid "火圣石"
+msgstr "Fire Magic Crystal"
+
+msgid "水圣石"
+msgstr "Water Magic Crystal"
+
+msgid "风圣石"
+msgstr "Wind Magic Crystal"
+
+msgid "光明圣石"
+msgstr "Light Magic Crystal"
+
+msgid "黑暗圣石"
+msgstr "Darkness Magic Crystal"
+
+msgid "打完去商店换道具"
+msgstr "Exchange chips in the shop afterwards"
+
+msgid "打完后进魂之盘商店，用通关拿到的筹码换勾选的道具，照表上的顺序换到筹码用完。只用魂之盘的筹码，不花钻石。"
+msgstr "After the boards the tool opens the Soul-Wager shop and exchanges the chips from clears for the ticked items, in the listed order, until the chips run out. Only Soul-Wager chips are used, never diamonds."
+
+msgid "{price} 筹码一次，最多 {limit} 次"
+msgstr "{price} chips each, up to {limit} times"
+
+msgid "换哪些道具"
+msgstr "Items to exchange"
+
+msgid "只在上面那一项打开时有用。"
+msgstr "Only used while the option above is on."

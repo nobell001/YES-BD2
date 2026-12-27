@@ -42,6 +42,11 @@ def _turned(item_id: int, turns: int) -> tuple[Cell, ...]:
     return tuple(turn(x, y, turns) for x, y in item(item_id).cells)
 
 
+def turned_cells(piece: Piece, turns: int) -> tuple[Cell, ...]:
+    """Its cells, seen from the one it is held by."""
+    return _turned(piece.item_id, turns % 4)
+
+
 @lru_cache(maxsize=None)
 def cells_at(item_id: int, at: Cell, turns: int) -> frozenset[Cell] | None:
     """The board cells it covers, or None when it would stick out."""

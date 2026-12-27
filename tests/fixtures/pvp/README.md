@@ -53,3 +53,8 @@ player's 回报 frame (saved 1920x1080) after 战斗开始 was pressed twice and
 nothing started, during season settlement.  The top-left season line reads
 「第168赛季 ›」 with no 「还剩…」 time (a running season reads 「第168赛季 ›
 还剩1天」).  Not in pages.json: the pre-battle dialog is not a page class.
+
+## stage_loading_issue189_1080.jpg
+YES-BD2 #189 (v0.6.7 1920x1080 简中 桌面分身, 2026-12-25 20:48): the black
+loading screen between stepping onto the stage and the pre-battle page
+(24-70 s on that PC), which the walk took for "no stage in view".

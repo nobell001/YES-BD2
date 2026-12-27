@@ -100,15 +100,15 @@ def orders(plan) -> list[Order]:
 
 
 def cost(rows, progress: "Progress | None" = None) -> dict:
-    """What is still to be made takes and gives (medicine = 天赋神药)."""
-    gold = medicine = powder = pieces = 0
+    """What the whole list gives and takes (medicine = 天赋神药); with
+    ``progress``, what this round gave and took so far."""
+    gold = medicine = powder = 0
     for order in rows:
-        left = order.count if progress is None else progress.left(order)
-        gold += GOLD[order.level] * left
-        medicine += order.gear.needs[2] * left
-        powder += POWDER[order.level] * left
-        pieces += left
-    return {"gold": gold, "medicine": medicine, "powder": powder, "pieces": pieces}
+        pieces = order.count if progress is None else progress.made(order.gear.id)
+        gold += GOLD[order.level] * pieces
+        medicine += order.gear.needs[2] * pieces
+        powder += POWDER[order.level] * pieces if progress is None else progress.row(order.gear.id)["powder"]
+    return {"gold": gold, "medicine": medicine, "powder": powder}
 
 
 # ---------------------------------------------------------------- reading the game
@@ -198,19 +198,37 @@ def was_made(before, after, count: int) -> str:
     return UNSURE
 
 
+def _as_asked(rows) -> list:
+    return [[order.gear.id, order.level, order.count] for order in rows]
+
+
 @dataclass
 class Progress:
     """Pieces made per recipe in this round, and the batch now being pressed.
 
+    A round begins with every press of 「开始」 on the page (``begin``; Leo
+    2026-12-27 「就每次搓粉 數據重製就好了」).  The task started again by the
+    tool itself within that round goes on from here.
+
     ``pending`` is written before 「强化」 is pressed and cleared once the
     result is counted: if the tool, the game or the PC stops in between, the
-    next start knows a batch may have been made and never makes it twice.
+    task run again in that round knows a batch may have been made and never
+    makes it twice.
     """
 
     done: dict = field(default_factory=dict)  # id -> {made, dismantled, powder}
     pending: dict | None = None  # {id, level, count, stock}
     cells: dict = field(default_factory=dict)  # id -> place in the N section
+    asked: list = field(default_factory=list)  # this round's [id, level, count]
     updated: float = 0.0
+
+    def begin(self, rows) -> None:
+        """A new round for these orders: everything counted from 0."""
+        self.done, self.pending, self.asked = {}, None, _as_asked(rows)
+
+    def is_for(self, rows) -> bool:
+        """Are these numbers what came of this very list?"""
+        return bool(self.asked) and self.asked == _as_asked(rows)
 
     def row(self, gear_id: str) -> dict:
         row = self.done.get(gear_id)
@@ -232,10 +250,6 @@ class Progress:
         }
         self.pending = None
 
-    def forget(self, gear_ids) -> None:
-        for gear_id in gear_ids:
-            self.done.pop(gear_id, None)
-
 
 def progress_path() -> Path:
     return Path(accounts.scoped(PROGRESS_FILE))
@@ -252,6 +266,7 @@ def load_progress(path: Path | None = None) -> Progress:
     pending = raw.get("pending")
     done = raw.get("done")
     cells = raw.get("cells")
+    asked = raw.get("asked")
     return Progress(
         done={key: row for key, row in done.items() if key in BY_ID} if isinstance(done, dict) else {},
         pending=pending if isinstance(pending, dict) and pending.get("id") in BY_ID else None,
@@ -260,6 +275,7 @@ def load_progress(path: Path | None = None) -> Progress:
             if isinstance(cells, dict)
             else {}
         ),
+        asked=asked if isinstance(asked, list) else [],
         updated=float(raw.get("updated") or 0.0),
     )
 
@@ -272,6 +288,7 @@ def save_progress(progress: Progress, path: Path | None = None) -> None:
         "done": progress.done,
         "pending": progress.pending,
         "cells": progress.cells,
+        "asked": progress.asked,
         "updated": progress.updated,
     }
     write_text_atomic(path, json.dumps(payload, ensure_ascii=False, indent=1))

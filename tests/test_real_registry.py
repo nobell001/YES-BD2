@@ -313,6 +313,8 @@ class OpenRefusedTest(unittest.TestCase):
             clone_desktop.subprocess, "Popen"
         ) as popen, mock.patch(
             "src.utils.tray_mode.sync_viewer", create=True
+        ), mock.patch(
+            "src.utils.clone_smooth.sync_viewer"
         ):
             self.assertFalse(clone_desktop.open_viewer())
         popen.assert_not_called()

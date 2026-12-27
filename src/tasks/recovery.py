@@ -133,6 +133,7 @@ TOP_RIGHT_HOME_PRESSES_MAX = 2
 # The game's 使用条款 dialog (src/utils/terms_dialog.py): nothing is pressed
 # there, Esc least of all (it closes the game at once, live 4K 桌面分身
 # 2026-12-06).  The player agrees; the auto-login then goes on.
+TITLE_WHY = "游戏在标题画面，还没登录"
 TERMS_WHY = (
     "游戏停在「同意《棕色尘埃2》使用条款」的画面，这要你本人同意；"
     "工具不会替你按，也不会按 Esc（在这个画面按 Esc 游戏会直接关掉）"
@@ -751,6 +752,7 @@ def _recover_to_home(task, attempts: int) -> bool:
             # Clicking here does nothing useful; auto-login takes over.
             task._recovery_saw_title = True
             rearmed = _rearm_auto_login(task)
+            task._recovery_why = TITLE_WHY
             task.log_warning(
                 "恢复主页：游戏回到了标题画面"
                 + ("，交给自动登录。" if rearmed else "，请手动登录。"),
@@ -1051,6 +1053,9 @@ class ReturnHomeTask(BaseBD2Task):
         if recover_to_home(self):
             self.info_set("状态", "已回到主页。")
             return True
+        if self.wait_for_login():
+            return True  # the login goes to 主页; this then looks once more
+        self._why = str(getattr(self, "_recovery_why", "") or "")
         self.info_set("状态", "回到主页失败。")
         return False
 

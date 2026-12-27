@@ -60,7 +60,7 @@ class PlanTest(unittest.TestCase):
     def test_cost_matches_the_live_craft(self):
         # Live 2026-09-26: one +5 佣兵剑 = 135 gold, 精炼粉末×8.
         rows = plan.orders({"sword": {"on": True, "level": 5, "count": 1}})
-        self.assertEqual({"gold": 135, "medicine": 3, "powder": 8, "pieces": 1}, plan.cost(rows))
+        self.assertEqual({"gold": 135, "medicine": 3, "powder": 8}, plan.cost(rows))
 
     def test_every_recipe_has_its_picture(self):
         self.assertEqual(10, len(plan.GEARS))

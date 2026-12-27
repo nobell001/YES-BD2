@@ -964,6 +964,9 @@ def _click_caption(target: int) -> bool:
         return False
 
 
+LOGIN_WAITS_MAX = 3  # title screens a run started by the player waits out
+
+
 class BaseBD2Task(BaseTask):
     DEFAULT_MOVE = False
     # Daily/weekly tasks set this: a run that returns False then brings the
@@ -981,6 +984,9 @@ class BaseBD2Task(BaseTask):
     # A run that returned False runs once more from home too; None: as
     # ``frozen_retry``.  False for a task that already redoes its own parts.
     failure_retry: bool | None = None
+    # This run ended on the title screen and the auto-login starts it again.
+    _start_after_login = False
+    _login_waits = 0
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -1010,6 +1016,8 @@ class BaseBD2Task(BaseTask):
             top = keep and getattr(getattr(self, "executor", None), "current_task", None) is self
             if top:
                 self.player_stepped_in = False  # left by a run stopped while paused
+                if self._waits_the_common_way():
+                    self._start_after_login = False
             with (
                 problem_report.run_scope(self, keep) as scope,
                 keep_awake.released_after(top),
@@ -1038,6 +1046,9 @@ class BaseBD2Task(BaseTask):
                 if constructed and getattr(type(self), "start_from_home", False):
                     try:
                         self._go_home_before_run()
+                        if self.wait_for_login():
+                            scope.ended = problem_report.SETUP
+                            return True  # not a failure: it goes on by itself
                     except PlayerSteppedIn:
                         stepped_in = True  # on its way home: look again first
                 # Daily and weekly tasks are watched for a frozen screen.
@@ -1074,6 +1085,8 @@ class BaseBD2Task(BaseTask):
                     problem_report.note_problem(self, "fail", hint or reason)
                     if wanted and constructed:
                         self._leave_home_after_failed_run()
+                elif self._start_after_login and self._waits_the_common_way():
+                    scope.ended = problem_report.SETUP  # 回到主页 waits for the login
                 scope.result = result
                 return result
 
@@ -1126,6 +1139,70 @@ class BaseBD2Task(BaseTask):
             pass  # the task's own home check still decides
         # The screen the player started on is not a step of this run.
         problem_report.forget_give_up()
+
+    # -- started on the title screen: wait for the login, then run ---------
+
+    @classmethod
+    def _waits_the_common_way(cls) -> bool:
+        """False for 自动钓鱼 and 魂之盘, which wait their own way."""
+        return cls.release_after_login.__func__ is BaseBD2Task.release_after_login.__func__
+
+    def wait_for_login(self) -> bool:
+        """The way home met the title screen and handed it to the auto-login:
+        end this run and let the login start it again on 主页 (True).
+
+        The login cannot go on while a run does.  A player on 2026-12-19
+        (YES-BD2 #157, v0.5.59) pressed 开始 of 塔洛斯战术教材 with the game
+        closed: the tool opened it, the task met the title screen four times
+        in 12 s and failed, the login was home 14 s later and nothing ran
+        until the player pressed 开始 again.
+        """
+        if not getattr(self, "_recovery_saw_title", False) or not self._waits_the_common_way():
+            return False
+        if getattr(self.executor, "current_task", None) is not self:
+            return False  # an item of 一键日常: that run waits
+        from src.tasks.run_history import NOT_STARTED_KEY
+        from src.tasks.trigger.AutoLoginTask import AutoLoginTask
+
+        login = self.executor.get_task_by_class(AutoLoginTask)
+        if (
+            login is None
+            or not getattr(login, "_enabled", False)
+            or getattr(login, "_finished", False)
+        ):
+            return False  # 自动登录 is off: nobody would start it again
+        if self._login_waits >= LOGIN_WAITS_MAX:
+            self.log_warning(
+                f"{self.name}：游戏又回到标题画面（登录后已接着跑 {self._login_waits} 次），不再等登录。"
+            )
+            return False
+        self._login_waits += 1
+        self._start_after_login = True
+        message = "游戏在标题画面，等自动登录进到主页后自动开始。"
+        self.info_set(NOT_STARTED_KEY, "等自动登录")  # never counted as done today
+        self.info_set("当前阶段", "等自动登录")
+        self.info_set("状态", message)
+        self.log_info(f"{self.name}：{message}")
+        return True
+
+    @classmethod
+    def release_after_login(cls, executor, task=None) -> bool:
+        """The auto-login is home: start the run that waited for it."""
+        task = task if task is not None else executor.get_task_by_class(cls)
+        if task is None or not getattr(task, "_start_after_login", False):
+            return False
+        task._start_after_login = False
+        task.info_clear()  # as a start by the player does
+        task._enabled = True
+        if not executor.enqueue_onetime_task(task):
+            return False
+        task.log_info(f"{task.name}：自动登录已完成，开始执行。")
+        return True
+
+    def cancel_resume(self) -> None:
+        """A start by the player, or 停止 while it waits."""
+        self._start_after_login = False
+        self._login_waits = 0
 
     def _leave_home_after_failed_run(self) -> None:
         from src.tasks.recovery import recover_to_home

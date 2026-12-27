@@ -172,7 +172,7 @@ class FakeGame:
                  stuck_after_fish=(), cast_after_fish=(), stuck_cast=False, sail_minutes=None, ignore_taps=0, spot=0, pin_dy=0, holds=(), ice_at=None,
                  rare=0, legend=0, filter_stuck=False, baits=None, game_auto=False, hide=None, deaf=0.0,
                  ghost_bite=None, repeat_every=0, buy_ask=False, silver=1_000_000, buy_ignored=False, ice_flash=None, splash=None, first_extra=0.03,
-                 refused_fish=(), notice_hud_gone=False, spot_unread=0, edge=None, edge_blocked=()):
+                 refused_fish=(), notice_hud_gone=False, notice_then=None, card_taps=1, spot_unread=0, edge=None, edge_blocked=()):
         self.clock = clock
         # Every Nth minigame screenshot is the one before again (live 2K
         # round 9: ~15 % of looks).
@@ -235,6 +235,11 @@ class FakeGame:
         # ... and after its 確認 the boat stayed without its HUD: H, Space
         # and taps do nothing, Esc opens 返回碼頭 (2K 12-14 13:37-13:51).
         self.notice_hud_gone = notice_hud_gone
+        # YES-BD2 #184: what the game goes on with once the notice is closed
+        # ("card": the fish counts after all, "bar": it is still on).
+        self.notice_then = notice_then
+        # Presses the first result card takes to go (#184 12-24 23:30: 7).
+        self.card_taps = card_taps
         # Minutes of the sail left when the run starts (None: the fixtures' text).
         self.sail_minutes = sail_minutes
         self.sail_from = clock()
@@ -731,11 +736,19 @@ class FakeGame:
         p = (x, y)
         s = self.state
         if s == "result":
-            self.go("fade", 0.6)
+            self.card_taps -= 1
+            if self.card_taps <= 0:
+                self.go("fade", 0.6)
         elif s == "notice" and near(p, 960, 593, 40):
             self.notices_closed += 1
             if self.notice_hud_gone:
                 self.state = "nohud"
+            elif self.notice_then == "card":
+                self.landed += 1
+                self.go("landing", 1.7)
+            elif self.notice_then == "bar":
+                self.hp, self.state = 1, "bar"
+                self.bar_start = self.clock()
             else:
                 self.go("fade", 0.6)
         elif s == "settle" and 500 <= x <= 540 and 835 <= y <= 875:

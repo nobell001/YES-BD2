@@ -33,7 +33,7 @@ from src.ui.shell.widgets import (
 ART_DIR = Path(__file__).resolve().parents[3] / "assets" / "ui" / "hero"
 LAYERS = (("body", "hero_body", 1.0), ("tone", "hero_tone", 0.2), ("line", "hero_line", 1.0))
 DARK_TONE = 0.42  # the shading layer is black in 深色, so it needs more of it
-PIXEL_ART = ("map",)  # drawn pixel by pixel, never smoothed
+PIXEL_ART = ("map", "powder")  # drawn pixel by pixel, never smoothed
 REVEAL_MS = 760
 SMALL_CONTROL = 28  # the height of a small choice (今天's options)
 TALL, LOW, FLAT = 200, 144, 128

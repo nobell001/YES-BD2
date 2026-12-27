@@ -20,6 +20,8 @@ from src.tasks.soul_wager.teams import season
 RUN_FILE = Path("configs") / "soul_wager_run.json"
 FIGHTS_FILE = Path("configs") / "soul_wager_fights.json"
 FIGHTS_KEPT = 60
+# Which boards the game showed as cleared, for the page: one small file a season.
+BOARDS_FILE = Path("configs") / "soul_wager_boards.json"
 
 # What every run of this season starts with.
 START_COINS = season()["start"]["coins"]
@@ -102,6 +104,27 @@ def load() -> Run | None:
 
 def forget() -> None:
     RUN_FILE.unlink(missing_ok=True)
+
+
+def boards_cleared() -> dict[int, bool]:
+    """Board -> cleared, as the game last showed it this season; unseen boards are left out."""
+    try:
+        data = json.loads(read_text_retrying(BOARDS_FILE))
+        if data["season"] != season()["season"]:
+            return {}
+        return {int(board): bool(done) for board, done in data["boards"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def note_board(board: int, cleared: bool) -> None:
+    known = boards_cleared()
+    if known.get(board) is cleared:
+        return
+    known[board] = cleared
+    BOARDS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    data = {"season": season()["season"], "boards": {str(k): v for k, v in sorted(known.items())}}
+    write_text_atomic(BOARDS_FILE, json.dumps(data, ensure_ascii=False))
 
 
 def note_fight(run: Run, won: bool, tries: int) -> None:

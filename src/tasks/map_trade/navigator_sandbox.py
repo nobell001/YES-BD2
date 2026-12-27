@@ -4860,14 +4860,18 @@ class SandboxNavigationMixin:
                 header = self._retry_walk_from_town(card, current, target)
                 if header is None:
                     return NavigationResult(
-                        False, ScreenState.SANDBOX, f"区域地图上点{target.title}出口没有反应"
+                        False,
+                        ScreenState.SANDBOX,
+                        self._dead_exit_message(card, f"区域地图上点{target.title}出口没有反应"),
                     )
                 if not self._click_walk_exit(edge, target, here):  # 不用确认：这就是重走
                     self._close_field_map()
                     return NavigationResult(
                         False,
                         ScreenState.SANDBOX,
-                        f"经艾琳后区域地图上点{target.title}出口仍没有反应",
+                        self._dead_exit_message(
+                            card, f"经艾琳后区域地图上点{target.title}出口仍没有反应"
+                        ),
                     )
             if card.card_id in RESUMING_WALK_CARD_IDS:
                 self._wait_resuming_walk(RESUMING_WALK_TIMEOUT)
@@ -4901,6 +4905,21 @@ class SandboxNavigationMixin:
         return NavigationResult(
             False, ScreenState.SANDBOX, f"走到后地图不符：{header or '-'}（目标{target.title}）"
         )
+
+    def _dead_exit_message(self, card: CardSpec, message: str) -> str:
+        """An exit no click walked to, with the likely cause first when this
+        card's ≡ menu had no 艾琳.
+
+        YES-BD2 #183's player, 2026-12-24, 角色卡3: the ≡ menu read 「旅馆 商店
+        探索告示板」, the quest bar 「主线 前往拍卖场大厅」, and none of the three
+        places of 禁闭室's exit reacted, twice.  In eight other players' logs
+        the first click on the same place started the walk.  The report only
+        said 「出口没有反应」, and the card was missing from the list of cards
+        whose story is not cleared.
+        """
+        if getattr(self, "_no_erin_card_id", None) != card.card_id:
+            return message
+        return f"{STORY_NOT_CLEARED}（≡菜单里没有艾琳，主线通关后才会出现）；{message}"
 
     def _click_walk_exit(self, edge, target: CollectionMapTarget, here: tuple[str, ...]) -> bool:
         """Click the open area map's exit to ``target`` (calibrated spots or its
@@ -5148,8 +5167,12 @@ class SandboxNavigationMixin:
         name.  When it fails, ``_npc_trip_failure`` says which step did."""
         self._npc_trip_failure = ""
         self.last_loading_title = ""  # only this trip's loading screen counts
-        if not self._travel_via_nav_menu(npc):
+        if self._travel_via_nav_menu(npc):
+            self._no_erin_card_id = None
+        else:
             why = getattr(self, "_nav_failure", "") or "没传出去"
+            if why.startswith(STORY_NOT_CLEARED):
+                self._no_erin_card_id = card.card_id
             self._npc_trip_failure = f"经≡选单的{npc}没传出去：{why}"
             return False
         if card.card_id in NPC_TRIP_IS_TOWN_CARD_IDS and target.key == card.targets[0].key:

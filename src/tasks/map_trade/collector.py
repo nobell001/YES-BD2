@@ -1182,7 +1182,7 @@ class Collector(SkillExecutionMixin):
             card for card in missing if STORY_NOT_CLEARED in str(reasons.get(card.card_id, ""))
         ]
         if not_cleared:
-            notes.insert(0, _story_not_cleared_note(not_cleared))
+            notes.insert(0, _story_not_cleared_note(not_cleared, reasons))
             missing = [card for card in missing if card not in not_cleared]
         # And a cartridge still in its opening story (YES-BD2 #177).
         only_started = [
@@ -1348,11 +1348,32 @@ def _circles_not_open_note(cards, reasons: dict) -> str:
     )
 
 
-def _story_not_cleared_note(cards) -> str:
-    """「疑似这章主线剧情还没通关：第12章的≡菜单里没有艾琳…」."""
+_DEAD_EXIT_MAP = re.compile(r"区域地图上点(.+?)出口仍?没有反应")
+
+
+def _story_not_cleared_note(cards, reasons: dict) -> str:
+    """「疑似这章主线剧情还没通关：第12章的≡菜单里没有艾琳…」; a card stopped
+    at an exit that did not react names that map (YES-BD2 #183, 角色卡3)."""
+    exits = {}
+    for card in cards:
+        found = _DEAD_EXIT_MAP.search(str(reasons.get(card.card_id, "")))
+        if found:
+            exits[card.card_id] = found.group(1)
+    no_way_back = [card for card in cards if card.card_id not in exits]
+    told = []
+    if no_way_back:
+        told.append(
+            f"{_card_names(no_way_back)}的≡菜单里没有艾琳（主线通关后才会出现），"
+            "人不在传送阵旁时工具没路回主城"
+        )
+    told.extend(
+        f"{card.label}的≡菜单里没有艾琳（主线通关后才会出现），"
+        f"去{exits[card.card_id]}的出口点了没反应，可能要主线走到那里才会开"
+        for card in cards
+        if card.card_id in exits
+    )
     return player_fix.mark(
-        f"{STORY_NOT_CLEARED}：{_card_names(cards)}的≡菜单里没有艾琳（主线通关后才会出现），"
-        "人不在传送阵旁时工具没路回主城，请先在游戏里通关这章主线；"
+        f"{STORY_NOT_CLEARED}：{'；'.join(told)}，请先在游戏里通关这章主线；"
         "这些卡带这次跳过，没有完成"
     )
 

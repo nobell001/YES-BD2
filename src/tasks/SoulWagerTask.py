@@ -26,8 +26,8 @@ from dataclasses import replace
 from qfluentwidgets import FluentIcon
 
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
-from src.tasks.soul_wager import planner, run_state, screen
-from src.tasks.soul_wager.board import SIZE, Piece, cells_at
+from src.tasks.soul_wager import planner, run_state, screen, token_shop
+from src.tasks.soul_wager.board import SIZE, Piece, cells_at, turned_cells
 from src.tasks.soul_wager.builds import build_for
 from src.tasks.soul_wager.items import item
 from src.tasks.soul_wager.judge import Judge
@@ -44,6 +44,11 @@ AGAIN_KEY = "通关过的盘也重打"
 AGAIN_HINT = (
     "选了某一盘、它又已经通关时才用得到。"
     "重打会先清掉那一盘的通关记录，从第 1 关打起；关着就不动它。"
+)
+SHOP_KEY, WARES_KEY = "打完去商店换道具", "换哪些道具"
+SHOP_HINT = (
+    "打完后进魂之盘商店，用通关拿到的筹码换勾选的道具，照表上的顺序换到筹码用完。"
+    "只用魂之盘的筹码，不花钻石。"
 )
 NEXT_BOARD = "还没通关的"
 BOARD_CHOICES = [NEXT_BOARD, *(f"第 {n} 盘" for n in range(1, len(season()["boards"]) + 1))]
@@ -92,6 +97,11 @@ class SoulWagerTask(_ClaimTaskBase):
         self.config_description[RUNS_KEY] = "挑战次数用完就重新打这一盘，打满这个局数还没通关就停。"
         self.default_config[AGAIN_KEY] = False
         self.config_description[AGAIN_KEY] = AGAIN_HINT
+        self.default_config[SHOP_KEY] = False
+        self.config_description[SHOP_KEY] = SHOP_HINT
+        self.default_config[WARES_KEY] = token_shop.names()
+        self.config_type[WARES_KEY] = {"type": "multi_selection", "options": token_shop.names()}
+        self.config_description[WARES_KEY] = "只在上面那一项打开时有用。"
 
     # -- flow -----------------------------------------------------------------------
 
@@ -117,6 +127,9 @@ class SoulWagerTask(_ClaimTaskBase):
         done = self._play_boards(cleared)
         names = "、".join(cleared) or ("之前都通关了" if done else "没有")
         self.info_set(f"{LABEL}结果", f"这次通关：{names}")
+        if self.config.get(SHOP_KEY):
+            bought = self._exchange()
+            self.info_set(f"{LABEL}结果", f"这次通关：{names}；{bought}")
         if not self._go_home():
             self._note_why("打完后没回到主页")
             return self._claim_fail(f"{LABEL}返回主页")
@@ -175,6 +188,8 @@ class SoulWagerTask(_ClaimTaskBase):
             lobby = self._choose_board(only) if only else self._next_board()
             if lobby is None:
                 return False
+            if not lobby.locked:
+                run_state.note_board(lobby.board, bool(lobby.cleared))
             if lobby.locked:
                 self._note_why(f"「{lobby.selected}」还没开放，要先通关前一盘")
                 return False
@@ -183,6 +198,7 @@ class SoulWagerTask(_ClaimTaskBase):
                 return True
             if not self._play_board(lobby):
                 return False
+            run_state.note_board(lobby.board, True)
             cleared.append(lobby.selected)
             if only or lobby.board == len(lobby.names):
                 return True
@@ -346,6 +362,186 @@ class SoulWagerTask(_ClaimTaskBase):
 
         return recover_to_home(self)
 
+    # -- the token shop ---------------------------------------------------------------
+
+    def _shop_page(self):
+        """(chips, cards) of 魂之盘商店 while it is the page shown, else None."""
+        frame = self.capture_frame()
+        if not token_shop.on_shop(self._boxes(token_shop.TITLE_ROI, "商店标题", frame)):
+            return None
+        if token_shop.box_up(self._boxes(token_shop.BOX_ROI, "换道具窗口", frame)):
+            return None
+        if token_shop.bought_point(self._boxes(token_shop.BOUGHT_ROI, "购买完成", frame)):
+            return None
+        tokens = token_shop.read_tokens(self._boxes(token_shop.TOKENS_ROI, "筹码", frame))
+        wares = token_shop.read_wares(self._boxes(token_shop.GRID_ROI, "商店道具", frame))
+        return None if tokens is None or wares is None else (tokens, wares)
+
+    def _window_up(self) -> bool:
+        return token_shop.box_up(self._boxes(token_shop.BOX_ROI, "换道具窗口"))
+
+    def _bought_up(self):
+        return token_shop.bought_point(self._boxes(token_shop.BOUGHT_ROI, "购买完成"))
+
+    def _close_bought(self) -> bool:
+        """Press the 「购买完成」 window's button when it is up; False while it
+        stays (it hides three cards and eats the next press)."""
+        for _ in range(3):
+            point = self._bought_up()
+            if point is None:
+                return True
+            self._click_reference(*point, after_sleep=0.4)  # 不用确认：下一行等窗口关掉
+            if self._wait(lambda: self._bought_up() is None, 2.0):
+                return True
+        return False
+
+    def _amount_box(self, frame=None):
+        return token_shop.read_box(self._boxes(token_shop.BOX_ROI, "换道具窗口", frame))
+
+    def _exchange(self) -> str:
+        """After the boards: chips for the ticked things.  Returns the report's
+        words; a shop that cannot be read buys nothing and fails nothing."""
+        wanted = [name for name in self.config.get(WARES_KEY) or [] if name in token_shop.names()]
+        if not wanted:
+            return "没勾要换的道具"
+        self.info_set("当前阶段", f"{LABEL}：去商店换道具")
+        if self._lobby() is None or not self._open_shop():
+            self.log_info(f"{LABEL}：没进到{LABEL}商店，这次没换道具。")
+            return "没进到商店，没换道具"
+        got: list[str] = []
+        for _ in range(len(token_shop.names())):
+
+            def whole():
+                seen = self._shop_page()
+                clear = seen is not None and all(
+                    one.bought is not None for one in seen[1] if one.name in wanted
+                )
+                return seen if clear else None
+
+            # A line misread on one look is often read on the next.
+            page = self._wait(whole, 3.0) or self._wait(self._shop_page, MOVE_SECONDS)
+            if page is None:
+                self.log_info(f"{LABEL}：商店页面没读全，停下不换。")
+                break
+            tokens, wares = page
+            unread = [one.name for one in wares if one.bought is None and one.name in wanted]
+            if unread:
+                self.log_info(f"{LABEL}：商店里{'、'.join(unread)}的次数没读清楚，这一眼先不换它。")
+            buys = token_shop.plan(wares, tokens, wanted)
+            if not buys:
+                break
+            ware, amount = buys[0]
+            if not self._buy_ware(ware, amount, tokens):
+                break
+            got.append(f"{ware.name}×{amount}")
+        self._leave_shop()
+        words = "换了" + "、".join(got) if got else "没有换到道具（筹码不够或都换完了）"
+        self.log_info(f"{LABEL}：{words}。")
+        return words
+
+    def _open_shop(self) -> bool:
+        def there():
+            frame = self.capture_frame()
+            return token_shop.on_shop(self._boxes(token_shop.TITLE_ROI, "商店标题", frame))
+
+        if not self._press("商店", token_shop.BAG_POINT, there, lambda: self._lobby() is not None):
+            self._save_flow_diagnostic("soul_wager_token_shop_failed")
+            return False
+        if self._wait(self._shop_page, MOVE_SECONDS) is not None:
+            return True
+        # Opened on another shop's tab: ours is in the list on the left.
+        tab = token_shop.tab_point(self._boxes(token_shop.TAB_ROI, "商店分页"))
+        if tab is None:
+            return False
+        self._click_reference(*tab, after_sleep=0.6)  # 不用确认：下一行看道具读到没有
+        return self._wait(self._shop_page, MOVE_SECONDS) is not None
+
+    def _buy_ware(self, ware, amount: int, tokens: int) -> bool:
+        """Card → amount window → the amount → 「购买」, pressed once; counted
+        only when the card then shows more bought and the chips went down."""
+
+        def opened():
+            box = self._amount_box()
+            return box if box is not None and box.name == ware.name else None
+
+        def close():
+            self._click_reference(
+                *token_shop.CLOSE_POINT, after_sleep=0.4
+            )  # 不用确认：下一行等窗口关掉
+            self._wait(lambda: not self._window_up(), 2.0)
+
+        self._click_reference(*ware.at, after_sleep=0.5)  # 不用确认：下一行等窗口，没开就再点一次
+        box = self._wait(opened, 2.0)
+        if box is None:
+            self._click_reference(*ware.at, after_sleep=0.5)  # 不用确认：下一行等窗口
+            box = self._wait(opened, 2.0)
+        if box is None:
+            self.log_info(f"{LABEL}：点了{ware.name}没出现换道具的窗口，不换。")
+            if self._window_up():  # a window that was not read is still a window
+                close()
+            return False
+
+        def shows(wanted: int):
+            now = opened()
+            return now if now is not None and now.amount == wanted else None
+
+        if box.amount != amount:
+            if amount == box.most:
+                self._click_reference(
+                    *token_shop.MAX_POINT, after_sleep=0.3
+                )  # 不用确认：下面读数量
+            else:
+                self._click_reference(
+                    *token_shop.MIN_POINT, after_sleep=0.3
+                )  # 不用确认：下面读数量
+                for _ in range(amount - 1):
+                    self._click_reference(
+                        *token_shop.MORE_POINT, after_sleep=0.15
+                    )  # 不用确认：下面读数量
+            box = self._wait(lambda: shows(amount), 2.0)
+        total = amount * ware.price
+        if box is None or box.amount != amount or box.total != total or total > tokens:
+            self.log_info(f"{LABEL}：{ware.name}的窗口不是 {amount} 个 {total} 筹码，不换。")
+            close()
+            return False
+        self._click_reference(
+            *token_shop.BUY_POINT, after_sleep=0.6
+        )  # 不用确认：只按一次，下面看商店变了没有
+
+        self._wait(self._bought_up, 3.0)  # it comes about half a second after the press
+        self._close_bought()
+
+        def paid():
+            page = self._shop_page()
+            if page is None:
+                return None
+            after = next((one for one in page[1] if one.name == ware.name), None)
+            done = after is not None and after.bought == ware.bought + amount
+            return True if done and page[0] == tokens - total else None
+
+        if self._wait(paid, STUCK_SECONDS):
+            self.log_info(f"{LABEL}：用 {total} 筹码换了 {ware.name}×{amount}。")
+            return True
+        if self._window_up():
+            close()
+        self._close_bought()
+        self.log_info(f"{LABEL}：按了购买，商店里{ware.name}的次数没变，当作没换成，停下。")
+        self._save_flow_diagnostic("soul_wager_token_buy_failed")
+        return False
+
+    def _leave_shop(self) -> None:
+        self._close_bought()
+        if self._window_up():
+            self._click_reference(*token_shop.CLOSE_POINT, after_sleep=0.5)  # 不用确认：下面等大厅
+        self._click_reference(
+            *token_shop.BACK_POINT, after_sleep=0.8
+        )  # 不用确认：没回大厅就再点一次；回主页另有备案
+        if self._wait(self._lobby, STUCK_SECONDS) is None:
+            self._click_reference(
+                *token_shop.BACK_POINT, after_sleep=0.8
+            )  # 不用确认：_go_home 有回主页的备案
+            self._wait(self._lobby, STUCK_SECONDS)
+
     # -- lobby ----------------------------------------------------------------------
 
     def _lobby(self):
@@ -391,6 +587,10 @@ class SoulWagerTask(_ClaimTaskBase):
         if lobby is None:
             self._note_why(f"没认出{LABEL}大厅里选中的是哪一盘")
             self._save_flow_diagnostic("soul_wager_board_failed")
+        elif not lobby.locked:
+            # Every board looked at, not only the one played: with all five
+            # cleared the page showed the last one alone (4K clone 2026-12-27).
+            run_state.note_board(lobby.board, bool(lobby.cleared))
         return lobby
 
     def _start(self, lobby) -> Run | None:
@@ -421,6 +621,8 @@ class SoulWagerTask(_ClaimTaskBase):
             self._save_flow_diagnostic("soul_wager_start_failed")
             return None
         self.sleep(1.0)  # the offers drop in
+        if lobby.cleared and not lobby.under_way:
+            run_state.note_board(lobby.board, False)  # its record was reset just now
         coins = self._coins(None)
         ours = self._gone_on_with(run, lobby, coins) if lobby.under_way else run
         if ours is None or not lobby.under_way and coins not in (None, run.coins):
@@ -530,6 +732,7 @@ class SoulWagerTask(_ClaimTaskBase):
         Another number than that counts only when it is read three times: one
         「4」 for 13 (live 2026-12-26) made a refresh look as if it had failed."""
         reads: list[int] = []
+        self._coins_read = True
         for _ in range(6):
             read = screen.read_coins(self._boxes(screen.COINS_ROI, "魂币"))
             if read is not None and read > (COINS_MOST if expected is None else expected + 20):
@@ -541,6 +744,7 @@ class SoulWagerTask(_ClaimTaskBase):
                 if read == expected or reads.count(read) >= (2 if expected is None else 3):
                     return read
             self.sleep(0.25)
+        self._coins_read = False
         return expected
 
     def _coins_became(self, wanted: int) -> bool:
@@ -722,6 +926,7 @@ class SoulWagerTask(_ClaimTaskBase):
             (x, y - 1) for x, y in (one.at for one in run.pieces if one.item.is_unit and one.at)
         }
         for _ in range(2):
+            refused = bool(fits)  # let go over it, and the game did not take it
             fits.clear()
             frame = self.capture_frame()
             before, unseen = screen.lit_cells(frame), heads | screen.glowing_cells(frame)
@@ -729,8 +934,8 @@ class SoulWagerTask(_ClaimTaskBase):
                 screen.OFFER_POINTS[offer.slot],
                 end,
                 piece.turns,
-                before_drop=lambda turn, before=before, unseen=unseen: self._turned_right(
-                    piece, turn, fits, before, unseen
+                before_drop=lambda turn, before=before, unseen=unseen, refused=refused: (
+                    self._turned_right(piece, turn, fits, before, unseen, refused)
                 ),
             )
             sold = self._wait(lambda: self._tags()[offer.slot].sold, MOVE_SECONDS)
@@ -745,6 +950,7 @@ class SoulWagerTask(_ClaimTaskBase):
                     self.log_info(
                         f"{LABEL}：{offer.item.name} 买了，但没站到 {piece.at}，留在棋盘外。"
                     )
+                    self._close_card()  # of that piece: it can lie over the next move
                     return False
                 run.add(piece)
                 return True
@@ -752,7 +958,13 @@ class SoulWagerTask(_ClaimTaskBase):
         return False
 
     def _turned_right(
-        self, piece: Piece, turn, fits: list[bool], before=((), ()), unseen=frozenset()
+        self,
+        piece: Piece,
+        turn,
+        fits: list[bool],
+        before=((), ()),
+        unseen=frozenset(),
+        refused=False,
     ) -> bool:
         """The held piece lies over the cells it was meant for: seen by the
         green under it, and turned on until it does.  The game sometimes takes
@@ -762,7 +974,8 @@ class SoulWagerTask(_ClaimTaskBase):
         ``before``: the green and red cells while nothing was held.  Clothes,
         not light: 鲁－小红帽's cloak made two cells red (live 2026-12-26).
         ``unseen``: cells whose light can not be told, behind the head of
-        another unit or on a glowing tile."""
+        another unit or on a glowing tile.
+        ``refused``: the same was let go a moment ago and not taken."""
         wanted = cells_at(piece.item_id, piece.at, piece.turns)
         hidden = {piece.at, (piece.at[0], piece.at[1] - 1)}  # behind the figure
         if piece.item.is_tile:
@@ -781,6 +994,8 @@ class SoulWagerTask(_ClaimTaskBase):
         # over a cell behind another unit's head (live 2026-12-26).
         covered = hidden | set(unseen) | clothes | red_clothes
         turned = 0
+        if refused:
+            self._turn_by_all_four(piece, turn, covered)
 
         def fitting(dark: frozenset | set = frozenset()) -> bool:
             """Nothing speaks against this turn, and all its cells are lit but
@@ -802,11 +1017,26 @@ class SoulWagerTask(_ClaimTaskBase):
             looks.append(screen.lit_cells(self.capture_frame()))
             return fitting()
 
+        # Of its cells, those no turn next to this one would light.
+        own = wanted.difference(
+            *(
+                {(piece.at[0] + x, piece.at[1] + y) for x, y in turned_cells(piece, turns)}
+                for turns in (piece.turns + 1, piece.turns + 3)
+            )
+        )
         for turned in range(MORE_TURNS + 1):
+            before_this = len(looks)
+
+            def shown_once(before_this=before_this) -> bool:
+                """Figures move, and hide now one cell and now another:
+                帕莱特－惊悚之梦 lay right and was never let go, no single look
+                saw all three (live 2026-12-27)."""
+                return any(own & green - clothes for green, _red in looks[before_this:])
+
             # The right clicks are nearly always taken: the planned turn may
             # be hidden whole, any after it has to be seen.
             if self._wait(look, TURN_SECONDS) or (
-                fitting(covered) and (not turned or not wanted <= covered)
+                fitting(covered) and (not turned or not wanted <= covered or shown_once())
             ):
                 fits.append(True)
                 if turned:
@@ -820,6 +1050,36 @@ class SoulWagerTask(_ClaimTaskBase):
             self._misfit_kept = True
             self._save_flow_diagnostic("soul_wager_drag_misfit")
         return False
+
+    def _turn_by_all_four(self, piece: Piece, turn, covered: frozenset) -> None:
+        """Turn the held piece to ``piece.turns`` by its light in all four.
+
+        About one in 25 is picked up turned already.  布莱德－使徒 was, once, on
+        a cell where the only light to be seen is green in both turns: let go
+        half off the board, twice, and not bought (live 2026-12-27)."""
+
+        def differ(ahead: int, seen: frozenset, clicks: int) -> int:
+            turns = piece.turns + ahead + clicks
+            light = {(piece.at[0] + x, piece.at[1] + y) for x, y in turned_cells(piece, turns)}
+            dark = {(x, y - 1) for x, y in light} if piece.item.is_tile else set()
+            on_board = {(x, y) for x, y in light if 0 <= x < SIZE and 0 <= y < SIZE}
+            return len((on_board ^ seen) - covered - dark)
+
+        looks = []
+        for clicks in range(4):
+            if clicks:
+                turn()
+            self.sleep(TURN_SECONDS)
+            looks.append(frozenset().union(*screen.lit_cells(self.capture_frame())))
+        # Where they do not tell: once ahead, the way it was seen.
+        ahead = min(
+            (1, 2, 3, 0),
+            key=lambda ahead: sum(differ(ahead, seen, n) for n, seen in enumerate(looks)),
+        )
+        self.log_info(f"{LABEL}：{piece.item.name} 拿起来时多转了 {ahead} 次，转回来再放。")
+        for _ in range((1 - ahead) % 4):  # three clicks were made
+            turn()
+        self.sleep(TURN_SECONDS)
 
     def _reserve(self, slot: int) -> None:
         self._click_reference(
@@ -903,13 +1163,16 @@ class SoulWagerTask(_ClaimTaskBase):
         self._drag(found[0], screen.SELL_POINT, before_drop=held)
         self._wait(lambda: not self._piece_left_in_hand(), MOVE_SECONDS)
         run.coins = self._coins(before + (piece.item.price + 1) // 2)
-        if run.coins <= before:
-            # It can end beside the board, and fights no more (live 2026-12-26).
+        if run.coins <= before or not self._coins_read:
             card = self._open_card(found[0])
             self._close_card()
-            if card is None or card.item_id != piece.item_id:
+            if card is not None and card.item_id == piece.item_id:
+                run.coins = min(run.coins, before)  # still there: nothing was paid
+                return False
+            if run.coins <= before:
+                # It can end beside the board, and fights no more (live 2026-12-26).
                 self._not_there(run, piece)
-            return False
+                return False
         run.remove(piece.uid)
         del self._missed[piece.uid]
         return True

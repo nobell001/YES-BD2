@@ -3,8 +3,9 @@
 YES-BD2 #166; Leo 2026-12-22 「讓用戶選擇要做哪個n武器 數量 +數 做幾件就好了
 武器可以用攻略網裡面的圖」「也可以多選」「要記錄好搓粉進度」「直接用新版ui」.
 Pictures first (tick as many as wanted), then a table: one line per ticked
-recipe with its own level and count.  The pieces made so far are read from the task's
-record file, so a run in the 桌面分身 shows here too.
+recipe with its own level and count, and under it what comes of it: 「结果：＋粉末
+－金币 －天赋神药」 with the game's own pictures (Leo 2026-12-27).  The pieces made
+are read from the task's record file, so a run in the 桌面分身 shows here too.
 """
 
 from __future__ import annotations
@@ -15,15 +16,15 @@ from PySide6.QtWidgets import QAbstractButton, QGridLayout, QSizePolicy, QWidget
 
 from src.tasks import powder_plan as plan
 from src.ui.shell import actions, clone_flow, data, icons, start_place, theme
-from src.ui.shell.hero import FLAT, ChipButton, Hero, StartBox
+from src.ui.shell.hero import Hero, StartBox
 from src.ui.shell.page import Page
 from src.ui.shell.widgets import (
     Bar,
-    Button,
     Card,
     Heading,
     Picture,
     Select,
+    Separator,
     Stepper,
     Text,
     TileGrid,
@@ -42,10 +43,10 @@ HOW = (
     "先点要做的装备（可以多选），再设每一种强化到 +几、做几件。"
     "按开始后工具在游戏的「装备制作」一次做完制作、强化和分解。\n"
     "只分解这次做出来的装备，背包里原有的不会动。\n"
-    "中途停下也没关系，下次开始会从停下的地方接着做。"
+    "每次按开始都从 0 件重新算起。"
 )
 ROW_HEIGHT = 36
-COLUMNS = ("装备", "强化到", "做几件", "进度", "大约得到粉末")
+COLUMNS = ("装备", "强化到", "做几件", "进度")
 NUMBERS = "按 BD2DB 的平均值估算；强化有运气成分，实际会有一点出入。"
 
 
@@ -175,9 +176,7 @@ class GearRow:
         self.made.setMinimumWidth(92)
         self.made.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         line.addWidget(self.made)
-        self.powder = Text("", "h3")
-        self.powder.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.cells = (self.name, self.level, self.count, self.progress, self.powder)
+        self.cells = (self.name, self.level, self.count, self.progress)
         self.name.setFixedHeight(ROW_HEIGHT)
 
     def set_enabled(self, on: bool) -> None:
@@ -196,7 +195,38 @@ class GearRow:
         made = min(made, count)
         self.made.set_text(tf("已做 {n}", n=f"{made:,}"))
         self.bar.set_value(made / count)
-        self.powder.set_text(f"{plan.POWDER[level] * count:,}")
+
+
+class Outcome(QWidget):
+    """「结果：＋粉末 －金币 －天赋神药」, each with its picture in the game;
+    「预计」 before a start."""
+
+    PARTS = (("powder", "精炼粉末", "+"), ("gold", "金币", "-"), ("medicine", "天赋神药", "-"))
+    PICTURES = {"powder": "powder.png", "gold": "gold.png", "medicine": "pill.png"}
+
+    def __init__(self):
+        super().__init__()
+        line = hbox(self, (0, 0, 0, 0), 8)
+        self.title = Text("", "h3")
+        attach_hint(self.title, t(NUMBERS))
+        line.addWidget(self.title)
+        line.addSpacing(8)
+        self.amounts = {}
+        for key, name, _sign in self.PARTS:
+            picture = Picture(str(plan.ICON_DIR / self.PICTURES[key]), fixed=QSize(34, 34))
+            amount = Text("", "h2")
+            for part in (picture, amount):
+                attach_hint(part, t(name))
+            line.addWidget(picture)
+            line.addWidget(amount)
+            line.addSpacing(18)
+            self.amounts[key] = amount
+        line.addStretch(1)
+
+    def show_values(self, values: dict, has_result: bool) -> None:
+        self.title.set_text("结果：" if has_result else "预计：")
+        for key, _name, sign in self.PARTS:
+            self.amounts[key].set_text(f"{sign}{values[key]:,}")
 
 
 class PowderPage(Page):
@@ -208,10 +238,7 @@ class PowderPage(Page):
         self._progress = plan.Progress()
         self._last = {"level": plan.DEFAULT_LEVEL, "count": plan.DEFAULT_COUNT}
 
-        hero = self.set_hero(Hero(TITLE, height=FLAT))
-        self.gold_chip = hero.add_chip(ChipButton(icon_name="coins", hint=NUMBERS))
-        self.medicine_chip = hero.add_chip(ChipButton(icon_name="flask-conical", hint=NUMBERS))
-        self.got_chip = hero.add_chip(ChipButton(icon_name="check"))
+        hero = self.set_hero(Hero(TITLE, "powder", 160))
         self.start_box = hero.set_start(StartBox("开始搓粉", self._pressed, self._pressed))
         self.start_button = self.start_box.button
 
@@ -233,21 +260,16 @@ class PowderPage(Page):
 
         # One line per ticked recipe (Leo 2026-12-22 「有選到的裝備下面才出現」).
         self.rows_card = Card()
-        column = vbox(self.rows_card, (20, 16, 20, 14), 10)
-        head = Heading("sliders-horizontal", "强化到几、做几件", NUMBERS)
-        self.again = head.add(Button(t("进度从头算"), "ghost", "rotate-ccw", "sm", on_click=self._forget))
-        attach_hint(self.again, t("把选中的几种已经做的件数归零，下次开始重新做满"))
-        column.addWidget(head)
+        column = vbox(self.rows_card, (20, 14, 20, 14), 10)
         self.grid = QGridLayout()
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(22)
-        self.grid.setVerticalSpacing(3)
+        self.grid.setVerticalSpacing(2)
         self.grid.setColumnMinimumWidth(0, 130)
         self.grid.setColumnStretch(3, 1)
         for index, title in enumerate(COLUMNS):
             label = Text(title, "sub")
-            side = Qt.AlignRight if index == len(COLUMNS) - 1 else Qt.AlignLeft
-            self.grid.addWidget(label, 0, index, side | Qt.AlignVCenter)
+            self.grid.addWidget(label, 0, index, Qt.AlignLeft | Qt.AlignVCenter)
         column.addLayout(self.grid)
         self.rows = {}
         for place, gear in enumerate(plan.GEARS, start=1):
@@ -259,6 +281,9 @@ class PowderPage(Page):
                     self.grid.addWidget(cell, place, index)
                 cell.hide()
             self.rows[gear.id] = row
+        column.addWidget(Separator())
+        self.outcome = Outcome()
+        column.addWidget(self.outcome)
         self.body.addWidget(self.rows_card)
         self.body.addStretch(1)
         self.refresh()
@@ -305,24 +330,14 @@ class PowderPage(Page):
         if stamp != self._stamp:
             self._stamp, self._progress = stamp, plan.load_progress(path)
 
-    def _forget(self) -> None:
-        if self._busy():
-            return
-        progress = plan.load_progress()
-        progress.forget(order.gear.id for order in plan.orders(self._plan()))
-        progress.pending = None
-        plan.save_progress(progress)
-        self._stamp = None
-        self.refresh()
-
     # ---- running -----------------------------------------------------------
 
     def _new_round(self) -> None:
-        """「再做一轮」: only this press starts a finished list over; the task
-        itself never makes more than was asked for."""
+        """Every press of the start button counts from 0 (Leo 2026-12-27
+        「就每次搓粉 數據重製就好了」)."""
         progress = plan.load_progress()
-        if progress.pending is None and not any(progress.left(o) for o in plan.orders(self._plan())):
-            self._forget()
+        progress.begin(plan.orders(self._plan()))
+        plan.save_progress(progress)
 
     def keep_page_on_start(self) -> bool:
         """How far it got is on this page, so a start stays here."""
@@ -373,20 +388,10 @@ class PowderPage(Page):
         remote = self.remote()
         running = self._running()
         busy = running or remote is not None
-        made = sum(min(order.count, progress.made(order.gear.id)) for order in orders)
-        total = sum(order.count for order in orders)
-        finished = bool(orders) and made >= total
-        left = plan.cost(orders, None if finished else progress)
-
-        self.hero.set_number(f"{made:,}" if orders else None, tf("/ {total} 件", total=f"{total:,}") if orders else "")
-        got = sum(progress.row(order.gear.id)["powder"] for order in orders)
-        for chip, text in (
-            (self.gold_chip, tf("约花 {n} 金币", n=f"{left['gold']:,}") if orders else ""),
-            (self.medicine_chip, tf("约用 {n} 天赋神药", n=f"{left['medicine']:,}") if orders else ""),
-            (self.got_chip, tf("已得到 {n} 粉末", n=f"{got:,}") if got else ""),
-        ):
-            chip.set_text(text)
-            chip.setVisible(bool(text))
+        # What the last press came to, for as long as the list is the same.
+        made = sum(progress.made(order.gear.id) for order in orders)
+        has_result = busy or (made > 0 and progress.is_for(orders))
+        self.outcome.show_values(plan.cost(orders, progress if has_result else None), has_result)
         self.chosen_count.set_text(tf("已选 {n} 种", n=len(orders)) if orders else "")
 
         chosen = [order.gear.id for order in orders]
@@ -399,26 +404,17 @@ class PowderPage(Page):
         self.rows_card.setVisible(bool(orders))
         for order in orders:
             row = self.rows[order.gear.id]
-            row.show_values(order.level, order.count, progress.made(order.gear.id))
+            row.show_values(order.level, order.count, progress.made(order.gear.id) if has_result else 0)
             row.set_enabled(not busy)
         for gear_id, row in self.rows.items():
             for cell in row.cells:
                 cell.setVisible(gear_id in chosen)
-        self.again.setVisible(made > 0)
-        self.again.setEnabled(not busy)
 
         ready = bool(orders) and task is not None and actions.can_start()
         self.start_button.setEnabled(ready or busy)
         self.start_box.set_busy(busy)
         self.start_button.set_icon_name("square" if busy else "play")
-        if busy:
-            self.start_button.set_label("停止")
-        elif finished:
-            self.start_button.set_label("再做一轮")
-        elif made:
-            self.start_button.set_label("接着搓粉")
-        else:
-            self.start_button.set_label("开始搓粉")
+        self.start_button.set_label("停止" if busy else "开始搓粉")
         self.hero.set_title(
             "正在桌面分身里搓粉" if remote is not None else "正在搓粉" if running else TITLE
         )

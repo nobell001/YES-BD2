@@ -17,5 +17,13 @@ BD2DB (https://browndust2-db.souseha.com/), which hosts the game's own item art
 | `gloves.png` | `icon_equipment2_2` |
 | `bracelet.png` | `icon_equipment1202_48` |
 
+The three on the page's 结果 line, fetched 2026-12-27:
+
+| File | itemId |
+|---|---|
+| `powder.png` | `icon_resource80001_116` (精炼粉末) |
+| `gold.png` | `icon_resource60005_88` (金币) |
+| `pill.png` | `currency_catalyst1_1` (天赋神药) |
+
 The artwork belongs to the game's publisher (Brown Dust 2, NEOWIZ). It is used
-only to show which item the task crafts.
+only to show which items the task crafts, spends and gets.

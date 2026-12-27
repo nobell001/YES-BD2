@@ -34,6 +34,7 @@ from src.ui.shell.widgets import (
 )
 from src.utils import (
     click_jitter,
+    clone_smooth,
     game_sound,
     game_status_bar,
     run_notify,
@@ -364,6 +365,15 @@ class SettingsPage(Page):
             "最小化时收进右下角托盘、不占任务栏，点一下图标就打开；桌面分身窗口也一样，分身照样继续跑",
             self.tray_toggle,
         )
+        # Leo 2026-12-24 「桌面分身fps能提升嗎」: off unless turned on.
+        self.clone_smooth_toggle = Toggle(clone_smooth.enabled())
+        self.clone_smooth_toggle.toggled.connect(clone_smooth.set_enabled)
+        self._row(
+            column,
+            "桌面分身画面更顺",
+            "桌面分身窗口看起来卡时再开（有的电脑约 24 fps 变 30 fps，本来就顺的差别不大），下次打开分身时生效",
+            self.clone_smooth_toggle,
+        )
         self.notify_toggle = Toggle(system_notification_on())
         self.notify_toggle.toggled.connect(set_system_notification)
         self._row(
@@ -609,6 +619,7 @@ class SettingsPage(Page):
         self.mute_toggle.set_checked_quietly(game_sound.enabled())
         self.jitter_toggle.set_checked_quietly(click_jitter.enabled())
         self.tray_toggle.set_checked_quietly(tray_mode.enabled())
+        self.clone_smooth_toggle.set_checked_quietly(clone_smooth.enabled())
         self.status_bar_toggle.set_checked_quietly(game_status_bar.enabled())
         self.move_switch.set_value(move_mode())
         self.version_button.setText(t(version_button_text()))

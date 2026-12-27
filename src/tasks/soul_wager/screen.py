@@ -323,7 +323,10 @@ CARD_SHIFT = 1400  # a piece on the left of the board opens its card on the righ
 CARD_ROIS = ((58, 225, 404, 600), (58 + CARD_SHIFT, 225, 404, 600))
 NAME_BAND = (305, 343)
 UPGRADE_WORD, DONE_WORD = "升级", "升级完成"
-_LEVEL = re.compile(r"[+＋](\d)$")
+# 「+」 right behind the name comes out as 十 at some sizes (繁中 「魯－小紅帽 +2」,
+# 4K clone 2026-12-27: the card was taken for none and the upgrade given up).
+# No piece has 十 in its name in either language.
+_LEVEL = re.compile(r"[+＋十](\d)$")
 _NOT_NAME = re.compile(r"[\W_一ー丨]+")  # 「－」 is read as 一, - or left out
 NAME_LEAST, NAME_LEAD = 0.75, 0.08
 

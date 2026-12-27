@@ -232,6 +232,15 @@ class RowsTest(unittest.TestCase):
         self.assertIsNone(screen.read_card(other))
         self.assertIsNone(screen.read_result(other, other))
 
+    def test_a_plus_read_as_the_character_for_ten_is_still_the_level(self):
+        for name in ("鲁一小紅帽十2", "鲁－小红帽+2", "鲁－小紅帽＋2"):
+            with self.subTest(name):
+                line = [SimpleNamespace(name=name, x=120, y=310, width=200, height=28)]
+                card = screen.read_card(line)
+                self.assertEqual((card.item_id, card.level), (screen.item_named("鲁－小红帽"), 2))
+        for one in screen.all_items().values():
+            self.assertNotIn("十", one.name + one.name_tw, one.name)
+
     def test_rows_are_pressed_on_their_names(self):
         self.assertEqual(screen.row_point(1), (270, 179))
         self.assertEqual(screen.row_point(5), (270, 459))

@@ -3,6 +3,7 @@ the coins and the four offers, shows them as words where the real pages have
 them, and only takes the presses and drags the real game takes."""
 
 import contextlib
+import itertools
 import random
 import tempfile
 import threading
@@ -55,6 +56,9 @@ class Game:
         self.cap = cap
         self.page, self.card = "lobby", None
         self.held = None  # the piece in the hand, where it would stand
+        self.ahead = 0  # turns a piece has already when it is picked up
+        self.unlit = set()  # cells whose light is not seen
+        self.flicker = itertools.repeat(set())  # and those of one look only
         self.missed = set()  # right clicks the game takes no notice of, by number
         self.clicks = 0
         self.asked = False  # 「重置通关记录」 is up
@@ -246,7 +250,8 @@ class Game:
                 free = (x, y) in board.tiles and (x, y) not in board.units
                 free = (x, y) not in board.tiles if self.held.item.is_tile else free
                 (green if free else red).add((x, y))
-        return green, red
+        unlit = self.unlit | next(self.flicker)
+        return green - unlit, red - unlit
 
     def drag(self, start, end, turns, before_drop=None):
         if self.card is not None:
@@ -255,7 +260,9 @@ class Game:
         for spot, offer in zip(screen.OFFER_POINTS, self.offers, strict=True):
             if near(start, spot) and not offer.sold and offer.price <= self.run.coins:
                 self.done["held"] += 1
-                self.held = Piece(100 + self.done["held"], offer.id, at=self.cell(end))
+                self.held = Piece(
+                    100 + self.done["held"], offer.id, at=self.cell(end), turns=self.ahead
+                )
                 for _ in range(turns):
                     self.right_click()
                 wanted = before_drop is None or before_drop(self.right_click)
@@ -291,7 +298,7 @@ class RunTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        for name in ("RUN_FILE", "FIGHTS_FILE"):
+        for name in ("RUN_FILE", "FIGHTS_FILE", "BOARDS_FILE"):
             file = Path(folder.name) / "configs" / getattr(run_state, name).name
             patcher = patch.object(run_state, name, file)
             patcher.start()
@@ -649,6 +656,54 @@ class RunTest(unittest.TestCase):
                     self.assertEqual(self.spots(run.pieces), self.spots(game.run.pieces))
                     self.assertEqual(run.coins, game.run.coins)
 
+    def test_a_piece_picked_up_turned_is_turned_back(self):
+        """布莱德－使徒 for (0,1) lay half off the board, turned once already;
+        the one light to be seen, on (0,2), is green in both turns (live
+        2026-12-27)."""
+        unlit = {(1, 1), (1, 2), (0, 1), (0, 0)}
+        floor = [Piece(1, 20001, at=(0, 1))]
+        blade = next(one for one in all_items().values() if one.name == "布莱德－使徒")
+        for ahead in range(4):
+            with self.subTest(ahead=ahead):
+                game = Game()
+                task = self.task(game)
+                run = task._start(task._choose_board(0))
+                game.run.pieces = [*floor]
+                run.pieces = (*floor,)
+                game.ahead, game.unlit = ahead, unlit
+                game.offers[0] = SimpleNamespace(id=blade.id, price=3, sold=False, locked=False)
+                piece = Piece(0, blade.id, at=(0, 1))
+                self.assertEqual(cells_at(blade.id, (0, 1), 0), {(0, 1), (1, 1), (0, 2), (1, 2)})
+                with patch.object(screen, "glowing_cells", lambda _frame: frozenset(unlit)):
+                    self.assertTrue(
+                        task._buy(run, planner.Offer(0, blade.id, 3), piece), task.logged[-4:]
+                    )
+                self.assertEqual(self.spots(run.pieces), self.spots(game.run.pieces))
+
+    def test_cells_seen_one_by_one_are_enough(self):
+        """帕莱特－惊悚之梦 for (3,0) (4,0) (5,0) was picked up turned; turned
+        back she lay right, but a head or a figure hid one of the three in
+        every look, and she was not let go (live 2026-12-27)."""
+        palette = next(one for one in all_items().values() if one.name == "帕莱特－惊悚之梦")
+        wanted = cells_at(palette.id, (4, 0), 0)
+        self.assertEqual(wanted, {(3, 0), (4, 0), (5, 0)})
+        for ahead in range(4):
+            with self.subTest(ahead=ahead):
+                game = Game()
+                task = self.task(game)
+                run = task._start(task._choose_board(0))
+                floor = [Piece(n, 20010, at=cell) for n, cell in enumerate(sorted(wanted), 1)]
+                game.run.pieces, run.pieces = [*floor], (*floor,)
+                game.ahead = ahead
+                game.flicker = itertools.cycle([{(5, 0)}, {(3, 0)}, {(4, 0), (5, 0)}])
+                game.offers[0] = SimpleNamespace(id=palette.id, price=3, sold=False, locked=False)
+                piece = Piece(0, palette.id, at=(4, 0))
+                with patch.object(screen, "glowing_cells", lambda _frame: wanted):
+                    self.assertTrue(
+                        task._buy(run, planner.Offer(0, palette.id, 3), piece), task.logged[-4:]
+                    )
+                self.assertEqual(self.spots(run.pieces), self.spots(game.run.pieces))
+
     def test_a_held_tile_may_hide_the_light_of_its_own_cells(self):
         """诅咒地块 over (4,2) (5,1) (5,2) (6,1): no light on (5,1) is seen, 4K
         clone 2026-12-26; turned any other way it is still not taken for it."""
@@ -831,6 +886,29 @@ class RunTest(unittest.TestCase):
         run_state.save(run)
         self.same_board(game)
 
+    def test_a_sale_is_not_believed_when_the_coins_cannot_be_read(self):
+        for sold in (False, True):
+            with self.subTest(sold=sold):
+                game = Game()
+                task = self.task(game)
+                run = task._start(task._choose_board(0))
+                drag = task._drag
+
+                def unread(*args, sold=sold, game=game, drag=drag, **more):
+                    if sold:
+                        drag(*args, **more)
+                    game.misread = ["-"] * 6
+
+                task._drag = unread
+                task._wait = lambda check, _seconds: check()
+                task._piece_left_in_hand = lambda: False
+                task._open_card = lambda _point, game=game: (
+                    screen.Card(10036, 0, None) if len(game.run.pieces) == 3 else None
+                )
+                task._find_piece = lambda _run, _piece: (screen.grab_point((4, 3)), None)
+                self.assertEqual(task._sell(run, run.pieces[2]), sold)
+                self.assertEqual((run.coins, len(run.pieces)), (game.run.coins, 3 - sold))
+
     def test_a_piece_pressed_in_vain_twice_is_not_counted_on(self):
         game = Game()
         task = self.task(game)
@@ -908,6 +986,7 @@ class LoginTest(unittest.TestCase):
             enqueue_onetime_task=lambda one: started.append(one) or True,
         )
         task.name, task._why, task.shown = module.LABEL, "", {}
+        task.config = {}
         task.info_set = task.shown.__setitem__
         task.log_info = task.log_warning = task.log_completion = lambda *_args, **_more: None
         task._open_lobby = lambda: task._note_why("不在主页，也没能回到主页")
@@ -958,6 +1037,17 @@ class LoginTest(unittest.TestCase):
             self.assertEqual(task.run(), done)
             self.assertEqual(task.shown["魂之盘结果"], f"这次通关：{said}")
 
+    def test_the_shop_is_only_gone_to_when_switched_on(self):
+        task, _login, _started = self.make()
+        task._open_lobby = task._go_home = lambda: True
+        task._play_boards = lambda cleared: True
+        task._exchange = lambda: "换了金币×10"
+        self.assertTrue(task.run())
+        self.assertEqual(task.shown["魂之盘结果"], "这次通关：之前都通关了")
+        task.config[module.SHOP_KEY] = True
+        self.assertTrue(task.run())
+        self.assertEqual(task.shown["魂之盘结果"], "这次通关：之前都通关了；换了金币×10")
+
 
 class RunFileTest(unittest.TestCase):
     def test_a_broken_file_is_no_run(self):
@@ -980,6 +1070,33 @@ class RunFileTest(unittest.TestCase):
                     run_state.note_fight(run_state.Run(1), True, tries)
                 kept = run_state.json.loads(file.read_text("utf-8"))
         self.assertEqual((len(kept), kept[0]["tries"]), (run_state.FIGHTS_KEPT, 5))
+
+
+class BoardsClearedTest(unittest.TestCase):
+    def test_what_the_game_showed_is_kept_for_the_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "boards.json"
+            with patch.object(run_state, "BOARDS_FILE", file):
+                self.assertEqual({}, run_state.boards_cleared())
+                run_state.note_board(3, False)
+                run_state.note_board(1, True)
+                run_state.note_board(3, True)
+                self.assertEqual({1: True, 3: True}, run_state.boards_cleared())
+                self.assertLess(file.stat().st_size, 200)
+
+    def test_every_board_looked_at_is_kept_when_all_are_cleared(self):
+        names = ("一", "二", "三", "四", "五")
+        shown = ["五"]
+        task = object.__new__(SoulWagerTask)
+        task._lobby = lambda: screen.Lobby(names, shown[0], 1, 5, 5, True, False, cleared=True)
+        task._wait = lambda ready, _seconds: ready()
+        task._click_reference = lambda _x, y, **_: shown.__setitem__(
+            0, names[round((y - screen.FIRST_ROW_Y) / screen.ROW_PITCH)]
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(run_state, "BOARDS_FILE", Path(folder) / "boards.json"):
+                self.assertFalse(task._next_board().to_play)
+                self.assertEqual(dict.fromkeys(range(1, 6), True), run_state.boards_cleared())
 
 
 if __name__ == "__main__":

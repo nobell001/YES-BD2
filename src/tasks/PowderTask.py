@@ -13,7 +13,8 @@ bag; they are counted and told to the player, never dismantled here.
 
 「强化」 spends materials and gold: it is pressed once per batch, never again.
 Every batch is written down before the press and counted when its result
-shows, so a stopped run goes on where it was (src/tasks/powder_plan.py).
+shows, so a run the tool itself starts again goes on where it was; every press
+of 「开始」 on the page begins a new round (src/tasks/powder_plan.py).
 """
 
 from __future__ import annotations
@@ -175,7 +176,7 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         self.progress = plan.load_progress()
         self._drop_foreign_pending(rows)
         if self.progress.pending is None and not any(self.progress.left(row) for row in rows):
-            # Only 「再做一轮」 on the page starts over: this spends materials.
+            # Only a press on the page begins a new round: this spends materials.
             self._show_progress(rows)
             self.log_info(f"{LABEL}：选的装备都已经做满，这次不再做。", notify=True)
             return True
@@ -293,7 +294,7 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         player_fix.say(
             self,
             f"做 {name} 的素材或金币不够了，还差 {self.progress.left(row)} 件",
-            "请补足素材和金币后再按开始，会从停下的地方接着做",
+            "请补足素材和金币后再按开始，会从 0 件重新算起",
             no_redo=True,
         )
         return "素材或金币不够"

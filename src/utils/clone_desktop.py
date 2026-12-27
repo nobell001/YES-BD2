@@ -717,6 +717,13 @@ def open_viewer(launch_tool: bool = True) -> bool:
         tray_mode.sync_viewer()
     except Exception:
         pass
+    try:
+        from src.utils import clone_smooth
+
+        # 设置「桌面分身画面更顺」 (CloneDesktop.cs smoothPath).
+        clone_smooth.sync_viewer()
+    except Exception:
+        pass
     write_startup_list()
     try:
         open_paused[:] = pause_startup_programs()

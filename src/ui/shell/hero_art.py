@@ -147,6 +147,26 @@ def _gacha() -> list:
     return parts
 
 
+def _powder() -> list:
+    """A heap of powder, and grains that glitter over it."""
+    parts: list = []
+    for size, strength in ((1.0, STRONG), (0.8, SOFT), (0.6, SOFT), (0.4, FAINT), (1.25, FAINT)):
+        points = []
+        for x in range(-300, 301, 6):
+            height = 138 * size * math.exp(-((x / (105 * size)) ** 2) / 1.6)
+            points.append((CENTRE_X + x, 176 - height))
+        parts.append(_poly(points, strength))
+    for x, y, size, strength in (
+        (128, 74, 13, STRONG), (84, 122, 7, SOFT), (170, 30, 8, SOFT), (388, 40, 12, STRONG),
+        (432, 92, 7, SOFT), (478, 34, 6, FAINT), (36, 60, 6, FAINT), (548, 78, 10, SOFT),
+    ):
+        star = QPainterPath(QPointF(x, y - size))
+        for px, py in ((x + size, y), (x, y + size), (x - size, y), (x, y - size)):
+            star.quadTo(QPointF(x, y), QPointF(px, py))
+        parts.append(Line(star, strength))
+    return [*parts, Dot(106, 98, 3), Dot(410, 68, 3), Dot(154, 52, 2.5), Dot(456, 62, 2.5)]
+
+
 def _settings() -> list:
     """A gear wheel, its hub and spokes."""
     x, y = 300.0, 96.0
@@ -162,6 +182,29 @@ def _settings() -> list:
     return parts
 
 
+def _soul() -> list:
+    """The 7 x 7 board seen from above its corner, a few cells taken."""
+    x, y, cell = CENTRE_X, 96.0, 30.0
+
+    def at(column: float, row: float) -> tuple[float, float]:
+        return x + (column - row) * cell, y + (column + row - 7) * cell * 0.5
+
+    parts = [_poly([at(0, 0), at(7, 0), at(7, 7), at(0, 7), at(0, 0)], STRONG)]
+    for line in range(1, 7):
+        parts.append(_poly([at(line, 0), at(line, 7)], FAINT if line % 2 else SOFT))
+        parts.append(_poly([at(0, line), at(7, line)], FAINT if line % 2 else SOFT))
+    for column, row in ((1, 2), (5, 1), (2, 5), (6, 4)):
+        corners = [
+            at(column, row),
+            at(column + 1, row),
+            at(column + 1, row + 1),
+            at(column, row + 1),
+        ]
+        parts.append(_poly([*corners, corners[0]], STRONG))
+        parts.append(Dot(*at(column + 0.5, row + 0.5), 2.5))
+    return parts
+
+
 _DRAWINGS = {
     "today": _today,
     "trade": _trade,
@@ -169,7 +212,13 @@ _DRAWINGS = {
     "story": _story,
     "talos": _talos,
     "gacha": _gacha,
+    "powder": _powder,
     "settings": _settings,
+    "soul": _soul,
+    "soul_tw": _soul,
+    "soul_en": _soul,
+    "soul_ja": _soul,
+    "soul_ko": _soul,
 }
 
 
@@ -188,7 +237,9 @@ def paint(painter: QPainter, area: QRectF, name: str) -> None:
     scale = max(640.0 / width, area.height() / height)
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
-    painter.translate(area.right() - width * scale, area.top() + (area.height() - height * scale) / 2)
+    painter.translate(
+        area.right() - width * scale, area.top() + (area.height() - height * scale) / 2
+    )
     painter.scale(scale, scale)
     ground = theme.color("hero")
     for part in parts:

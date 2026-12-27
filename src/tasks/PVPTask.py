@@ -131,6 +131,7 @@ from src.utils.wait_limits import (
     scene_moved,
 )
 from src.utils import ocr_size
+from src.utils.frozen_screen import FrozenScreen, watch_over_again
 from src.utils.stop_exc import reraise_if_stopping
 
 REFERENCE_WIDTH = FHD_1080.width
@@ -419,6 +420,12 @@ def battle_count_setting(value) -> int:
     except ValueError:
         return 0
 PVP_HUB_SPECIAL_PAGE_GRACE_SECONDS = 2.0
+# The black loading screen (_wait_out_black_loading): rounds of
+# LOADING_MAX_SECONDS, how often one wait sits through one, and how long the
+# page gets to show once it is gone.
+PVP_BLACK_LOAD_ROUNDS = 2
+PVP_BLACK_LOADS_PER_WAIT = 2
+PVP_AFTER_LOAD_SECONDS = 3.0
 QUICK_SWITCH_PAGE_PATTERNS = (
     RECENT_CATEGORY_LABEL,
     STORY_CATEGORY_LABEL,
@@ -1339,6 +1346,12 @@ class PVPTask(BaseBD2Task):
                 return True
             stage = self._stage_in_view(expected, ignore)
             view = getattr(self, "_stage_view", None)
+            if view is not None and is_loading_dark(view):
+                # On the stage already: the pre-battle page is loading.  The
+                # look at the top of the loop waits for it (YES-BD2 #189: the
+                # walk stepped back twice and gave up after 6 s).
+                self._note_walk(f"{step_index} 载入画面，等战前画面")
+                continue
             if last_step is not None and last_view is not None and view is not None:
                 offset = scene_offset(last_view, view)
                 moved = (offset[0] ** 2 + offset[1] ** 2) ** 0.5
@@ -3655,7 +3668,11 @@ class PVPTask(BaseBD2Task):
         extra_wait_patterns: list[tuple[str, tuple[int, int, int, int], str]] | None = None,
         stop_when=None,
     ) -> tuple[bool, str]:
-        """``stop_when(frame)`` true ends the wait early, not found."""
+        """``stop_when(frame)`` true ends the wait early, not found.
+
+        A black loading screen met on the way does not use up ``timeout``:
+        it is waited out first (_wait_out_black_loading)."""
+        loads_left = PVP_BLACK_LOADS_PER_WAIT
         end_at = monotonic() + max(0.0, timeout)
         last_text = ""
         looked = False  # 至少看一次：时间已到也先看一眼再说没看到
@@ -3671,6 +3688,11 @@ class PVPTask(BaseBD2Task):
                 return True, text
             if stop_when is not None and frame is not None and stop_when(frame):
                 return False, last_text
+            if loads_left > 0 and is_loading_dark(frame):
+                loads_left -= 1
+                self._wait_out_black_loading()
+                end_at = monotonic() + max(timeout, PVP_AFTER_LOAD_SECONDS)  # 自己等：载入画面不算在 timeout 里
+                continue
 
             for pattern, extra_roi, info_key in extra_wait_patterns or []:
                 extra_text = self._ocr_text(frame, name=info_key, roi=extra_roi)
@@ -3680,6 +3702,32 @@ class PVPTask(BaseBD2Task):
             self.sleep(interval)
 
         return False, last_text
+
+    def _wait_out_black_loading(self, interval: float = 0.5) -> None:
+        """Wait while the black 「BROWN DUST II」 loading screen shows.
+
+        Once LOADING_MAX_SECONDS are over it is waited for once more on the
+        spot instead of going home for a new try: nothing can be pressed on a
+        loading screen, so the way home would only wait there too, and then
+        have to load this page again (YES-BD2 #189: 24-70 s for the
+        pre-battle page).  Still loading after that raises FrozenScreen."""
+        self.info_set("当前阶段", "等游戏载入")
+        self.log_info("镜中之战：游戏在载入（黑色画面），等它载入完。")
+        started = monotonic()
+        for _round in range(PVP_BLACK_LOAD_ROUNDS):
+            wait = ProgressWait(monotonic(), cap=LOADING_MAX_SECONDS)
+            while True:
+                watch_over_again(self)  # this wait has its own end
+                frame = self.capture_frame()
+                if not is_loading_dark(frame):
+                    self.log_info(f"镜中之战：载入完了，等了 {monotonic() - started:.0f} 秒。")
+                    return
+                if wait.over(frame, monotonic(), loading=True):
+                    break
+                self.sleep(interval)
+        raise FrozenScreen(
+            f"黑色加载画面 {monotonic() - started:.0f} 秒没有结束（可能网络或电脑比较慢）"
+        )
 
     def _wait_for_ocr_pattern_majority(
         self,

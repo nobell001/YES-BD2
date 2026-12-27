@@ -120,6 +120,87 @@ class BoardTest(unittest.TestCase):
         self.assertLessEqual(most, 1)
 
 
+class CoreTest(unittest.TestCase):
+    """A board's core (season.json) is taken wherever the shop shows it and
+    kept: the units look cheap alone and win the hard stages together."""
+
+    WIGGLE, PALETTE, HUNTER = 10015, 10161, 10003  # three cells in a row, twice; two cells
+    BUILD = Build({BRADE: (0.9, 0.9), 10015: (0.1, 0.1)}, core={10015: 2, 10161: 1})
+    WIDE = tuple(Piece(n + 1, PLAIN, at=(1 + 2 * (n % 3), 1 + 2 * (n // 3))) for n in range(6))
+
+    def move(self, pieces, offers, coins=20, **more):
+        return next_move(State(coins, tuple(offers), tuple(pieces), **more), self.BUILD)
+
+    def put(self, placed, *units):
+        for uid, unit in enumerate(units, 50 + len(placed)):
+            places = planner.best_places(placed, Piece(uid, unit), self.BUILD)
+            placed = (*placed, places[0][1])
+        return placed
+
+    def filled(self, placed, unit):
+        while planner.best_places(placed, Piece(0, unit), self.BUILD):
+            placed = self.put(placed, unit)
+        return placed
+
+    def test_the_core_is_bought_before_what_is_worth_more_alone(self):
+        offers = [Offer(0, BRADE, 12), Offer(1, self.WIGGLE, 4)]
+        move = self.move(self.WIDE, offers)
+        self.assertEqual((move.kind, move.slot), (planner.BUY, 1), move)
+
+    def test_no_more_copies_than_the_board_is_won_with(self):
+        placed = self.put(self.WIDE, self.WIGGLE, self.WIGGLE)
+        move = self.move(placed, [Offer(0, BRADE, 12), Offer(1, self.WIGGLE, 4)])
+        self.assertEqual((move.kind, move.slot), (planner.BUY, 0), move)
+
+    def test_it_is_held_when_the_coins_are_short(self):
+        move = self.move(self.WIDE, [Offer(3, self.PALETTE, 7)], coins=5)
+        self.assertEqual((move.kind, move.slot), (planner.RESERVE, 3), move)
+        held = self.move(self.WIDE, [Offer(3, self.PALETTE, 7, reserved=True)], coins=5)
+        self.assertNotEqual(held.kind, planner.RESERVE, held)
+
+    def test_on_a_full_board_the_unit_worth_least_makes_room(self):
+        build = Build({self.WIGGLE: (0.1, 0.5)}, core={self.PALETTE: 1})
+        low, high = self.put(FLOOR, self.WIGGLE, self.WIGGLE)[2:]
+        placed = (*FLOOR, low, replace(high, level=3))
+        offers = (Offer(0, self.PALETTE, 7),)
+        self.assertFalse(planner.best_places(placed, Piece(0, self.PALETTE), build))
+        move = next_move(State(20, offers, placed), build)
+        self.assertEqual((move.kind, move.piece.uid), (planner.SELL, low.uid), move)
+        rest = tuple(piece for piece in placed if piece.uid != low.uid)
+        after = next_move(State(21, offers, rest), build)
+        self.assertEqual((after.kind, after.slot), (planner.BUY, 0), after)
+        stuck = next_move(State(20, offers, placed, stuck=frozenset({low.uid})), build)
+        self.assertEqual((stuck.kind, stuck.piece.uid), (planner.SELL, high.uid), stuck)
+
+    def test_a_core_unit_is_not_sold_for_a_better_looking_one(self):
+        placed = self.put(FLOOR, self.WIGGLE, self.WIGGLE)
+        offer = Offer(0, self.PALETTE, 7)  # as wide: no room beside two 威格
+        loose = Build({self.PALETTE: (0.9, 0.9)})
+        self.assertFalse(planner.best_places(placed, Piece(0, self.PALETTE), loose))
+        self.assertTrue(planner._swaps(placed, offer, loose, 0.0, frozenset()))
+        kept = replace(loose, core={self.WIGGLE: 2})
+        self.assertEqual(planner._swaps(placed, offer, kept, 0.0, frozenset()), [])
+        spare = replace(loose, core={self.WIGGLE: 1})  # the second copy is not core
+        sold = {
+            one.move.piece.uid for one in planner._swaps(placed, offer, spare, 0.0, frozenset())
+        }
+        self.assertEqual(len(sold), 1)
+
+    def test_this_season_names_units_that_exist(self):
+        for name, board in season()["boards"].items():
+            core = board.get("core", {})
+            for key, copies in core.items():
+                with self.subTest(board=name, unit=key):
+                    self.assertTrue(item(int(key)).is_unit)
+                    self.assertIn(copies, range(1, 5))
+            self.assertEqual(build_for(name).core, {int(key): n for key, n in core.items()})
+
+    def test_a_board_without_a_core_is_played_as_before(self):
+        self.assertEqual(build_for(NEST).core, {})
+        state = State(20, (Offer(0, BRADE, 12),), FLOOR)
+        self.assertIsNone(planner._core_move(state, FLOOR, build_for(NEST)))
+
+
 class NextMoveTest(unittest.TestCase):
     def move(self, coins=20, offers=(), pieces=FLOOR, build=None, **more):
         return next_move(

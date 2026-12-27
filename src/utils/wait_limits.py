@@ -30,6 +30,14 @@ LOADING_MAX_SECONDS = 45.0
 # screen the press left as it was counts as stuck after STUCK_SECONDS.
 CHANGED_LOAD_SECONDS = 20.0
 
+# A loading ring whose percent still climbs when LOADING_MAX_SECONDS end is
+# waited for that long again, at most this many times (YES-BD2 #189, a slow
+# PC: 「MIRROR WARS」 0% -> 50% in 45 s was given up on, the hall came at 96 s).
+# A percent that stands still gets no more time.
+LOADING_MORE_ROUNDS = 2
+# How often a longer wait reads the percent, to know later whether it moved.
+LOADING_PERCENT_LOOK_SECONDS = 15.0
+
 # 95th-percentile brightness under which a frame is the black loading screen
 # (2K 10-15: 22 while loading story cartridge 1).
 LOADING_DARK_P95 = 40
@@ -293,9 +301,16 @@ def close_popup() -> bool:
         return False
 
 
+def _percent(sign: str) -> int | None:
+    """The number of a loading sign like "94%", None for a word or nothing."""
+    digits = sign[:-1] if sign.endswith("%") else ""
+    return int(digits) if digits.isdigit() else None
+
+
 class ProgressWait:
     """A wait that ends after STUCK_SECONDS without progress, or after
-    LOADING_MAX_SECONDS in all.  A loading screen or a moving picture is
+    LOADING_MAX_SECONDS in all (longer while a loading ring's percent still
+    moves, LOADING_MORE_ROUNDS).  A loading screen or a moving picture is
     progress; a still screen that is not the target is not (卡死／辨識不到).
 
     With ``before`` (the screen right before the press, ``scene_at_press``),
@@ -318,12 +333,24 @@ class ProgressWait:
         self.stuck = stuck
         self.cap_at = now + cap
         self.before = before
+        self.rounds_left = LOADING_MORE_ROUNDS
+        self.percent: int | None = None  # the ring's percent at an earlier look
+        self.percent_look_at = now + LOADING_PERCENT_LOOK_SECONDS
         self.popup_look_at = now + POPUP_LOOK_SECONDS if popups else None
         self.popup_closes = 0
 
     def over(self, frame, now: float, loading: bool = False) -> bool:
         if now >= self.cap_at:
-            return True
+            if not self._percent_moved(frame, loading):
+                return True
+            self.rounds_left -= 1
+            self.cap_at = now + LOADING_MAX_SECONDS
+            self.still.reset()
+            return False
+        if now >= self.percent_look_at:
+            self.percent_look_at = now + LOADING_PERCENT_LOOK_SECONDS
+            if self.percent is None and not loading:
+                self.percent = _percent(read_loading_sign(frame))
         if loading:
             self.still.reset()
             return False
@@ -341,6 +368,16 @@ class ProgressWait:
             self.still.reset()
             return False
         return True
+
+    def _percent_moved(self, frame, loading: bool) -> bool:
+        """The time is up: has the loading ring's percent moved since it was
+        last read?  The black screen that follows the ring counts as moved."""
+        if self.rounds_left <= 0 or self.percent is None:
+            return False
+        before, self.percent = self.percent, _percent(read_loading_sign(frame))
+        if self.percent is None:
+            return loading
+        return self.percent != before
 
     def _closed_popup(self, now: float) -> bool:
         if self.popup_look_at is None or now < self.popup_look_at:

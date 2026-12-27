@@ -522,6 +522,9 @@ static class Program
     // 设置「最小化到托盘」, written by the tool (src/utils/tray_mode.py): there
     // while it is on. Read every poll, so a change reaches an open window.
     static readonly string trayPath = Path.Combine(dataDir, "tray-minimize.txt");
+    // 设置「桌面分身画面更顺」, written by the tool (src/utils/clone_smooth.py):
+    // there while it is on. Read before each connect.
+    static readonly string smoothPath = Path.Combine(dataDir, "smooth-view.txt");
     // The first time only, the icon says where the window went.
     static readonly string trayTipPath = Path.Combine(dataDir, "tray-tip-shown.txt");
     static ITaskbarList taskbar;
@@ -1770,6 +1773,7 @@ static class Program
         bool microsoftRetried = !(IsMicrosoftAccount(account) && preCheck == 0);
         int microsoftCheck = IsMicrosoftAccount(account) ? preCheck : -1;
         var timer = new Timer { Interval = 2000 };
+        bool smoothAsked = false;
 
         Action connect = delegate
         {
@@ -1792,6 +1796,22 @@ static class Program
                 try { ocx.AdvancedSettings7.EnableCredSspSupport = true; } catch { }
                 object yes = true;
                 ((IMsRdpExtendedSettings)rdp.Ocx).put_Property("ConnectToChildSession", ref yes);
+                // Share the picture's memory with the clone instead of encoding
+                // and decoding each picture (this PC connects to itself). Left
+                // alone unless the setting is, or was, on. Windows refusing it
+                // only means the usual way.
+                bool smooth = File.Exists(smoothPath);
+                if (smooth || smoothAsked)
+                {
+                    try
+                    {
+                        object share = smooth;
+                        ((IMsRdpExtendedSettings)rdp.Ocx).put_Property("EnableFrameBufferRedirection", ref share);
+                        smoothAsked = smooth;
+                        Log("smooth view: " + (smooth ? "on" : "off"));
+                    }
+                    catch (Exception ex) { Log("smooth view refused: " + ex.Message); }
+                }
                 Log("connecting");
                 ocx.Connect();
             }

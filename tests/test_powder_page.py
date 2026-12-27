@@ -1,4 +1,4 @@
-"""自动搓粉's page: tick gear, set each, and see how far it got."""
+"""自动搓粉's page: tick gear, set each, and see what came of it."""
 
 import os
 import tempfile
@@ -101,38 +101,53 @@ class PowderPageTest(unittest.TestCase):
         self.page.tiles["sword"].setChecked(True)
         self.assertEqual(33, self.page.rows["sword"].count.value())
 
-    def test_progress_from_the_record_file_and_reset(self):
+    def outcome(self):
+        shown = self.page.outcome
+        return [shown.title.text()] + [amount.text() for amount in shown.amounts.values()]
+
+    def made_so_far(self, gear_id, pieces, powder):
+        progress = plan.load_progress()
+        progress.add(gear_id, pieces, pieces, powder)
+        plan.save_progress(progress)
+        self.page.refresh()
+
+    def test_the_outcome_line(self):
+        # Leo 2026-12-27 「寫 結果:+多少 -多少」「不要放最上面」「那邊是標題耶」
         self.page.tiles["sword"].setChecked(True)
         self.page.rows["sword"].count.setValue(30)
-        progress = plan.Progress()
-        progress.add("sword", 12, 12, 96)
-        progress.add("ring", 5, 5, 40)
-        plan.save_progress(progress)
-        self.page.refresh()
-        self.assertEqual("12", self.page.hero.number.text())
+        self.assertTrue(self.page.hero.number.isHidden())
+        self.assertEqual(["预计：", "+240", "-4,050", "-90"], self.outcome())
+        with mock.patch.object(powder_page.start_place, "start"):
+            self.page.start()
+        self.made_so_far("sword", 12, 95)
+        self.assertEqual(["结果：", "+95", "-1,620", "-36"], self.outcome())
         self.assertEqual("已做 12", self.page.rows["sword"].made.text())
-        self.assertEqual("接着搓粉", self.page.start_button.text())
-        self.page.again.click()
+        self.page.rows["sword"].count.setValue(40)  # another list: not its result
+        self.assertEqual("预计：", self.outcome()[0])
         self.assertEqual("已做 0", self.page.rows["sword"].made.text())
-        self.assertEqual(5, plan.load_progress().made("ring"))  # not chosen: kept
-        self.assertTrue(self.page.again.isHidden())
+        self.page.rows["sword"].count.setValue(30)
+        self.assertEqual("结果：", self.outcome()[0])
 
-    def test_finished_round_offers_another(self):
+    def test_every_start_counts_from_nothing(self):
+        # Leo 2026-12-27 「就每次搓粉 數據重製就好了」
         self.page.tiles["sword"].setChecked(True)
-        self.page.rows["sword"].count.setValue(10)
-        progress = plan.Progress()
-        progress.add("sword", 10, 10, 80)
-        plan.save_progress(progress)
-        self.page.refresh()
-        self.assertEqual("再做一轮", self.page.start_button.text())
-        with mock.patch.object(powder_page.start_place, "start") as start:
-            self.page.start()
-            self.assertEqual(0, plan.load_progress().made("sword"))  # that press starts over
-            progress.done["sword"]["made"] = 4
-            plan.save_progress(progress)
-            self.page.start()
-            self.assertEqual(4, plan.load_progress().made("sword"))  # an unfinished one goes on
-            self.assertEqual(2, start.call_count)
+        self.page.rows["sword"].count.setValue(30)
+        for start in ("start", "start_in_clone"):
+            for pieces in (12, 30):  # stopped halfway, or all made
+                self.made_so_far("sword", pieces, 96)
+                progress = plan.load_progress()
+                progress.pending = {"id": "sword", "level": 5, "count": 3, "stock": []}
+                progress.cells = {"sword": 2}
+                plan.save_progress(progress)
+                with mock.patch.object(powder_page.start_place, start) as pressed, mock.patch.object(
+                    powder_page.clone_flow, "busy_in_clone", lambda: False
+                ):
+                    getattr(self.page, start)()
+                pressed.assert_called_once()
+                progress = plan.load_progress()
+                self.assertEqual((0, None), (progress.made("sword"), progress.pending))
+                self.assertEqual({"sword": 2}, progress.cells)  # where it is in the list stays known
+                self.assertEqual("开始搓粉", self.page.start_button.text())
 
     def test_the_input_method_stays_off_in_the_count(self):
         query = QInputMethodQueryEvent(Qt.ImEnabled)
@@ -158,6 +173,8 @@ class PowderPageTest(unittest.TestCase):
         self.app.processEvents()
         self.assertLessEqual(self.page.view.minimumSizeHint().width(), 1134)
         self.assertEqual(0, self.page.verticalScrollBar().maximum())
+        self.assertTrue(self.page.hero.figure.has_picture())
+        self.assertTrue(self.page.hero.figure.isVisible())  # Leo 2026-12-27 「搓粉上面用這張」
 
 
 if __name__ == "__main__":

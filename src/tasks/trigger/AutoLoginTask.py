@@ -343,9 +343,11 @@ class AutoLoginTask(BaseBD2Task):
         self._release_login_gated_batch()
 
     def _release_login_gated_batch(self) -> None:
-        """放行因等待自动登录而挂起的一键完成日常/周常。"""
+        """放行因等待自动登录而挂起的一键完成日常/周常，和在标题画面开始的单项任务。"""
         for batch_class in login_gated_classes():
             batch_class.release_after_login(self.executor)
+        for task in single_runs_waiting(self.executor):
+            type(task).release_after_login(self.executor, task)
 
     def should_trigger(self):
         # The base class first: it notes when the task last had its turn, and
@@ -835,7 +837,8 @@ class AutoLoginTask(BaseBD2Task):
                 return str(
                     getattr(batch, "batch_label", "") or getattr(batch, "login_wait_label", "") or "一键完成日常"
                 )
-        return "一键完成日常"
+        singles = single_runs_waiting(self.executor)
+        return str(singles[0].name) if singles else "一键完成日常"
 
     def _terms_dialog_blocks(self, boxes: list) -> bool:
         """The terms dialog is up: press nothing, and say why on 2 frames."""
@@ -1046,7 +1049,7 @@ class AutoLoginTask(BaseBD2Task):
             batch = self.executor.get_task_by_class(batch_class)
             if batch is not None and getattr(batch, "_start_after_login", False):
                 return True
-        return False
+        return bool(single_runs_waiting(self.executor))
 
     def _run_waits_for_login(self) -> bool:
         """A run waits for this login: 一键日常/周常, or a single task sent to
@@ -1059,8 +1062,12 @@ class AutoLoginTask(BaseBD2Task):
         return self._gated_batch_waiting() or bool(login_waiters.waiting_task())
 
     def _waiting_run_name(self) -> str:
-        """The single 桌面分身 task waiting, else the batches as before."""
-        return login_waiters.waiting_task() or "一键日常/周常"
+        """The single task waiting, else the batches as before."""
+        job = login_waiters.waiting_task()
+        if job:
+            return job
+        singles = single_runs_waiting(getattr(self, "_executor", None))
+        return str(singles[0].name) if singles else "一键日常/周常"
 
     def _clear_covered_home_for_waiting_run(self, button, spec, ratio, gacha_text) -> bool:
         """主页 is up but dimmed under a popup (the day's 登入活动 / 成长支援
@@ -1518,6 +1525,13 @@ class AutoLoginTask(BaseBD2Task):
             batch.cancel_resume()
             batch.disable()
             cancelled = True
+        for task in single_runs_waiting(self.executor):
+            task.cancel_resume()
+            task.disable()
+            # The warnings that follow speak of 一键日常/周常.
+            task.info_set("状态", "没等到登录进主页，这次没有执行。")
+            self.log_info(f"自动登录：「{task.name}」也在等登录，这次没有执行。")
+            cancelled = True
         return cancelled
 
     def _clear_popups_until_home(
@@ -1946,6 +1960,17 @@ class AutoLoginTask(BaseBD2Task):
 
     _normalize_ocr_text = staticmethod(normalize_ocr_text)
     _crop_relative = staticmethod(crop_relative)
+
+
+def single_runs_waiting(executor) -> list:
+    """The other tasks that met the title screen and wait for the login
+    (BaseBD2Task.wait_for_login)."""
+    gated = login_gated_classes()
+    return [
+        task
+        for task in list(getattr(executor, "onetime_tasks", None) or ())
+        if type(task) not in gated and getattr(task, "_start_after_login", False) is True
+    ]
 
 
 BROWNDUSTX_TEMPLATE = TemplateSpec(
