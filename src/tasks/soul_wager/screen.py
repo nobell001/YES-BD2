@@ -317,6 +317,29 @@ def read_tags(upper_boxes, lower_boxes) -> tuple[Tag, ...]:
     return tuple(tags)
 
 
+# -- the game's own first-time tutorial ------------------------------------------
+
+# Its lines wrap after 13 characters; the last bit of one can be short, so the
+# speaker counts too (YES-BD2 #193, 2026-12-27: 「芦笛娜」 in the first shop).
+TALK_SPEAKERS = ("芦笛娜",)
+TALK_CHARACTERS, TALK_WORDS = 9, 5
+_CHINESE = re.compile(r"[\u4e00-\u9fff]")
+_ENGLISH = re.compile(r"[A-Za-z']{2,}")
+
+
+def talks(boxes) -> bool:
+    """Someone speaks: whole sentences, which the shop and a fight never show."""
+    for box in boxes:
+        name = normalize_ocr_text(to_tool_text(box.name))
+        if any(speaker in name for speaker in TALK_SPEAKERS):
+            return True
+        if len(_CHINESE.findall(name)) >= TALK_CHARACTERS:
+            return True
+        if len(_ENGLISH.findall(box.name)) >= TALK_WORDS:
+            return True
+    return False
+
+
 # -- a piece's card -------------------------------------------------------------
 
 CARD_SHIFT = 1400  # a piece on the left of the board opens its card on the right

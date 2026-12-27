@@ -27,6 +27,7 @@ RING_PICTURES = (
     "server_wait/ring_sell_cn_player_1080_v0555_b3.jpg",
     # An older shop capture had it too (part of the page, 1440x810).
     "map_trade/trade_shop/before_purchase.png",
+    "map_trade/cooking_batch_done_cn_issue192_1080.jpg",  # YES-BD2 #192
 )
 
 

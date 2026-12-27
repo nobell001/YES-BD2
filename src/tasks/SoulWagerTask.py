@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import replace
+from itertools import count
 
 import cv2
 from qfluentwidgets import FluentIcon
@@ -67,6 +68,9 @@ MOVES_MAX = 80  # one stage's shop
 FAILED_MOVES_MAX = 6  # of one stage: then the board is not what we think
 # Live 8-10 s at the game's x3.0; long ones of the late stages were not seen.
 FIGHT_MAX_SECONDS = 300.0
+FIGHT_LOOKS = 25  # without a result, about 20 s: then see whether someone speaks
+TALK_PRESSES_MAX = 60  # over 11 lines were seen, a press may only finish writing one
+TALK_ROUNDS = 3  # it may begin a moment after the shop is there
 
 WON_COINS, LOST_COINS = 16, 10
 REFRESH_PRICE_MOST = planner.LAST_REFRESHES // 6 + 1
@@ -675,7 +679,9 @@ class SoulWagerTask(_ClaimTaskBase):
 
     def _start(self, lobby) -> Run | None:
         """Into the shop of a new run, or of our own one under way."""
-        run = Run(lobby.board)
+        run, taken_over = Run(lobby.board), False
+        # Nothing fought yet: the shop shows whether it is as every run begins.
+        untouched = lobby.stage == run.stage and lobby.tries == run.tries
         if lobby.under_way:
             saved = run_state.load()
             if (
@@ -683,12 +689,12 @@ class SoulWagerTask(_ClaimTaskBase):
                 or saved.board != lobby.board
                 or lobby.stage - saved.stage not in (0, 1)
             ):
-                self._note_why(
-                    f"「{lobby.selected}」有一局打到第 {lobby.stage} 关，不是工具打的，没有动它。"
-                    "请先自己打完或放弃，再开始"
-                )
-                return None
-            run = saved
+                taken_over = untouched
+                if not taken_over:
+                    self._note_not_ours(lobby)
+                    return None
+            else:
+                run = saved
         begin, before = lobby.start, self._lobby
         if lobby.cleared and not lobby.under_way:
             begin, before = self._ask_to_reset(lobby), self._reset_dialog
@@ -703,8 +709,14 @@ class SoulWagerTask(_ClaimTaskBase):
         self.sleep(1.0)  # the offers drop in
         if lobby.cleared and not lobby.under_way:
             run_state.note_board(lobby.board, False)  # its record was reset just now
+        self._talk_ended()
         coins = self._coins(None)
+        if taken_over:
+            return self._taken_over(run, lobby, coins)
         ours = self._gone_on_with(run, lobby, coins) if lobby.under_way else run
+        if ours is None and untouched and coins == run_state.START_COINS:
+            # Given up by the player and begun anew since we noted it down.
+            return self._taken_over(Run(lobby.board), lobby, coins)
         if ours is None or not lobby.under_way and coins not in (None, run.coins):
             self._note_why(
                 f"魂币是 {coins}，和记下的 {run.coins} 不一样，棋盘可能被动过，没有接着打"
@@ -716,6 +728,26 @@ class SoulWagerTask(_ClaimTaskBase):
             run_state.forget()
             return None
         run.tries = lobby.tries
+        run_state.save(run)
+        return run
+
+    def _note_not_ours(self, lobby) -> None:
+        self._note_why(
+            f"「{lobby.selected}」有一局打到第 {lobby.stage} 关，不是工具打的，没有动它。"
+            "请先自己打完或放弃，再开始"
+        )
+
+    def _taken_over(self, run: Run, lobby, coins: int | None) -> Run | None:
+        """A run we have no note of, when nothing was done in it yet: the coins
+        and the unit are those of the start.  YES-BD2 #193 and #194: the player
+        only pressed 「挑战」, or we did and stopped at the game's tutorial; every
+        later start then left it alone and nothing was played any more."""
+        if coins != run.coins:
+            self._note_not_ours(lobby)
+            return None
+        if not self._starts_as_known(run):
+            return None
+        self.log_info(f"{LABEL}：「{lobby.selected}」开了一局但还没动过，接着打。")
         run_state.save(run)
         return run
 
@@ -789,14 +821,50 @@ class SoulWagerTask(_ClaimTaskBase):
     def _starts_as_known(self, run: Run) -> bool:
         """The unit a run starts with is where data/season.json says: a new
         season may start otherwise, and then nothing may be dragged about."""
-        there = all(self._find_piece(run, piece) for piece in run.pieces if piece.item.is_unit)
-        self._close_card()
+        units = [piece for piece in run.pieces if piece.item.is_unit]
+        there = talked = False
+        for _ in range(TALK_ROUNDS):
+            found = [self._find_piece(run, piece) for piece in units]
+            self._missed.clear()  # not found here is no reason to leave it out of the run
+            self._close_card()
+            there = all(one and one[1].level == piece.level for one, piece in zip(found, units))
+            talked = not there and self._talk_ended()
+            if not talked:
+                break
         if not there:
-            self._note_why(
-                "开局的单位和这一版的资料不一样，可能换季了，没有买东西，请更新工具后再试"
-            )
+            if talked:
+                why = "游戏的教学对话一直没点完，没有买东西，请自己把它点完再开始"
+            elif all(found):
+                why = (
+                    "开局的单位已经升过级，这一局不是工具打的，没有动它。请先自己打完或放弃，再开始"
+                )
+            else:
+                why = "开局的单位和这一版的资料不一样，可能换季了，没有买东西，请更新工具后再试"
+            self._note_why(why)
             self._save_flow_diagnostic("soul_wager_start_changed")
         return there
+
+    def _talk_ended(self) -> bool:
+        """Click through the tutorial the game gives in somebody's first shop;
+        whether there was one.  Every press anywhere only turns to its next
+        line, neither H nor Esc closes it (YES-BD2 #193, 2026-12-27)."""
+
+        def talks() -> bool:
+            frame = self.capture_frame()
+            return screen.talks(self._boxes((0, 0, 1920, 1080), "教学对话", frame))
+
+        if not talks():
+            return False
+        self.log_info(f"{LABEL}：游戏在教怎么玩，先把对话点完。")
+        for _ in range(TALK_PRESSES_MAX):
+            self._click_reference(
+                *screen.CLOSE_CARD_POINT, after_sleep=0.5
+            )  # 不用确认：点的是空地，下一行看对话还在不在
+            if not talks():
+                self.sleep(0.6)  # between two lines there may be none for a moment
+                if not talks():
+                    break
+        return True
 
     # -- shop -----------------------------------------------------------------------
 
@@ -844,6 +912,7 @@ class SoulWagerTask(_ClaimTaskBase):
         # A board of a new season is played against the known one most like it.
         like = closest_board(name, stages, run.board)
         build, judge = build_for(like), Judge(like, run.stage)
+        self._talk_ended()
         offers = self._read_offers()
         failed = 0
         stuck: set[int] = set()
@@ -929,6 +998,8 @@ class SoulWagerTask(_ClaimTaskBase):
         offers = []
         for slot, tag in enumerate(self._tags()):
             card = None if tag.sold else self._open_card(screen.OFFER_POINTS[slot])
+            if card is None and not tag.sold and self._talk_ended():
+                card = self._open_card(screen.OFFER_POINTS[slot])
             if card is None:
                 if not tag.sold:
                     self._unread += 1
@@ -1275,9 +1346,13 @@ class SoulWagerTask(_ClaimTaskBase):
             self._save_flow_diagnostic("soul_wager_battle_failed")
             return None
 
+        looks = count(1)
+
         def over():
             first = self._result()
             if first is None:
+                if next(looks) % FIGHT_LOOKS == 0:
+                    self._talk_ended()  # it would hold up the first fight for good
                 return None
             self.sleep(0.5)  # the buttons slide in
             second = self._result()

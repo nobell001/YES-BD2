@@ -218,6 +218,24 @@ class PagesTest(unittest.TestCase):
         self.assertTrue(screen.upgrade_lit(picture, card.upgrade))
         self.assertTrue(item(self.card("card_tile_tw")[1].item_id).is_tile)
 
+    def test_nobody_speaks_in_a_shop_or_a_result(self):
+        """Then nothing is pressed away, YES-BD2 #193."""
+        for name in (
+            "shop_stage1",
+            "shop_stage4",
+            "shop_sale_reserved",
+            "shop_sold_out",
+            "shop_sold_out_tw",
+            "lobby_run_under_way",
+            "result_won",
+            "result_won_tw",
+            "result_lost",
+        ):
+            with self.subTest(name):
+                boxes = self.boxes(self.picture(name), (0, 0, 1920, 1080))
+                self.assertGreater(len(boxes), 3)
+                self.assertFalse(screen.talks(boxes), [box.name for box in boxes])
+
     def test_a_result_in_traditional_chinese(self):
         won = self.result("result_won_tw")
         self.assertEqual((won.won, won.stage, won.stages, won.tries), (True, 1, 15, 5))
@@ -225,6 +243,18 @@ class PagesTest(unittest.TestCase):
 
 
 class RowsTest(unittest.TestCase):
+    def test_the_tutorial_s_lines_are_somebody_speaking(self):
+        for line in (
+            "芦笛娜",
+            "蘆笛娜",
+            "点击商店道具下方的价签，即",
+            "再次點擊已預約道具的價格標籤，",
+            "Click the price tag under a shop item",
+        ):
+            self.assertTrue(screen.talks([SimpleNamespace(name=line)]), line)
+        for word in ("确认阵形", "STAGE.1 BATTLE", "Confirm Formation", "Refresh List 1", "50/50"):
+            self.assertFalse(screen.talks([SimpleNamespace(name=word)]), word)
+
     def test_another_page_is_not_the_lobby(self):
         other = [SimpleNamespace(name="游戏卡珍藏集", x=239, y=30, width=200, height=30)]
         self.assertIsNone(screen.read_lobby(other, other, other))
