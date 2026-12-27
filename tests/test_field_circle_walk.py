@@ -82,6 +82,9 @@ class FindFieldCircleTest(unittest.TestCase):
                 continue
             if "field_circle_" in path.name or "beside_circle" in path.name:
                 continue
+            if path.parent.name == "soul_wager":
+                # 魂之盘 is reached through 主页 and P, never from a field.
+                continue
             if path.parent.name == "home_recent":
                 # 主页 pictures (the recent-card tests): the walk only looks
                 # on a field, never on 主页 (story card 10's art reads as one).

@@ -81,13 +81,57 @@ class BD2Interaction(PostMessageInteraction):
             w_param = win32api.MAKELONG(0, win32con.WHEEL_DELTA * scroll_amount)
             self.post(win32con.WM_MOUSEWHEEL, w_param, long_position)
 
-    def post_swipe(self, x1, y1, x2, y2, duration=0.4, steps=12):
+    def post_swipe(
+        self,
+        x1,
+        y1,
+        x2,
+        y2,
+        duration=0.4,
+        steps=12,
+        right_clicks=0,
+        before_drop=None,
+        stay=False,
+    ):
         """Hold the left button and slide, the way the click is sent: the
         cursor follows the posted messages (the game samples it), no real
-        button press, cursor restored afterwards.  Client coordinates."""
+        button press, cursor restored afterwards.  Client coordinates.
+
+        ``right_clicks``: pressed at the end point with the left button still
+        held (死魂之盘 turns the held piece 90° with each).  Only there: before
+        the piece moves, a right click switches that page to 装备模式 instead
+        (4K clone 2026-12-25).
+
+        ``before_drop``: asked at the end point with the button still held;
+        it is given the right click, to press more of them.  Not true, or an
+        error: the piece is slid back to where it came from.
+
+        ``stay``: the cursor stays at the end as after a click, longer, and in
+        the clone for good.  Put back after 30 ms, the game now and then took
+        the release to be where the cursor went back to (死魂之盘, 4K clone
+        2026-12-26: 3 of about 200 units ended beside the board).  A list that
+        is dragged does not mind."""
         with self._input_lock:
             old = GetCursorPos()
             held = None  # where the button went down and is not up yet
+
+            def slide(from_x, from_y, to_x, to_y):
+                nonlocal held
+                for index in range(1, steps + 1):
+                    x = round(from_x + (to_x - from_x) * index / steps)
+                    y = round(from_y + (to_y - from_y) * index / steps)
+                    SetCursorPos(self.capture.get_abs_cords(x, y))
+                    self.post(win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, self.client_point(x, y))
+                    held = (x, y)
+                    time.sleep(duration / steps)
+
+            def right_click():
+                both = win32con.MK_LBUTTON | win32con.MK_RBUTTON
+                self.post(win32con.WM_RBUTTONDOWN, both, self.client_point(x2, y2))
+                time.sleep(0.05)
+                self.post(win32con.WM_RBUTTONUP, win32con.MK_LBUTTON, self.client_point(x2, y2))
+                time.sleep(0.15)
+
             try:
                 self.post(win32con.WM_MOUSEMOVE, 0, self.client_point(x1, y1))
                 SetCursorPos(self.capture.get_abs_cords(x1, y1))
@@ -95,15 +139,18 @@ class BD2Interaction(PostMessageInteraction):
                 self.post(win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, self.client_point(x1, y1))
                 held = (x1, y1)
                 time.sleep(0.05)
-                for index in range(1, steps + 1):
-                    x = round(x1 + (x2 - x1) * index / steps)
-                    y = round(y1 + (y2 - y1) * index / steps)
-                    SetCursorPos(self.capture.get_abs_cords(x, y))
-                    self.post(win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, self.client_point(x, y))
-                    held = (x, y)
-                    time.sleep(duration / steps)
+                slide(x1, y1, x2, y2)
                 time.sleep(0.05)
-                self.post(win32con.WM_LBUTTONUP, 0, self.client_point(x2, y2))
+                for _ in range(right_clicks):
+                    right_click()
+                if before_drop is not None:
+                    wanted = False
+                    try:
+                        wanted = before_drop(right_click)
+                    finally:
+                        if not wanted:
+                            slide(x2, y2, x1, y1)
+                self.post(win32con.WM_LBUTTONUP, 0, self.client_point(*held))
                 held = None
             finally:
                 if held is not None:
@@ -114,11 +161,12 @@ class BD2Interaction(PostMessageInteraction):
                     except Exception as exc:
                         # 「失败后」 keeps this cleanup line from standing as the step's reason.
                         logger.warning(f"失败后放开左键也出错，游戏里左键可能还按着：{exc!r}")
-                time.sleep(0.03)
-                try:
-                    SetCursorPos(old)
-                except Exception:
-                    pass
+                time.sleep(CLONE_AFTER_UP_SECONDS if stay else 0.03)
+                if not (stay and _in_clone()):
+                    try:
+                        SetCursorPos(old)
+                    except Exception:
+                        pass
 
     def _target_hwnd_at(self, abs_x, abs_y, fallback_hwnd):
         for hwnd_info in getattr(self.hwnd_window, "hwnds", []):

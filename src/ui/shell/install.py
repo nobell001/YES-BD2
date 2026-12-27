@@ -207,6 +207,7 @@ class Shell(QObject):
         from src.ui.shell.report_page import ReportPage
         from src.ui.shell.settings import SettingsPage
         from src.ui.shell.sidebar import Sidebar
+        from src.ui.shell.soul_wager_page import SoulWagerPage
         from src.ui.shell.story_page import StoryPage
         from src.ui.shell.talos_page import TalosPage
         from src.ui.shell.trade import TradePage
@@ -231,6 +232,7 @@ class Shell(QObject):
         pages.later("gacha", GachaPage)
         pages.later("fishing", FishingPage)
         pages.later("powder", PowderPage)
+        pages.later("soul_wager", SoulWagerPage)
         pages["guide"] = GuidePage(self.navigate, sidebar)
         pages.moved["clone"] = "guide"
         pages.later("problem", ProblemPage)

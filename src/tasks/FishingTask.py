@@ -666,6 +666,18 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
     def _title(self, frame) -> str:
         return self._words(frame, scene.TITLE_ROI, "钓鱼标题")
 
+    def _at_dock(self, frame=None, title: str | None = None) -> bool:
+        """The 码头 is on screen: its title, or both of its buttons when the
+        white title is lost on a white background (YES-BD2 #188)."""
+        frame = self.next_frame() if frame is None else frame
+        title = self._title(frame) if title is None else title
+        if self._has(title, scene.DOCK_TITLE):
+            return True
+        if self._has(title, scene.MAP_TITLE):
+            return False
+        boxes = self._boxes(frame, scene.DOCK_BUTTONS_ROI, "码头按钮")
+        return all(self._find(boxes, (word,)) is not None for word in scene.DOCK_BUTTONS)
+
     # ---- pressing -----------------------------------------------------
 
     def _press_button(self, seconds: float = TAP_SECONDS, until=None) -> bool:
@@ -1403,7 +1415,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if self.in_fishing_scene(frame):
             return True
         title = self._title(frame)
-        if self._has(title, scene.MAP_TITLE) or self._has(title, scene.DOCK_TITLE):
+        if self._has(title, scene.MAP_TITLE) or self._at_dock(frame, title):
             return True
         return bool(self._wait_for_home_confirmation(f"{LABEL}重试前主页确认", timeout=2.0))  # 有备案：不是这几个地方就照旧停下说明
 
@@ -2435,7 +2447,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         title = self._title(frame)
         if self._has(title, scene.MAP_TITLE):
             return self.sail(from_map=True)
-        if not self._has(title, scene.DOCK_TITLE):
+        if not self._at_dock(frame, title):
             if not self._wait_for_home_confirmation(f"{LABEL}入口前主页确认", timeout=3.0) and not self._home_from_elsewhere():  # 有备案：先看过钓鱼场景、地图、码头，主页再等 3 秒，再走通用回主页
                 if self._title_hands_to_login():
                     return False  # run() waits for the auto-login and goes on
@@ -2481,7 +2493,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         def press():
             self._click_reference(*point)  # 不用确认：_press_until 看码头标题
 
-        if not self._press_until("鱼笼旁的前往图示", press, lambda: self._has(self._title(self.next_frame()), scene.DOCK_TITLE), seconds=SAIL_WAIT_SECONDS):
+        if not self._press_until("鱼笼旁的前往图示", press, lambda: self._at_dock(), seconds=SAIL_WAIT_SECONDS):
             return self._fail("按了鱼笼旁的前往图示，没到码头。")
         return True
 
@@ -2512,7 +2524,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if not self._until(lambda: not shelf(), CARD_REPRESS_SECONDS):
             self.log_info(f"{LABEL}：点了钓鱼卡带还停在游戏卡珍藏集，再点一次。")
             self._click_reference(*point)  # 不用确认：下面等码头标题
-        if not self._until(lambda: self._has(self._title(self.next_frame()), scene.DOCK_TITLE), SAIL_WAIT_SECONDS):
+        if not self._until(lambda: self._at_dock(), SAIL_WAIT_SECONDS):
             return self._fail("点了钓鱼卡带，没到码头。")
         return True
 
@@ -2726,7 +2738,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
 
             if not self._press_until("地图返回", press_back, lambda: not self._has(self._title(self.next_frame()), scene.MAP_TITLE)):
                 return False
-            if self._until(lambda: self._has(self._title(self.next_frame()), scene.DOCK_TITLE), DOCK_SEEN_SECONDS):
+            if self._until(lambda: self._at_dock(), DOCK_SEEN_SECONDS):
                 return self._dock_to_home()
         state = self._settle_reeled_in()
         if state != "idle" and not self._hud_gone:
@@ -2759,7 +2771,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if not self._press_until(
             "返回码头·确认",
             lambda: self._click_reference_box(box),  # 不用确认：_press_until 看码头标题
-            lambda: self._has(self._title(self.next_frame()), scene.DOCK_TITLE),
+            lambda: self._at_dock(),
             seconds=SAIL_WAIT_SECONDS,
         ):
             return False
@@ -2774,13 +2786,13 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             self._click_reference(*scene.DOCK_HOME_POINT)  # 不用确认：下面等主页确认，还看到码头才再按
             if self._wait_for_home_confirmation(f"{LABEL}回主页", timeout=3.0):
                 return True
-            if not self._has(self._title(self.next_frame()), scene.DOCK_TITLE):
+            if not self._at_dock():
                 # The press was taken and 主页 is still fading in (live 2K
                 # 2026-12-24: 3.0 s).  A second press there opens its ≡ menu,
                 # and the auto-login of the next task sat on it for 7 minutes.
                 if self._wait_for_home_confirmation(f"{LABEL}回主页"):
                     return True
-                if not self._has(self._title(self.next_frame()), scene.DOCK_TITLE):
+                if not self._at_dock():
                     return False
         return self._wait_for_home_confirmation(f"{LABEL}回主页")
 

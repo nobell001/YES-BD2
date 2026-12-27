@@ -6230,3 +6230,78 @@ msgstr "Trade Run earned {n} gold today"
 
 msgid "今天跑商净花 {n} 金币"
 msgstr "Trade Run spent {n} gold today"
+
+msgid "魂之盘"
+msgstr "Soul-Wager"
+
+msgid "工具自己买单位、摆棋盘、升级、开战，一盘接一盘打到全部通关。只花盘里发的金币，不消耗体力和钻石。\n你自己打到一半的盘不会动；工具打到一半停下，下次会接着打。"
+msgstr "The tool buys units, places them, upgrades and fights, one board after another until all are cleared. It only spends the coins given inside a run, never stamina or diamonds.\nA run you started yourself is left alone; a run the tool stopped halfway is continued next time."
+
+msgid "棋盘"
+msgstr "Board"
+
+msgid "最远到"
+msgstr "Furthest"
+
+msgid "赢"
+msgstr "Won"
+
+msgid "输"
+msgstr "Lost"
+
+msgid "不消耗体力和钻石"
+msgstr "No stamina or diamonds"
+
+msgid "怎么打"
+msgstr "How to play"
+
+msgid "打哪一盘"
+msgstr "Which board"
+
+msgid "每盘最多打几局"
+msgstr "Most runs per board"
+
+msgid "还没通关的"
+msgstr "Not cleared yet"
+
+msgid "第 1 盘"
+msgstr "Board 1"
+
+msgid "第 2 盘"
+msgstr "Board 2"
+
+msgid "第 3 盘"
+msgstr "Board 3"
+
+msgid "第 4 盘"
+msgstr "Board 4"
+
+msgid "第 5 盘"
+msgstr "Board 5"
+
+msgid "通关过的盘也重打"
+msgstr "Replay a cleared board"
+
+msgid "选了某一盘、它又已经通关时才用得到。重打会先清掉那一盘的通关记录，从第 1 关打起；关着就不动它。"
+msgstr "Only matters when you picked one board and it is already cleared. A replay first wipes that board's clear record and starts at stage 1; off, the board is left alone."
+
+msgid "选「还没通关的」会照顺序一盘接一盘打。"
+msgstr "“Not cleared yet” plays the boards in order, one after another."
+
+msgid "挑战次数用完就重新打这一盘，打满这个局数还没通关就停。"
+msgstr "When the tries run out the board starts over; after this many runs without a clear it stops."
+
+msgid "局"
+msgstr "runs"
+
+msgid "最近的战绩"
+msgstr "Recent fights"
+
+msgid "最近 {n} 场"
+msgstr "The last {n} fights"
+
+msgid "正在打魂之盘"
+msgstr "Playing Soul-Wager"
+
+msgid "自动打魂之盘：自己买单位、摆棋盘、升级、开战，一盘接一盘打到全部通关。不消耗体力和钻石。你自己打到一半的盘不会动。"
+msgstr "Plays Soul-Wager: buys, places and upgrades units and fights, one board after another until all are cleared. No stamina or diamonds. A run you started yourself is left alone."

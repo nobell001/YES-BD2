@@ -71,6 +71,62 @@ class MouseUpAlwaysTest(unittest.TestCase):
         self.assertEqual(UP, posted[-1])
         self.assertEqual(1, posted.count(UP))
 
+    def test_the_cursor_stays_where_a_swipe_ended_long_enough(self):
+        """Put back after 30 ms, a sold unit of 魂之盘 now and then ended
+        beside the board (4K clone 2026-12-26): the game looks at the cursor
+        once a frame.  In the clone it stays, as after a click."""
+        for clone, least in ((True, 0.05), (False, 0.05)):
+            with self.subTest(clone=clone):
+                interaction, posted = _interaction()
+                cursor, waited = [], []
+
+                def sleep(seconds, posted=posted, cursor=cursor, waited=waited):
+                    if posted[-1] == UP:
+                        waited.append((seconds, cursor[-1]))
+
+                with (
+                    patch.object(module, "win32con", WIN32CON),
+                    patch.object(module, "win32api", WIN32API),
+                    patch.object(module.time, "sleep", sleep),
+                    patch.object(module, "SetCursorPos", cursor.append),
+                    patch.object(module, "GetCursorPos", lambda: (7, 7)),
+                    patch.object(module, "_in_clone", lambda clone=clone: clone),
+                ):
+                    interaction.post_swipe(0, 0, 120, 0, steps=4, stay=True)
+                self.assertGreaterEqual(sum(s for s, at in waited if at == (120, 0)), least)
+                self.assertEqual(cursor[-1], (120, 0) if clone else (7, 7))
+
+    def test_other_swipes_are_sent_as_before(self):
+        """Lists are dragged by every task: each message, cursor place and wait
+        of a plain swipe is what it was in v0.6.9."""
+        for clone in (True, False):
+            with self.subTest(clone=clone):
+                interaction, _posted = _interaction()
+                done = []
+                interaction.post = lambda message, keys, at, done=done: done.append(
+                    (message, keys, at)
+                )
+                interaction.client_point = lambda x, y: (x, y)
+                with (
+                    patch.object(module, "win32con", WIN32CON),
+                    patch.object(module, "win32api", WIN32API),
+                    patch.object(module.time, "sleep", done.append),
+                    patch.object(module, "SetCursorPos", done.append),
+                    patch.object(module, "GetCursorPos", lambda: (7, 7)),
+                    patch.object(module, "_in_clone", lambda clone=clone: clone),
+                ):
+                    interaction.post_swipe(0, 0, 120, 60, duration=0.5, steps=2)
+                self.assertEqual(
+                    done,
+                    [
+                        *((MOVE, 0, (0, 0)), (0, 0), 0.03),
+                        *((DOWN, 1, (0, 0)), 0.05),
+                        *((60, 30), (MOVE, 1, (60, 30)), 0.25),
+                        *((120, 60), (MOVE, 1, (120, 60)), 0.25),
+                        *(0.05, (UP, 0, (120, 60)), 0.03, (7, 7)),
+                    ],
+                )
+
     def test_a_full_swipe_lets_go_once(self):
         interaction, posted = _interaction()
         with (

@@ -29,7 +29,7 @@ This tool is a modified version of ok-bd2 by GodRaymond233
 
 | What | How it is used | Source |
 |---|---|---|
-| BD2DB (souseha) | Game names in the five UI languages (`tools/i18n/`), item icons | https://browndust2-db.souseha.com/ |
+| BD2DB (souseha) | Game names in the five UI languages (`tools/i18n/`), item icons, 死魂之盘 pieces (`src/tasks/soul_wager/data/items.json`) | https://browndust2-db.souseha.com/ |
 | 「跑商售卖物品」 sheet by 時樂淵 | Which items the trade task sells | https://space.bilibili.com/14949646 |
 
 ## Direct Runtime Dependencies

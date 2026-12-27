@@ -14,6 +14,7 @@ from src.tasks.DailyBatchTask import (
     WeeklyBatchTask,
 )
 from src.tasks.FishingTask import FishingTask
+from src.tasks.SoulWagerTask import SoulWagerTask
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.trigger.AutoLoginTask import AutoLoginTask
 
@@ -145,11 +146,13 @@ class LoginReleaseTest(unittest.TestCase):
             mock.patch.object(DailyBatchTask, "release_after_login") as daily,
             mock.patch.object(WeeklyBatchTask, "release_after_login") as weekly,
             mock.patch.object(FishingTask, "release_after_login") as fishing,
+            mock.patch.object(SoulWagerTask, "release_after_login") as soul,
         ):
             login._release_login_gated_batch()
         daily.assert_called_once()
         weekly.assert_called_once()
         fishing.assert_called_once()  # 自动钓鱼 waits for the login too (12-19)
+        soul.assert_called_once()  # and 魂之盘 (12-26)
 
 
 if __name__ == "__main__":

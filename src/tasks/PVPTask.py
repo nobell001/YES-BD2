@@ -206,6 +206,11 @@ PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI_EN = (327, 165, 520, 156)  # 1280×720 �
 PVP_BATTLE_ONGOING_OCR_REFERENCE_ROI = (50, 576, 203, 69)  # 1280×720 参考
 PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI = (451, 101, 379, 184)  # 1280×720 参考
 PVP_MULTIPLIER_SETTING_VALUE_OCR_REFERENCE_ROI = (596, 372, 105, 50)  # 1280×720 参考
+# The English setting dialog (4K 2026-12-26): its title is wider than the 简中
+# one, and its text two lines longer, so MIN/MAX, the value, −/+ and 确认 all
+# sit lower.
+PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI_EN = (400, 160, 480, 50)  # 1280×720 参考
+PVP_SETTING_SHIFT_Y_EN = 54  # 1920×1080 参考
 PVP_RESULT_BASE_MINUTES = 20.0
 # 背景模式 on 主页 (1920×1080 参考, Leo's 4K 繁中 screenshots 2026-12-05): the
 # 重复战斗 icon joins the left icon grid (its 「0/3」 sits right at the top of
@@ -1198,6 +1203,36 @@ class PVPTask(BaseBD2Task):
             return self._mf_roi(*PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI_EN)
         return self._mf_roi(*PVP_AUTO_BATTLE_MENU_OCR_REFERENCE_ROI)
 
+    # ---- The 倍率 setting dialog's places, in the client's language ----
+
+    @staticmethod
+    def _setting_shift() -> int:
+        """How much lower (1080p) the dialog's controls sit than in Chinese."""
+        return PVP_SETTING_SHIFT_Y_EN if game_language.client_is_english() else 0
+
+    def _setting_title_roi(self) -> tuple[int, int, int, int]:
+        if game_language.client_is_english():
+            return self._mf_roi(*PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI_EN)
+        return self._mf_roi(*PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI)
+
+    def _setting_value_roi(self) -> tuple[int, int, int, int]:
+        x, y, width, height = self._mf_roi(*PVP_MULTIPLIER_SETTING_VALUE_OCR_REFERENCE_ROI)
+        return x, y + self._setting_shift(), width, height
+
+    def _setting_confirm_roi(self) -> tuple[int, int, int, int]:
+        x, y, width, height = PVP_SETTING_CONFIRM_REFERENCE_ROI
+        return x, y + self._setting_shift(), width, height
+
+    def _click_setting_point(self, point: tuple[int, int], after_sleep: float) -> None:
+        """A 2560×1440 reference point inside the dialog."""
+        x, y = point
+        shift = self._setting_shift() * ENTRY_REFERENCE_HEIGHT // REFERENCE_HEIGHT
+        self._click_screen_reference(x, y + shift, after_sleep=after_sleep)  # 不用确认：helper 本身，调用处检查
+
+    def _click_setting_step(self, step: str) -> None:
+        x, y = PVP_MULTIPLIER_STEP_POINTS[step]
+        self._click_reference(x, y + self._setting_shift(), after_sleep=0.4)  # 不用确认：helper 本身，调用处回读
+
     def _pre_battle_visible(self) -> bool:
         found, _text = self._wait_for_ocr_patterns(
             [r"自动战斗", r"自动"],
@@ -2027,6 +2062,28 @@ class PVPTask(BaseBD2Task):
         self._save_flow_diagnostic("pvp_multiplier_confirm_failed")
         return False
 
+    def _setting_title_seen(self, timeout: float) -> bool:
+        found, _text = self._wait_for_ocr_patterns(
+            [r"设置.*鲜血鸡尾酒.*消耗量|鲜血鸡尾酒.*消耗量"],
+            timeout=timeout,
+            name="PVP 倍率设置",
+            roi=self._setting_title_roi(),
+        )
+        return found
+
+    def _setting_confirm_point_is_safe(self) -> bool:
+        """The unread 确认 may be pressed at its fixed point.
+
+        In English the dialog's 确认 sits right over the main popup's 战斗开始
+        (4K 2026-12-26): with the dialog already closed that press would start
+        the battle, so its title has to be read first.  Elsewhere 确认 is
+        higher and the point hits no button of the main popup.
+        """
+        if not self._setting_shift() or self._setting_title_seen(timeout=1.0):
+            return True
+        self.log_info("镜中之战：没读到倍率设置的「确认」，也没看到设置弹窗，不按固定位置。")
+        return False
+
     def _open_multiplier_setting(self) -> bool:
         # BUG-20260906-01：倍率按钮点击被网络吞掉时设置弹窗不会出现，重试点击。
         for attempt in range(1, PVP_CLICK_VERIFY_ATTEMPTS + 1):
@@ -2034,13 +2091,7 @@ class PVPTask(BaseBD2Task):
                 *PVP_MULTIPLIER_BUTTON_SCREEN_POINT,
                 after_sleep=0.8,
             )
-            found, _text = self._wait_for_ocr_patterns(
-                [r"设置.*鲜血鸡尾酒.*消耗量|鲜血鸡尾酒.*消耗量"],
-                timeout=8.0,
-                name="PVP 倍率设置",
-                roi=self._mf_roi(*PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI),
-            )
-            if found:
+            if self._setting_title_seen(timeout=8.0):
                 return True
             self.log_info(
                 f"镜中之战：第{attempt}/{PVP_CLICK_VERIFY_ATTEMPTS}次点击倍率"
@@ -2069,7 +2120,7 @@ class PVPTask(BaseBD2Task):
             else PVP_MULTIPLIER_1_OPTION_SCREEN_POINT
         )
         for attempt in range(1, PVP_CLICK_VERIFY_ATTEMPTS + 1):
-            self._click_screen_reference(*option_point, after_sleep=0.5)  # 不用确认：循环里没读到倍率就重点
+            self._click_setting_point(option_point, after_sleep=0.5)  # 不用确认：循环里没读到倍率就重点
             if self._setting_multiplier_matches(option_value):
                 break
             seen = str(getattr(self, "_multiplier_last_text", "") or "").strip()
@@ -2107,7 +2158,7 @@ class PVPTask(BaseBD2Task):
         # misread and stepping stops (a player 2026-10-21: 「镜中之战一直点
         # 右边+1 和-5死循环了」, the value read back wrong after each press).
         for step in presses:
-            self._click_reference(*PVP_MULTIPLIER_STEP_POINTS[step], after_sleep=0.4)  # 不用确认：按完都回读，没到就再按，确认后再看主弹窗
+            self._click_setting_step(step)  # 不用确认：按完都回读，没到就再按，确认后再看主弹窗
         upward = multiplier > start
         for _ in range(24):
             if self._setting_multiplier_matches(multiplier):
@@ -2117,7 +2168,7 @@ class PVPTask(BaseBD2Task):
             if current is None or current == multiplier or (current < multiplier) != upward:
                 break
             step = multiplier_presses(current, multiplier)[0]
-            self._click_reference(*PVP_MULTIPLIER_STEP_POINTS[step], after_sleep=0.4)  # 不用确认：每按一次都回读，没到就再按
+            self._click_setting_step(step)  # 不用确认：每按一次都回读，没到就再按
 
         for look in range(3):
             if look:
@@ -2147,11 +2198,11 @@ class PVPTask(BaseBD2Task):
             if not self._click_ocr_pattern_center(  # 不用确认：循环里倍率没对上就重点
                 PVP_SETTING_CONFIRM_PATTERNS,
                 name="PVP 倍率确认",
-                roi=PVP_SETTING_CONFIRM_REFERENCE_ROI,
+                roi=self._setting_confirm_roi(),
                 after_sleep=1.0,
-            ):
-                self._click_screen_reference(  # 不用确认：循环里倍率没对上就重点
-                    *PVP_MULTIPLIER_CONFIRM_SCREEN_POINT,
+            ) and self._setting_confirm_point_is_safe():
+                self._click_setting_point(  # 不用确认：循环里倍率没对上就重点
+                    PVP_MULTIPLIER_CONFIRM_SCREEN_POINT,
                     after_sleep=1.0,
                 )
             if self._multiplier_matches(multiplier, timeout=4.0):
@@ -2185,7 +2236,7 @@ class PVPTask(BaseBD2Task):
             [r"确[认定]"],
             timeout=1.0,
             name="PVP 倍率确认",
-            roi=PVP_SETTING_CONFIRM_REFERENCE_ROI,
+            roi=self._setting_confirm_roi(),
         )
         return found or self._setting_multiplier_matches(multiplier)
 
@@ -2210,10 +2261,10 @@ class PVPTask(BaseBD2Task):
         title = self._ocr_text(
             frame,
             name="PVP 倍率设置",
-            roi=self._mf_roi(*PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI),
+            roi=self._setting_title_roi(),
         )
         button = self._ocr_text(
-            frame, name="PVP 倍率确认", roi=PVP_SETTING_CONFIRM_REFERENCE_ROI
+            frame, name="PVP 倍率确认", roi=self._setting_confirm_roi()
         )
         return (
             f"当时倍率处读到「{value or '-'}」，标题处「{title[:20] or '-'}」，"
@@ -2225,7 +2276,7 @@ class PVPTask(BaseBD2Task):
         text = self._ocr_text(
             frame,
             name="PVP 倍率设置值",
-            roi=self._mf_roi(*PVP_MULTIPLIER_SETTING_VALUE_OCR_REFERENCE_ROI),
+            roi=self._setting_value_roi(),
         )
         return parse_multiplier(text)
 
@@ -2554,7 +2605,7 @@ class PVPTask(BaseBD2Task):
     def _setting_multiplier_matches(self, multiplier: int) -> bool:
         return self._multiplier_reads(
             multiplier,
-            self._mf_roi(*PVP_MULTIPLIER_SETTING_VALUE_OCR_REFERENCE_ROI),
+            self._setting_value_roi(),
             PVP_SETTING_VALUE_WIDER_GROW,
             "PVP 倍率设置值",
             0.8,

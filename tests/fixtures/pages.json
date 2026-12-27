@@ -151,6 +151,7 @@
   "home_repeat/interrupt_tw_2k.jpg": "pvp_repeat_interrupt",
   "home_repeat/result_tw_2k.jpg": "pvp_repeat_result",
   "home_repeat/fishing_dock_tw_2k.jpg": "fishing_dock",
+  "fishing/small_window/dock_snow_1302_issue188.jpg": "fishing_dock",
   "home_repeat/fiend_lobby_tw_2k.jpg": "fiend_lobby",
   "home_repeat/interrupt_cn_player_117.jpg": "pvp_repeat_interrupt_cn",
   "main_story/full/book_two_buttons_cn.jpg": "story_book",
@@ -159,6 +160,11 @@
   "vote/vote_missions_popup_2k_tw_1214.jpg": "vote_missions_popup",
   "steal/travel_dialog_1213/tw_2k_c5_travel_dialog_1080.jpg": "travel_dialog_nav_menu",
   "steal/travel_dialog_1213/cn_4k_square_travel_dialog_as_1080.jpg": "travel_dialog_square",
-  "steal/travel_dialog_1213/player_c6_mage_field_cn_1080.jpg": "field"
+  "steal/travel_dialog_1213/player_c6_mage_field_cn_1080.jpg": "field",
+  "soul_wager/lobby_board1_open_cn.jpg": "soul_wager_lobby",
+  "soul_wager/shop_stage4_cn.jpg": "soul_wager_shop",
+  "soul_wager/card_right_cn.jpg": "soul_wager_shop",
+  "soul_wager/result_won_cn.jpg": "soul_wager_result",
+  "soul_wager/result_lost_cn.jpg": "soul_wager_result"
  }
 }

@@ -5,8 +5,11 @@ a new login 3 and 90/90.  一键日常 opens the game again first; an item run o
 its own says so instead of being done.
 """
 
+import json
+import tempfile
 import unittest
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -29,6 +32,12 @@ def at(day, hour, minute=0):
 
 class OldDayCase(unittest.TestCase):
     def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.logins = Path(folder.name) / "configs" / "game_logins.json"
+        patcher = mock.patch.object(game_day_login, "LOGIN_FILE", self.logins)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         game_day_login.reset()
         self.addCleanup(game_day_login.reset)
         self.opened = (frozenset({7}), at(25, 2, 8))
@@ -71,6 +80,56 @@ class OnOldDayTest(OldDayCase):
         game_day_login.note_login(at(25, 8, 1))
         self.opened = (frozenset({8}), at(25, 3))
         self.assertTrue(game_day_login.on_old_day())
+
+
+class ToolOpenedAgainTest(OldDayCase):
+    """4K 桌面分身 2026-12-26: the game logged in again after 08:00, then the
+    tool was closed and opened: it said the game was from before 08:00."""
+
+    def open_the_tool_again(self):
+        game_day_login.reset()
+
+    def test_the_login_is_still_known(self):
+        game_day_login.note_login(at(25, 8, 1))
+        self.open_the_tool_again()
+        self.assertFalse(game_day_login.on_old_day())
+        self.now = at(26, 8, 5)  # open over the next 08:00
+        self.assertTrue(game_day_login.on_old_day())
+
+    def test_a_login_before_08_00_stays_yesterdays(self):
+        game_day_login.note_login(at(25, 7, 59))
+        self.open_the_tool_again()
+        self.assertTrue(game_day_login.on_old_day())
+
+    def test_another_game_with_the_same_pid_is_not_it(self):
+        game_day_login.note_login(at(25, 8, 1))
+        self.open_the_tool_again()
+        self.opened = (frozenset({7}), at(25, 2, 9))
+        self.assertTrue(game_day_login.on_old_day())
+
+    def test_the_game_on_the_other_desktop_keeps_its_own(self):
+        here, there = self.opened, (frozenset({9}), at(25, 3))
+        game_day_login.note_login(at(25, 8, 1))
+        self.opened = there
+        game_day_login.note_login(at(25, 8, 2))
+        self.open_the_tool_again()
+        for self.opened in (here, there):
+            self.assertFalse(game_day_login.on_old_day())
+        for pid in range(20, 30):  # and the file stays small
+            self.opened = (frozenset({pid}), at(25, 4))
+            game_day_login.note_login(at(25, 8, 3))
+        self.assertEqual(game_day_login.LOGINS_KEPT, len(json.loads(self.logins.read_text())))
+
+    def test_a_broken_file_or_no_start_time_changes_nothing(self):
+        self.logins.parent.mkdir()
+        for text in ("", "{}", "[1, {}]", '[{"pids": [7], "started": "x"}]', "\u0000"):
+            self.logins.write_text(text, encoding="utf-8")
+            self.assertTrue(game_day_login.on_old_day(), text)
+        game_day_login.note_login(at(25, 8, 1))
+        self.assertFalse(game_day_login.on_old_day())
+        self.opened = (frozenset({7}), None)
+        game_day_login.note_login(at(25, 8, 2))
+        self.assertFalse(game_day_login.on_old_day())
 
 
 class AutoLoginNotesTest(OldDayCase):

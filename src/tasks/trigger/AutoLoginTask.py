@@ -175,7 +175,7 @@ def login_gated_classes() -> tuple:
     """The runs that wait for this login and that it starts again when it is
     done: 一键日常/周常, and 自动钓鱼 that met the title screen (4K 12-19:
     fishing ended there, the login went on alone and the player had to press
-    开始 again)."""
+    开始 again), 魂之盘 likewise."""
     classes = []
     try:
         from src.tasks.DailyBatchTask import DailyBatchTask, WeeklyBatchTask
@@ -187,6 +187,12 @@ def login_gated_classes() -> tuple:
         from src.tasks.FishingTask import FishingTask
 
         classes.append(FishingTask)
+    except ImportError:  # pragma: no cover
+        pass
+    try:
+        from src.tasks.SoulWagerTask import SoulWagerTask
+
+        classes.append(SoulWagerTask)
     except ImportError:  # pragma: no cover
         pass
     return tuple(classes)

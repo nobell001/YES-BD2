@@ -2448,7 +2448,13 @@ class BaseBD2Task(BaseTask):
         return True
 
     def _post_drag(
-        self, start: tuple[int, int], end: tuple[int, int], duration: float
+        self,
+        start: tuple[int, int],
+        end: tuple[int, int],
+        duration: float,
+        right_clicks: int = 0,
+        before_drop=None,
+        stay: bool = False,
     ) -> bool:
         """The drag posted to the game window (``BD2Interaction.post_swipe``),
         no real button: it can only reach the game, wherever the game sits.
@@ -2475,6 +2481,9 @@ class BaseBD2Task(BaseTask):
                 int(end[0]),
                 int(end[1]),
                 duration=max(0.2, float(duration)),
+                **({"right_clicks": right_clicks} if right_clicks else {}),
+                **({"before_drop": before_drop} if before_drop else {}),
+                **({"stay": True} if stay else {}),
             )
         except Exception as exc:
             self.log_info(f"后台拖动没做成：{exc!r}")

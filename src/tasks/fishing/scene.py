@@ -482,6 +482,12 @@ ANCHOR_KEY = 0x48  # H
 ANCHOR_POINT = (1797, 58)
 RETURN_DOCK_WORDS = ("返回码头",)
 DOCK_TITLE = ("码头",)
+# The 码头's two buttons, bottom right on the white panel.  YES-BD2 #188
+# (1302x732): the white title lies on snow and sails there and is not read at
+# all, 8 trips in one day ended as 「没到码头」 on the 码头 itself.  Both are
+# needed: 开始钓鱼 alone could be a line on another page.
+DOCK_BUTTONS_ROI = (1400, 985, 500, 65)
+DOCK_BUTTONS = ("多人游戏", "开始钓鱼")
 DOCK_HOME_POINT = (1808, 50)
 
 # Coming in.

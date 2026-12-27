@@ -429,6 +429,10 @@ def fishing_screen(vision, frame) -> str:
     title = "".join(str(box.name) for box in _words(vision, frame, "恢复主页码头标题", fishing_scene.TITLE_ROI))
     if any(word in title for word in fishing_scene.DOCK_TITLE):
         return "dock"
+    # The title is white on a white sky or snow (YES-BD2 #188): its buttons.
+    buttons = "".join(str(box.name) for box in _words(vision, frame, "恢复主页码头按钮", fishing_scene.DOCK_BUTTONS_ROI))
+    if all(word in buttons for word in fishing_scene.DOCK_BUTTONS):
+        return "dock"
     return ""
 
 

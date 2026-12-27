@@ -563,6 +563,67 @@ class OtherPagesTest(EnglishPages):
         frame = page("pvp_repeat_results")
         self.assertTrue(self.task(PVPTask.PVPTask, frame)._repeat_result_up())
 
+    def test_multiplier_setting_dialog(self):
+        # 4K 2026-12-26: the title was cut on both sides and every control sits
+        # lower than on the Chinese clients, so 10 instead of 20 was refused.
+        frame = page("pvp_multiplier_setting")
+        task = self.task(PVPTask.PVPTask, frame)
+        task.config = {}
+        clicks = []
+        task.operate_click = lambda x, y, **_k: clicks.append((x * 1920, y * 1080)) or True
+        self.assertTrue(task._open_multiplier_setting())
+        self.assertEqual(20, task._setting_multiplier_value())
+        self.assertTrue(task._setting_multiplier_matches(20))
+        self.assertFalse(task._setting_multiplier_matches(10))
+        self.assertTrue(task._setting_dialog_open(20))
+        clicks.clear()
+        task._click_setting_point(PVPTask.PVP_MULTIPLIER_1_OPTION_SCREEN_POINT, 0)
+        task._click_setting_point(PVPTask.PVP_MULTIPLIER_40_OPTION_SCREEN_POINT, 0)
+        task._click_setting_step("big_minus")
+        task._click_setting_step("big_plus")
+        task._click_setting_point(PVPTask.PVP_MULTIPLIER_CONFIRM_SCREEN_POINT, 0)
+        # MIN, MAX, -5, +5 and 确认 as read on the picture (「−」/「+」 are drawn at y 691).
+        for (x, y), (at_x, at_y) in zip(clicks, ((735, 589), (1184, 588), (884, 588), (1034, 588), (1038, 807)), strict=True):
+            self.assertLess(abs(x - at_x), 12)
+            self.assertLess(abs(y - at_y), 8)
+        clicks.clear()
+        task._click_setting_step("minus")
+        task._click_setting_step("plus")
+        self.assertEqual([(677, 691), (1242, 691)], [(round(x), round(y)) for x, y in clicks])
+
+    def test_multiplier_setting_is_not_seen_on_the_main_popup(self):
+        task = self.task(PVPTask.PVPTask, page("pvp_repeat_dialog"))
+        self.assertFalse(task._setting_dialog_open(40))
+
+    def _confirm_clicks_with_confirm_unread(self, name):
+        task = self.task(PVPTask.PVPTask, page(name))
+        task.config = {}
+        clicks = []
+        task.operate_click = lambda x, y, **_k: clicks.append((round(x * 1920), round(y * 1080))) or True
+        task._click_ocr_pattern_center = lambda *_a, **_k: False
+        task._multiplier_matches = lambda *_a, **_k: bool(clicks)
+        task._start_cost_is = lambda _n: False
+        task._confirm_setting_multiplier(20, last_round=False)
+        return clicks
+
+    def test_unread_confirm_never_presses_battle_start(self):
+        # The dialog's 确认 sits over the main popup's Battle Start: once the
+        # dialog is closed, the fixed point would start the battle.
+        self.assertEqual([], self._confirm_clicks_with_confirm_unread("pvp_repeat_dialog"))
+        ((x, y),) = self._confirm_clicks_with_confirm_unread("pvp_multiplier_setting")
+        self.assertLess(abs(x - 1038), 12)
+        self.assertLess(abs(y - 807), 8)
+
+    def test_chinese_multiplier_setting_stays_where_it_was(self):
+        game_language.reset()
+        task = object.__new__(PVPTask.PVPTask)
+        self.assertEqual(0, task._setting_shift())
+        self.assertTrue(task._setting_confirm_point_is_safe())
+        self.assertEqual(PVPTask.PVP_SETTING_CONFIRM_REFERENCE_ROI, task._setting_confirm_roi())
+        self.assertEqual(
+            task._mf_roi(*PVPTask.PVP_MULTIPLIER_SETTING_OCR_REFERENCE_ROI), task._setting_title_roi()
+        )
+
     def test_background_start_under_a_notice(self):
         # 2K 2026-12-25: the fight had started, the daily said it failed.
         frame = page("pvp_started_under_notice")
