@@ -77,6 +77,63 @@ class _Harness:
 
 
 class ChoiceTest(_Harness, unittest.TestCase):
+    def test_first_open_is_scoped_to_the_game_day(self):
+        autorun.set_in_clone(True)
+        self.batch.config[autorun.CONFIG_KEY] = True
+        self.assertFalse(autorun.first_only())
+        autorun.set_first_only(True)
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch("src.utils.accounts.scoped", return_value=Path(folder)),
+            mock.patch("src.utils.day_record.game_day", return_value="2026-12-24") as day,
+            mock.patch.object(clone_desktop, "clone_open", return_value=False),
+            mock.patch.object(clone_desktop, "viewer_running", return_value=False),
+            mock.patch.object(scheduled_start, "launched_by_schedule", False),
+            mock.patch.object(autorun, "schedule", return_value=True) as schedule,
+        ):
+            self.assertTrue(autorun.defer_game_start())
+            self.assertTrue(autorun.schedule_on_open())
+            self.assertFalse(autorun.defer_game_start())
+            self.assertFalse(autorun.schedule_on_open())
+            day.return_value = "2026-12-25"
+            self.assertTrue(autorun.schedule_on_open())
+            self.assertEqual(schedule.call_count, 2)
+
+    def test_first_only_does_not_run_here_if_clone_fails(self):
+        autorun.set_in_clone(True)
+        self.batch.config[autorun.CONFIG_KEY] = True
+        autorun.set_first_only(True)
+        self.opens = False
+        self.assertFalse(autorun.maybe_start())
+        self.assertEqual(self.here, [])
+
+    def test_unavailable_clone_does_not_redirect_first_only(self):
+        autorun.set_in_clone(True)
+        self.batch.config[autorun.CONFIG_KEY] = True
+        autorun.set_first_only(True)
+        with mock.patch.object(clone_flow, "available", return_value=False):
+            self.assertFalse(autorun.maybe_start())
+            self.assertEqual(self.here, [])
+
+    def test_guard_only_defers_runtime_start(self):
+        from src.compat.clone_start import install_clone_start_guard
+
+        controller = SimpleNamespace(start=mock.Mock())
+        runtime = SimpleNamespace(
+            args={},
+            should_init_task_manager_headless=lambda: False,
+            app=SimpleNamespace(start_controller=controller),
+            device_manager=mock.Mock(),
+            start_runtime=lambda: controller.start(),
+        )
+        install_clone_start_guard(runtime)
+        with mock.patch.object(autorun, "defer_game_start", return_value=True):
+            runtime.start_runtime()
+            controller.start.assert_not_called()
+            runtime.device_manager.refresh.assert_called_once()
+            controller.start()
+            controller.start.assert_called_once()
+
     def test_the_desktop_is_the_default(self):
         self.assertEqual(AUTO_WHERE_HERE, autorun.where())
         self.assertFalse(autorun.in_clone_chosen())
@@ -394,7 +451,11 @@ class SwitchUiTest(unittest.TestCase):
         self.assertFalse(page.auto_clone_chip.isChecked())
         page.auto_clone_chip.click()
         self.assertEqual(AUTO_WHERE_CLONE, self.batch.config[AUTO_WHERE_KEY])
+        self.assertFalse(page.first_chip.isHidden())
+        page.first_chip.click()
+        self.assertTrue(autorun.first_only())
         page.auto_clone_chip.click()
+        self.assertTrue(page.first_chip.isHidden())
         self.assertEqual(AUTO_WHERE_HERE, self.batch.config[AUTO_WHERE_KEY])
         page.auto_chip.click()
         self.assertTrue(page.auto_clone_chip.isHidden())
