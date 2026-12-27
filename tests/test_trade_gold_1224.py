@@ -97,13 +97,6 @@ class GoldBookTest(unittest.TestCase):
         book.done_buying(70_000)
         self.assertEqual({"spent": 30_000}, book.summary())
 
-    def test_the_day_adds_its_runs_up(self):
-        self.assertIsNone(trade_gold.day_net([None, None]))
-        runs = [{"spent": 40_000}, None, {"earned": 100_000}]
-        self.assertEqual(60_000, trade_gold.day_net(runs))
-        # A part never passes for the whole day.
-        self.assertIsNone(trade_gold.day_net([*runs, {"earned": None}]))
-
 
 class FakeClock:
     def __init__(self):
@@ -366,35 +359,31 @@ class ReportTest(unittest.TestCase):
             "卖出 1,000 金币 · 进货花了多少金币没读到", gold_line({"earned": 1_000, "spent": None})
         )
 
-    def test_the_day_total_shows_only_when_known(self):
+    def test_the_gold_stands_on_the_run_s_own_row_only(self):
+        # Leo 2026-12-27 「跑商淨賺的錢不用在上面列出來吧」.
         from src.tasks import run_log
         from src.ui.shell import report_page
+        from src.ui.shell.widgets import Text
 
-        noon = 1_798_084_800  # 2026-12-24: Windows has no local time near 1970
-
-        def entry(after, gold):
-            finished = noon + after
-            return {
-                "name": "每日跑商", "state": "done", "started": finished - 60, "finished": finished,
-                "duration": 60.0, "note": "", "via": "", "images": {},
-                "trade": {"sold": [["兽肉", 1]], "cooked": [], **({"gold": gold} if gold else {})},
-            }
-
+        finished = 1_798_084_800  # 2026-12-24: Windows has no local time near 1970
+        entry = {
+            "name": "每日跑商", "state": "done", "started": finished - 60, "finished": finished,
+            "duration": 60.0, "note": "", "via": "", "images": {},
+            "trade": {
+                "sold": [["兽肉", 1]], "cooked": [], "gold": {"earned": 100_000, "spent": 40_000},
+            },
+        }
         page = report_page.ReportPage()
         self.addCleanup(page.deleteLater)
-        days = (
-            ([entry(1_000, None)], None),
-            ([entry(1_000, {"spent": 40_000}), entry(2_000, {"earned": 100_000})], "今天跑商净赚 60,000 金币"),
-            ([entry(3_000, {"earned": None})], None),
+        with patch.object(run_log, "entries", lambda _day: [entry]), patch.object(
+            run_log, "week_seconds", lambda: 0.0
+        ), patch.object(report_page, "today_pictures", lambda _day: {}):
+            page.refresh()
+        told = [text for text in page.findChildren(Text) if "金币" in text.full_text()]
+        self.assertEqual(
+            ["净赚 60,000 金币（卖出 100,000，进货 40,000）"], [text.full_text() for text in told]
         )
-        for entries, shown in days:
-            with self.subTest(shown), patch.object(run_log, "entries", lambda _day: entries), patch.object(
-                run_log, "week_seconds", lambda: 0.0
-            ), patch.object(report_page, "today_pictures", lambda _day: {}):
-                page.refresh()
-                self.assertEqual(shown is None, page.gold_card.isHidden())
-                if shown:
-                    self.assertEqual(shown, page.gold_text.full_text())
+        self.assertTrue(page.list_card.isAncestorOf(told[0]))
 
 
 if __name__ == "__main__":

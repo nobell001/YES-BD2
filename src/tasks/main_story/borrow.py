@@ -32,7 +32,7 @@ VK_BUTTONS = (0x01, 0x02, 0x04)  # left, right, middle
 
 
 def wait_mouse_quiet(
-    cursor: Callable[[], tuple[int, int]],
+    cursor: Callable[[], tuple[int, int] | None],
     button_held: Callable[[], bool],
     sleep: Callable[[float], None],
     quiet: float = MOUSE_QUIET,

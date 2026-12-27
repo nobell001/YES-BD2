@@ -225,14 +225,19 @@ def read_box(boxes) -> Box | None:
         None,
     )
     line = next((AMOUNT.fullmatch(text) for _box, text in texts if AMOUNT.fullmatch(text)), None)
-    if line is None:  # 「1个」 and 「500」 read as two words of the one line (live 2026-12-27)
+    if line is None:
+        # 「1个」 and 「500」 read as two words of the one line, and the chip
+        # between them now and then as a digit of its own, 「10个」「8」「1,000」
+        # (live 2026-12-27): the amount, and the last number right of it.
         row = sorted(
             (_middle(box)[0], text)
             for box, text in texts
             if BOX_AMOUNT_BAND[0] <= _middle(box)[1] <= BOX_AMOUNT_BAND[1]
             and re.fullmatch(r"\d+个|\d[\d,]*", text)
         )
-        line = AMOUNT.fullmatch("".join(text for _x, text in row)) if len(row) == 2 else None
+        amounts = [index for index, (_x, text) in enumerate(row) if text.endswith("个")]
+        if len(amounts) == 1 and amounts[0] < len(row) - 1:
+            line = AMOUNT.fullmatch(row[amounts[0]][1] + row[-1][1])
     button = any(text == BUY_WORD for _box, text in texts)
     if name is None or line is None or not button:
         return None
@@ -249,12 +254,13 @@ def read_box(boxes) -> Box | None:
 
 
 def plan(shown: list[Ware], tokens: int, wanted) -> list[tuple[Ware, int]]:
-    """What to buy and how many, in season.json's order, until the chips are gone."""
+    """What to buy and how many, in the order of ``wanted`` (the player's
+    own, Leo 2026-12-27 「而且沒有交換順序」), until the chips are gone."""
     by_name = {ware.name: ware for ware in shown}
     buys: list[tuple[Ware, int]] = []
-    for name in names():
+    for name in dict.fromkeys(wanted):
         ware = by_name.get(name)
-        if ware is None or name not in wanted or not ware.left or not ware.price:
+        if ware is None or not ware.left or not ware.price:
             continue
         amount = min(ware.left, tokens // ware.price)
         if amount > 0:

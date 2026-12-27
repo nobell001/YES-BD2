@@ -2996,6 +2996,7 @@ class PVPTaskHelperTest(unittest.TestCase):
         task.info_set = lambda *_args, **_kwargs: None
         task.log_info = lambda *_args, **_kwargs: None
         task.log_warning = lambda *_args, **_kwargs: None
+        task._away_from_stage = lambda: False
         task._click_template_until = lambda *_args, **_kwargs: True
         task._wait_for_ocr_patterns = lambda *_args, **_kwargs: (False, "2 0")
         task._walk_onto_stage = lambda: False
@@ -3060,6 +3061,7 @@ class PVPTaskHelperTest(unittest.TestCase):
         task.info_set = lambda *_args, **_kwargs: None
         task.log_info = lambda *_args, **_kwargs: None
         task.log_warning = lambda *_args, **_kwargs: None
+        task._away_from_stage = lambda: False
         task._click_template_until = lambda *_args, **_kwargs: True
         menu_waits = []
 
@@ -3227,6 +3229,7 @@ class PVPTaskHelperTest(unittest.TestCase):
         task.info_set = lambda *_args, **_kwargs: None
         task.log_info = lambda *_args, **_kwargs: None
         task.log_warning = lambda *_args, **_kwargs: None
+        task._away_from_stage = lambda: False
         task._click_template_until = lambda *_args, **_kwargs: True
 
         def fake_wait_for_ocr_patterns(_patterns, timeout, name, **_kwargs):

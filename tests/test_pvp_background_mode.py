@@ -16,6 +16,7 @@ import numpy as np
 from src.utils.game_text import to_tool_text
 from src.utils.pvp_repeat import (
     DONE,
+    MODE_PVP,
     RUNNING,
     RepeatState,
     background_row_read,
@@ -303,7 +304,7 @@ class BeforeStartTest(unittest.TestCase):
         from src.tasks.PVPTask import PVPTask
 
         task = _task()
-        task._repeat_now = lambda: RepeatState(RUNNING, 1, 3)
+        task._repeat_now = lambda: RepeatState(RUNNING, 1, 3, MODE_PVP)
         task._open_repeat_result = lambda _r: self.fail("must not press")
         self.assertTrue(PVPTask._repeat_before_start(task))
         self.assertIn("还在后台", task.done_already_note)

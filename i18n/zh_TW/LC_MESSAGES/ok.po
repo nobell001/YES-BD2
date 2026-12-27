@@ -1097,12 +1097,6 @@ msgstr "賣出多少金幣沒讀到"
 msgid "进货花了多少金币没读到"
 msgstr "進貨花了多少金幣沒讀到"
 
-msgid "今天跑商净赚 {n} 金币"
-msgstr "今天跑商淨賺 {n} 金幣"
-
-msgid "今天跑商净花 {n} 金币"
-msgstr "今天跑商淨花 {n} 金幣"
-
 msgid "魂之盘"
 msgstr "死魂之盤"
 

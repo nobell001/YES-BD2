@@ -58,3 +58,15 @@ nothing started, during season settlement.  The top-left season line reads
 YES-BD2 #189 (v0.6.7 1920x1080 简中 桌面分身, 2026-12-25 20:48): the black
 loading screen between stepping onto the stage and the pre-battle page
 (24-70 s on that PC), which the walk took for "no stage in view".
+
+## stage_right_english_issue190_1080.jpg
+YES-BD2 #190 (v0.6.10 1920x1080 English client, 2026-12-27 12:27): the hub as
+it opened, the stage right of the middle at (1170, 471) with its ✕ at
+(1152, 345).  The stage picture was only looked for left of x 1090 and was not
+found; clicks on the floor do not walk this player's character.
+
+## stage_clone_1227/
+Three hub pictures of the 4K clone (简中, 2026-12-27, half size, names cut) from
+the live test for #190: `marker_covered` (the party stands in front of the ✕),
+`under_arrow_pad` (the stage lies under the on-screen arrow pad), `at_the_bar`
+(no stage in view, a piece of the red carpet has its shape).

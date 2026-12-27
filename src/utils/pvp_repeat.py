@@ -24,15 +24,23 @@ title, so these words are only read in the 主页 icon / card boxes.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 from src.utils.ocr_count import parse_count
 from src.utils.ocr_utils import normalize_ocr_text, word_centre_x
+from src.utils.vision_models import TemplateSpec
 
 REPEAT_WORDS = ("重复战斗", "反复战斗", "自动战斗")
 DONE_WORDS = ("完成", "结束")
 RUNNING = "running"
 DONE = "done"
+
+# Which mode the battles belong to.  黄金竞技场 runs in the background too and
+# puts the same icon and the same words on 主页 (player via Leo 2026-12-27:
+# 黄金竞技场 in the background was taken for 镜中之战, which was then skipped).
+MODE_PVP = "镜中之战"
+MODE_ARENA = "黄金竞技场"
 
 # The dialog row's label and its 说明 (any one is enough to know the row).
 BACKGROUND_ROW_PATTERNS = [
@@ -48,6 +56,7 @@ class RepeatState:
     state: str  # RUNNING or DONE
     done_count: int | None = None
     total: int | None = None
+    mode: str | None = None  # MODE_PVP / MODE_ARENA, None = not told
 
     @property
     def running(self) -> bool:
@@ -68,7 +77,10 @@ class RepeatState:
 
 
 def _compact(text: object) -> str:
-    return "".join(str(text or "").split())
+    # 繁中 「鬥」 comes back as 「門」 from the small card text (2K frames
+    # 2026-12-10: 「重複戰門中 0/3」).
+    text = "".join(str(text or "").split())
+    return text.replace("戰門", "戰鬥").replace("战门", "战斗")
 
 
 def has_repeat_word(text: object) -> bool:
@@ -96,12 +108,97 @@ def parse_repeat_state(text: object) -> RepeatState | None:
 
 def merge_states(*states: RepeatState | None) -> RepeatState | None:
     """The icon and the card together: 完成 on either wins (the other may lag
-    a frame), else running, else None."""
+    a frame), else running, else None.  The count comes from whichever of
+    them was read with one (live 2026-12-27: icon 「自动战斗」, card 「1/4」)."""
     seen = [state for state in states if state is not None]
-    for state in seen:
-        if state.done:
-            return state
-    return seen[0] if seen else None
+    if not seen:
+        return None
+    best = next((state for state in seen if state.done), seen[0])
+    if best.total is None:
+        counted = next((s for s in seen if s.state == best.state and s.total is not None), None)
+        if counted is not None:
+            best = replace(best, done_count=counted.done_count, total=counted.total)
+    return best
+
+
+# The icon (left grid) and the PVP card (bottom right), 1920×1080 reference.
+HOME_REPEAT_ICON_ROI = (110, 135, 450, 190)
+HOME_REPEAT_CARD_ROI = (1630, 935, 200, 60)
+# The icon's picture lies above its words, so the search starts higher.
+HOME_REPEAT_ICON_ART_ROI = (110, 110, 450, 215)
+
+# The recent card's logo (F, left of the P card), 1920×1080 reference.  The
+# repeat words lie over the P card's picture only while the recent card is the
+# mode that fights: with FISHING VOYAGE there the icon said 「完成 重複戰鬥」 and
+# the card nothing (home_done_guildwar_tw_2k.jpg).
+HOME_RECENT_LOGO_ROI = (1410, 915, 220, 90)
+_PVP_NAMES = ("MIRROR", "WARS", "镜中之战", "鏡中之戰")
+_ARENA_NAMES = ("COLOSSEUM", "GOLDEN", "黄金竞技场", "黃金競技場")
+
+
+def mode_named(text: object) -> str | None:
+    """The mode this text names, None when it names neither (or both)."""
+    compact = _compact(text).upper()
+    pvp = any(name in compact for name in _PVP_NAMES)
+    arena = any(name in compact for name in _ARENA_NAMES)
+    if pvp == arena:
+        return None
+    return MODE_PVP if pvp else MODE_ARENA
+
+
+# The icon's own picture tells the mode too, whatever the recent card is (live
+# 2026-12-27, 简中 4K 桌面分身: 黄金竞技场 a round colosseum; 镜中之战 a mask with
+# 「?」).  Only the part above the count is cut.  On the real homes on file the
+# right one scores 0.90+ (also dimmed under a dialog), anything else ≤ 0.65.
+HOME_REPEAT_ICON_ART = {
+    MODE_PVP: TemplateSpec(
+        name="home_repeat_pvp_icon",
+        file_name="HomeRepeatPvpIcon.png",
+        threshold=0.8,
+        roi=HOME_REPEAT_ICON_ART_ROI,
+        scale_ratios=(0.95, 1.0, 1.05),
+    ),
+    MODE_ARENA: TemplateSpec(
+        name="home_repeat_arena_icon",
+        file_name="HomeRepeatArenaIcon.png",
+        threshold=0.8,
+        roi=HOME_REPEAT_ICON_ART_ROI,
+        scale_ratios=(0.95, 1.0, 1.05),
+    ),
+}
+TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "recognition-assets" / "template-assets"
+_art_cache: dict = {}
+
+
+def icon_mode(frame) -> str | None:
+    """The mode whose picture the 重复战斗 icon shows, None when neither."""
+    from src.utils import task_vision
+
+    if getattr(frame, "size", 0) == 0:
+        return None
+    best, best_score = None, 0.0
+    for mode, spec in HOME_REPEAT_ICON_ART.items():
+        result = task_vision.match_template(frame, spec, {}, TEMPLATE_DIR, _art_cache, min_size=5)
+        if task_vision.passes_match(result, spec, {}) and result.score > best_score:
+            best, best_score = mode, result.score
+    return best
+
+
+def home_state(icon: object, card: object, read_logo, read_icon_mode) -> RepeatState | None:
+    """主页's 重复战斗 from the icon's text and the P card's text, with its mode.
+
+    The recent card's logo names the mode only when that card itself carries
+    the repeat words; the icon's picture names it always.  Should the two name
+    different modes, the card speaks: its words and its logo belong together.
+    ``read_logo`` / ``read_icon_mode`` are called only when needed."""
+    icon_state, card_state = parse_repeat_state(icon), parse_repeat_state(card)
+    if icon_state is None and card_state is None:
+        return None
+    card_mode = mode_named(read_logo()) if card_state is not None else None
+    art = read_icon_mode()
+    if card_mode and art and card_mode != art:
+        return replace(card_state, mode=card_mode)
+    return replace(merge_states(icon_state, card_state), mode=card_mode or art)  # 有备案：图标和右下卡带两处任一读到即可
 
 
 # The toast right after 开始战斗 (简中 「镜中之战自动战斗已开始。」); the 繁中
@@ -132,11 +229,6 @@ def background_row_read(text: object) -> bool:
 # * once they are done, result not opened: 「重複戰鬥結果」 (OCR 反复战斗结果).
 #
 # Neither was known: about two minutes on each, then the same card again.
-
-# The icon (left grid) and the PVP card (bottom right), 1920×1080 reference.
-HOME_REPEAT_ICON_ROI = (110, 135, 450, 190)
-HOME_REPEAT_CARD_ROI = (1630, 935, 200, 60)
-
 
 def icon_press_point(box, text: object = None) -> tuple[float, float] | None:
     """Where to press the 重复战斗 icon, from its OCR box (box coordinates):
@@ -189,6 +281,18 @@ def interrupt_cancel_box(boxes):
     if not (any(title in text for title in INTERRUPT_TITLES) or INTERRUPT_QUESTION.search(text)):
         return None
     return next((box for name, box in named if name in CANCEL_WORDS), None)
+
+
+def interrupt_mode(boxes) -> str | None:
+    """Whose battles the 「重复战斗中断」 dialog asks to stop (its question
+    names the mode: 「是否要停止镜中之战自动战斗？」)."""
+    for box in boxes or ():
+        text = _simplified(getattr(box, "name", ""))
+        if INTERRUPT_QUESTION.search(text):
+            mode = mode_named(text)
+            if mode is not None:
+                return mode
+    return None
 
 
 def result_popup_read(text: object) -> bool:

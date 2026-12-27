@@ -106,8 +106,11 @@ def read_home_repeat(task, frame=None):
         return None
     icon = _text(task, frame, pvp_repeat.HOME_REPEAT_ICON_ROI, "主页重复战斗图标")
     card = _text(task, frame, pvp_repeat.HOME_REPEAT_CARD_ROI, "主页重复战斗卡带")
-    state = pvp_repeat.merge_states(  # 有备案：图标和右下卡带两处任一读到即可
-        pvp_repeat.parse_repeat_state(icon), pvp_repeat.parse_repeat_state(card)
+    state = pvp_repeat.home_state(
+        icon,
+        card,
+        lambda: _text(task, frame, pvp_repeat.HOME_RECENT_LOGO_ROI, "主页最近卡带标志"),
+        lambda: pvp_repeat.icon_mode(frame),
     )
     if state is not None:
         task.info_set("主页重复战斗", f"{state.words()}（图标：{icon or '-'}；卡带：{card or '-'}）")
@@ -115,8 +118,8 @@ def read_home_repeat(task, frame=None):
 
 
 def before_recent_cartridge(task, label: str) -> str:
-    """FREE: the recent cartridge may be pressed.  RUNNING: a 镜中之战
-    重复战斗 is going on and the press would ask to stop it."""
+    """FREE: the recent cartridge may be pressed.  RUNNING: a 重复战斗
+    (镜中之战 or 黄金竞技场) is going on and the press would ask to stop it."""
     try:
         repeat = read_home_repeat(task)
     except Exception as exc:  # a look must never break the step
@@ -127,13 +130,13 @@ def before_recent_cartridge(task, label: str) -> str:
         return FREE
     if repeat.done:
         task.log_info(
-            f"{label}：主页的镜中之战{repeat.words()}，结果还没看：先打开再关掉，"
+            f"{label}：主页的{repeat.mode or ''}{repeat.words()}，结果还没看：先打开再关掉，"
             "不然点最近卡带会先跳出「重复战斗结果」。"
         )
         close_repeat_result(task, label)
         return FREE
     task.log_info(
-        f"{label}：主页的镜中之战{repeat.words()}，这时点最近卡带「返回场域」游戏会问要不要中止，"
+        f"{label}：主页的{repeat.mode or ''}{repeat.words()}，这时点最近卡带「返回场域」游戏会问要不要中止，"
         "不点它，改从游戏卡珍藏集进梦幻广场。"
     )
     return RUNNING
@@ -182,13 +185,13 @@ def close_repeat_result(task, label: str) -> bool:
                 spot.x / width, spot.y / height, after_sleep=1.0
             )
         elif shown:
-            task.log_info(f"{label}：镜中之战重复战斗结果已看过并关掉。")
+            task.log_info(f"{label}：后台战斗结果已看过并关掉。")
             return True
         if monotonic() >= end_at:
             break
         task.sleep(0.5)
     if shown:
-        task.log_warning(f"{label}：镜中之战重复战斗结果点了旁边空白处还开着。")
+        task.log_warning(f"{label}：后台战斗结果点了旁边空白处还开着。")
     else:
         task.log_info(f"{label}：点了「重复战斗完成」图标没看到结果，留给玩家自己点开。")
     _back_home_after_press(task, label)

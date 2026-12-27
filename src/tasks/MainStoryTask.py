@@ -433,9 +433,7 @@ class MainStoryTask(_ClaimTaskBase):
         return any(win32api.GetAsyncKeyState(button) & 0x8000 for button in borrow.VK_BUTTONS)
 
     def _mouse_quiet(self) -> None:
-        import win32api
-
-        waited = borrow.wait_mouse_quiet(win32api.GetCursorPos, self._mouse_button_held, self._mouse_wait)
+        waited = borrow.wait_mouse_quiet(self._cursor_position, self._mouse_button_held, self._mouse_wait)
         if waited > 2 * borrow.MOUSE_QUIET:
             self.log_info(f"{LABEL}：等鼠标停下 {waited:.1f} 秒。")
 

@@ -329,8 +329,8 @@ def pass_signin_spot(boxes):
     return _Spot(PASS_SIGNIN_LABEL, x, y)
 
 
-REPEAT_INTERRUPT_LABEL = "取消（不中止后台的镜中之战）"
-REPEAT_RESULT_LABEL = "镜中之战重复战斗结果旁边的空白处"
+REPEAT_INTERRUPT_LABEL = "取消（不中止后台的自动战斗）"
+REPEAT_RESULT_LABEL = "后台战斗结果旁边的空白处"
 # The blank tap beside the result: this share of the popup text's left x, at
 # the popup's middle (the backdrop; 2K 桌面分身 2026-12-10 a tap at 1080p
 # (169, 615) closed it and opened nothing).

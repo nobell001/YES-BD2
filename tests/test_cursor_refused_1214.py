@@ -124,5 +124,83 @@ class CursorRefusedTest(unittest.TestCase):
         self.assertEqual("电脑锁屏中，等解锁再按", info["鼠标点击"])
 
 
+class StoryMouseLookTest(unittest.TestCase):
+    """YES-BD2 #191 (v0.6.11): 推剧情 looks at the mouse before each press,
+    outside operate(); 「(5, 'GetCursorPos', 'Access is denied.')」 ended it."""
+
+    def _story(self, answers, desktop_open):
+        from src.tasks.MainStoryTask import MainStoryTask
+
+        task = object.__new__(MainStoryTask)
+        answers = iter(answers)
+        task.waits, task.warnings = [], []
+
+        def cursor():
+            answer = next(answers, (5, 5))
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        task.sleep = lambda seconds: None
+        task.log_info = lambda *a, **k: None
+        task.log_warning = lambda text, *a, **k: task.warnings.append(text)
+        task._mouse_button_held = lambda: False
+        task._wait_unlocked = lambda what="按键": task.waits.append(what) or self.unlocks
+        for patch in (
+            mock.patch("win32api.GetCursorPos", side_effect=cursor, create=True),
+            mock.patch.object(base, "_input_desktop_open", return_value=desktop_open),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return task
+
+    unlocks = True
+
+    @staticmethod
+    def _denied():
+        return _WinError(5, "GetCursorPos", "Access is denied.")
+
+    def test_locked_waits_and_goes_on(self):
+        for before in ([], [(5, 5)] * 3):  # at the first look, or while it waits
+            with self.subTest(looks=len(before)):
+                task = self._story([*before, self._denied()], desktop_open=False)
+                task._mouse_quiet()
+                self.assertEqual(["鼠标点击"], task.waits)
+
+    def test_a_short_refusal_is_waited_out(self):
+        task = self._story([self._denied()], desktop_open=True)
+        task._mouse_quiet()
+        self.assertEqual(1, len(task.warnings))
+
+    def test_refused_on_and_on_leaves_it_to_the_press(self):
+        task = self._story([self._denied()] * 500, desktop_open=True)
+        self.assertIsNone(task._cursor_position())
+
+    def test_never_unlocked_says_so_in_player_words(self):
+        self.unlocks = False
+        task = self._story([self._denied()], desktop_open=False)
+        with self.assertRaises(RuntimeError) as caught:
+            task._mouse_quiet()
+        self.assertIn("电脑锁屏了", str(caught.exception))
+
+    def test_other_errors_are_not_hidden(self):
+        task = self._story([ValueError("boom")], desktop_open=True)
+        with self.assertRaises(ValueError):
+            task._mouse_quiet()
+
+    def test_no_task_reads_the_cursor_on_its_own(self):
+        """Through _cursor_position or inside operate() only: anywhere else a
+        locked PC ends the item."""
+        from pathlib import Path
+
+        root = Path(base.__file__).parent
+        # BaseBD2Task: _cursor_position and _click_caption (own except).
+        allowed = {"BaseBD2Task.py": 2}
+        for path in root.rglob("*.py"):
+            code = [line.split("#")[0] for line in path.read_text(encoding="utf-8").splitlines()]
+            count = sum("win32api.GetCursorPos" in line for line in code)
+            self.assertLessEqual(count, allowed.get(path.name, 0), path)
+
+
 if __name__ == "__main__":
     unittest.main()

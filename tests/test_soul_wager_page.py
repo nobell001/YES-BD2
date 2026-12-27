@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from src.tasks import SoulWagerTask as task_file
-from src.tasks.soul_wager import run_state
+from src.tasks.soul_wager import run_state, token_shop
 from src.ui.shell import soul_wager_page
 
 
@@ -103,24 +103,36 @@ class SoulWagerPageTest(unittest.TestCase):
         self.assertIn("正在打", self.page.tiles[5].word())
         self.assertNotIn("正在打", self.page.tiles[4].word())
 
-    def test_the_shop_switch_is_off_until_pressed_and_shows_the_ticks(self):
+    def test_the_shop_switch_is_off_until_pressed_and_shows_the_pictures(self):
         self.assertFalse(self.page.shop.toggle.isChecked())
         self.assertTrue(self.page.wares.isHidden())
         self.page.shop.toggle.click()
         self.assertIs(self.config[task_file.SHOP_KEY], True)
         self.assertFalse(self.page.wares.isHidden())
-        self.assertTrue(all(tick.isChecked() for tick in self.page.ticks.values()))
-        self.page.ticks["金币"].click()
-        wanted = self.config[task_file.WARES_KEY]
-        self.assertNotIn("金币", wanted)
-        self.assertEqual(9, len(wanted))
+        names = token_shop.names()
+        self.assertEqual(names, self.page.wanted())
+        for tile in self.page.ticks.values():
+            self.assertFalse(tile._pixmap.isNull(), tile.name)
 
-    def test_saved_ticks_come_back(self):
+    def test_a_press_takes_a_thing_out_and_the_next_puts_it_last(self):
+        names = token_shop.names()
+        self.page.ticks["女神之泪"].click()
+        self.assertEqual([n for n in names if n != "女神之泪"], self.config[task_file.WARES_KEY])
+        self.assertEqual(
+            (0, 2), (self.page.ticks["女神之泪"].place, self.page.ticks[names[2]].place)
+        )
+        self.page.ticks["女神之泪"].click()
+        self.assertEqual("女神之泪", self.config[task_file.WARES_KEY][-1])
+        self.assertEqual(10, self.page.ticks["女神之泪"].place)
+
+    def test_the_saved_order_comes_back(self):
         self.config[task_file.SHOP_KEY] = True
-        self.config[task_file.WARES_KEY] = ["女神之泪"]
+        self.config[task_file.WARES_KEY] = ["金币", "女神之泪"]
         self.page._load()
-        ticked = [name for name, tick in self.page.ticks.items() if tick.isChecked()]
-        self.assertEqual(["女神之泪"], ticked)
+        self.assertEqual(["金币", "女神之泪"], self.page.wanted())
+        self.assertEqual(
+            (1, 2, 0), tuple(self.page.ticks[n].place for n in ("金币", "女神之泪", "火圣石"))
+        )
         self.assertFalse(self.page.wares.isHidden())
 
     def test_in_a_small_window_the_cards_go_one_under_the_other(self):

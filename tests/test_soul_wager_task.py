@@ -987,6 +987,7 @@ class LoginTest(unittest.TestCase):
         )
         task.name, task._why, task.shown = module.LABEL, "", {}
         task.config = {}
+        task._take_missions = lambda: ""
         task.info_set = task.shown.__setitem__
         task.log_info = task.log_warning = task.log_completion = lambda *_args, **_more: None
         task._open_lobby = lambda: task._note_why("不在主页，也没能回到主页")

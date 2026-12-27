@@ -64,6 +64,9 @@ from src.utils.wait_limits import (
 # character to walk onto it and the 末日之书 page to open.
 CLICK_MAX_TRIES = 3
 CLICK_ARRIVE_SECONDS = 6.0
+# This many clicks in a row that left the screen as it was: the game does not
+# walk by clicks, the keyboard takes over at once (YES-BD2 #190).
+CLICK_STILL_TRIES = 2
 
 # 1920x1080 reference coordinates / ROIs.
 CARTRIDGE_SLOT_POINT = (1693, 975)
@@ -471,8 +474,10 @@ class CartridgeFieldTask(_ClaimTaskBase):
 
     def _click_to_marker(self) -> bool:
         """Click-to-move: click the marker and let the character walk onto it."""
+        from src.tasks.PVPTask import clicks_moved_nothing
+
         self.info_set("当前阶段", "鼠标点击战斗标记")
-        missing, clicks = 0, 0
+        missing, clicks, still = 0, 0, 0
         while clicks < CLICK_MAX_TRIES:
             frame = self.capture_frame()
             if self._doom_page_visible(frame):
@@ -495,6 +500,10 @@ class CartridgeFieldTask(_ClaimTaskBase):
             self._click_reference(*marker, after_sleep=0.5)
             if self._wait_for(self._doom_page_visible, timeout=CLICK_ARRIVE_SECONDS):
                 return True
+            still = still + 1 if clicks_moved_nothing(self) else 0
+            if still >= CLICK_STILL_TRIES:
+                self.log_info(f"{self.label}：点了{still}次画面都没有动，不再点。")
+                return False
         return False
 
     def _walk_to_marker(self) -> bool:

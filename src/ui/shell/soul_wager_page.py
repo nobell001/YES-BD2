@@ -7,8 +7,11 @@ file it keeps, so a run in the 桌面分身 shows here too.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QEvent, QRectF, Qt
-from PySide6.QtWidgets import QBoxLayout, QGridLayout, QWidget
+from PySide6.QtGui import QFont, QPainter, QPixmap
+from PySide6.QtWidgets import QBoxLayout, QWidget
 
 from src.tasks.soul_wager import run_state, token_shop
 from src.tasks.soul_wager.teams import season
@@ -16,15 +19,17 @@ from src.ui.shell import actions, clone_flow, data, hero_art, start_place, theme
 from src.ui.shell.hero import TALL, ChipButton, Hero, StartBox
 from src.ui.shell.page import Page
 from src.ui.shell.talos_page import StageTile
+from src.ui.shell.trade import DishTile
+from src.ui.shell.trade_assets import BalancedFlow, hold
 from src.ui.shell.widgets import (
     Card,
-    CheckBox,
     Heading,
     IconLabel,
     OptionRow,
     Stepper,
     SwitchRow,
     Text,
+    Toggle,
     attach_hint,
     grid_container,
     hbox,
@@ -47,6 +52,16 @@ HOW = (
 LUCK = "魂之盘是随机发牌，有可能会通关失败，会一直尝试到通关，但就算高难度的关卡也有6成以上通关率"
 MOST_RUNS = 50
 SIDE_BY_SIDE = 860  # px of the two cards together
+ORDER_HOW = "照点的顺序换，暗的不换"
+WARE_PICTURES = Path(__file__).resolve().parents[3] / "assets" / "ui" / "soul_shop"
+# The stone's element, as a mark in the tile's corner; theme names its colour alike.
+ELEMENTS = {
+    "stone_fire": "火",
+    "stone_water": "水",
+    "stone_wind": "风",
+    "stone_light": "光",
+    "stone_dark": "暗",
+}
 PICK = "全部亮着：照顺序打还没通关的。按一盘只打那一盘，再按一下回到全部。"
 # The banner's picture is Leo's (2026-12-27 「魂之盤用這張圖 … 框框中間像素字寫魂之盤」);
 # the sign's words are part of the picture, so 繁中 has one of its own.
@@ -86,6 +101,60 @@ class BoardHero(Hero):
         painter.setClipRect(QRectF(box.left(), box.top(), box.width(), float(self.top.height())))
         hero_art.paint(painter, box, self._art)
         painter.restore()
+
+
+class WareTile(DishTile):
+    """One thing of the shop, drawn as 跑商's dishes are (Leo 2026-12-27 「可以像
+    跑商頁那樣排」「照順序點 暗了不換」): its picture from the game, its place
+    in the order while chosen, grey while not."""
+
+    SIZE = 44  # as 跑商's dishes (Leo 2026-12-27 「你圖片用太大顆了」)
+    EDGE = 0.14  # of the tile, left free around the picture: a dish has its own frame
+
+    def __init__(self, ware: dict, name: str):
+        super().__init__(ware["name"], self.SIZE)
+        self.place = 0
+        self._icon = ware["icon"]
+        self._pixmap = self._framed(QPixmap(str(WARE_PICTURES / f"{ware['icon']}.png")))
+        attach_hint(self, name + "\n" + tf("{price} 筹码一次，最多 {limit} 次", **ware))
+
+    def _framed(self, picture: QPixmap) -> QPixmap:
+        """The picture in the middle of a clear square, so it does not touch the tile's edge."""
+        if picture.isNull():
+            return picture
+        side = round(max(picture.width(), picture.height()) / (1 - 2 * self.EDGE))
+        framed = QPixmap(side, side)
+        framed.fill(Qt.transparent)
+        painter = QPainter(framed)
+        painter.drawPixmap((side - picture.width()) // 2, (side - picture.height()) // 2, picture)
+        painter.end()
+        return framed
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        word = ELEMENTS.get(self._icon)
+        if word is None:
+            return
+        # Leo 2026-12-27 「屬性聖石右上角加一個屬性標」: the five stones look alike small.
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setOpacity(1.0 if self.place else 0.45)
+        spot = QRectF(self.width() - 17, 1, 16, 16)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(theme.color(self._icon if self.place else "stone_off"))
+        painter.drawEllipse(spot)
+        font = theme.strong(QFont(self.font()))
+        font.setPixelSize(10)
+        painter.setFont(font)
+        painter.setPen(theme.color("on_accent"))
+        painter.drawText(spot, Qt.AlignCenter, t(word))
+
+    def set_place(self, place: int) -> None:
+        self.place = place
+        self.set_state(bool(place), str(place) if place else "")
+
+    def click(self) -> None:
+        self.clicked.emit()
 
 
 class SoulWagerPage(Page):
@@ -150,36 +219,40 @@ class SoulWagerPage(Page):
             t(keys.AGAIN_HINT),
         )
         column.addWidget(self.again)
-        # Leo 2026-12-27 「這介面可以了 然後右邊再加上買道具」「讓用戶選擇要不要開啟」.
-        self.shop = SwitchRow(
-            keys.SHOP_KEY,
-            lambda: bool((self._config() or {}).get(keys.SHOP_KEY)),
-            self._shop_switched,
-            t(keys.SHOP_HINT),
-            line=False,
-        )
-        column.addWidget(self.shop)
-        self.wares = QWidget()
-        ticks = QGridLayout(self.wares)
-        ticks.setContentsMargins(2, 0, 0, 6)
-        ticks.setHorizontalSpacing(14)
-        ticks.setVerticalSpacing(8)
-        self.ticks: dict[str, CheckBox] = {}
-        for index, one in enumerate(token_shop.wares()):
-            name = one["name"]
-            tick = CheckBox(name)
-            if traditional:  # the 繁中 game's own word, not a conversion of the 简中 one
-                tick.setText(one["tw"])
-            tick.toggled.connect(lambda _on=False: self._wares_ticked())
-            attach_hint(tick, tf("{price} 筹码一次，最多 {limit} 次", **one))
-            self.ticks[name] = tick
-            ticks.addWidget(tick, index // 2, index % 2)
-        ticks.setColumnStretch(2, 1)
-        column.addWidget(self.wares)
         column.addStretch(1)
         sides.addWidget(left, 3)
         sides.addWidget(right, 2)
         self.body.addWidget(cards)
+
+        # Leo 2026-12-27 「你為什麼不用圖片」「而且沒有交換順序」「重新設計」: the
+        # things as the shop draws them, numbered in the order they are bought.
+        shop = Card()
+        column = vbox(shop, (20, 12, 20, 14), 9)
+        head = Heading("shopping-cart", keys.SHOP_KEY, t(keys.SHOP_HINT))
+        self.shop = head
+        head.toggle = head.add(Toggle(False))
+        head.toggle.toggled.connect(lambda on: self._shop_switched(bool(on)))
+        column.addWidget(head)
+        self.wares = QWidget()
+        row = hbox(self.wares, (0, 0, 0, 0), 0)
+        names = QWidget()
+        words = vbox(names, (0, 0, 0, 0), 1)
+        words.addStretch(1)
+        words.addWidget(Text("道具", "h3", elide=True))
+        words.addWidget(Text(ORDER_HOW, "muted", wrap=True))
+        words.addStretch(1)
+        names.setFixedWidth(150)
+        row.addWidget(names)
+        box, flow = hold(BalancedFlow, 8)
+        self.ticks: dict[str, WareTile] = {}
+        for one in token_shop.wares():
+            tile = WareTile(one, one["tw"] if traditional else t(one["name"]))
+            tile.clicked.connect(lambda name=one["name"]: self._ware_pressed(name))
+            self.ticks[one["name"]] = tile
+            flow.addWidget(tile)
+        row.addWidget(box, 1)
+        column.addWidget(self.wares)
+        self.body.addWidget(shop)
         self.body.addStretch(1)
         self._load()
 
@@ -202,8 +275,8 @@ class SoulWagerPage(Page):
         self.runs.setValue(int(config.get(keys.RUNS_KEY) or keys.DEFAULT_RUNS))
         wanted = config.get(keys.WARES_KEY)
         wanted = token_shop.names() if wanted is None else wanted
-        for name, tick in self.ticks.items():
-            tick.set_checked_quietly(name in wanted)
+        self._show_order([name for name in dict.fromkeys(wanted) if name in self.ticks])
+        self.shop.toggle.set_checked_quietly(bool(config.get(keys.SHOP_KEY)))
         self.wares.setVisible(bool(config.get(keys.SHOP_KEY)))
         self.refresh()
 
@@ -232,8 +305,23 @@ class SoulWagerPage(Page):
         self._save(_keys().SHOP_KEY, on)
         self.wares.setVisible(on)
 
-    def _wares_ticked(self) -> None:
-        wanted = [name for name, tick in self.ticks.items() if tick.isChecked()]
+    def wanted(self) -> list[str]:
+        """The things to buy, first to last."""
+        placed = [(tile.place, name) for name, tile in self.ticks.items() if tile.place]
+        return [name for _place, name in sorted(placed)]
+
+    def _show_order(self, wanted: list[str]) -> None:
+        for name, tile in self.ticks.items():
+            tile.set_place(wanted.index(name) + 1 if name in wanted else 0)
+
+    def _ware_pressed(self, name: str) -> None:
+        """Out of the order, or onto its end."""
+        wanted = self.wanted()
+        if name in wanted:
+            wanted.remove(name)
+        else:
+            wanted.append(name)
+        self._show_order(wanted)
         self._save(_keys().WARES_KEY, wanted)
 
     def picked(self) -> int:

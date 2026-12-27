@@ -23,10 +23,11 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import replace
 
+import cv2
 from qfluentwidgets import FluentIcon
 
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
-from src.tasks.soul_wager import planner, run_state, screen, token_shop
+from src.tasks.soul_wager import missions, planner, run_state, screen, token_shop
 from src.tasks.soul_wager.board import SIZE, Piece, cells_at, turned_cells
 from src.tasks.soul_wager.builds import build_for
 from src.tasks.soul_wager.items import item
@@ -47,7 +48,7 @@ AGAIN_HINT = (
 )
 SHOP_KEY, WARES_KEY = "打完去商店换道具", "换哪些道具"
 SHOP_HINT = (
-    "打完后进魂之盘商店，用通关拿到的筹码换勾选的道具，照表上的顺序换到筹码用完。"
+    "打完后进魂之盘商店，用通关拿到的筹码换选中的道具，照图上的数字顺序换到筹码用完。"
     "只用魂之盘的筹码，不花钻石。"
 )
 NEXT_BOARD = "还没通关的"
@@ -127,9 +128,13 @@ class SoulWagerTask(_ClaimTaskBase):
         done = self._play_boards(cleared)
         names = "、".join(cleared) or ("之前都通关了" if done else "没有")
         self.info_set(f"{LABEL}结果", f"这次通关：{names}")
+        words = [f"这次通关：{names}"]
+        got = self._take_missions()  # before the shop: what is taken can be spent there
+        if got:
+            words.append(got)
         if self.config.get(SHOP_KEY):
-            bought = self._exchange()
-            self.info_set(f"{LABEL}结果", f"这次通关：{names}；{bought}")
+            words.append(self._exchange())
+        self.info_set(f"{LABEL}结果", "；".join(words))
         if not self._go_home():
             self._note_why("打完后没回到主页")
             return self._claim_fail(f"{LABEL}返回主页")
@@ -362,6 +367,76 @@ class SoulWagerTask(_ClaimTaskBase):
 
         return recover_to_home(self)
 
+    # -- the missions ---------------------------------------------------------------
+
+    def _sized(self, frame=None):
+        """The frame at 1920x1080, where the missions' places were measured."""
+        frame = self.capture_frame() if frame is None else frame
+        if frame is None or frame.shape[:2] == missions.SIZE[::-1]:
+            return frame
+        return cv2.resize(frame, missions.SIZE, interpolation=cv2.INTER_AREA)
+
+    def _missions_left(self) -> int | None:
+        """How many missions wait to be taken, while their page is the one
+        shown; else None."""
+        frame = self.capture_frame()
+        if not missions.on_page(  # 有备案：调用处会一直再看，没打开就再点、再不行记下来接着做
+            self._boxes(missions.TITLE_ROI, "任务标题", frame)
+        ):
+            return None
+        if missions.reward_up(self._boxes(missions.REWARD_ROI, "任务奖励", frame)):
+            return None  # the page is under it
+        return missions.waiting(self._sized(frame))
+
+    def _take_missions(self) -> str:
+        """The lobby's clipboard while it carries its red 「!」: 「全部获得」, then
+        back.  Returns the report's words, "" when there was nothing to take.
+        It costs nothing, so it has no switch; failing here fails nothing."""
+        if self._lobby() is None or not missions.badge_lit(self._sized()):
+            return ""
+        self.info_set("当前阶段", f"{LABEL}：领任务奖励")
+        opened = self._press(
+            "任务",
+            missions.ICON_POINT,
+            lambda: self._missions_left() is not None,
+            lambda: self._lobby() is not None,
+        )
+        if not opened:
+            self.log_info(f"{LABEL}：点了右上角的任务没打开，这次没领。")
+            self._save_flow_diagnostic("soul_wager_missions_failed")
+            return "任务奖励没领到"
+        self.sleep(0.6)  # the lines drop in
+        before = self._wait(self._missions_left, 2.0) or 0
+        words = "任务里没有能领的"
+        if before:
+            chips = token_shop.read_tokens(self._boxes(token_shop.TOKENS_ROI, "筹码"))
+            point = missions.all_point(self._boxes(missions.ALL_ROI, "全部获得"))
+            self._click_reference(*point, after_sleep=0.8)  # 不用确认：下面看粉色按钮还在不在
+
+            def taken():
+                left = self._missions_left()
+                if left is None:  # what was got lies over the page: a press beside it
+                    self._click_reference(
+                        *missions.EMPTY_POINT, after_sleep=0.6
+                    )  # 不用确认：下一轮再看页面
+                return left == 0
+
+            if self._wait(taken, STUCK_SECONDS):
+                after = token_shop.read_tokens(self._boxes(token_shop.TOKENS_ROI, "筹码"))
+                known = chips is not None and after is not None and after > chips
+                words = (
+                    f"领了任务奖励 {after - chips} 筹码" if known else f"领了 {before} 个任务奖励"
+                )
+            else:
+                words = "任务奖励没领到"
+                self._save_flow_diagnostic("soul_wager_missions_failed")
+            self.log_info(f"{LABEL}：{words}。")
+        for _ in range(2):  # 没回大厅就再点一次；_go_home 有回主页的备案
+            self._click_reference(*missions.BACK_POINT, after_sleep=0.8)  # 不用确认：下一行等大厅
+            if self._wait(self._lobby, STUCK_SECONDS) is not None:
+                break
+        return words
+
     # -- the token shop ---------------------------------------------------------------
 
     def _shop_page(self):
@@ -409,6 +484,7 @@ class SoulWagerTask(_ClaimTaskBase):
             self.log_info(f"{LABEL}：没进到{LABEL}商店，这次没换道具。")
             return "没进到商店，没换道具"
         got: list[str] = []
+        failed = ""  # the thing whose window was not what was expected
         for _ in range(len(token_shop.names())):
 
             def whole():
@@ -432,10 +508,14 @@ class SoulWagerTask(_ClaimTaskBase):
                 break
             ware, amount = buys[0]
             if not self._buy_ware(ware, amount, tokens):
+                failed = ware.name
                 break
             got.append(f"{ware.name}×{amount}")
         self._leave_shop()
         words = "换了" + "、".join(got) if got else "没有换到道具（筹码不够或都换完了）"
+        if failed:
+            # Not 「筹码不够」: said so on a run that only misread a window (4K clone 2026-12-27).
+            words = ("换了" + "、".join(got) + "；" if got else "") + f"{failed}没换成，停在这里"
         self.log_info(f"{LABEL}：{words}。")
         return words
 

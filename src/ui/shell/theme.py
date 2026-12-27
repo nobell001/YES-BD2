@@ -102,6 +102,13 @@ LIGHT = {
     "el_wind": "#3BAF6A",
     "el_light": "#D9A520",
     "el_dark": "#9A5BD6",
+    # 魂之盘's stones: the mark on a tile (as in the picture Leo saw, 2026-12-27)
+    "stone_fire": "#E2553F",
+    "stone_water": "#3A86E0",
+    "stone_wind": "#2FA35B",
+    "stone_light": "#D9A514",
+    "stone_dark": "#6D4FB3",
+    "stone_off": "#8A8798",
     "done_line": "#FFFFFF",
     "shot": "#1B1A26",
     # soft violet-grey card shadow (Leo, 2026-10-05: the light look needs depth)
@@ -219,6 +226,13 @@ DARK = {
     "el_wind": "#3BAF6A",
     "el_light": "#D9A520",
     "el_dark": "#9A5BD6",
+    # 魂之盘's stones: the mark on a tile (as in the picture Leo saw, 2026-12-27)
+    "stone_fire": "#E2553F",
+    "stone_water": "#3A86E0",
+    "stone_wind": "#2FA35B",
+    "stone_light": "#D9A514",
+    "stone_dark": "#6D4FB3",
+    "stone_off": "#8A8798",
     "done_line": _NIGHT_CARD,
     "shot": "#0E0D13",
     "shadow": "#000000",

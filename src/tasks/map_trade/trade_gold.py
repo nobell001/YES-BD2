@@ -111,13 +111,3 @@ def net(gold: dict | None) -> int | None:
     if not gold or None in gold.values():
         return None
     return int(gold.get("earned") or 0) - int(gold.get("spent") or 0)
-
-
-def day_net(runs: list[dict | None]) -> int | None:
-    """The day's 跑商 result over all its runs; None when nothing is known or
-    one run's gold was not read (a part would pass for the whole)."""
-    golds = [gold for gold in runs if gold]
-    totals = [net(gold) for gold in golds]
-    if not totals or None in totals:
-        return None
-    return sum(totals)

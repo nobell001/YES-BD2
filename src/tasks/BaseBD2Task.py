@@ -1863,6 +1863,27 @@ class BaseBD2Task(BaseTask):
                 if cursor:
                     mouse_guard.tool_pressing(False)
 
+    def _cursor_position(self) -> tuple[int, int] | None:
+        """Where the real cursor is, for looking whether the mouse moves.
+
+        Refused by Windows (locked PC, UAC screen) it waits as a press does
+        (_wait_cursor_back) and looks again; YES-BD2 #191: 推剧情 read it
+        outside ``operate`` and ended with 「(5, 'GetCursorPos', 'Access is
+        denied.')」.  None: still refused though the PC is not locked; the
+        press that follows has its own second try and says why."""
+        import win32api
+
+        for attempt in (1, 2):
+            try:
+                return tuple(win32api.GetCursorPos())
+            except Exception as exc:
+                call = cursor_call_refused(exc)
+                if not call:
+                    raise
+                if attempt == 1 and not self._wait_cursor_back(call, exc):
+                    raise RuntimeError(cursor_refused_words(call, exc)) from exc
+        return None
+
     def _wait_cursor_back(self, call: str, exc: BaseException) -> bool:
         """Windows refused the cursor (``call``): on a locked PC (or the UAC /
         Ctrl+Alt+Del screen) wait for it to come back like a key press does,

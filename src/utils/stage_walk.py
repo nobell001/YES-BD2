@@ -433,6 +433,55 @@ def stage_from_marker(marker: tuple[int, int]) -> tuple[int, int]:
     return marker[0], marker[1] + STAGE_BELOW_MARKER
 
 
+def sure_stage(frame_1080: np.ndarray) -> tuple[int, int] | None:
+    """Where to click the stage when two cues agree, anywhere on screen
+    (None: not both seen): a stage-shaped red patch, and
+
+    - the ✕ right above it, or
+    - no ✕ (the party stands in front of it, 4K clone 12-27) but the minimap
+      shows open floor all around the character.  Where the bar's carpet
+      shows a stage-shaped piece the floor lies on one side only: share
+      0.38-0.49 on four frames there, 0.84-0.87 on eleven at the stage.
+
+    YES-BD2 #190: the hub opens where the player last stood, the stage was at
+    (1170, 471) and the stage picture was only looked for left of x 1090."""
+    stages = find_stages(frame_1080)
+    if not stages:
+        return None
+    marker = find_stage_marker(frame_1080)
+    if marker is not None:
+        below = stage_from_marker(marker)
+        near = [patch for patch in stages if _spread(patch.centre, below) <= MARKER_MATCH_PIXELS]
+        if not near:
+            return None
+        return _clear_of_hud(frame_1080, min(near, key=lambda patch: _spread(patch.centre, below)).centre)
+    if floor_share(frame_1080) < FLOOR_OPEN_SHARE:
+        return None
+    whole = [patch for patch in stages if patch.shaped and not patch.cut]
+    return whole[0].centre if len(whole) == 1 else None
+
+
+def _clear_of_hud(frame_1080: np.ndarray, centre: tuple[int, int]) -> tuple[int, int] | None:
+    """A spot of the stage no button lies on: its centre, or beside it.  The
+    on-screen arrow pad covers a stage at the bottom left; a click there
+    would press an arrow (4K clone 12-27: centre (383, 855))."""
+    red = _red_mask(frame_1080)
+    height, width = red.shape
+    for dx, dy in ((0, 0), (60, 0), (-60, 0), (90, 0), (-90, 0), (0, -40), (0, 40)):
+        x, y = centre[0] + dx, centre[1] + dy
+        if not (10 <= x < width - 10 and 10 <= y < height - 10):
+            continue
+        if any(x0 - 10 <= x < x1 + 10 and y0 - 10 <= y < y1 + 10 for x0, y0, x1, y1 in STAGE_HUD_BOXES):
+            continue
+        if red[y - 5 : y + 6, x - 5 : x + 6].mean() > 0.6:
+            return x, y
+    return None
+
+
+def _spread(a: tuple[int, int], b: tuple[int, int]) -> float:
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+
+
 # The minimap (top left, 1080 reference): the player sits at its centre, the
 # hub's floor is light grey, walls and the bar dark.  At the stage the floor
 # is all around (share 0.84-0.86 on three player frames); at the bar (2K
@@ -447,9 +496,8 @@ FLOOR_LEAN_PIXELS = 6.0
 SEARCH_REACH = 700
 
 
-def floor_direction(frame_1080: np.ndarray) -> tuple[float, float] | None:
-    """Unit vector toward the open floor on the minimap, or None (floor all
-    around, or no minimap)."""
+def _minimap_floor(frame_1080: np.ndarray):
+    """(floor mask, its share of the ring, xx, yy) on the minimap, or None."""
     cx, cy = MINIMAP_CENTRE
     r = MINIMAP_RADIUS
     patch = frame_1080[cy - r : cy + r + 1, cx - r : cx + r + 1, :3]
@@ -460,9 +508,32 @@ def floor_direction(frame_1080: np.ndarray) -> tuple[float, float] | None:
     distance = np.hypot(xx, yy)
     ring = (distance <= r) & (distance >= MINIMAP_PLAYER_RADIUS)
     floor = ring & (hsv[:, :, 2] > 140) & (hsv[:, :, 1] < 45)
-    count = int(floor.sum())
-    share = count / max(1, int(ring.sum()))
-    if count == 0 or share >= FLOOR_OPEN_SHARE:
+    return floor, int(floor.sum()) / max(1, int(ring.sum())), xx, yy
+
+
+def floor_share(frame_1080: np.ndarray) -> float:
+    """How much of the minimap around the character is floor (0: no minimap)."""
+    seen = _minimap_floor(frame_1080)
+    return 0.0 if seen is None else seen[1]
+
+
+# Less floor than this is no hub minimap at all: the pre-battle page read 0.08.
+FLOOR_HUB_SHARE = 0.2
+
+
+def beside_the_floor(frame_1080: np.ndarray) -> bool:
+    """The character stands at the side of the hub: at the bar, by a wall."""
+    return floor_share(frame_1080) >= FLOOR_HUB_SHARE and floor_direction(frame_1080) is not None
+
+
+def floor_direction(frame_1080: np.ndarray) -> tuple[float, float] | None:
+    """Unit vector toward the open floor on the minimap, or None (floor all
+    around, or no minimap)."""
+    seen = _minimap_floor(frame_1080)
+    if seen is None:
+        return None
+    floor, share, xx, yy = seen
+    if share == 0 or share >= FLOOR_OPEN_SHARE:
         return None
     dx, dy = float(xx[floor].mean()), float(yy[floor].mean())
     length = (dx * dx + dy * dy) ** 0.5

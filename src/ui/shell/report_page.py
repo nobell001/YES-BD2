@@ -130,7 +130,8 @@ class TradePictures(FlowRow):
 def gold_line(gold: dict | None) -> str:
     """What the run's trade made in gold (Leo 2026-12-24): sales minus stock,
     both told, so a day that sold older stock is not read as pure profit.
-    A count the tool could not read is said, never left out."""
+    A count the tool could not read is said, never left out.  It stands on the
+    run's own row only (Leo 2026-12-27: not listed above the table as well)."""
     gold = gold or {}
     both = trade_gold.net(gold)
     if both is not None and len(gold) == 2:
@@ -219,14 +220,6 @@ class ReportPage(Page):
         self.stat_fail = self._stat(stats, "失败")
         self.stat_runs = self._stat(stats, "执行次数")
         self.body.addWidget(self.stats)
-
-        # The day's 跑商 result, only on a day whose gold is known.
-        self.gold_card = Card()
-        gold = hbox(self.gold_card, (26, 12, 26, 12), 12)
-        gold.addWidget(IconLabel("coins", 20, "ok"), 0, Qt.AlignVCenter)
-        self.gold_text = Text("", "h3", wrap=True)
-        gold.addWidget(self.gold_text, 1)
-        self.body.addWidget(self.gold_card)
 
         self.empty = Card()
         empty_state(
@@ -332,11 +325,6 @@ class ReportPage(Page):
         self.stat_fail.set_text(str(failed))
         set_prop(self.stat_fail, "tone", "bad" if failed else None)
         self.stat_runs.set_text(str(len(entries)))
-        made = trade_gold.day_net([(entry.get("trade") or {}).get("gold") for entry in entries])
-        self.gold_card.setVisible(made is not None)
-        if made is not None:
-            words = "今天跑商净赚 {n} 金币" if made >= 0 else "今天跑商净花 {n} 金币"
-            self.gold_text.set_text(tf(words, n=f"{abs(made):,}"))
         self.empty.setVisible(not groups)
         self.list_card.setVisible(bool(groups))
         self._fill_lines(groups)

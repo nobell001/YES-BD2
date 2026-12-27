@@ -96,6 +96,24 @@ class PagesTest(unittest.TestCase):
             5000, token_shop.read_tokens(self.boxes("token_shop_live_cn", token_shop.TOKENS_ROI))
         )
 
+    def test_the_chip_read_as_a_digit_in_the_amount_line(self):
+        box = token_shop.read_box(self.boxes("token_box_chip_as_digit_tw", token_shop.BOX_ROI))
+        self.assertEqual(("光明圣石", 10, 1000, 10), (box.name, box.amount, box.total, box.most))
+
+    def test_the_reward_layer_and_the_pages_read_by_the_ocr(self):
+        from src.tasks.soul_wager import missions
+
+        shown = self.boxes("missions_reward_cn", missions.REWARD_ROI)
+        self.assertTrue(missions.reward_up(shown))
+        for name in ("missions_taken_cn", "missions_taken_tw", "missions_claimable_cn"):
+            with self.subTest(name):
+                self.assertTrue(missions.on_page(self.boxes(name, missions.TITLE_ROI)))
+                self.assertFalse(missions.reward_up(self.boxes(name, missions.REWARD_ROI)))
+                self.assertEqual(
+                    missions.ALL_POINT[1],
+                    round(missions.all_point(self.boxes(name, missions.ALL_ROI))[1], -1) + 3,
+                )
+
     def test_the_amount_line_read_as_two_words(self):
         box = token_shop.read_box(self.boxes("token_box_two_words_cn", token_shop.BOX_ROI))
         self.assertEqual(("高级招募契约书", 1, 500, 2), (box.name, box.amount, box.total, box.most))
@@ -159,9 +177,12 @@ class PlanTest(unittest.TestCase):
             self.buys(self.all(), 5000),
         )
 
-    def test_only_what_is_ticked(self):
+    def test_only_what_is_chosen_in_the_order_it_was_chosen(self):
         self.assertEqual(
-            [("金币", 10), ("火圣石", 5)], self.buys(self.all(), 1500, ["火圣石", "金币"])
+            [("火圣石", 10), ("金币", 5)], self.buys(self.all(), 1500, ["火圣石", "金币"])
+        )
+        self.assertEqual(
+            [("金币", 10), ("火圣石", 5)], self.buys(self.all(), 1500, ["金币", "火圣石"])
         )
 
     def test_what_is_left_of_a_limit_and_of_the_chips(self):
@@ -430,6 +451,14 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual((0, "lobby", 0), (shop.tokens, shop.page, shop.eaten))
         self.assertNotIn("soul_wager_token_buy_failed", task.logged)
 
+    def test_the_player_s_order_is_the_buying_order(self):
+        shop = Shop(tokens=1500)
+        self.task(shop, ["金币", "女神之泪", "火圣石"])._exchange()
+        self.assertEqual([("金币", 10), ("火圣石", 5)], shop.buys)
+        shop = Shop(tokens=2100)
+        self.task(shop, ["火圣石", "女神之泪", "金币"])._exchange()
+        self.assertEqual([("火圣石", 10), ("女神之泪", 1), ("金币", 1)], shop.buys)
+
     def test_only_the_ticked_ones_and_what_is_left_of_them(self):
         shop = Shop(tokens=1250, bought={"金币": 4, "火圣石": 10})
         self.task(shop, ["金币", "火圣石", "水圣石"])._exchange()
@@ -459,8 +488,10 @@ class ExchangeTest(unittest.TestCase):
         task = self.task(shop)
         words = shop.words
         shop.words = lambda: [box for box in words() if not (shop.open and box.name == "购买")]
-        task._exchange()
+        said = task._exchange()
         self.assertEqual(([], 5000, None, "lobby"), (shop.buys, shop.tokens, shop.open, shop.page))
+        self.assertIn("没换成", said)
+        self.assertNotIn("筹码不够", said)
 
     def test_the_shop_opened_on_another_tab(self):
         shop = Shop(tokens=100, other_tab=True)

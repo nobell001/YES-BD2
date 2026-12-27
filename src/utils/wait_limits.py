@@ -92,6 +92,36 @@ def scene_moved(before, picture, min_diff: float = SCENE_MOVE_MIN_DIFF) -> bool:
     return float(abs(picture.astype("float32") - before.astype("float32")).mean()) >= min_diff
 
 
+# Fire and sparks brighten a picture that stands still: the 救赎之塔 altar read
+# 3.05-3.7 between two clicks while nothing shifted (0.6 px at most, 4K clone
+# 12-27), a walk shifts it by 10 px and more.
+FLICKER_MAX_DIFF = 6.0
+FLICKER_MAX_SHIFT = 4.0  # 1080 px
+# The play area on the thumbnail (share of width and height): the HUD stands
+# still in a walk too and would win over the whole picture.
+PLAY_AREA = (0.21, 0.26, 0.79, 0.87)
+
+
+def only_flickers(before, picture) -> bool:
+    """The two small pictures differ a little but show the same view: light
+    that flickers, not a walk."""
+    if before is None or picture is None or before.shape != picture.shape:
+        return False
+    if float(abs(picture.astype("float32") - before.astype("float32")).mean()) >= FLICKER_MAX_DIFF:
+        return False
+    import cv2
+
+    height, width = before.shape[:2]
+    x0, y0, x1, y1 = (
+        round(share * side) for share, side in zip(PLAY_AREA, (width, height, width, height))
+    )
+    window = cv2.createHanningWindow((x1 - x0, y1 - y0), cv2.CV_32F)
+    old, new = (part[y0:y1, x0:x1].astype("float32").copy() for part in (before, picture))
+    (dx, dy), response = cv2.phaseCorrelate(old, new, window)
+    scale = 1080 / max(1, height)
+    return response >= 0.3 and (dx * dx + dy * dy) ** 0.5 * scale <= FLICKER_MAX_SHIFT
+
+
 def scene_at_press(task):
     """The screen the task saw right before its last press (None if unknown)."""
     return getattr(task, "_scene_at_press", None)

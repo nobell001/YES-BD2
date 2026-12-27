@@ -227,6 +227,7 @@ class MouseStageClickTest(unittest.TestCase):
         task.clicks = []
         task._pre_battle_visible = lambda: False
         task._click_template_until = lambda *_a, **_k: template_found
+        task._away_from_stage = lambda: False
         task._stage_in_view = lambda *_a: stage
         task.operate_click = lambda x, y, after_sleep=0.0: task.clicks.append((round(x, 3), round(y, 3)))
         return task

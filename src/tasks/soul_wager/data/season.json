@@ -2,16 +2,16 @@
  "season": 4,
  "until": "2027-02-10",
  "shop": [
-  {"name": "顶级招募契约书", "tw": "最高級契約書", "also": ["最高级契约书"], "price": 1000, "limit": 1},
-  {"name": "女神之泪", "tw": "女神的眼淚", "also": ["女神的眼泪"], "price": 1000, "limit": 1},
-  {"name": "高级招募契约书", "tw": "高級契約書", "also": ["高级契约书"], "price": 500, "limit": 2},
-  {"name": "精炼粉末", "tw": "強化粉末", "also": ["强化粉末"], "price": 100, "limit": 10},
-  {"name": "金币", "tw": "金幣", "also": [], "price": 100, "limit": 10},
-  {"name": "火圣石", "tw": "火的聖石", "also": ["火的圣石"], "price": 100, "limit": 10},
-  {"name": "水圣石", "tw": "水的聖石", "also": ["水的圣石"], "price": 100, "limit": 10},
-  {"name": "风圣石", "tw": "風的聖石", "also": ["风的圣石"], "price": 100, "limit": 10},
-  {"name": "光明圣石", "tw": "光的聖石", "also": ["光圣石", "光的圣石"], "price": 100, "limit": 10},
-  {"name": "黑暗圣石", "tw": "暗的聖石", "also": ["暗圣石", "暗的圣石"], "price": 100, "limit": 10}
+  {"name": "顶级招募契约书", "icon": "contract_top", "tw": "最高級契約書", "also": ["最高级契约书"], "price": 1000, "limit": 1},
+  {"name": "女神之泪", "icon": "tear", "tw": "女神的眼淚", "also": ["女神的眼泪"], "price": 1000, "limit": 1},
+  {"name": "高级招募契约书", "icon": "contract_high", "tw": "高級契約書", "also": ["高级契约书"], "price": 500, "limit": 2},
+  {"name": "精炼粉末", "icon": "powder", "tw": "強化粉末", "also": ["强化粉末"], "price": 100, "limit": 10},
+  {"name": "金币", "icon": "gold", "tw": "金幣", "also": [], "price": 100, "limit": 10},
+  {"name": "火圣石", "icon": "stone_fire", "tw": "火的聖石", "also": ["火的圣石"], "price": 100, "limit": 10},
+  {"name": "水圣石", "icon": "stone_water", "tw": "水的聖石", "also": ["水的圣石"], "price": 100, "limit": 10},
+  {"name": "风圣石", "icon": "stone_wind", "tw": "風的聖石", "also": ["风的圣石"], "price": 100, "limit": 10},
+  {"name": "光明圣石", "icon": "stone_light", "tw": "光的聖石", "also": ["光圣石", "光的圣石"], "price": 100, "limit": 10},
+  {"name": "黑暗圣石", "icon": "stone_dark", "tw": "暗的聖石", "also": ["暗圣石", "暗的圣石"], "price": 100, "limit": 10}
  ],
  "start": {
   "coins": 25,
