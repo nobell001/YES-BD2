@@ -137,6 +137,7 @@ LOCKED_NOTE = (
 )
 NOT_STARTED_NOTE = "一键日常没能开始（可能有别的任务正在跑），这次没有跑。"
 NO_LOGIN_NOTE = "等了 {m} 分钟，游戏还是没打开或没登录进去，这次没有跑。"
+NOTHING_LEFT_NOTE = "时间到了，但这个时段勾的任务今天都做完了，所以没有再跑。"
 CLONE_FAILED_NOTE = "要在桌面分身跑，但分身没能打开：{why}。这次没有跑。"
 # Opening the game and logging in (a patch download included) is done well
 # within this; AutoLoginTask gives a stuck login up after 3 x 5 minutes.
@@ -164,6 +165,28 @@ def report_failure(note: str) -> None:
     run_report.mark("scheduled", True)
     run_report.set_notice(note)
     run_report.finish(run_report.ENDED_ERROR)
+
+
+def nothing_left(window) -> None:
+    """The slot came and everything it runs was done earlier today; stays on
+    the tool's window until closed, the player is often away then.  One at
+    most: several slots a day would pile them up over 首页."""
+    logger.info(f"scheduled start: {NOTHING_LEFT_NOTE}")
+    if window is None:
+        return
+    from qfluentwidgets import InfoBar, InfoBarPosition
+
+    for old in window.findChildren(InfoBar):
+        if old.property("nothingLeft"):
+            old.close()
+    bar = InfoBar.info(
+        t("定时启动"),
+        t(NOTHING_LEFT_NOTE),
+        parent=window,
+        position=InfoBarPosition.TOP,
+        duration=-1,
+    )
+    bar.setProperty("nothingLeft", True)
 
 
 def before_start(tasks: list[str] | None = None, item_settings: dict | None = None) -> bool:
@@ -588,7 +611,14 @@ class TaskPickDialog(Floating):
         titles.addWidget(Text("这个时段要跑什么", "h2"))
         when = f"{slot.hour:02d}:{slot.minute:02d}"
         titles.addWidget(
-            Text(tf("{time} 到了只跑勾的任务，今天做完的不会再跑", time=when), "sub", wrap=True)
+            Text(
+                tf(
+                    "{time} 到了只跑勾的任务，今天做完的不再跑（镜中之战除外）",
+                    time=when,
+                ),
+                "sub",
+                wrap=True,
+            )
         )
         head.addLayout(titles, 1)
         column.addLayout(head)

@@ -66,6 +66,12 @@ def _current_account() -> str:
 def _apart(a: int, b: int) -> int:
     gap = abs(a - b) % WEEK_MINUTES
     return min(gap, WEEK_MINUTES - gap)
+
+
+# A slot runs only what is not done today, but these it runs every time: the
+# day's 40 cocktails of 镜中之战 can be spent in parts, one battle in the morning
+# and the rest on Sunday evening (YES-BD2 #195, Leo 2026-12-27 「有排就每次都打」).
+AGAIN_ITEMS = ("自动PVP",)
 KIND_RESET = "reset"
 KIND_TIME = "time"
 DAY_TAGS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -122,6 +128,11 @@ def take_run_tasks() -> list[str] | None:
     global _run_tasks
     tasks, _run_tasks = _run_tasks, None
     return tasks
+
+
+def run_pending() -> bool:
+    """定时启动 started the run that begins now; not taken yet."""
+    return _run_pending
 
 
 def take_run_pending() -> bool:

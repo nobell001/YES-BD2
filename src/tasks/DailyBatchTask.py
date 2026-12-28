@@ -560,6 +560,8 @@ class ChildBatchTask(BaseTask):
             self._slot_ticks = scheduled_start.take_run_tasks() if mine else None
             # And each item's settings for this run only (镜中之战's 倍数 ...).
             self._slot_settings = scheduled_start.take_run_settings() if mine else {}
+            # A slot does 镜中之战 also when it was done earlier today.
+            self._slot_run = mine and scheduled_start.run_pending()
         self._run_mode = run_mode
         self._resuming_after_crash = False
         self._end_clone_after_run = False
@@ -802,7 +804,15 @@ class ChildBatchTask(BaseTask):
                 self.log_info(f"{self.batch_label}：{child.config_key} 中断前已做完，跳过。")
                 continue
 
-            if history is not None and self._completed_this_period(history, str(task.name)):
+            again = (
+                getattr(self, "_slot_run", False)
+                and child.config_key in scheduled_start.AGAIN_ITEMS
+            )
+            if (
+                history is not None
+                and not again
+                and self._completed_this_period(history, str(task.name))
+            ):
                 skipped.append(child.config_key)
                 pre_completed.append(child.config_key)
                 publish_outcome()
@@ -811,6 +821,8 @@ class ChildBatchTask(BaseTask):
                 continue
 
             waiting = only_incomplete and not schedule_store.is_due(str(task.name))
+            if again and schedule_store.last_run_ok(str(task.name)):
+                waiting = False  # done today, so due tomorrow; a slot does it now
             if (
                 waiting
                 and getattr(self, "_started_by_player", False)
