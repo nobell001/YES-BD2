@@ -100,6 +100,9 @@ PRESS_AGAIN_PAUSE_SECONDS = 1.5
 # full count (no +1, no success toast) before the day counts as used up
 # (_note_full_refusal; player 2026-12-15, 第13章 on snow).
 FULL_REFUSAL_MAPS = 2
+# Cards on which all three skill groups held no collection skill for sure
+# before the run stops (YES-BD2 #200); one card alone goes on to the next.
+CARDS_WITHOUT_SKILLS_STOP = 2
 # The game added a pause after each skill (YES-BD2 #23: presses too close
 # together dropped 召集, so 压制 went first and 召集 came after).  Before the
 # next skill is pressed, the last one has to read grey (the game took it) and
@@ -462,7 +465,7 @@ class SkillExecutionMixin:
         order = [group for group in groups if group == found and group != current]
         order += [group for group in groups if group not in (found, current)]
         order += [group for group in groups if group == current]
-        empty_groups = 0
+        held: dict[int, tuple[str, ...] | None] = {}
         for group in order:
             self._status("技能组切换", f"采集技能未显示，切换到技能组{group}")
             self.task.operate_click(
@@ -483,7 +486,7 @@ class SkillExecutionMixin:
                 self._present_in_group = set()
                 self._menu_confirmed(expected_icons)
                 return True
-            empty_groups += self._bar_shows_empty()
+            held[group] = self._no_collection_skill_here()
         states = ", ".join(
             f"{icon.name}={value.state.value}"
             for icon, value in zip(expected_icons, detections, strict=True)
@@ -492,10 +495,19 @@ class SkillExecutionMixin:
         # YES-BD2 #168 (Leo 2026-12-21 「要讓用戶看摘要知道問題在哪裡」):
         # the line above is for the author; the player reads what to do.
         names = "、".join(f"「{icon.name}」" for icon in expected_icons)
-        if empty_groups == len(order):
+        proven = all(names is not None for names in held.values())
+        if proven:
+            self._stop_if_no_skills_again(held)
+        if proven and not any(held.values()):
             player_fix.say(
                 self.task,
                 "右下角技能栏三组都是空的（1~5 格都是「+」），没有采集技能可以用",
+                "请把探查、吸收、召集、压制放到技能栏同一组，再跑一次",
+            )
+        elif proven:
+            player_fix.say(
+                self.task,
+                f"技能栏三组里都没有采集技能（{skill_layout.groups_text(held)}）",
                 "请把探查、吸收、召集、压制放到技能栏同一组，再跑一次",
             )
         else:
@@ -506,6 +518,31 @@ class SkillExecutionMixin:
                 "请用「一键回报」发给作者",
             )
         return False
+
+    def _no_collection_skill_here(self) -> tuple[str, ...] | None:
+        """The other skills of the group on screen when it holds no collection
+        skill for sure (empty: ()), None when that is not certain."""
+        try:
+            return other_skills.none_for_collecting(self.vision.capture())
+        except Exception:  # a frame it cannot read says nothing
+            reraise_if_stopping()
+            return None
+
+    def _stop_if_no_skills_again(self, held) -> None:
+        """All three groups hold no collection skill for sure, on a second
+        card too, and no menu opened in between: the run stops and says so.
+
+        YES-BD2 #200 (v0.6.11, 2026-12-28): the bar held 制作装备, 派遣, 派遣,
+        炼金术, 料理 and two empty groups; chapters 1-11 were entered one by
+        one for 20 minutes, each ending the same.  Only a formal run
+        (Collector.run) counts the cards."""
+        cards = getattr(self, "_cards_without_skills", None)
+        card = getattr(self, "_card_now", None)
+        if cards is None or card is None:
+            return
+        cards.add(card.card_id)
+        if len(cards) >= CARDS_WITHOUT_SKILLS_STOP:
+            raise skill_layout.NoCollectionSkills(skill_layout.no_skills_message(held))
 
     def _bar_shows_empty(self, frame=None) -> bool:
         """The group on screen shows slots 1-5 as bare 「+」 (only asked
@@ -806,6 +843,9 @@ class SkillExecutionMixin:
     # is put back at the end (SkillGroupKeeper).
 
     def _menu_confirmed(self, expected_icons) -> None:
+        cards = getattr(self, "_cards_without_skills", None)
+        if cards:
+            cards.clear()
         self._seek_skills_in_other_groups(expected_icons)
         self._check_skill_layout(expected_icons)
 

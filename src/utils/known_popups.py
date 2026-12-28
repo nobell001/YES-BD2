@@ -26,6 +26,7 @@ does it once for every task; this module is that one place (Leo 2026-10-12,
   关闭; the only button on it is 购买, never pressed);
 - 「离开」 on a field battle's result (VICTORY / DEFEAT), where Esc does
   nothing (src/utils/field_battle);
+- 「返回」 on a lost battle's DEFEAT screen, on the way home only;
 - 「点击继续」 (繁中 「繼續」) on the battle's 暂停 menu, never its 「关闭」,
   which is the 技能过场动画 (繁中 技能詮釋動畫) setting;
 - 「取消」 on the 镜中之战 「重复战斗中断」 dialog (it asks whether to stop
@@ -420,7 +421,8 @@ def pick(boxes, *, allow_cancel: bool = False) -> PopupPress | None:
     spot = pass_signin_spot(boxes)
     if spot is not None:
         return PopupPress(PASS_SIGNIN_LABEL, spot)
-    box = field_battle.leave_button(boxes)
+    # A lost battle's 「返回」 on the way home only: 推主线 waits there.
+    box = field_battle.end_button(boxes) if allow_cancel else field_battle.leave_button(boxes)
     if box is not None:
         name = str(getattr(box, "name", ""))
         label = "返回" if "返回" in name else field_battle.LEAVE_TEXTS[0]

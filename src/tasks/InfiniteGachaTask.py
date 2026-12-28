@@ -65,6 +65,7 @@ BUTTONS_ROI = (1320, 940, 600, 140)  # 再抽一次 + 确定结果/购买
 DIALOG_ROI = (680, 360, 560, 400)  # 「特別無限抽抽樂」 … 取消 / 確認
 REROLL_POINT = (1462, 1000)  # measured centre, 2K clone 2026-12-04
 DIALOG_OK_POINT = (1044, 674)  # measured centre (取消 874,674)
+DIALOG_CANCEL_MIRROR = 874 + 1044  # 取消's x + 確認's x: one from the other
 SKIP_POINT = (1770, 60)  # the animation's ⏭ (白嫖抽抽乐's skip spot)
 # A card's detail (Leo 2026-12-05 「點開該服裝看服裝名稱」), 4K 桌面分身 简中:
 # tap the face (bar y - 150, e.g. 416,517), the popup's first lines are the
@@ -109,8 +110,17 @@ SNAP_BLUR = 9  # px median at 1080p (sparkles are a few px)
 OCR_EVERY = 0.6  # s: an unknown screen is OCR-read at most this often
 RELOOK_GAP = 0.25  # seconds between the extra looks at a 「not sure」 page
 UNREADABLE_SECONDS = 3.0  # result buttons shown, cards not readable this long: stop
-SAME_FACES = 0.97  # a card's face this alike = the same card
-SAME_FACES_SPARE = 2  # cards that may differ on the same page (shimmer)
+# The same page or a new one (YES-BD2 #197 #198 #199, 2026-12-28): the light
+# that sweeps over 5★ AND 4★ cards changed their raw picture (0.85-0.97 alike),
+# and only two such cards were allowed for, so a page with three or more was
+# taken for the next result while the 「再抽一次」 dialog was still opening.  On
+# the faces' lines (gacha.detail) the light hardly counts: 4K clone 2026-12-05,
+# 25 pages x 6 frames, 375 pairs: the same card 0.59-1.00 (old rule wrong on 45
+# pairs, this one on none), another costume 0.25 at most.  All ten must be
+# alike: pages with the same costume in up to four places do come.
+SAME_FACES = 0.40
+NEW_PAGE_STEADY = 0.5  # s: another page without our 確認 counts only when it stays
+STRAY_AFTER = 1.0  # s: a popup of the game's still up this long is closed
 
 
 def max_draws(value) -> int:
@@ -243,24 +253,27 @@ def faces_signature(frame, page: gacha.Page) -> list[np.ndarray]:
     import cv2
 
     small = gacha.work_image(frame)
-    return [
-        cv2.resize(cv2.cvtColor(gacha.face(small, card), cv2.COLOR_BGR2GRAY), (16, 24)).astype(np.float32)
-        for card in page.cards
-    ]
+    size = (gacha.FACE_HALF, (gacha.FACE_TOP - gacha.FACE_BOTTOM) // 2)
+    return [cv2.resize(gacha.detail(gacha.face(small, card)), size) for card in page.cards]
 
 
 def same_faces(a: list[np.ndarray] | None, b: list[np.ndarray] | None) -> bool:
-    """The same result page: nearly every card shows the same face (a 5★
-    card's rainbow shimmers over its face, so one or two may differ)."""
+    """The same result page: every card shows the same costume's lines, the
+    light sweeping over it or not."""
     if not a or not b or len(a) != len(b):
         return False
-    alike = 0
     for x, y in zip(a, b):
         x, y = x - x.mean(), y - y.mean()
         norm = float(np.sqrt((x * x).sum() * (y * y).sum()))
-        if norm > 1e-6 and float((x * y).sum()) / norm >= SAME_FACES:
-            alike += 1
-    return alike >= len(a) - SAME_FACES_SPARE
+        if norm <= 1e-6 or float((x * y).sum()) / norm < SAME_FACES:
+            return False
+    return True
+
+
+def cancel_point(ok_box) -> tuple[float, float]:
+    """取消, the mirror of 確認 in the dialog (measured 874 and 1044)."""
+    x, y = ok_point(ok_box)
+    return DIALOG_CANCEL_MIRROR - x, y
 
 
 class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
@@ -545,10 +558,20 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
         unread_since = None
         last = None
         started = monotonic()
+        stray = self._new_stray(started)
         while monotonic() - started <= LOADING_MAX_SECONDS:
             frame, seen = self._see()
             kind = seen["kind"]
             now = monotonic()
+            if kind == "dialog":
+                stray["dialog"] = now if stray["dialog"] is None else stray["dialog"]
+            elif kind != "unknown":
+                stray["dialog"] = None
+            if self._close_stray(frame, seen, stray, now, dialog_too=True):
+                # Its time starts anew: the page comes back after it.
+                unread_since, last, started = None, None, monotonic()
+                self.sleep(LOOK_GAP)
+                continue
             if kind == "result":
                 page = seen["page"]
                 if seen.get("settled") or (last is not None and page.same_cards(last)):
@@ -569,6 +592,34 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
             self.sleep(LOOK_GAP)
         return None
 
+    @staticmethod
+    def _new_stray(now: float) -> dict:
+        return {"since": now, "dialog": None, "looked": now, "closed": 0}
+
+    def _close_stray(self, frame, seen, stray: dict, now: float, dialog_too: bool = False) -> bool:
+        """A popup that keeps the result page covered: the 「再抽一次」 dialog
+        nobody answers (取消: the page under it is not judged yet) or a card's
+        detail (✕; YES-BD2 #199 stood under one for 45 s).  True when closed."""
+        if stray["closed"] >= PRESSES_MAX:
+            return False
+        kind = seen["kind"]
+        if kind == "dialog":
+            if not dialog_too or stray["dialog"] is None or now - stray["dialog"] < STRAY_AFTER:
+                return False
+            self.log_info(f"{LABEL}：再抽一次的确认框还开着，先取消，看清楚这一页再说。")
+            self._click_safe(*cancel_point(seen.get("ok")), "取消")  # 不用确认：调用处每次重看，确认框还在才再按
+        else:
+            if kind not in ("other", "result_unread") or now - stray["looked"] < STRAY_AFTER:
+                return False
+            stray["looked"] = now
+            if not self._detail_open(frame):
+                return False
+            self.log_info(f"{LABEL}：一张卡的服装详情开着，先关掉。")
+            self._click_safe(*DETAIL_CLOSE_POINT, "关闭服装详情")  # 不用确认：调用处每次重看，详情框还在才再按
+        stray["closed"] += 1
+        stray["dialog"], stray["looked"] = None, monotonic()
+        return True
+
     def _draw_again(self, old_faces) -> bool:
         """再抽一次 → 確認 → skip the animation, until a NEW result page shows
         (its faces differ from ``old_faces``: the old page showing a moment
@@ -579,6 +630,8 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
         confirmed = False  # 確認 pressed; the animation is on its way
         still = StillTimer()
         skip_at = 0.0
+        other = {"faces": None, "since": 0.0}  # another page seen before our 確認
+        stray = self._new_stray(started)
         ring = {"up": -1e9, "clear": -1e9}  # last seen turning / not there
 
         def server_busy() -> bool:
@@ -614,11 +667,21 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
             if kind == "spend":
                 return self._stop_stuck(f"出现了不是无限抽抽乐的付费画面（{seen['text'][:30]}），不按")
             if kind == "result":
-                if not same_faces(old_faces, faces_signature(frame, seen["page"])):
+                faces = faces_signature(frame, seen["page"])
+                if not same_faces(old_faces, faces):
+                    if not confirmed:
+                        # Nothing was drawn yet: the old page with the dialog
+                        # opening over it (#197-#199), or the player drew.
+                        if not same_faces(other["faces"], faces):
+                            other = {"faces": faces, "since": now}
+                        if now - other["since"] < NEW_PAGE_STEADY:
+                            self.sleep(LOOK_GAP)
+                            continue
                     # The new result; a settled one is judged as it is (one
                     # look less a round), else the caller reads it again.
                     self.handed = (frame, seen["page"]) if seen.get("settled") else None
                     return True
+                other["faces"] = None  # the old page is back: the other did not stay
                 if confirmed and now - last_press["ok"] < OLD_PAGE_AFTER_OK:
                     self.sleep(LOOK_GAP)  # the old page a moment before the animation
                     continue
@@ -654,6 +717,12 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
                     still.reset()
                 self.sleep(LOOK_GAP)
                 continue
+            if not confirmed or now - last_press["ok"] >= PRESS_AGAIN_AFTER:
+                # Also when our 確認 fell through the closing dialog on a card.
+                if self._close_stray(frame, seen, stray, now):
+                    still.reset()
+                    self.sleep(LOOK_GAP)
+                    continue
             if kind == "result_unread" or not confirmed:
                 # Cards still flipping in, or the dialog on its way: just look.
                 self.sleep(LOOK_GAP)

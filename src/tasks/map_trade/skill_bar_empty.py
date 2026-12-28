@@ -25,6 +25,8 @@ ARM = 13  # half a 「+」 arm, reference px
 WINDOW = 8  # the 「+」 sits a few px off the slot's icon centre
 SIDE = 4  # the pixels beside an arm
 PLUS_MIN = 11.0
+# One slot alone is bare above this (a filled slot scores 27 at most).
+PLUS_SURE = 32.0
 
 
 def _gray(frame) -> np.ndarray | None:

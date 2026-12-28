@@ -42,6 +42,7 @@ KNOWN_SAFE = {
     "GetCurrentPackageFullName",
     "GetCurrentThreadId",
     "GetCurrentProcess",  # its token is only read (YES-BD2 #123, game_control)
+    "IsWow64Process2",  # is the PC's own CPU an ARM one (YES-BD2 #196, ocr_arm_pc)
     "GetLongPathNameW",
     "OpenProcess",
     "CloseHandle",

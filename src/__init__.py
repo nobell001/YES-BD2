@@ -31,6 +31,11 @@ from src.compat.ocr_cpu_isa import install_no_amx_cap  # noqa: E402
 
 install_no_amx_cap()
 
+# Also before any model is built: one OpenVINO file crashes Windows for ARM.
+from src.compat.ocr_arm_pc import install_arm_pc  # noqa: E402
+
+install_arm_pc()
+
 from src.compat.ocr_models import install_v6_recognizer  # noqa: E402
 
 install_v6_recognizer()

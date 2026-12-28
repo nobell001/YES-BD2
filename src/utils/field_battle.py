@@ -35,6 +35,15 @@ WIN_TITLES = ("victory", "mission", "complete", "reward")
 WIN_NOT_TITLES = ("defeat",)
 WIN_RETRY_TEXTS = ("重新挑战", "重新挑戰")
 WIN_BACK_TEXTS = ("返回",)
+# A field battle LOST (YES-BD2 #200, 2026-12-28, 跑图 第11章): DEFEAT in the
+# middle, 「返回」 and 「重新挑战」 at the bottom centre (the same screen as in
+# tests/fixtures/event_battle/defeat_screen_leo_1440_as_1080.jpg).  There is no
+# 「离开」, and back, H and Esc do nothing: the way home pressed them for six
+# minutes and the rest of the daily was not run.  Its 「返回」 only gives up the
+# fight that is already lost; 重新挑战 is never pressed.  Asked only by a run
+# that leaves field battles and by the way home (``end_button``): 推主线 waits
+# for the player on this screen.
+DEFEAT_TITLES = ("defeat",)
 # The battle menu Esc opens (暂停: 逃跑 / 重新挑战 / 点击继续 along the
 # bottom) and the dialog its 逃跑 opens (live 4K 2026-10-22, 角色卡7 卡勒塔市):
 # title 逃跑, 「从战斗中逃跑后重新挑战时，敌人的生命力初始化为100%。是否放弃
@@ -115,6 +124,32 @@ def _win_back_button(names, boxes, text):
     return None
 
 
+def defeat_back_button(boxes):
+    """「返回」 of a lost battle's screen (see DEFEAT_TITLES), or None."""
+    if not title_word_read(boxes, DEFEAT_TITLES) or title_word_read(boxes, WIN_TITLES[:1]):
+        return None
+    return _back_beside_retry(boxes)
+
+
+def _back_beside_retry(boxes):
+    """「返回」 while 「重新挑战」 is read as a button too, or None.  The
+    button's own round icon is sometimes read as a letter before the word."""
+    names = _names(boxes)
+    retry = tuple(normalize_ocr_text(word) for word in WIN_RETRY_TEXTS)
+    if not any(any(word in name for word in retry) for name in names):
+        return None
+    for name, box in zip(names, boxes or ()):
+        if any(back in name for back in WIN_BACK_TEXTS) and len(name) <= LEAVE_TEXT_MAX:
+            return box
+    return None
+
+
+def end_button(boxes):
+    """The button that leaves a battle that is over, won or lost, or None."""
+    button = leave_button(boxes)
+    return defeat_back_button(boxes) if button is None else button
+
+
 def in_battle(boxes) -> bool:
     """The battle itself: the auto-battle line, or a 「TURN.n」 turn counter
     with the 「BATTLE」 button."""
@@ -155,7 +190,7 @@ def battle_shown(boxes) -> bool:
     return (
         in_battle(boxes)
         or pause_menu(boxes)
-        or leave_button(boxes) is not None
+        or end_button(boxes) is not None
         or flee_confirm_button(boxes) is not None
     )
 
@@ -163,12 +198,13 @@ def battle_shown(boxes) -> bool:
 def bottom_strip_cue(boxes) -> bool:
     """Any one battle word read in the bottom strip (BOTTOM_STRIP_RELATIVE_ROI):
     worth the full look (``in_battle`` / ``leave_button``) before a map step.
-    The open 暂停 menu counts too: its 逃跑 / 重新挑战 / 点击继续 sit there."""
+    The open 暂停 menu counts too: its 逃跑 / 重新挑战 / 点击继续 sit there,
+    and so do 返回 / 重新挑战 of a lost battle."""
     names = _names(boxes)
     text = "".join(names)
     if BATTLE_TEXT in text or TURN_PATTERN.search(text):
         return True
-    if pause_menu(boxes):
+    if pause_menu(boxes) or _back_beside_retry(boxes) is not None:
         return True
     if any(normalize_ocr_text(word) in text for word in AUTO_TEXTS):
         return True

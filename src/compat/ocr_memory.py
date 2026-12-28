@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from ok.util.logger import Logger
 
+from src.compat import ocr_arm_pc
+
 logger = Logger.get_logger(__name__)
 
 CPU_RUNTIME_CACHE_CAPACITY = 20
@@ -59,6 +61,8 @@ def patch_core_compile_model(core_class: type) -> None:
 
 
 def install_ocr_memory_cap() -> None:
+    if ocr_arm_pc.note():
+        logger.info(f"OCR: {ocr_arm_pc.note()}")
     try:
         import openvino
     except Exception as exc:  # OCR falls back elsewhere; never block startup

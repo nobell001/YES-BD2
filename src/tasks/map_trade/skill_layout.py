@@ -64,6 +64,10 @@ class SkillLayoutWrong(RuntimeError):
     """The skill bar holds the collection skills in other slots."""
 
 
+class NoCollectionSkills(SkillLayoutWrong):
+    """None of the three groups holds a collection skill, seen for sure."""
+
+
 def icon_at_slot(icon: ActionIconSpec, slot: str) -> ActionIconSpec:
     """``icon`` looked for in another slot of the skill bar."""
     roi = ACTION_SLOT_RELATIVE_ROIS[slot]
@@ -215,5 +219,22 @@ def other_skill_message(
     return player_fix.mark(
         f"技能栏第{number}格是{other}，不是{skill}，其他格也没找到{skill}。"
         f"{_searched(skill, groups_searched)}{SETUP_TEXT}。"
+        "请在游戏里放好技能后重新开始跑图，这次先不跑。"
+    )
+
+
+def groups_text(groups: dict[int, tuple[str, ...]]) -> str:
+    """What each group holds instead of the collection skills, the empty
+    groups last (YES-BD2 #200)."""
+    filled = [f"第{group}组是{'、'.join(names)}" for group, names in sorted(groups.items()) if names]
+    empty = "、".join(str(group) for group, names in sorted(groups.items()) if not names)
+    return "，".join(filled + ([f"第{empty}组是空的"] if empty else []))
+
+
+def no_skills_message(groups: dict[int, tuple[str, ...]]) -> str:
+    """No collection skill in any of the three groups, seen for sure on two
+    cards one after the other: every other card would end the same."""
+    return player_fix.mark(
+        f"技能栏三组里都没有采集技能（{groups_text(groups)}）。{SETUP_TEXT}。"
         "请在游戏里放好技能后重新开始跑图，这次先不跑。"
     )

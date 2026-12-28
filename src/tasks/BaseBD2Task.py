@@ -2281,7 +2281,7 @@ class BaseBD2Task(BaseTask):
 
     def leave_field_battle(self, label: str, boxes=None) -> str:
         """A field battle on screen (src/utils/field_battle): run away from
-        it, or press 「离开」 on its result.  "none" (no battle here, or a task
+        it, or press 「离开」 (lost: 「返回」) on its result.  "none" (no battle here, or a task
         that never runs away), "left" (back on the field) or why it could not
         be left.
 
@@ -2295,7 +2295,7 @@ class BaseBD2Task(BaseTask):
         self.field_battle_ended_by_result = False
         if boxes is None:
             boxes = self._battle_boxes()
-        button = field_battle.leave_button(boxes)
+        button = field_battle.end_button(boxes)
         if button is not None:
             self.field_battle_ended_by_result = True
             return self._press_battle_leave(label, button)
@@ -2315,7 +2315,7 @@ class BaseBD2Task(BaseTask):
         menu = boxes
         esc_sent = True
         for _press in range(field_battle.ESC_PRESSES_MAX):
-            if field_battle.flee_button(menu) is not None or field_battle.leave_button(menu) is not None:
+            if field_battle.flee_button(menu) is not None or field_battle.end_button(menu) is not None:
                 break
             if not self.tap_escape(after_sleep=field_battle.ESC_EVERY_SECONDS):
                 esc_sent = False
@@ -2324,7 +2324,7 @@ class BaseBD2Task(BaseTask):
         paused_by_mouse = False
         if (
             field_battle.flee_button(menu) is None
-            and field_battle.leave_button(menu) is None
+            and field_battle.end_button(menu) is None
             and (not esc_sent or field_battle.in_battle(menu))
         ):
             # Esc needs the game in front, a mouse press does not (player
@@ -2337,7 +2337,7 @@ class BaseBD2Task(BaseTask):
             self.operate_click(*field_battle.PAUSE_RELATIVE_POINT, after_sleep=field_battle.ESC_EVERY_SECONDS * 1.5)  # 不用确认：下面读选单，没有「逃跑」就照原来报原因
             paused_by_mouse = True
             menu = self._battle_boxes()
-        button = field_battle.leave_button(menu)
+        button = field_battle.end_button(menu)
         if button is not None:  # it ended while we pressed
             return self._press_battle_leave(label, button)
         flee = field_battle.flee_button(menu)
@@ -2412,23 +2412,24 @@ class BaseBD2Task(BaseTask):
         return True
 
     def _press_battle_leave(self, label: str, button) -> str:  # 会补点：离开还在再按一次
-        self.log_info(f"{label}：野外战斗已结束，点击「离开」回到地图。")
+        word = "返回" if "返回" in str(getattr(button, "name", "")) else "离开"
+        self.log_info(f"{label}：野外战斗已结束，点击「{word}」回到地图。")
         if not self._click_battle_box(button, after_sleep=2.0):  # 不用确认：下面看离开还在不在
-            return "战斗结算的「离开」位置读不到"
+            return f"战斗结算的「{word}」位置读不到"
         still = {"button": None}
 
         def gone() -> bool:
-            still["button"] = field_battle.leave_button(self._battle_boxes())
+            still["button"] = field_battle.end_button(self._battle_boxes())
             return still["button"] is None
 
         if wait_for(gone, SLOW_PC_GRACE_SECONDS, sleep=self.sleep, poll=0.5):
             return "left"
-        self.log_info(f"{label}：点了「离开」结算还在，再点一次。")
+        self.log_info(f"{label}：点了「{word}」结算还在，再点一次。")
         if not self._click_battle_box(still["button"], after_sleep=2.0):  # 不用确认：只补这一次，下面再看
-            return "战斗结算的「离开」位置读不到"
+            return f"战斗结算的「{word}」位置读不到"
         if wait_for(gone, SLOW_PC_GRACE_SECONDS, sleep=self.sleep, poll=0.5):
             return "left"
-        return "点了两次「离开」，战斗结算还在"
+        return f"点了两次「{word}」，战斗结算还在"
 
     def _close_popup_in_wait(self) -> bool:
         """A page wait (wait_limits.load_wait) that has not seen its page:

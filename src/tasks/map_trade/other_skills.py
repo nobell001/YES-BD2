@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from src.utils import image_io
+from src.tasks.map_trade import skill_bar_empty
 from src.utils.image_utils import template_match_response
 from src.tasks.map_trade.action_icons import (
     ACTION_SLOT_CENTERS_REFERENCE,
@@ -115,3 +116,21 @@ def other_skill_at(frame, slot: str) -> str | None:
     if len(ranked) > 1 and ranked[0][1] - ranked[1][1] < HIT_MIN_MARGIN:
         return None
     return ranked[0][0]
+
+
+def none_for_collecting(frame) -> tuple[str, ...] | None:
+    """The group on screen holds no collection skill for sure: the names of
+    the other skills in slots 1-5 (none: an empty group).  None when any slot
+    is not told for sure (every slot has to be another known skill or a bare
+    「+」), so an unread collection skill never counts as missing."""
+    if skill_bar_empty.bar_empty(frame):
+        return ()
+    bare = skill_bar_empty.slot_scores(frame)
+    names = []
+    for index, slot in enumerate(ACTION_SLOT_CENTERS_REFERENCE):
+        name = other_skill_at(frame, slot)
+        if name is not None:
+            names.append(name)
+        elif index >= len(bare) or bare[index] < skill_bar_empty.PLUS_SURE:
+            return None
+    return tuple(names)

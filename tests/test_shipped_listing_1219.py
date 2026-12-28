@@ -28,6 +28,8 @@ ALLOWED = {
     "src/compat/launcher_shortcut.py::extra_launcher_shortcuts": "the player's desktop shortcuts",
     "src/compat/launcher_shortcut.py::shortcuts_signature": "the player's shortcut folders",
     "src/compat/launcher_swap.py::clean_leftovers": "removes the launcher's own .old/.new copies",
+    # Not our data: every tbbbind*.dll there has to go, a left-over one too.
+    "src/compat/ocr_arm_pc.py::set_layout_files_aside": "OpenVINO's own DLL folder, only on an ARM PC",
     "src/tasks/fiend_hunt/saves.py::list_saves": "the player's own saved fights",
     "src/tasks/fiend_hunt/screen.py::_keep_newest": "prunes pictures the tool wrote",
     "src/tasks/problem_report.py::_prune": "problem reports the tool wrote",

@@ -44,7 +44,7 @@ from src.utils import player_fix
 from src.utils.frozen_screen import FrozenScreen, ItemTooLong, watch_over_again
 from src.tasks.map_trade.progress import ProgressStore
 from src.tasks.map_trade.skill_group_keeper import SkillGroupKeeper, stopping
-from src.tasks.map_trade.skill_layout import SkillLayoutWrong
+from src.tasks.map_trade.skill_layout import NoCollectionSkills, SkillLayoutWrong
 from src.tasks.map_trade.vision import Vision
 from src.utils.plain_text import DIAGNOSTIC_PREFIX
 from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS, wait_for
@@ -153,10 +153,17 @@ class Collector(SkillExecutionMixin):
         self._skills_sought_in_groups: set[str] = set()
         self._skills_in_no_group: set[str] = set()
         self._present_in_group: set[str] = set()
+        # Cards on which all three groups held no collection skill for sure.
+        self._cards_without_skills: set[str] = set()
+        self._card_now = None
         try:
             return self._with_skipped_cards(self._run_collection())
         except SkillLayoutWrong as exc:
             self.task.log_warning(f"地图采集：{exc}")
+            # Nothing to collect with: from 主页 it would end the same.
+            no_redo = getattr(self.task, "no_redo", None)
+            if isinstance(exc, NoCollectionSkills) and callable(no_redo):
+                no_redo(player_fix.strip(str(exc)))
             return CollectionResult(False, message=str(exc))
         except RuntimeError as exc:
             self.task.log_error("地图采集流程异常", exc)
