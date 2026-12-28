@@ -18,3 +18,10 @@ the press (300 diamonds).
 `chat_gift_free0_bought3_cn` (2026-12-25) is a player's 简中 client: a gift
 with 「领取礼物」 waiting in the chat of a MAX character, 「0 +3」 beside the
 count (0 free, 3 bought), three unread rows.  Only the window is kept.
+
+`refill_used0_cn` (2026-12-28) is 「＋」 on a 简中 client: 0 of 3 bought today,
+3 chosen, 钻石 300 left and 装饰币 150 right.  The player's name is painted over.
+`refill_choose1_cn`, `refill_choose1_tw`, `refill_choose1_en` and
+`refill_choose3_en` (4K clone, 2026-12-28) are the same dialog in the three
+languages with 1 or 3 chosen; the English one is taller, its buttons 31 lower.
+`contacts_all_max_cn` (same day) is the 简中 contacts page, everybody MAX.

@@ -300,7 +300,7 @@ class HomePage(Page):
             shown.append(self.auto_clone_chip)
         if start_place.in_clone():
             shown.append(self.guide_chip)
-        self._show_chips(*shown)
+        self._show_chips(*shown, self.banner.mute_chip)
 
     def _item(self, child: data.Child, done: bool, faults: dict[str, str]) -> Item:
         item = Item(child.key, child.short, child.icon, bool(child.included))
@@ -558,7 +558,7 @@ class HomePage(Page):
             config = getattr(self._batch(), "config", None) or {}
             self.close_chip.set_checked_quietly(bool(config.get(CLOSE_GAME_KEY, False)))
             shown.append(self.close_chip)
-        self._show_chips(*shown)
+        self._show_chips(*shown, self.banner.mute_chip)
         self.running.refresh(child_task)
         # No settings while it runs, only those of an item picked in the list
         # (Leo 2026-12-22 「正在跑 結果設定頁還開著 很奇怪吧」).

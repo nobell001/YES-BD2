@@ -781,6 +781,17 @@ def cursor_refused_words(call: str, exc: BaseException) -> str:
     )
 
 
+def _clone_reconnecting() -> bool:
+    """This tool runs in the 桌面分身 and its connection is down right now, or
+    was a few seconds ago."""
+    try:
+        from src.utils import clone_desktop, clone_frozen_game
+
+        return clone_desktop.in_clone() and clone_frozen_game.just_dropped()
+    except Exception:
+        return False
+
+
 def _input_desktop_open() -> bool:
     """False while the PC is locked (or on the sign-in / UAC screen): no
     program gets the front then and no key reaches any game.  The same check
@@ -2982,9 +2993,19 @@ class BaseBD2Task(BaseTask):
         or by the player meanwhile, gets here."""
         if _input_desktop_open():
             return True
-        self.info_set("快捷键" if what == "按键" else what, "电脑锁屏中，等解锁再按")
+        # A 桌面分身 that is just reconnecting takes no input either; 「锁屏」
+        # sent the player to a lock screen that was not there (4K 2026-12-25,
+        # 2K 12-28).
+        dropped = _clone_reconnecting()
+        self.info_set(
+            "快捷键" if what == "按键" else what,
+            "桌面分身断线中，等重新连上再按" if dropped else "电脑锁屏中，等解锁再按",
+        )
         self.log_warning(
-            f"电脑锁屏了（或在 UAC/登录画面），Windows 不让{what}送到游戏。"
+            f"桌面分身断线了，正在重新连接，{what}暂时送不到游戏。连上后接着跑"
+            f"（最多等 {LOCKED_WAIT_SECONDS // 60} 分钟）。"
+            if dropped
+            else f"电脑锁屏了（或在 UAC/登录画面），Windows 不让{what}送到游戏。"
             f"解锁后接着跑（最多等 {LOCKED_WAIT_SECONDS // 60} 分钟）。",
             notify=True,
         )
@@ -3007,7 +3028,7 @@ class BaseBD2Task(BaseTask):
                 watch.pressed()
         if not unlocked:
             return False
-        self.log_info("电脑已解锁，接着按键。")
+        self.log_info("桌面分身重新连上了，接着按键。" if dropped else "电脑已解锁，接着按键。")
         self.sleep(1.0)
         return True
 

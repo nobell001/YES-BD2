@@ -267,3 +267,37 @@ def close_game(wait: float = CLOSE_WAIT_SECONDS) -> bool:
         return False
     _gone, alive = psutil.wait_procs(found, timeout=wait)
     return not alive
+
+
+def end_frozen_game(pid: int, wait: float = CLOSE_WAIT_SECONDS) -> bool:
+    """End the game process ``pid`` by force; True once it is gone.
+
+    Only for the game that froze when the 桌面分身's connection dropped
+    (clone_frozen_game.py proves it first): that one takes no Alt+F4 (2K
+    2026-12-25, still open after 15 s), and until now the player had to close
+    the whole clone, which ends it by force too.  Every other close stays
+    ``close_game`` (Leo 2026-10-20 「關閉就alt+f4就好」).
+    """
+    if _game_processes is _REAL_GAME_PROCESSES and real_pc_guard.refuse(
+        "game_process.end_frozen_game：会强制结束真的游戏（测试没有 mock 掉）"
+    ):
+        return False
+    import psutil
+
+    found = [process for process in _game_processes() or () if process.pid == pid]
+    try:
+        # 跑的时候静音: Windows remembers a mute for the game's next start.
+        from src.utils import game_sound
+
+        game_sound.before_close({pid})
+    except Exception:
+        pass
+    for process in found:
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:
+            pass
+        except psutil.AccessDenied:
+            return False
+    _gone, alive = psutil.wait_procs(found, timeout=wait)
+    return not alive

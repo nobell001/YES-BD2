@@ -404,6 +404,9 @@ class MainStoryTask(_ClaimTaskBase):
     status_bar_always = True
     # Start leaves the player's window in front: it runs behind it.
     stays_behind = True
+    # The clone's connection dropped and the game was opened again
+    # (clone_flow._open_after_frozen_game): started over it just goes on.
+    starts_again_after_freeze = True
     # Leo 2026-11-07 「頂部欄不用顯示那麼多資訊 不要重複資訊 不要顯示參數」: the bar
     # says only which screen it is on; scores and points stay in the log.
     status_bar_plain = True

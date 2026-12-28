@@ -60,6 +60,9 @@ KNOWN_SAFE = {
     "InternalGetWindowText",
     "WTSGetActiveConsoleSessionId",
     "WTSGetChildSessionId",
+    # is this session connected, when was it last disconnected (clone_frozen_game)
+    "WTSQuerySessionInformationW",
+    "WTSFreeMemory",  # frees that answer (this process's own memory)
     "WTSIsChildSessionsEnabled",
     "IsUserAnAdmin",
     "WaitForSingleObject",

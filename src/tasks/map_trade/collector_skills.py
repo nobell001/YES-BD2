@@ -59,7 +59,8 @@ from src.tasks.map_trade.models import (
     CollectionMapRole,
     MatchResult,
 )
-from src.tasks.map_trade import other_skills, skill_bar_empty, skill_layout
+from src.tasks import run_report
+from src.tasks.map_trade import monster_badge, other_skills, skill_bar_empty, skill_layout
 from src.utils import ocr_count, player_fix
 from src.utils.stop_exc import reraise_if_stopping
 from src.utils.plain_text import DIAGNOSTIC_PREFIX
@@ -2862,8 +2863,39 @@ class SkillExecutionMixin:
         and stopped the run."""
         self.progress.mark_action_seen_done(card_id, map_role, action.name)
         self._grey_done = True
+        if action.name == SUPPRESS_ACTION.name and self._suppress_locked(map_role):
+            return SkillExecutionResult(True, message="压制是灰的、怪还没清，按不了，跳过")
         self._status(f"{action.name}状态", "图标已是灰色：这张图本周已做过，跳过")
         return SkillExecutionResult(True, message="动作已使用，跳过点击")
+
+    def _suppress_locked(self, map_role: CollectionMapRole) -> bool:
+        """压制 is grey with monsters left on the map: not done, but it can't
+        be pressed (monster_badge).  The map goes on as before (all its maps
+        done = the card is done, Leo 2026-10-21); the player is told, once a
+        card."""
+        try:
+            left = monster_badge.monsters_left(self.vision.capture())
+            count = self._read_count(SUPPRESS_ACTION) if left else None
+        except Exception as exc:  # 看不了骷髅数字：照以前当作做过
+            reraise_if_stopping()
+            self._status("压制状态", f"看左上角剩余怪物时出错：{exc}")
+            return False
+        if not left:
+            return False
+        card = getattr(self, "_card_now", None)
+        name = card.label if card is not None else map_role.label
+        self._status("压制状态", f"{map_role.label}：图标是灰的，左上角还有怪没清，压制没做到")
+        told = self.__dict__.setdefault("_suppress_locked_told", set())
+        if name not in told:
+            told.add(name)
+            if count is not None and count[0] >= count[1]:
+                why = f"今天的压制次数用完了（{count[0]}/{count[1]}）"
+            else:
+                why = "多半是这章剧情（或重玩）还没打完，打完才能压制"
+            note = f"{name}压制没做到：图标是灰的，怪还没清。{why}"
+            self.task.log_warning(f"地图采集：{note}。")
+            run_report.add_current_note(note)
+        return True
 
     def _prepare_before_click(
         self,

@@ -58,7 +58,7 @@ class ModeWordsTest(unittest.TestCase):
 
     def test_two_modes_at_once_the_card_speaks(self):
         state = self._home("完成 自动战斗", "自动战斗中 1/40", "MIRROR WARS", MODE_ARENA)
-        self.assertEqual(RepeatState(RUNNING, 1, 40, MODE_PVP), state)
+        self.assertEqual(RepeatState(RUNNING, 1, 40, MODE_PVP, other=RepeatState(DONE, mode=MODE_ARENA)), state)
 
     def test_the_count_comes_from_whichever_has_it(self):
         self.assertEqual("1/4", self._home("自动战斗", "自动战斗中 1/4").count_words())

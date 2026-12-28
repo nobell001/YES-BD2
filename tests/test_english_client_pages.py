@@ -30,6 +30,7 @@ from src.tasks.map_trade.navigator_constants import DISCOUNT_SHOP_CLOSE_KEYWORDS
 from src.tasks.map_trade.trader import Trader
 from src.tasks.map_trade.trader_cartridge import shop_cartridge_templates_for_client
 from src.tasks.steal import panel
+from src.tasks.steal.targets import TARGETS
 from src.tasks.talos import stages
 from src.utils import cartridge_quick_switch as tabs
 from src.utils import card_insert, field_battle, game_language, game_text, game_text_en, home_confirmation, known_popups
@@ -380,6 +381,63 @@ class OtherPagesTest(EnglishPages):
         cards = panel.read_panel(panel.to_reference(boxes, (1080, 1920))).cards
         self.assertEqual(["", "5天", "5天", "5天"], [card.cooldown for card in cards])
         self.assertEqual(["偷窃"] * 3, [card.label for card in cards[1:]])
+
+    def test_map_skill_toasts(self):
+        # 2K 2026-12-28: read, but not known, so every press waited for its
+        # count instead.
+        for action, text in (
+            ("吸收", "Absorb nearby items."),
+            ("召集", "Assembles field fiends that give rewards."),
+            ("召集", "Absorb nearbyitems. Assembles field fiends that give rewards"),
+            ("压制", "All monsters on the map have been overpowered."),
+        ):
+            read = game_text_en.to_cn(text)
+            self.assertTrue(
+                any(phrase in read for phrase in collector_constants.ACTION_SUCCESS_FEEDBACK[action]), read
+            )
+
+    def _steal_boxes(self, name, roi):
+        x, y, w, h = roi
+        boxes = self.vision.ocr_boxes(page(name)[y : y + h, x : x + w], "x")
+        for box in boxes:
+            box.x, box.y = box.x + x, box.y + y
+        return panel.to_reference(boxes, (1080, 1920))
+
+    def test_steal_result_and_used_card(self):
+        # 2K 2026-12-28: the gold banner, and a used card pressed by hand.
+        self.assertEqual(15460, panel.gold_gained(self._steal_boxes("steal_banner", panel.BANNER_RECT)))
+        self.assertIsNone(panel.gold_gained(self._steal_boxes("steal_window_shop", panel.BANNER_RECT)))
+        self.assertTrue(panel.unusable_toast(self._steal_boxes("steal_unusable", panel.TOAST_RECT)))
+        cards = panel.read_panel(self._steal_boxes("steal_unusable", panel.PANEL_RECT)).cards
+        self.assertEqual([("偷窃", "6天")] * 3, [(card.label, card.cooldown) for card in cards])
+
+    def test_steal_npc_names(self):
+        # As their panels named them on the 2K, 2026-12-28.
+        seen = (
+            "Bored Hoarder", "Curious Young Man", "Daref Loan Shark", "Brwynn Shop Owner",
+            "Carefree Mercenary", "Pub Customer", "Wind-Loving Young Man", "Young Man in Love",
+            "Silk Road Merchant", "Magic Tower Apprentice Mage", "Warehouse Golem",
+            "Leisurely Ferryman", "Rodev Tax Officer",
+        )
+        for name, target in zip(seen, TARGETS, strict=True):
+            for text in (name, f"F {name}", name.replace(" ", "")):
+                read = game_text_en.to_cn(text)
+                self.assertEqual([target.name], [t.name for t in TARGETS if t.regex.search(read)], text)
+        header = self._steal_boxes("steal_unusable", panel.HEADER_RECT)
+        self.assertIsNotNone(panel.prompt_names(header, TARGETS[-1].regex))
+
+    def test_steal_window(self):
+        # 2K 2026-12-28: no 简中 word in it, so all 20 presses were cancelled as
+        # 「这张卡打开的不是偷窃窗」 and nothing was stolen.
+        for name in ("steal_window_shop", "steal_window_town"):
+            popup = panel.read_popup(self._steal_boxes(name, panel.POPUP_RECT))
+            self.assertTrue(popup.shown, popup.text)
+            self.assertFalse(popup.paid)
+            self.assertIn("持有物列表", popup.text)
+            self.assertIn("偷窃成功率100%", popup.text)
+            for button, (at_x, at_y) in ((popup.steal_button, (1051, 696)), (popup.cancel_button, (820, 696))):
+                self.assertLess(abs(button[0] - at_x), 12)
+                self.assertLess(abs(button[1] - at_y), 8)
 
     def task(self, cls, frame):
         """A bare task whose screen is ``frame``."""

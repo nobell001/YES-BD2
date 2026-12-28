@@ -15,7 +15,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QRectF, QSize, Qt, Sig
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
-from src.ui.shell import hero_art, icons, motion, start_place, theme
+from src.ui.shell import hero_art, icons, motion, sound_watch, start_place, theme
 from src.ui.shell.widgets import (
     SHADOW_MARGINS,
     Button,
@@ -29,6 +29,7 @@ from src.ui.shell.widgets import (
     t,
     vbox,
 )
+from src.utils import game_sound
 
 ART_DIR = Path(__file__).resolve().parents[3] / "assets" / "ui" / "hero"
 LAYERS = (("body", "hero_body", 1.0), ("tone", "hero_tone", 0.2), ("line", "hero_line", 1.0))
@@ -311,6 +312,31 @@ class ChipButton(QAbstractButton):
         painter.drawText(words, Qt.AlignVCenter | Qt.AlignLeft, shown)
 
 
+class MuteChip(ChipButton):
+    """「游戏静音」 beside every start button: the one switch 设置 has too."""
+
+    def __init__(self, parent=None):
+        super().__init__(
+            "游戏静音",
+            "volume-2",
+            hint="不管跑哪个功能，跑的时候都关掉游戏声音，停下来就恢复；和设置里的是同一个开关",
+            checkable=True,
+            parent=parent,
+        )
+        self.toggled.connect(sound_watch.set_muted)
+        sound_watch.changes.changed.connect(self._show)
+        self._show(game_sound.enabled())
+
+    def _show(self, on: bool) -> None:
+        self.set_checked_quietly(on)
+        self.set_icon("volume-x" if on else "volume-2")
+
+    def showEvent(self, event):
+        # The tool in 桌面分身 shares the setting and may have changed it.
+        self._show(game_sound.enabled())
+        super().showEvent(event)
+
+
 class StartBox(QWidget):
     """「这台桌面 | 桌面分身」 over the page's one start button.
 
@@ -425,6 +451,7 @@ class Hero(Card):
         self.strip: QWidget | None = None
         self.foot: QWidget | None = None
         self.start: StartBox | None = None
+        self.mute_chip: MuteChip | None = None
 
     # ------------------------------------------------------------ parts
 
@@ -438,11 +465,15 @@ class Hero(Card):
             self.number.set_value(value, of)
 
     def add_chip(self, chip: QWidget) -> QWidget:
-        self.chips.add(chip)
+        self.chips.add(chip, before=self.mute_chip)
         return chip
 
     def set_start(self, box: StartBox) -> StartBox:
+        """The page's start button; 「游戏静音」 comes with it, after the page's
+        own chips."""
         self.start = box
+        self.mute_chip = MuteChip()
+        self.chips.add(self.mute_chip)
         self.side.addWidget(box)
         return box
 

@@ -24,6 +24,7 @@ import re
 import cv2
 import numpy as np
 
+from src.utils.ocr_count import parse_count
 from src.utils.ocr_utils import normalize_ocr_text
 
 # -- window -------------------------------------------------------------------
@@ -67,6 +68,8 @@ CONTACTS_ROI = (500, 460, 470, 408)
 NAME_MIN_X = 572
 HEART_X = 612
 HEART_HALF = 16
+HEARTS_ROI = (590, 474, 360, 394)
+ROW_BELOW_HEART = 18  # a row's middle under its heart
 MESSAGE_BELOW_NAME = 35
 # A row cut off by the window's bottom edge: its heart may be out of sight.
 ROW_LOWEST_Y = 840
@@ -108,6 +111,23 @@ REGULARS_CLAIM_ROI = (1580, 975, 210, 60)
 REGULARS_CLAIM_WORDS = ("全部获得", "全部领取")
 REGULARS_BACK_POINT = (172, 50)
 
+# -- 「＋」: 今日相遇次数补充 ------------------------------------------------------
+# Leo's 简中 picture 2026-12-28: 「每日补充次数 0/3」, a slider, the line naming
+# whom bought ones do not work for, then two pale buttons of the same shape:
+# 补充 (钻石) 300 and 补充 (装饰币) 150.  Only the little picture on a button
+# says which money it takes.
+# The English one is taller (title in two lines): its buttons are 31 lower.
+REFILL_POINT = (1449, 274)
+REFILL_CLOSE_POINT = (1184, 336)
+REFILL_MIN_POINT = (804, 552)
+REFILL_HEAD_ROI = (800, 308, 320, 118)
+REFILL_NUMBER_ROI = (860, 430, 200, 46)
+REFILL_NOTE_ROI = (725, 596, 470, 98)
+REFILL_BUTTONS_ROI = (725, 694, 470, 100)
+REFILL_MONEY_ROI = (1420, 34, 400, 48)
+REFILL_WORDS = (("补充", "相遇"), ("recharge", "encounter"))
+COIN, DIAMOND = "装饰币", "钻石"
+
 SCENE_WINDOW = "window"
 SCENE_SKIP = "skip"
 SCENE_REWARD = "reward"
@@ -119,6 +139,7 @@ COST_WORDS = ("钻石", "装饰币", "购买", "花费", "消耗", "补充次数
 COST_WORDS_EN = re.compile(r"\b(?:dias?|diamonds?|purchase|buy|cost|spend)\b", re.IGNORECASE)
 # 「N+M次」 with bought ones is a guess from the count's own look.
 _TIMES = re.compile(r"次数\D{0,3}(\d+)(?:[（(]?[+＋](\d+))?")
+_LATIN = re.compile(r"[a-z'’]+:?")
 _END = re.compile(r"^(?:ep|extra)\W*[\dolis]{1,3}\W*.*(?:结束|完毕)")
 
 
@@ -201,6 +222,88 @@ def bought_shown(frame) -> bool:
     return hsv is not None and cv2.countNonZero(_mask(hsv, (12, 28), (110, 255), (110, 255))) >= 40
 
 
+def money_kind(hsv) -> str:
+    """The money of the one little picture in ``hsv``: 钻石 is cyan and blue
+    only, 装饰币 a gold ring round purple.  "" unless it is clearly one."""
+    if hsv is None:
+        return ""
+    strong = ((70, 255), (70, 255))
+    blue = cv2.countNonZero(_mask(hsv, (84, 116), *strong))
+    gold = cv2.countNonZero(_mask(hsv, (6, 32), *strong))
+    purple = cv2.countNonZero(_mask(hsv, (119, 158), *strong))
+    if gold >= 25 and purple >= 25 and blue * 4 <= min(gold, purple):
+        return COIN
+    if blue >= 50 and (gold + purple) * 4 <= blue:
+        return DIAMOND
+    return ""
+
+
+def refill_buttons(frame) -> dict[str, tuple[int, int, int, int]]:
+    """{装饰币: box, 钻石: box} (reference pixels) of the two pale buttons.
+    Empty unless there are exactly two and one is clearly each: a button is
+    never told by its side."""
+    hsv = _hsv(frame, REFILL_BUTTONS_ROI)
+    if hsv is None:
+        return {}
+    level = float(np.percentile(hsv[..., 2], 90))
+    pale = _mask(hsv, (0, 179), (0, 60), (max(90, int(level * 0.85)), 255))
+    found = {}
+    pills = [patch for patch in _patches(pale) if patch[2] >= 120 and patch[3] >= 30]
+    if len(pills) != 2:
+        return {}
+    for x, y, w, h, _area in pills:
+        if w > 260 or h > 64:
+            return {}
+        kind = money_kind(hsv[y : y + h, x : x + w])
+        if not kind or kind in found:
+            return {}
+        found[kind] = (REFILL_BUTTONS_ROI[0] + x, REFILL_BUTTONS_ROI[1] + y, w, h)
+    return found
+
+
+def money_places(frame) -> dict[str, tuple[int, int, int, int]]:
+    """{装饰币: box, 钻石: box} of the two balances' numbers at the top right,
+    each the text behind its own picture.  Empty unless both are clear."""
+    hsv = _hsv(frame, REFILL_MONEY_ROI)
+    if hsv is None:
+        return {}
+    left, top, width, height = REFILL_MONEY_ROI
+    strong = cv2.morphologyEx(
+        _mask(hsv, (0, 179), (70, 255), (90, 255)), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)
+    )
+    icons = []
+    for x, y, w, h, _area in _patches(strong):
+        if 15 <= w <= 34 and 12 <= h <= 34:
+            kind = money_kind(hsv[y : y + h, x : x + w])
+            if kind:
+                icons.append((x, w, kind))
+    icons.sort()
+    if len(icons) != 2 or icons[0][2] == icons[1][2]:
+        return {}
+    ends = (icons[1][0] - 12, width - 26)
+    return {
+        kind: (left + x + w + 4, top, end - (x + w + 4), height) for (x, w, kind), end in zip(icons, ends)
+    }
+
+
+def price_box(frame, button) -> tuple[int, int, int, int] | None:
+    """The number behind the picture on ``button`` (the picture itself can
+    read as a digit: 钻石 300 came as 6300)."""
+    hsv = _hsv(frame, button)
+    if hsv is None:
+        return None
+    strong = cv2.morphologyEx(
+        _mask(hsv, (0, 179), (70, 255), (70, 255)), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)
+    )
+    icons = [patch for patch in _patches(strong) if 12 <= patch[2] <= 34 and 10 <= patch[3] <= 34]
+    if len(icons) != 1:
+        return None
+    x, y, w, h = button
+    start = icons[0][0] + icons[0][2] + 2
+    # Room above and below: 「150」 in a box as high as the button came as 5.
+    return x + start, y - 4, w - start - 6, h + 8
+
+
 def _icon_light(frame, roi) -> float:
     hsv = _hsv(frame, roi)
     if hsv is None:
@@ -232,6 +335,24 @@ def _heart(frame, y: int) -> bool:
     if hsv is None:
         return False
     return cv2.countNonZero(_mask(hsv, (155, 179), (90, 255), (130, 255))) >= 120
+
+
+def half_way_rows(frame) -> list[int]:
+    """Reference y (as in unread_rows) of each contact with a pink heart and
+    no pink 「MAX」 behind the name: met, still with episodes to come."""
+    hsv = _hsv(frame, HEARTS_ROI)
+    if hsv is None:
+        return []
+    left, top = HEARTS_ROI[:2]
+    pink = _patches(_mask(hsv, (155, 179), (90, 255), (130, 255)))
+    full = [y for _x, y, w, h, area in pink if 48 <= w <= 76 and h >= 8 and area >= 0.4 * w * h]
+    found = []
+    for x, y, w, h, area in pink:
+        if abs(left + x + w // 2 - HEART_X) > 8 or not (22 <= w <= 34 and 20 <= h <= 32 and area >= 200):
+            continue
+        if not any(abs(y - other) <= 8 for other in full):
+            found.append(top + y + h // 2 + ROW_BELOW_HEART)
+    return sorted(found)
 
 
 # -- words --------------------------------------------------------------------
@@ -362,6 +483,38 @@ def chat_ended(boxes) -> bool:
     if not rows:
         return False
     return bool(_END.match(text_of(max(rows, key=lambda box: centre(box)[1])).lower()))
+
+
+def refill_used(boxes) -> tuple[int, int] | None:
+    """(N, M) of 「每日补充次数 N/M」; None: not that dialog."""
+    text = joined(boxes)
+    if not any(all(word in text for word in words) for words in REFILL_WORDS):
+        return None
+    return parse_count(_LATIN.sub(" ", text))
+
+
+def refill_number(boxes) -> int | None:
+    """N of 「N次」 (1 to 3).  A lone 1 also comes as 11 (简中 2026-12-28)."""
+    number = whole_number(boxes)
+    return 1 if number == 11 else number
+
+
+def whole_number(boxes) -> int | None:
+    """The one number in ``boxes``; None for none or more than one."""
+    found = re.findall(r"\d+", joined(boxes).replace(",", "").replace(".", "").replace("，", ""))
+    return int(found[0]) if len(found) == 1 else None
+
+
+def named_in(name: str, text: str) -> bool:
+    """``name`` stands in ``text``, one misread character at most."""
+    name, text = normalize_ocr_text(name or ""), normalize_ocr_text(text or "")
+    if len(name) < 2:
+        return False
+    slack = 1 if len(name) > 3 else 0
+    return any(
+        sum(a != b for a, b in zip(name, text[start : start + len(name)])) <= slack
+        for start in range(len(text) - len(name) + 1)
+    )
 
 
 def event_times(boxes) -> int | None:

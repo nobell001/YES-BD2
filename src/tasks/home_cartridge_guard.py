@@ -133,7 +133,7 @@ def before_recent_cartridge(task, label: str) -> str:
             f"{label}：主页的{repeat.mode or ''}{repeat.words()}，结果还没看：先打开再关掉，"
             "不然点最近卡带会先跳出「重复战斗结果」。"
         )
-        close_repeat_result(task, label)
+        close_repeat_result(task, label, repeat)
         return FREE
     task.log_info(
         f"{label}：主页的{repeat.mode or ''}{repeat.words()}，这时点最近卡带「返回场域」游戏会问要不要中止，"
@@ -149,12 +149,28 @@ def _popup_boxes(task):
     return frame, list(task.ocr(frame=frame, name="重复战斗结果", log=False) or [])
 
 
-def close_repeat_result(task, label: str) -> bool:
+def close_repeat_result(task, label: str, repeat=None) -> bool:
     """Press the finished icon, then close 「重复战斗结果」 by the blank spot
-    beside it (the way it closed live).  True when it is gone."""
+    beside it (the way it closed live).  True when it is gone.
+
+    With 镜中之战 and 黄金竞技场 both there the one icon shows them in turns:
+    the press waits for ``repeat``'s turn, and a press that hit the one still
+    fighting (the game asks whether to stop it) is cancelled and made again."""
+    mode = getattr(repeat, "mode", None)
+    turning = getattr(repeat, "other", None) is not None
+    for _try in range(2):
+        outcome = _press_repeat_result(task, label, mode, turning)  # 不用确认：函数里自己等结果弹窗
+        if outcome != "asked":
+            return outcome == "closed"
+        turning = True
+    return False
+
+
+def _press_repeat_result(task, label: str, mode, turning: bool) -> str:
+    """"closed", "asked" (the stop question came up, 取消 pressed) or ""."""
     frame = task.capture_frame()
     if frame is None:
-        return False
+        return ""
     left, top, crop = reference_roi_frame(frame, pvp_repeat.HOME_REPEAT_ICON_ROI, REFERENCE)
     boxes = task.ocr(frame=crop, name="主页重复战斗图标", log=False) or []
     center = None
@@ -167,7 +183,10 @@ def close_repeat_result(task, label: str) -> bool:
                 break
     if center is None:
         task.log_info(f"{label}：没找到「重复战斗」图标的字，结果留给玩家自己点开。")
-        return False
+        return ""
+    if not pvp_repeat.wait_icon_turn(task.capture_frame, mode, turning=turning, sleep=task.sleep):
+        task.log_info(f"{label}：「重复战斗」图标一直没轮到{mode}，结果留给玩家自己点开。")
+        return ""
     height, width = frame.shape[:2]
     task.info_set("重复战斗图标点击", f"({left + center[0]:.0f},{top + center[1]:.0f})")
     task.operate_click(  # 不用确认：下面等结果弹窗，没出来就回主页
@@ -177,6 +196,15 @@ def close_repeat_result(task, label: str) -> bool:
     shown = False
     while True:
         frame, boxes = _popup_boxes(task)
+        cancel = pvp_repeat.interrupt_cancel_box(boxes)
+        point = task._ocr_box_center(cancel) if cancel is not None else None
+        if point is not None:
+            height, width = frame.shape[:2]
+            task.log_info(f"{label}：点到还在打的玩法，游戏问要不要停止，按「取消」，不停它。")
+            task.operate_click(  # 不用确认：没按到也会由回主页流程再按取消
+                point[0] / width, point[1] / height, after_sleep=1.0
+            )
+            return "asked"
         spot = known_popups.repeat_result_spot(boxes)
         if spot is not None:
             shown = True
@@ -186,7 +214,7 @@ def close_repeat_result(task, label: str) -> bool:
             )
         elif shown:
             task.log_info(f"{label}：后台战斗结果已看过并关掉。")
-            return True
+            return "closed"
         if monotonic() >= end_at:
             break
         task.sleep(0.5)
@@ -195,7 +223,7 @@ def close_repeat_result(task, label: str) -> bool:
     else:
         task.log_info(f"{label}：点了「重复战斗完成」图标没看到结果，留给玩家自己点开。")
     _back_home_after_press(task, label)
-    return False
+    return ""
 
 
 def _back_home_after_press(task, label: str) -> None:

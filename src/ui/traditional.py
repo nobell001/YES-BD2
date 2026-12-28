@@ -49,6 +49,11 @@ TAIWAN_FIXES = (
     ("這周", "這週"),
     ("本周", "本週"),
     ("開啟就跑", "打開就跑"),
+    # Leo and the players say 家具幣 (2026-12-28 「介面也要說用家具幣補充次數」);
+    # the 繁中 game itself writes 裝飾幣.
+    # A text converted twice comes back as 傢俱幣.
+    ("裝飾幣", "家具幣"),
+    ("傢俱幣", "家具幣"),
 )
 # s2twp picks an office word for these; kept as the tool says them (下次刷新,
 # 跑過的項目, 點擊隨機偏移).  Only where the source has the word itself.

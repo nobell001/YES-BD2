@@ -134,6 +134,7 @@ class Collector(SkillExecutionMixin):
         # 2026-10-12: skip the card, but the report must say where).
         self._skill_skips: dict[str, str] = {}
         self._unconfirmed_cards: set[str] = set()
+        self._suppress_locked_told: set[str] = set()
         # card_id -> why a card was skipped (player report 2026-10-17: the
         # summary said only 「这次跳过」 and the stage left over from before).
         self._skip_reasons: dict[str, str] = {}

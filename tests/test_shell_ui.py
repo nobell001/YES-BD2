@@ -978,7 +978,7 @@ class CloneJobFileTest(unittest.TestCase):
 class CloneFrontTest(unittest.TestCase):
     """In the clone, whatever pops up over the game during a run is put back."""
 
-    def _check(self, front, front_pid=2, name="steam.exe", login=False):
+    def _check(self, front, front_pid=2, name="steam.exe", login=False, hung=False):
         from src.ui.shell import clone_flow
 
         clone_flow._front_check.update(at=0.0, seen=None)
@@ -986,6 +986,7 @@ class CloneFrontTest(unittest.TestCase):
         process.name.return_value = name
         with (
             mock.patch.object(clone_flow, "_game_window", return_value=10),
+            mock.patch.object(clone_flow, "_game_hung", return_value=hung),
             mock.patch.object(clone_flow, "_login_pending", return_value=login),
             mock.patch("win32gui.GetForegroundWindow", return_value=front),
             mock.patch("win32gui.GetAncestor", side_effect=lambda h, _flag: h),
@@ -1012,6 +1013,10 @@ class CloneFrontTest(unittest.TestCase):
 
     def test_not_while_signing_in(self):
         self._check(20, login=True).assert_not_called()
+
+    def test_a_frozen_game_is_not_asked(self):
+        # The call waits for the frozen window (2K 2026-12-24 13:03).
+        self._check(20, hung=True).assert_not_called()
 
 
 class ThemeTest(unittest.TestCase):

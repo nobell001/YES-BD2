@@ -2881,9 +2881,6 @@ msgstr "Map runs stopped without pressing any skill."
 msgid "选一张头像图片"
 msgstr "Pick a picture"
 
-msgid "开跑时关掉游戏声音，跑完恢复"
-msgstr "Turns the game sound off when a run starts and back on when it ends"
-
 msgid "本周代跑 {time}"
 msgstr "Ran for you this week: {time}"
 
@@ -4746,8 +4743,8 @@ msgstr "Weekly Steal"
 msgid "偷窃"
 msgstr "Steal"
 
-msgid "进剧情卡带找名单上的 NPC，按 F 后用每个会偷窃的角色各偷一次金币（每次花 4 个结晶，每周一次）。"
-msgstr "Goes into the Story Packs to the listed NPCs, presses F and steals Gold once with every character that can steal (4 crystals each time, once a week)."
+msgid "进剧情卡带找名单上的 NPC，按 F 后用每个会偷窃的角色各偷一次金币（每次花 4～5 个结晶，每周一次）。"
+msgstr "Goes into the Story Packs to the listed NPCs, presses F and steals Gold once with every character that can steal (4-5 crystals each time, once a week)."
 
 msgid "分身里的工具 {seconds} 秒还没打开，会继续等它。一直没打开的话，请在分身里自己打开 YES-BD2；还是不行请把 {folder} 里的 viewer.log 传给我们"
 msgstr "The tool on the Clone Desktop hasn't opened after {seconds} seconds. It will keep waiting. If it never opens, open YES-BD2 there yourself. If that doesn't work, send us viewer.log from {folder}"
@@ -4758,8 +4755,8 @@ msgstr "The tool on the Clone Desktop never opened, so nothing ran this time. Op
 msgid "跑图时顺便偷窃"
 msgstr "Steal while farming maps"
 
-msgid "跑图到每章的城镇时顺便偷这章名单上的 NPC（每周一次，每次花 4 个结晶），跑完再去没顺路的章节补偷；开了以后一键日常里排在跑图后面的「偷窃」只补跑图没偷到的。"
-msgstr "When the map run reaches each chapter's town, it also steals from that chapter's listed NPCs (once a week, 4 crystals each time), then after the map run steals from the chapters it did not pass; with this on, Daily Run's 「Steal」 right after the map run only steals what the map run did not."
+msgid "跑图到每章的城镇时顺便偷这章名单上的 NPC（每周一次，每次花 4～5 个结晶），跑完再去没顺路的章节补偷；开了以后一键日常里排在跑图后面的「偷窃」只补跑图没偷到的。"
+msgstr "When the map run reaches each chapter's town, it also steals from that chapter's listed NPCs (once a week, 4-5 crystals each time), then after the map run steals from the chapters it did not pass; with this on, Daily Run's 「Steal」 right after the map run only steals what the map run did not."
 
 msgid "跑图时会顺便偷窃，这里不另外跑"
 msgstr "Stealing is done during the map run, not separately here"
@@ -6177,6 +6174,15 @@ msgstr "{n} h"
 msgid "使用本功能建议须通关，且手动开启所有传送阵，否则高概率报错"
 msgstr "Before using Farming, clear the story and open every teleport circle by hand; otherwise errors are very likely."
 
+msgid "桌面分身断线后，游戏卡住不动了。工具已经关掉它，正在重新打开"
+msgstr "The Clone Desktop's connection dropped and the game froze. The tool closed it and is opening it again."
+
+msgid "桌面分身断线后，游戏卡住不动了。工具已经关掉它，正在重新打开。「{task}」没有做完，回到主页后请再按一次开始"
+msgstr "The Clone Desktop's connection dropped and the game froze. The tool closed it and is opening it again. \"{task}\" was not finished: press Start again once the game is back on Home."
+
+msgid "桌面分身断线后，游戏卡住不动了，工具也关不掉它。请关掉桌面分身，再重新打开"
+msgstr "The Clone Desktop's connection dropped and the game froze, and the tool could not close it. Please close the Clone Desktop and open it again."
+
 msgid "桌面分身画面更顺"
 msgstr "Smoother Clone Desktop picture"
 
@@ -6348,8 +6354,29 @@ msgstr "In the order clicked; grey ones are skipped"
 msgid "道具"
 msgstr "Items"
 
+msgid "用装饰币补充次数"
+msgstr "Buy more encounters with Deco Coins"
+
+msgid "免费的 3 次用完后，还有角色能继续聊时，用装饰币补充相遇次数再接着聊。只按装饰币的按钮，认不清楚就不补充，绝不花钻石。"
+msgstr "When the 3 free ones are used up and someone still has more to say, buys encounters with Deco Coins and talks on. Only the Deco Coin button is ever pressed; if it cannot be told for sure, nothing is bought. Never spends diamonds."
+
+msgid "每天补充几次"
+msgstr "How many a day"
+
+msgid "游戏每天最多补充 3 次，手动补充的也算在内。"
+msgstr "The game allows 3 a day at most, counting the ones you buy yourself."
+
 msgid "{time} 到了只跑勾的任务，今天做完的不再跑（镜中之战除外）"
 msgstr "At {time} only the ticked tasks run; those done today are not run again (except Mirror Wars)"
 
 msgid "时间到了，但这个时段勾的任务今天都做完了，所以没有再跑。"
 msgstr "It is time, but everything ticked for this slot is already done today, so nothing was run again."
+
+msgid "游戏静音"
+msgstr "Mute game"
+
+msgid "不管跑哪个功能，跑的时候都关掉游戏声音，停下来就恢复；和设置里的是同一个开关"
+msgstr "Turns the game sound off while anything runs and back on when it stops; the same switch as in Settings"
+
+msgid "每个功能都一样：开跑时关掉游戏声音，跑完恢复"
+msgstr "For every feature: turns the game sound off when a run starts and back on when it ends"

@@ -2457,9 +2457,10 @@ class FlowRow(QWidget):
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
 
-    def add(self, widget: QWidget) -> QWidget:
+    def add(self, widget: QWidget, before: QWidget | None = None) -> QWidget:
         widget.setParent(self)
-        self._parts.append(widget)
+        place = self._parts.index(before) if before in self._parts else len(self._parts)
+        self._parts.insert(place, widget)
         widget.installEventFilter(self)
         widget.show()
         self._place(self.width(), move=True)

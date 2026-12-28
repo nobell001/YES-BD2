@@ -22,6 +22,7 @@ class ResumeAfterWindowPauseTests(unittest.TestCase):
         patches = [
             mock.patch.object(clone_flow.data, "executor", lambda: self.executor),
             mock.patch.object(clone_flow, "_game_window", lambda: 42),
+            mock.patch.object(clone_flow, "_game_hung", lambda _hwnd: False),
             mock.patch.dict(sys.modules, {"win32gui": SimpleNamespace(IsIconic=lambda _h: self.iconic)}),
             mock.patch("src.tasks.BaseBD2Task._set_foreground_attached", lambda h: self.fronts.append(h) or "front"),
         ]

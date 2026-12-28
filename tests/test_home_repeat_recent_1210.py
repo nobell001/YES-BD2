@@ -264,7 +264,7 @@ class GuardTest(unittest.TestCase):
                 with self.subTest(state=state):
                     task, calls = self._task(state)
                     guard.read_home_repeat = lambda _task, _frame=None, s=state: s
-                    guard.close_repeat_result = lambda _task, _label: calls.append("close") or True
+                    guard.close_repeat_result = lambda _task, _label, _repeat=None: calls.append("close") or True
                     self.assertEqual(verdict, guard.before_recent_cartridge(task, "测试"))
                     self.assertEqual(closed, calls)
         finally:

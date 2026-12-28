@@ -1,11 +1,14 @@
 """跑的时候游戏静音：每秒看一次有没有在跑，跟着把游戏静音或恢复（Leo 2026-10-09）.
 
 The setting itself and the volume mixer live in ``src.utils.game_sound``.
+It is one switch for every task: 设置 and each run page's banner show it
+(Leo 2026-12-28 「能在其他功能上也加上靜音功能嗎」: it always worked there, but
+only 设置 said so).
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 from src.ui.shell import data
@@ -13,6 +16,19 @@ from src.ui.shell.safe import guarded
 from src.utils import game_sound
 
 CHECK_MS = 1000
+
+
+class _Changes(QObject):
+    changed = Signal(bool)
+
+
+changes = _Changes()
+
+
+def set_muted(on: bool) -> None:
+    """Every place that shows the switch follows the one that was pressed."""
+    game_sound.set_enabled(on)
+    changes.changed.emit(bool(on))
 
 
 def start(parent) -> QTimer:

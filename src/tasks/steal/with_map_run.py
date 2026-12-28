@@ -25,7 +25,7 @@ from src.utils.frozen_screen import FrozenScreen, ItemTooLong, watch_over_again
 
 STEAL_IN_MAP_RUN_KEY = "跑图时顺便偷窃"
 STEAL_IN_MAP_RUN_DESCRIPTION = (
-    "跑图到每章的城镇时顺便偷这章名单上的 NPC（每周一次，每次花 4 个结晶），"
+    "跑图到每章的城镇时顺便偷这章名单上的 NPC（每周一次，每次花 4～5 个结晶），"
     "跑完再去没顺路的章节补偷；开了以后一键日常里排在跑图后面的「偷窃」只补跑图没偷到的。"
 )
 # 一键日常 tells its 偷窃 item that 每周跑图 will steal (batch overlay).

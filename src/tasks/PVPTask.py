@@ -84,7 +84,9 @@ from src.utils.pvp_repeat import (
     icon_press_point,
     interrupt_cancel_box,
     interrupt_mode,
+    interrupt_read,
     started_toast_read,
+    wait_icon_turn,
 )
 from src.utils.pvp_dialog import (
     MULTIPLIER_RANGE,
@@ -242,6 +244,9 @@ PVP_START_NOTICE_CLEARS = 8
 # Looks for the icon at 主页 (a frame still drawing can miss it), this far apart.
 PVP_REPEAT_LOOKS = 2
 PVP_REPEAT_LOOK_EVERY = 1.0
+# The one icon shows two modes in turns of about 3 s: looks to catch 镜中之战's.
+PVP_REPEAT_TURN_LOOKS = 8
+PVP_REPEAT_TURN_EVERY = 0.5
 PVP_REPEAT_RESULT_SECONDS = 5.0
 # The base covers 40 battles (30 s each), scaled by the count actually set;
 # one battle used to get only 30 s and a slow one stopped 一键日常 (audit
@@ -2810,9 +2815,29 @@ class PVPTask(BaseBD2Task):
         """After 开始战斗: this 重复战斗 on 主页 is the one just started.  With
         another mode's battles there before the start, only 镜中之战's own
         card or icon picture says so (the words are the same for both)."""
-        if repeat is None or repeat.mode == MODE_ARENA:
+        if repeat is None:
             return False
-        return repeat.mode == MODE_PVP or getattr(self, "_other_repeat", None) is None
+        if repeat.of(MODE_PVP) is not None:
+            return True
+        return repeat.mode is None and getattr(self, "_other_repeat", None) is None
+
+    def _repeat_of_pvp(self, repeat: RepeatState | None) -> RepeatState | None:
+        """With 黄金竞技场 there too, the one icon shows both modes in turns:
+        keep looking for one round and answer with 镜中之战's own state, else
+        with what was seen first."""
+        first = repeat
+        for look in range(PVP_REPEAT_TURN_LOOKS):
+            if repeat is not None:
+                own = repeat.of(MODE_PVP)
+                if own is not None:
+                    if first is not None and first.mode == MODE_ARENA and own.other is None:
+                        own = replace(own, other=replace(first, other=None))
+                    return own
+            if first is None or first.mode != MODE_ARENA or look == PVP_REPEAT_TURN_LOOKS - 1:
+                break
+            self.sleep(PVP_REPEAT_TURN_EVERY)
+            repeat = self._repeat_now()
+        return first
 
     def _cancel_repeat_dialog(self, frame, boxes) -> bool:
         """The game asks whether to stop the battles in the background: 取消
@@ -2866,7 +2891,7 @@ class PVPTask(BaseBD2Task):
             if not loading:
                 repeat = self._repeat_state_on(frame)
                 if self._repeat_is_ours(repeat):
-                    self._repeat_seen = repeat
+                    self._repeat_seen = repeat.of(MODE_PVP) or repeat
                     return True
                 if started_toast_read(self._ocr_text(frame, name="PVP 背景开打提示")):
                     return True
@@ -2971,6 +2996,8 @@ class PVPTask(BaseBD2Task):
         if repeat.running and repeat.mode is None:
             self.sleep(PVP_REPEAT_LOOK_EVERY)  # 标志没认出来：再看一次
             repeat = self._repeat_now() or repeat
+        repeat = self._repeat_of_pvp(repeat)
+        self._other_repeat = repeat.other
         own = getattr(self, "_own_battles", None)
         if repeat.running and repeat.mode is None and own and repeat.total == own:
             repeat = replace(repeat, mode=MODE_PVP)
@@ -3006,9 +3033,18 @@ class PVPTask(BaseBD2Task):
             r"(斗魂|斗志的?)奖牌.*获得量",
         ]
 
-    def _repeat_result_up(self) -> bool:
+    def _repeat_popup_text(self) -> str:
         roi = self._screen_reference_roi_to_reference_roi(PVP_RESULT_SCREEN_ROI)
-        text = self._ocr_text(self.capture_frame(), name="PVP 后台战斗结果", roi=roi)
+        return self._ocr_text(self.capture_frame(), name="PVP 后台战斗结果", roi=roi)
+
+    def _repeat_popup_up(self) -> bool:
+        """The result, or the question whether to stop battles still going."""
+        text = self._repeat_popup_text()
+        return interrupt_read(text) or self._repeat_result_up(text)
+
+    def _repeat_result_up(self, text: str | None = None) -> bool:
+        if text is None:
+            text = self._repeat_popup_text()
         hits = self._ocr_pattern_match_count(text, self._repeat_result_patterns())
         if hits:
             self.info_set("PVP 后台战斗结果 OCR", text)
@@ -3016,40 +3052,100 @@ class PVPTask(BaseBD2Task):
 
     def _open_repeat_result(self, repeat: RepeatState) -> bool:
         """Press the finished 重复战斗 icon, then the result's ✕ (Leo
-        2026-12-05 「打完後會顯示完成」「點下後會顯示結果」)."""
-        self.info_set("当前阶段", "打开后台战斗结果")
-        self.log_info(f"镜中之战：主页显示{repeat.words()}，点开看结果再关掉。")
-        opened = self.press_and_confirm(
-            "镜中之战「重复战斗完成」图标",
-            lambda: self._click_repeat_icon(after_sleep=1.0),
-            self._repeat_result_up,
-            still_before=lambda: self._repeat_now() is not None and not self._repeat_result_up(),
-            timeout=PVP_REPEAT_RESULT_SECONDS,
-            poll=0.5,
-        )
-        if not opened:
-            self.log_info("镜中之战：点了「重复战斗」图标没看到结果，留给玩家自己点开。")
-            self._back_home_after_repeat_press()
-            return False
-        closed = self.press_and_confirm(
-            "镜中之战「后台战斗结果」✕",
-            lambda: self._click_screen_reference(  # 不用确认：外层 press_and_confirm 看结果是否关掉
-                *PVP_RESULT_CLOSE_SCREEN_POINT,
-                after_sleep=1.0,
-            ),
-            lambda: not self._repeat_result_up(),
-            still_before=self._repeat_result_up,
-            timeout=PVP_REPEAT_RESULT_SECONDS,
-            poll=0.5,
-        )
-        if closed:
-            self.log_info("镜中之战：后台战斗结果已看过并关掉。")
-            self.background_pending = False
-        else:
-            self.log_warning("镜中之战：后台战斗结果按 ✕ 没关掉。")
-        return bool(closed)
+        2026-12-05 「打完後會顯示完成」「點下後會顯示結果」).
 
-    def _click_repeat_icon(self, after_sleep: float = 1.0) -> bool:
+        With both modes there the icon takes turns (live 2026-12-28): the
+        press waits for ``repeat``'s own turn; should the other one be hit
+        all the same, its question is answered with 取消 (its result with ✕)
+        and the press made once more."""
+        mode = repeat.mode
+        turning = repeat.other is not None or getattr(self, "_other_repeat", None) is not None
+        self.info_set("当前阶段", "打开后台战斗结果")
+        self.log_info(f"镜中之战：主页显示{mode or ''}{repeat.words()}，点开看结果再关掉。")
+        for last in (False, True):
+            opened = self.press_and_confirm(
+                "镜中之战「重复战斗完成」图标",
+                lambda: self._click_repeat_icon(after_sleep=1.0, mode=mode, turning=turning),
+                self._repeat_popup_up,
+                still_before=lambda: self._repeat_now() is not None and not self._repeat_popup_up(),
+                timeout=PVP_REPEAT_RESULT_SECONDS,
+                poll=0.5,
+            )
+            if not opened:
+                self.log_info("镜中之战：点了「重复战斗」图标没看到结果，留给玩家自己点开。")
+                self._back_home_after_repeat_press()
+                return False
+            if self._cancel_repeat_question():
+                turning = True
+                if last:
+                    self.log_info("镜中之战：图标两次都点到还在打的玩法，结果留给玩家自己点开。")
+                    return False
+                continue
+            closed = self.press_and_confirm(
+                "镜中之战「后台战斗结果」✕",
+                lambda: self._click_screen_reference(  # 不用确认：外层 press_and_confirm 看结果是否关掉
+                    *PVP_RESULT_CLOSE_SCREEN_POINT,
+                    after_sleep=1.0,
+                ),
+                lambda: not self._repeat_result_up(),
+                still_before=self._repeat_result_up,
+                timeout=PVP_REPEAT_RESULT_SECONDS,
+                poll=0.5,
+            )
+            if not closed:
+                self.log_warning("镜中之战：后台战斗结果按 ✕ 没关掉。")
+                return False
+            if not self._repeat_result_left(mode):
+                break
+            turning = True
+            if last:
+                self.log_info(f"镜中之战：{mode}的结果还在主页，留给玩家自己点开。")
+                return False
+            self.log_info(f"镜中之战：刚才关掉的是另一个玩法的结果，{mode}的还在，再点一次。")
+        self.log_info("镜中之战：后台战斗结果已看过并关掉。")
+        if mode != MODE_ARENA:
+            self.background_pending = False
+        return True
+
+    def _cancel_repeat_question(self) -> bool:
+        """The icon was pressed while it showed a mode still fighting: 取消."""
+        if not interrupt_read(self._repeat_popup_text()):
+            return False
+        frame = self.capture_frame()
+        boxes = self._ocr_boxes(frame, name="PVP 中断询问") if frame is not None else []
+        before = getattr(self, "_repeat_dialog_mode", None)
+        pressed = self._cancel_repeat_dialog(frame, boxes)
+        # Only 主页's icon asked: nothing kept 镜中之战 from starting.
+        self._repeat_dialog_mode = before
+        if not pressed:
+            self.close_known_popup("镜中之战「重复战斗中断」", info_only=True)
+        return True
+
+    def _repeat_result_left(self, mode: str | None) -> bool:
+        """After a result was closed: ``mode``'s finished one is still there
+        (seen twice, 主页 can lag a frame behind).  No icon at all, seen
+        twice, means nothing is left."""
+        seen = gone = 0
+        for look in range(PVP_REPEAT_TURN_LOOKS):
+            if look:
+                self.sleep(PVP_REPEAT_TURN_EVERY)
+            repeat = self._repeat_now()
+            if repeat is None or mode is None:
+                gone += 1
+                if gone >= 2:
+                    return False
+                continue
+            left = repeat.of(mode)
+            seen += left is not None and left.done
+            if seen >= 2:
+                return True
+            if repeat.mode == MODE_ARENA:
+                self._other_repeat = repeat  # 开打后还会轮到它，不当成刚开的
+        return False
+
+    def _click_repeat_icon(
+        self, after_sleep: float = 1.0, *, mode: str | None = None, turning: bool = False
+    ) -> bool:
         """Press the 重复战斗 icon at its word's own place in the OCR box,
         not the box's centre: 「公会联合战重复战斗」 came as one box on the 2K
         daily 2026-12-18 and its centre (405,196) opened the 亲密度 page."""
@@ -3068,6 +3164,9 @@ class PVPTask(BaseBD2Task):
             if local_point is None:
                 continue
             point = (left + local_point[0], top + local_point[1])
+            if not wait_icon_turn(self.capture_frame, mode, turning=turning, sleep=self.sleep):  # 有备案：已经等了约 9 秒、两轮；press_and_confirm 会再点一次
+                self.log_info(f"镜中之战：「重复战斗」图标一直没轮到{mode}，这次不点。")
+                return False
             self.info_set("PVP 重复战斗图标点击", f"({point[0]:.0f},{point[1]:.0f}) 字：{text}")
             self._click_client(  # 不用确认：调用处 press_and_confirm 等结果弹窗
                 int(round(point[0])),
@@ -3117,6 +3216,7 @@ class PVPTask(BaseBD2Task):
             repeat = self._repeat_now()
             if repeat is not None:
                 break
+        repeat = self._repeat_of_pvp(repeat)
         if repeat is None:
             self.log_info(f"镜中之战：{why or '收尾'}，主页没有「重复战斗」，不用管。")
             self.background_pending = False

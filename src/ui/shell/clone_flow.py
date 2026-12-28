@@ -27,7 +27,7 @@ from PySide6.QtCore import QObject, QTimer
 from src.ui.shell import ask_box, data
 from src.ui.shell.safe import guarded
 from src.ui.shell.widgets import t, tf
-from src.utils import clone_desktop, login_waiters, player_call
+from src.utils import clone_desktop, clone_frozen_game, login_waiters, player_call
 
 logger = Logger.get_logger(__name__)
 
@@ -593,6 +593,7 @@ def run_pending_job_soon() -> None:
     _publish_timer = QTimer()
     _publish_timer.timeout.connect(guarded("clone publish", _publish))
     _publish_timer.start(1000)
+    clone_frozen_game.start(_note_run, _note_frozen_game, _frozen_game_ended, logger.warning)
     # Windows starts the user's startup programs (browser, Steam...) in the
     # clone too; close those there for the first few minutes (Leo, 2026-10-03).
     # Five minutes: live 2026-10-04 SoundSwitch started 125 s after sign-in.
@@ -654,7 +655,160 @@ def drop_waiting_job() -> bool:
     waited = bool(_waiting_job)
     _waiting_job.clear()
     _started_job.clear()
+    _frozen_game.pop("task", None)  # not run again after the game reopens
+    _run_seen["stopped"] = time.time()
     return waited
+
+
+# The game froze when the clone's connection dropped and was ended
+# (clone_frozen_game.py): what was going on then, until the window thread has
+# opened the game again.  Written by that thread, so only whole values.
+_frozen_game: dict = {}
+# The last run the watch saw, and when; when 停止 was last pressed.
+_run_seen: dict = {"task": None, "at": 0.0, "stopped": 0.0}
+RETURN_HOME = "回到主页"
+# Closing the game and opening it again takes about 2 minutes (2K 2026-12-28).
+# ok's own notices about it (「Game Exited」 twice, 「Resolution 0x0 check
+# failed」) look like errors outside; the player has been told what goes on.
+REOPEN_NOTICE_SECONDS = 180.0
+_reopening = {"until": 0.0}
+
+
+def _note_run() -> None:
+    """On the watch's thread, every second."""
+    current = data.current_task()
+    if current is not None and any(current is task for task in data.onetime_tasks()):
+        _run_seen["task"], _run_seen["at"] = current, time.time()
+
+
+def _started_at(task) -> float:
+    return float(getattr(task, "start_time", 0) or 0)
+
+
+def _note_frozen_game(game, dropped_at: float) -> None:
+    """On the watch's thread, just before the frozen game is ended.
+
+    A run that ended since the drop counts as cut off: it read a picture that
+    stood still (2K 2026-12-25 02:04: 回到主页 「已回到主页」 on the frozen
+    home page, 9 s before the game was known to be frozen).
+    """
+    since = dropped_at - 2 * clone_frozen_game.LOOK_SECONDS
+    task = None
+    if since > _run_seen["stopped"]:
+        # That run took 0.13 s: also one started since, which no look saw.
+        started = max(data.onetime_tasks(), key=_started_at, default=None)
+        if started is not None and _started_at(started) >= since:
+            task = started
+        elif _run_seen["at"] >= since:
+            task = _run_seen["task"]
+    logger.warning(
+        f"clone: the connection dropped and the game (pid {game.pid}) has not answered since,"
+        f" ending it; running: {getattr(task, 'name', None)}, waiting: {_waiting_job_name() or None}"
+    )
+    _frozen_game.clear()
+    _frozen_game["task"] = task
+    _reopening["until"] = time.time() + REOPEN_NOTICE_SECONDS
+
+
+def _frozen_game_ended(gone: bool) -> None:
+    if gone:
+        _frozen_game["ended"] = True
+        logger.info("clone: the frozen game is closed")
+        return
+    _frozen_game.clear()
+    _reopening["until"] = 0.0
+    logger.warning("clone: the frozen game could not be closed")
+    text = t("桌面分身断线后，游戏卡住不动了，工具也关不掉它。请关掉桌面分身，再重新打开")
+    _tell_player(text, error=True)
+    _publish_for_a_stuck_window_thread(text)
+
+
+def _publish_for_a_stuck_window_thread(text: str, wait: float = 3.0) -> None:
+    """Notices are kept and sent outside on the window thread, and a game that
+    stays frozen can hold that thread for good (2K 2026-12-25 02:04, 10:19: the
+    notice waited in its queue).  When nothing was written for ``wait``
+    seconds, keep and write this one from here."""
+    time.sleep(wait)
+    try:
+        if time.time() - clone_desktop.STATUS_FILE.stat().st_mtime < wait - 0.5:
+            return
+    except OSError:
+        pass
+    try:
+        remember_notice(text, t("桌面分身"), True, True)
+        _kept_ahead["text"] = text
+        clone_desktop.write_atomic(
+            clone_desktop.STATUS_FILE,
+            json.dumps(run_status(), ensure_ascii=False).encode("utf-8"),
+        )
+        logger.warning("clone: the window thread stands still, the notice was sent without it")
+    except Exception as exc:
+        logger.warning(f"clone: the notice was not sent outside ({exc})")
+
+
+def _tell_player(text: str, error: bool = False) -> None:
+    """Shown in the clone and, by the clone notices, on the player's desktop."""
+    try:
+        from ok.core.events import communicate
+
+        communicate.notification.emit(text, t("桌面分身"), error, True, "start", None, None)
+    except Exception as exc:
+        logger.warning(f"clone: the notice was not sent ({exc})")
+
+
+def _open_after_frozen_game() -> bool:
+    """The frozen game is closed: open it again.  True while that is on.
+
+    一键日常, 周常 and 自动钓鱼 open a closed game themselves and go on where
+    they were.  推剧情 only goes on in the story, so it is started again.  Any
+    other task is not: started over it could spend twice, so the player is told
+    to press 开始 again.
+    """
+    if not _frozen_game.get("ended"):
+        return False
+    if data.busy():
+        return True  # the run notices that the game is gone and ends or reopens it
+    from src.ui.shell import actions
+
+    from src.compat.start_watchdog import start_in_progress
+
+    task = _frozen_game.get("task")
+    _frozen_game.clear()
+    if actions.game_running() or (
+        getattr(task, "_start_after_login", False) and start_in_progress()
+    ):
+        # The run opens it.  One that only waits for the login (自动魂之盘)
+        # does not: the game is opened for it below.
+        _tell_player(t("桌面分身断线后，游戏卡住不动了。工具已经关掉它，正在重新打开"))
+        return False
+    if _waiting_job or data.waiting_for_login() or getattr(task, "_start_after_login", False):
+        # A run that waits for the login goes on waiting, for the new game.
+        login = _login_task()
+        log_in_this_run()
+        if login is not None:
+            login._reset_login_state("分身断线后游戏卡住，已关掉重开，重新自动登录。")
+        if _waiting_job:
+            _waiting_job["until"] = time.time() + LOGIN_WAIT_SECONDS
+        actions.wake_login()
+        _open_game_only()
+        _tell_player(t("桌面分身断线后，游戏卡住不动了。工具已经关掉它，正在重新打开"))
+        return True
+    if clone_desktop.JOB_FILE.exists():
+        return False  # the player just started something else, that opens it
+    _started_job.clear()
+    name = str(getattr(task, "name", "") or "")
+    again = bool(getattr(task, "starts_again_after_freeze", False))
+    clone_desktop.request_job(name if again else RETURN_HOME, by_player=False)
+    if name and not again and name != RETURN_HOME:
+        _tell_player(
+            tf(
+                "桌面分身断线后，游戏卡住不动了。工具已经关掉它，正在重新打开。「{task}」没有做完，回到主页后请再按一次开始",
+                task=data.tr(name),
+            )
+        )
+    else:
+        _tell_player(t("桌面分身断线后，游戏卡住不动了。工具已经关掉它，正在重新打开"))
+    return False
 
 
 def _login_pending() -> bool:
@@ -719,6 +873,8 @@ def _drop_job_on_terms(task) -> None:
 def _run_pending_job() -> None:
     from src.ui.shell import actions
 
+    if _open_after_frozen_game():
+        return
     if _check_started_job():
         return
     if data.busy():
@@ -950,6 +1106,13 @@ def _game_window() -> int | None:
     return found[0] if found else None
 
 
+def _game_hung(hwnd) -> bool:
+    """Windows marks the game window 「没有响应」."""
+    from src.tasks.BaseBD2Task import _game_hung as hung
+
+    return bool(hung([hwnd]))
+
+
 def _is_game_process(hwnd) -> bool:
     try:
         import psutil
@@ -1064,6 +1227,8 @@ def _resume_after_window_pause() -> None:
     if game is None:
         return
     if win32gui.IsIconic(game):
+        if _game_hung(game):
+            return  # asking a frozen window would freeze this thread too
         from src.tasks.BaseBD2Task import _set_foreground_attached
 
         _set_foreground_attached(game)
@@ -1098,7 +1263,9 @@ def _keep_game_in_front() -> None:
         return
     front = win32gui.GetForegroundWindow()
     root = win32gui.GetAncestor(front, 2) if front else 0  # GA_ROOT
-    if root == game:
+    if root == game or _game_hung(game):
+        # Asking a frozen window for the front waits for it: this thread, and
+        # the tool with it, stood still (2K 2026-12-24 13:03).
         return
     if front:
         _thread, pid = win32process.GetWindowThreadProcessId(front)
@@ -1145,6 +1312,14 @@ _notices_hooked = {"on": False}
 # game back within 3 s.  Only a pause of that kind is undone here.
 WINDOW_PAUSE_TEXT = "Paused because game window is minimized or out of screen!"
 _window_pause = {"at": 0.0}
+# A notice kept by _publish_for_a_stuck_window_thread; the same one still
+# waits in the window thread's queue.
+_kept_ahead = {"text": ""}
+
+
+def _says_the_game_is_gone(message: str) -> bool:
+    """ok's own words for a closed game and for a window that is not up yet."""
+    return message == "Game Exited" or "0x0" in message
 
 
 def remember_notice(message, title=None, error=False, tray=False, *_rest) -> None:
@@ -1154,7 +1329,13 @@ def remember_notice(message, title=None, error=False, tray=False, *_rest) -> Non
     small in-window notes (开始/暂停成功) stay in the clone."""
     if str(message or "") == WINDOW_PAUSE_TEXT:
         _window_pause["at"] = time.time()
+    if message and str(message) == _kept_ahead["text"]:
+        _kept_ahead["text"] = ""  # the queued one, now that the thread goes on
+        return
     if not tray or not str(message or "").strip():
+        return
+    if time.time() < _reopening["until"] and _says_the_game_is_gone(str(message)):
+        logger.info(f"clone: not told outside while the game reopens: {message}")
         return
     with _notices_lock:
         now = time.time()

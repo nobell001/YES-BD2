@@ -33,6 +33,9 @@ from src.utils.vision_models import TemplateSpec
 
 REPEAT_WORDS = ("重复战斗", "反复战斗", "自动战斗")
 DONE_WORDS = ("完成", "结束")
+# The card's small text can lose its first character (2K 桌面分身 2026-12-28:
+# 「复战斗中 0/6」); 中/完成/结束 behind it keeps this off every other label.
+_CARD_WORDS_CUT = re.compile(r"[复动]战斗(中|完成|结束)")
 RUNNING = "running"
 DONE = "done"
 
@@ -57,6 +60,9 @@ class RepeatState:
     done_count: int | None = None
     total: int | None = None
     mode: str | None = None  # MODE_PVP / MODE_ARENA, None = not told
+    # Both modes fight (or wait with a result) at once: the one icon was
+    # showing this other mode while the card told ours.
+    other: RepeatState | None = None
 
     @property
     def running(self) -> bool:
@@ -65,6 +71,14 @@ class RepeatState:
     @property
     def done(self) -> bool:
         return self.state == DONE
+
+    def of(self, mode: str) -> RepeatState | None:
+        """The battles of this mode among the ones seen, None when not seen."""
+        if self.mode == mode:
+            return self
+        if self.other is not None and self.other.mode == mode:
+            return replace(self.other, other=replace(self, other=None))
+        return None
 
     def count_words(self) -> str:
         if self.done_count is None or self.total is None:
@@ -78,9 +92,10 @@ class RepeatState:
 
 def _compact(text: object) -> str:
     # 繁中 「鬥」 comes back as 「門」 from the small card text (2K frames
-    # 2026-12-10: 「重複戰門中 0/3」).
+    # 2026-12-10: 「重複戰門中 0/3」), and 「戰」 once as 「職」 (2026-12-28:
+    # 「重複職門完成」).
     text = "".join(str(text or "").split())
-    return text.replace("戰門", "戰鬥").replace("战门", "战斗")
+    return re.sub("[戰職]門", "戰鬥", re.sub("[战职]门", "战斗", text))
 
 
 def has_repeat_word(text: object) -> bool:
@@ -95,7 +110,7 @@ def parse_repeat_state(text: object) -> RepeatState | None:
     too (the card can be read without its 完成).  Otherwise it is running.
     """
     compact = _compact(text)
-    if not any(word in compact for word in REPEAT_WORDS):
+    if not any(word in compact for word in REPEAT_WORDS) and not _CARD_WORDS_CUT.search(compact):
         return None
     count = parse_count(str(text or ""))
     done_count, total = count if count else (None, None)
@@ -197,17 +212,57 @@ def home_state(icon: object, card: object, read_logo, read_icon_mode) -> RepeatS
     card_mode = mode_named(read_logo()) if card_state is not None else None
     art = read_icon_mode()
     if card_mode and art and card_mode != art:
+        other = replace(icon_state, mode=art) if icon_state is not None else None
+        return replace(card_state, mode=card_mode, other=other)
+    if card_mode and not art and icon_state is not None and icon_state.state != card_state.state:
+        # The icon is changing between two modes: its words may be the other's.
         return replace(card_state, mode=card_mode)
     return replace(merge_states(icon_state, card_state), mode=card_mode or art)  # 有备案：图标和右下卡带两处任一读到即可
 
 
-# The toast right after 开始战斗 (简中 「镜中之战自动战斗已开始。」); the 繁中
-# one is not seen yet, its words are guessed from the icon (重複戰鬥).
-STARTED_TOAST = re.compile(r"(自动|重复|反复)战斗已开始")
+# With both modes on 主页 the one icon shows them in turns, about 3 s each
+# (2K 桌面分身 繁中, 2026-12-28, scratch/pr975-live-1228).  A press opens
+# whatever it shows at that moment: 黄金竞技场 still fighting → the game asks
+# whether to stop it; finished → its result instead of 镜中之战's.
+ICON_TURN_POLL = 0.2
+ICON_TURN_LOOKS = 45  # 约 9 秒：轮一圈 6 秒，再留一点
+ICON_UNREAD_LOOKS = 3
+
+
+def wait_icon_turn(capture, mode: str | None, *, turning: bool, sleep) -> bool:
+    """Wait until the icon shows ``mode``; True = press now.
+
+    ``turning``: another mode is known to be there, so wait for the moment
+    the icon has just changed to ``mode`` (the press then has the whole turn).
+    A picture that is never told apart does not hold the press back."""
+    if mode is None:
+        return True
+    other_seen = False
+    unread = 0
+    for look in range(ICON_TURN_LOOKS):
+        if look:
+            sleep(ICON_TURN_POLL)
+        shown = icon_mode(capture())
+        if shown is None:
+            unread += 1
+            if unread >= ICON_UNREAD_LOOKS and not other_seen:
+                return True
+            continue
+        unread = 0
+        if shown != mode:
+            other_seen = True
+        elif other_seen or not turning or look * ICON_TURN_POLL >= 4.0:
+            return True  # 刚轮到，或只有这一个玩法
+    return False
+
+
+# The toast right after 开始战斗: 简中 「镜中之战自动战斗已开始。」, 繁中
+# 「已開始鏡中之戰的重複戰鬥。」 (2K 桌面分身 2026-12-28).
+STARTED_TOAST = re.compile(r"(自动|重复|反复)战斗已开始|已开始.{0,8}(自动|重复|反复)战斗")
 
 
 def started_toast_read(text: object) -> bool:
-    return bool(STARTED_TOAST.search(_compact(text)))
+    return bool(STARTED_TOAST.search(_simplified(text)))
 
 
 def background_row_read(text: object) -> bool:
@@ -270,6 +325,12 @@ def _simplified(text: object) -> str:
     return _compact(to_simplified(str(text or "")))
 
 
+def interrupt_read(text: object) -> bool:
+    """The 「重复战斗中断」 dialog's title or question in this text."""
+    compact = _simplified(text)
+    return any(title in compact for title in INTERRUPT_TITLES) or bool(INTERRUPT_QUESTION.search(compact))
+
+
 def interrupt_cancel_box(boxes):
     """The 取消 of the 「重复战斗中断」 dialog, or None when it is not up.
 
@@ -278,7 +339,7 @@ def interrupt_cancel_box(boxes):
     press here."""
     named = [(_simplified(getattr(box, "name", "")), box) for box in boxes or ()]
     text = "".join(name for name, _box in named)
-    if not (any(title in text for title in INTERRUPT_TITLES) or INTERRUPT_QUESTION.search(text)):
+    if not interrupt_read(text):
         return None
     return next((box for name, box in named if name in CANCEL_WORDS), None)
 

@@ -11,7 +11,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QGridLayout, QSizePolicy, QWidget
 
-from src.ui.shell import actions, ask_box, data, theme
+from src.ui.shell import actions, ask_box, data, sound_watch, theme
 from src.ui.shell.about_page import AboutHero, LegalCard
 from src.ui.shell.game_size_card import GameSizeCard
 from src.ui.shell.page import Page
@@ -316,9 +316,10 @@ class SettingsPage(Page):
             )
         # Leo 2026-10-09: the player chooses; off unless ticked here.
         self.mute_toggle = Toggle(game_sound.enabled())
-        self.mute_toggle.toggled.connect(game_sound.set_enabled)
+        self.mute_toggle.toggled.connect(sound_watch.set_muted)
+        sound_watch.changes.changed.connect(self.mute_toggle.set_checked_quietly)
         self._row(
-            column, "跑的时候游戏静音", "开跑时关掉游戏声音，跑完恢复", self.mute_toggle
+            column, "跑的时候游戏静音", "每个功能都一样：开跑时关掉游戏声音，跑完恢复", self.mute_toggle
         )
         # YES-BD2 #60 (Leo 2026-10-28): off unless the player turns it on;
         # read every half second, so turning it off mid-run hides it at once.

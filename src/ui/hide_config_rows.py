@@ -21,10 +21,15 @@ logger = Logger.get_logger(__name__)
 # "秒数" covers 等待秒数/确认秒数/间隔秒数/宽限秒数; "次数" covers 重试次数/
 # 滚轮次数/最多点击次数.
 HIDDEN_CONFIG_TOKENS = ("阈值", "秒数", "分钟", "像素", "命中", "次数", "测试")
+# A player's own choice whose name holds one of the tokens (Leo 2026-12-28
+# 「介面也要說用家具幣補充次數」).
+SHOWN_KEYS = frozenset({"用装饰币补充次数"})
 
 
 def _matches(key) -> bool:
     text = str(key)
+    if text in SHOWN_KEYS:
+        return False
     return not text.startswith("_") and any(token in text for token in HIDDEN_CONFIG_TOKENS)
 
 

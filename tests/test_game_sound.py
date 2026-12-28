@@ -756,5 +756,94 @@ class SoundWatchTest(unittest.TestCase):
         self.assertEqual(seen, [(False, 0)])
 
 
+class MuteChipTest(unittest.TestCase):
+    """「游戏静音」 on every run page (Leo 2026-12-28 「能在其他功能上也加上靜音功能嗎」)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patch = mock.patch.object(game_sound, "SETTINGS_FILE", Path(folder.name) / "game_sound.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @staticmethod
+    def banner():
+        from src.ui.shell.hero import Hero, StartBox
+
+        banner = Hero("page")
+        banner.set_start(StartBox("开始", lambda: None))
+        return banner
+
+    def test_one_switch_for_every_page(self):
+        one, other = self.banner(), self.banner()
+        self.assertFalse(one.mute_chip.isChecked())
+        one.mute_chip.click()
+        self.assertTrue(game_sound.enabled())
+        self.assertTrue(other.mute_chip.isChecked())
+        self.assertEqual("volume-x", other.mute_chip._icon)
+        other.mute_chip.click()
+        self.assertFalse(game_sound.enabled())
+        self.assertFalse(one.mute_chip.isChecked())
+        self.assertEqual("volume-2", one.mute_chip._icon)
+
+    def test_a_change_made_by_another_tool_is_shown(self):
+        # The tool in 桌面分身 shares configs/game_sound.json.
+        banner = self.banner()
+        game_sound.set_enabled(True)
+        banner.show()
+        self.assertTrue(banner.mute_chip.isChecked())
+        self.assertTrue(game_sound.enabled())
+        banner.close()
+
+    def test_it_stays_after_the_page_own_chips(self):
+        from src.ui.shell.hero import ChipButton
+
+        banner = self.banner()
+        late = banner.add_chip(ChipButton("later"))
+        self.assertEqual([late, banner.mute_chip], banner.chips.parts())
+
+    def test_turned_off_mid_run_from_a_page_gives_the_sound_back(self):
+        # 2026-12-08 / 12-17: a switch must never leave the game muted for good.
+        volume = FakeVolume()
+        game_sound._held.update(pid=0, outputs=[])
+        self.addCleanup(game_sound._held.update, pid=0, outputs=[])
+        mixer = FakeMixer()
+        mixer.games[7] = [volume]
+        with mock.patch.object(game_sound, "mixer", mixer):
+            banner = self.banner()
+            banner.mute_chip.click()
+            game_sound.follow(True, 7, now=1.0)
+            self.assertTrue(volume.muted)
+            banner.mute_chip.click()
+            game_sound.follow(True, 7, now=2.0)
+            self.assertFalse(volume.muted)
+            self.assertFalse(game_sound.holding())
+
+    def test_the_watch_covers_every_task_not_only_the_daily(self):
+        from types import SimpleNamespace
+
+        from src.config import config
+        from src.ui.shell import data, sound_watch
+
+        for _module, name in config["onetime_tasks"]:
+            task = SimpleNamespace(name=name)
+            seen = []
+            with (
+                self.subTest(task=name),
+                mock.patch.object(data, "current_task", lambda task=task: task),
+                mock.patch.object(data, "onetime_tasks", lambda task=task: [task]),
+                mock.patch.object(data, "og", lambda: SimpleNamespace()),
+                mock.patch.object(game_sound, "follow", lambda running, pid, seen=seen: seen.append(running)),
+            ):
+                sound_watch.tick()
+                self.assertEqual([True], seen)
+
+
 if __name__ == "__main__":
     unittest.main()

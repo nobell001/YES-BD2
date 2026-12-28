@@ -62,7 +62,7 @@ class StealTask(MapAutomationTaskBase):
         self.name = "每周偷窃"
         self.description = (
             "进剧情卡带找名单上的 NPC，按 F 后用每个会偷窃的角色各偷一次金币"
-            "（每次花 4 个结晶，每周一次）。"
+            "（每次花 4～5 个结晶，每周一次）。"
         )
         self.icon = FluentIcon.SHOPPING_CART
         self.group_name = "日常/周常"
