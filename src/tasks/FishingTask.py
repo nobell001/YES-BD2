@@ -551,6 +551,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self.baits_used = 0
         self.sales = 0
         self._nothing_to_sell = False
+        self._sell_why = ""  # what the last sale failed at
+        self._sell_confirmed = False
         self.recoveries = 0  # times the run went home and back in after a stop
         self.sail_renewals = 0  # times the sail's 6 h ran low and it sailed out again
         self._sail_until = None  # monotonic() when this sail's 6 h end (None: unknown)
@@ -878,7 +880,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                     left = "、".join(KIND_NAMES[k] for k in ("rare", "legend") if not self._sells(k))
                     hint = f"想一直挂着钓，请在设置打开「{SELL_RARE_KEY}」。" if not self._sells("rare") else ""
                     return self._stop(player_fix.mark(f"背包满了，剩下的都是{f'没设置卖的{left}或' if left else ''}上锁的鱼，停在这里。{hint}"))
-                why = "背包满了，卖鱼没有完成"
+                why = "背包满了，卖鱼没有完成" + (f"（{self._sell_why}）" if self._sell_why else "")
             elif outcome == "not_idle":
                 why = f"等了 {IDLE_WAIT_SECONDS:.0f} 秒画面都没回到可以抛竿的样子（上方没看到银币栏）"
             elif outcome == "off_edge":
@@ -2833,6 +2835,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         is sold.  True when some fish were sold."""
         self.info_set("当前阶段", "卖鱼")
         self._nothing_to_sell = False  # set when every kind was looked at and none was there
+        self._sell_why = ""
         self.settle_idle()
 
         def bag_open():
@@ -2843,20 +2846,26 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 self._click_reference(*scene.BAG_POINT)  # 不用确认：_press_until 看背包标题
 
         if not self._press_until("背包", press_bag, bag_open):
+            self._sell_why = "钓鱼背包打不开"
             return False
         kinds = ["normal"] + [kind for kind in ("rare", "legend") if self._sells(kind)]
         sold = []
         failed = False
         for kind in kinds:
             outcome = self._sell_kind(kind)
+            if outcome == "failed" and not self._sell_confirmed:
+                # A 筛选 press the game did not take left the 稀有 unsold
+                # (player logs of YES-BD2 #193 and #194): once more here,
+                # before the way home over 每日结算 and the 鱼笼.
+                self.log_info(f"{LABEL}：{KIND_NAMES[kind]}没卖成，在背包里再试一次。")
+                self._leave_selecting()
+                outcome = self._sell_kind(kind)
             if outcome == "sold":
                 sold.append(KIND_NAMES[kind])
             elif outcome == "failed":
                 failed = True
                 break
-        if self._selecting():
-            self._click_reference(*scene.SELECT_CANCEL_POINT)  # 不用确认：取消选择，接着把筛选切回全体
-            self.sleep(0.5)
+        self._leave_selecting()
         self._set_filter("all")
         if sold:
             self.sales += 1
@@ -2868,6 +2877,11 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             self.log_info(f"{LABEL}：背包里没有能卖的{'、'.join(KIND_NAMES[k] for k in kinds)}（剩下的是没设置卖的或上锁的）。")
         closed = self._close_bag()
         return bool(sold) and closed
+
+    def _leave_selecting(self) -> None:
+        if self._selecting():
+            self._click_reference(*scene.SELECT_CANCEL_POINT)  # 不用确认：取消选择，接着重新切筛选
+            self.sleep(0.5)
 
     def _sells(self, kind: str) -> bool:
         """The 卖鱼 settings sell ``kind`` too ("rare" / "legend")."""
@@ -2939,25 +2953,53 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         moved and a whole sale was refused).  Only "unknown" cells are waited
         out, up to BAG_SETTLE_TRIES looks; any other kind ends the wait at
         once and only_kind still refuses it."""
-        cells = scene.bag_cells(self.next_frame())
+        frame = self.next_frame()
+        cells = scene.bag_cells(frame)
         for _ in range(BAG_SETTLE_TRIES - 1):
             fish = [c for c in cells if c != "empty"]
             if "unknown" not in fish or any(c not in ("unknown", kind) for c in fish):
                 break
             self.sleep(BAG_SETTLE_SECONDS)  # 自己等：格子滑动停下再认一次，最多 BAG_SETTLE_TRIES 次
-            cells = scene.bag_cells(self.next_frame())
+            frame = self.next_frame()
+            cells = scene.bag_cells(frame)
+        if scene.only_kind(cells, kind):
+            return cells
+        # Colours off (a driver filter, a pale or dim picture): the same fish
+        # read "unknown", or no fish at all, on every sale.
+        if scene.counted_only(frame, kind, cells):
+            self.log_info(f"{LABEL}：格子里贝壳的颜色认不出来（{_cell_summary(cells)}），改数贝壳的颗数，都是{KIND_NAMES[kind]}。")
+            return [kind if cell != "empty" else cell for cell in scene.bag_cells_counted(frame)]
+        if all(cell == "empty" for cell in cells):
+            # Not "none" when the count sees fish: that would end the run as
+            # a bag with nothing left to sell.
+            counted = scene.bag_cells_counted(frame)
+            if any(cell not in ("empty", "unknown") for cell in counted):
+                return counted
         return cells
 
+    def _all_selected(self) -> bool:
+        """全选 took a press: its toggle is blue, or the count under
+        「请选择…」 is no longer 0 (a colour filter hides the blue, and one
+        more press would turn 全选 off again)."""
+        frame = self.next_frame()
+        if scene.select_all_on(frame):
+            return True
+        return scene.some_selected(self._words(frame, scene.SELECTED_COUNT_ROI, "选了几条"))
+
     def _sell_kind(self, kind: str) -> str:
-        """One sale under one 筛选: "sold", "none" or "failed"."""
+        """One sale under one 筛选: "sold", "none" or "failed" (``_sell_why``
+        says at what)."""
         name = KIND_NAMES[kind]
+        self._sell_confirmed = False  # 确认 pressed: the fish may be gone, no second try
         if not self._set_filter(kind):
+            self._sell_why = f"背包的筛选没切到{name}"
             self.log_warning(f"{LABEL}：筛选没切到{name}，不卖。")
             return "failed"
         cells = self._settled_cells(kind)
         if all(cell == "empty" for cell in cells):
             return "none"
         if not scene.only_kind(cells, kind):
+            self._sell_why = f"筛选成{name}后，格子里的鱼认成了{_cell_summary(cells)}；开着显卡滤镜或 HDR 的话请关掉再试"
             self.log_warning(f"{LABEL}：筛选成{name}后格子里还有别的鱼（{_cell_summary(cells)}），不卖。")
             return "failed"
         high = scene.grid_high(self.next_frame())  # 全选 hides the grid's height
@@ -2973,19 +3015,23 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 self._click_reference_box(button)  # 不用确认：_press_until 看「请选择…」
 
         if not self._press_until("一键出售", press_sell, self._selecting):
+            self._sell_why = "按了「一键出售」没反应"
             return "failed"
         if not scene.select_all_on(self.next_frame()):
             self._press_until(
                 "全选",
-                lambda: self._click_reference(*scene.SELECT_ALL_POINT),  # 不用确认：_press_until 看全选开关变蓝
-                lambda: scene.select_all_on(self.next_frame()),
+                lambda: self._click_reference(*scene.SELECT_ALL_POINT),  # 不用确认：_press_until 看全选开关变蓝或选了几条
+                self._all_selected,
                 seconds=2.0,
             )
         frame = self.next_frame()
         picked = scene.bag_cells(frame, picked=True, high=high)
         others = scene.others_picked(picked, kind)
+        if others and scene.counted_only(frame, kind, picked):
+            others = []  # only the colours under 全选's wash are off
         if others or scene.nothing_selected(self._words(frame, scene.SELECTED_COUNT_ROI, "选了几条")):
             if others:
+                self._sell_why = f"全选后选到的不只{name}（{_cell_summary(picked)}）；开着显卡滤镜或 HDR 的话请关掉再试"
                 self.log_warning(f"{LABEL}：全选后选到的不只{name}（{_cell_summary(picked)}），取消不卖。")
             self._click_reference(*scene.SELECT_CANCEL_POINT)  # 不用确认：取消选择，接着把筛选切回全体
             self.sleep(0.5)
@@ -3000,11 +3046,14 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         if not self._press_until(
             "出售 ✓", lambda: self._click_reference(*scene.SELECT_OK_POINT), confirm_box  # 不用确认：_press_until 看注意对话框
         ):
+            self._sell_why = "选好鱼按 ✓ 后没看到出售的确认框"
             return "failed"
         box = confirm_box()
+        self._sell_confirmed = box is not None
         if box is None or not self._press_until(
             "出售·确认", lambda: self._click_reference_box(box), lambda: not self._selecting() and confirm_box() is None  # 不用确认：_press_until 看回到背包
         ):
+            self._sell_why = "出售的确认框按了「确认」没关掉"
             return "failed"
         return "sold"
 

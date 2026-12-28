@@ -298,6 +298,98 @@ def bag_cells(frame, picked: bool = False, high: bool | None = None) -> list[str
     ]
 
 
+# The same shells told by how many there are (1 = 一般, 2 = 稀有, 3 = 传说), for
+# a picture whose colours are off: a driver filter, a washed-out or a dim one.
+# _cell_kind's limits are fixed colours: the bag's real frames at 0.62 of the
+# contrast read "unknown", with the colours paled every fish was "empty", and
+# after 全选 even gamma 1.5 was refused, on every sale (replayed 2026-12-28).
+# A shell is a disc of 16 px, 18 apart, that stands out from the cell's own
+# plain grey right above it; how far it stands out is only compared inside the
+# cell, never with a fixed colour.
+SHELL_SLOT_X = (99, 81, 63)  # middles in a cell, from the right (always filled first)
+SHELL_ROWS = (8, 22)
+SHELL_PLAIN_ROWS = (4, 6)  # the plain grey above them
+SHELL_SLOT_HALF = 8
+SHELL_MAX_COVERS = 6  # the left columns of the third one the MAX badge lies over
+SHELL_LIFTS = tuple(range(-12, 5, 2))  # where the grid's rows can sit, from GRID_ORIGIN
+SHELL_SHAPE_MIN = 0.58  # match with a disc (real shells 0.62+ on a 1302x732 window, 0.86+ at 1080p)
+SHELL_STANDS_OUT = 5.0  # Lab distance of a shell's middle (real ones 25-60, less under 全选's wash)
+SHELL_FLAT_PART = 0.45  # a slot below this part of the first shell holds nothing
+
+
+@lru_cache(maxsize=1)
+def _shell_disc() -> np.ndarray:
+    rows = np.arange(*SHELL_ROWS) - (SHELL_ROWS[0] + SHELL_ROWS[1] - 1) / 2
+    cols = np.arange(2 * SHELL_SLOT_HALF) - SHELL_SLOT_HALF + 0.5
+    away = np.hypot(rows[:, None], cols[None, :])
+    disc = np.clip(8.0 - away, 0.0, 3.0)  # soft edge
+    return disc - disc.mean()
+
+
+def _counted_kind(cell: np.ndarray) -> str:
+    """One cell by its number of shells.  ``cell``: Lab, from the plain rows
+    down, 112 wide.  "unknown" when anything else is in the way."""
+    top = SHELL_PLAIN_ROWS[0]
+    x0, x1 = SHELL_SLOT_X[-1] - SHELL_SLOT_HALF, SHELL_SLOT_X[0] + SHELL_SLOT_HALF
+    plain = np.median(cell[: SHELL_PLAIN_ROWS[1] - top + 1, x0:x1].reshape(-1, 3), axis=0)
+    away = np.linalg.norm(cell[SHELL_ROWS[0] - top : SHELL_ROWS[1] - top] - plain, axis=2)
+    disc = _shell_disc()
+    found = []
+    for x in SHELL_SLOT_X:
+        cut = SHELL_MAX_COVERS if x == SHELL_SLOT_X[-1] else 0
+        slot = away[:, x - SHELL_SLOT_HALF + cut : x + SHELL_SLOT_HALF]
+        want = disc[:, cut:] - disc[:, cut:].mean()
+        off = slot - slot.mean()
+        shape = float((off * want).sum() / (np.linalg.norm(off) * np.linalg.norm(want) + 1e-6))
+        found.append((shape, float(slot[3:-3, max(0, 4 - cut) : -4].mean()), float(slot.mean())))
+    first = found[0][1]
+    if first < SHELL_STANDS_OUT:
+        return "empty"  # every fish has the first shell
+    count = 0
+    for shape, middle, _whole in found:
+        if shape < SHELL_SHAPE_MIN or middle < first * SHELL_FLAT_PART:
+            break
+        count += 1
+    if count == 0 or any(whole >= first * SHELL_FLAT_PART for _s, _m, whole in found[count:]):
+        return "unknown"
+    return FILTER_KINDS[count]
+
+
+def bag_cells_counted(frame) -> list[str]:
+    """bag_cells by the number of shells, whatever the picture's colours; the
+    same before and after 全选.  Each row of the grid is read at the height
+    where most of its cells hold shells (two heights 10 px apart, and up to 4
+    px of rounding on a small window)."""
+    if frame is None or getattr(frame, "size", 0) == 0 or getattr(frame, "ndim", 0) != 3:
+        return []
+    import cv2
+
+    (ox, oy), (px, py), (cols, rows) = GRID_ORIGIN, GRID_PITCH, GRID_SIZE
+    above, below = -SHELL_LIFTS[0], SHELL_LIFTS[-1]
+    width, height = px * (cols - 1) + 112, above + py * (rows - 1) + SHELL_ROWS[1] + below
+    part, _sx, _sy = crop(frame, (ox, oy - above, width, height))
+    if part.size == 0:
+        return []
+    part = np.ascontiguousarray(part[..., :3])
+    if part.shape[:2] != (height, width):
+        shrink = part.shape[0] > height
+        part = cv2.resize(part, (width, height), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_LINEAR)
+    lab = cv2.cvtColor(part.astype(np.float32) / 255.0, cv2.COLOR_BGR2LAB)
+    out: list[str] = []
+    for j in range(rows):
+        reads = []
+        for lift in SHELL_LIFTS:
+            top = above + lift + py * j
+            line = lab[top + SHELL_PLAIN_ROWS[0] : top + SHELL_ROWS[1]]
+            reads.append([_counted_kind(line[:, px * i : px * i + 112]) for i in range(cols)])
+        out += max(reads, key=_fish_told)
+    return out
+
+
+def _fish_told(cells: list[str]) -> int:
+    return sum(cell not in ("empty", "unknown") for cell in cells)
+
+
 def others_picked(cells: list[str], kind: str) -> list[str]:
     """After 全选: the picked fish that are not ``kind`` (a JPEG-soft 一般
     under the wash can read "unknown"; that is let through, the 筛选 was
@@ -309,6 +401,27 @@ def only_kind(cells: list[str], kind: str) -> bool:
     """Every fish on screen is ``kind`` and there is at least one."""
     fish = [c for c in cells if c != "empty"]
     return bool(fish) and all(c == kind for c in fish)
+
+
+# Cells the count could not tell (a fin or a badge in the way), as a part of the
+# told ones, that still let a sale go on.
+COUNTED_UNKNOWN_PART = 0.1
+
+
+def counted_only(frame, kind: str, colours: list[str]) -> bool:
+    """The number of shells shows ``kind`` and no other: at least one fish,
+    none of another kind, next to none it could not tell.  ``colours``: what
+    bag_cells read in this frame; another kind it saw in a cell the count
+    could not tell still refuses, unless it calls the counted ``kind`` that
+    too (its colours are off)."""
+    counted = bag_cells_counted(frame)
+    told = _fish_told(counted)
+    unknown = counted.count("unknown")
+    if not told or told != counted.count(kind) or unknown > told * COUNTED_UNKNOWN_PART:
+        return False
+    pairs = list(zip(counted, colours))
+    wrong = {colour for count, colour in pairs if count == kind}
+    return not any(count == "unknown" and colour not in wrong | {kind, "unknown", "empty"} for count, colour in pairs)
 
 
 # 面鱼饵 (live 2K round4/ui b02-b07): key 1 / the button at (1519,950)
@@ -649,6 +762,11 @@ def nothing_selected(text: str) -> bool:
     (「12 ▸ 975」 often reads as one 「12975」, so only a zero is trusted.)"""
     digits = re.sub(r"\D", "", text or "")
     return bool(digits) and set(digits) == {"0"}
+
+
+def some_selected(text: str) -> bool:
+    """That count reads more than 0 (「0 ▸ 0」 with nothing picked)."""
+    return bool(re.search(r"[1-9]", text or ""))
 
 
 # The 全选 toggle: grey when off, light blue when on (live 2K, both clients).

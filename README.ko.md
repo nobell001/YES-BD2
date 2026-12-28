@@ -213,3 +213,11 @@ YES-BD2는 [GodRaymond233/ok-bd2](https://github.com/GodRaymond233/ok-bd2)를 �
 ## 라이선스
 
 코드는 [GPL-3.0](LICENSE)(ok-bd2와 동일)으로 공개합니다. 게임 이름, 스크린샷, 아이콘, UI 소재의 권리는 각 권리자에게 있습니다.
+
+## ☕ 커피 한 잔 사 주기
+
+일일 콘텐츠는 YES-BD2에 맡기고, 아낀 시간은 더 재미있는 데 쓰세요.
+
+마음에 드셨다면 Afdian(爱发电)에서 응원해 주세요! 💜
+
+<a href="https://afdian.com/a/Hooooooocha"><img src="docs/images/ko/sponsor.svg" alt="Afdian에서 후원하기" height="48"></a>

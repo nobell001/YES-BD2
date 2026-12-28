@@ -213,3 +213,11 @@ The tool's About page lists every credit; third-party dependencies and assets ar
 ## License
 
 The code is released under [GPL-3.0](LICENSE), the same as ok-bd2. Game names, screenshots, icons and UI assets belong to their respective owners.
+
+## ☕ Buy me a coffee
+
+Leave the dailies to YES-BD2 and spend the time on the fun parts.
+
+If it works well for you, come cheer me on at Afdian! 💜
+
+<a href="https://afdian.com/a/Hooooooocha"><img src="docs/images/en/sponsor.svg" alt="Support me on Afdian" height="48"></a>

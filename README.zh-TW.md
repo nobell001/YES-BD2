@@ -213,3 +213,11 @@ YES-BD2 基於 [GodRaymond233/ok-bd2](https://github.com/GodRaymond233/ok-bd2) �
 ## 授權
 
 程式碼以 [GPL-3.0](LICENSE) 發布（與 ok-bd2 相同）。遊戲名稱、截圖、圖示與介面素材的權利屬於各自的權利方。
+
+## ☕ 請作者喝杯咖啡
+
+日常交給 YES-BD2，省下來的時間拿去玩更開心的。
+
+用得順手的話，來愛發電給我充點電吧！💜
+
+<a href="https://afdian.com/a/Hooooooocha"><img src="docs/images/zh-TW/sponsor.svg" alt="在愛發電支持我" height="48"></a>

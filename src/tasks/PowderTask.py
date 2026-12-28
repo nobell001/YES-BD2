@@ -21,10 +21,13 @@ from __future__ import annotations
 
 import re
 
+from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks import powder_plan as plan
+from src.tasks import powder_screen as screen
+from src.tasks import problem_report
 from src.tasks.claim_page import BACK_BUTTON_POINT
 from src.tasks.CraftGearTask import (
     CRAFT_COUNT_ROW,
@@ -45,6 +48,7 @@ from src.tasks.CraftGearTask import (
     parse_craft_result,
 )
 from src.tasks.enhance_dialog import (
+    AUTO_DISMANTLE_SWITCH_POINT,
     COUNT_DIGIT_ROI,
     COUNT_ROW_ROI,
     COUNT_STEP_POINTS,
@@ -55,7 +59,7 @@ from src.tasks.enhance_dialog import (
     row_number,
 )
 from src.tasks.GearTasks import EQUIPMENT_TITLE_KEYWORDS, DailyRefineTask
-from src.utils import player_fix
+from src.utils import click_jitter, player_fix
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, StillTimer
 
@@ -77,11 +81,30 @@ COUNT_ROUNDS = 6
 # − / + one at a time at most this often per round; what is left over is made
 # by the next 强化.
 COUNT_SINGLE_PRESSES = 60
+# Both rows have a slider that jumps to where its track is pressed (2K clone,
+# 2026-12-28, every level and 17 counts read back): 50 px a level from +1,
+# 5 pieces a px from 1 up to 2,000.  The number is read afterwards all the same.
+LEVEL_TRACK = (860, 50, 345)  # x of the first, step, y
+COUNT_TRACK = (860, 5, 587)  # x of the first, pieces a px, y
+COUNT_TRACK_MOST = 2000  # its right end; more than that is asked with 最大
+COUNT_TRACK_WORTH = 6  # nearer than this, − / + is as quick
 # The recipe page (2K clone, 2026-12-22): the two ores show 「拥有/需要」, the
 # 天赋神药 only their total, in the top right corner.
 STOCK_ROI = (180, 740, 760, 90)
 MEDICINE_ROI = (1560, 30, 260, 55)
 SHORT_WORDS = ("不足", "不够")
+# The result window's own text, without the recipe page beside it.
+RESULT_TEXT_ROI = (625, 260, 670, 390)
+# Looking at a few pixels (powder_screen) costs nothing, so it is done often;
+# reading text is not.  Whatever is not seen in time is read as before.
+LOOK_GAP = 0.03
+PAGE_SECONDS = 2.0
+ROW_SECONDS = 0.6
+READ_GAP = 3.0
+# So many pages in a row not told by their pixels: other colours on this PC.
+UNSEEN_MOST = 3
+UNSEEN_SLEEP = 1.0
+SETTLE = 0.12  # a number is drawn on the frame after its press
 # What a batch press came to.
 CRAFTED, NOT_STARTED, NO_RESULT = "crafted", "not_started", "no_result"
 
@@ -160,7 +183,19 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         self.default_config.update({PLAN_KEY: {}})
         self.config_description.update({PLAN_KEY: "在搓粉页选的装备，各自的强化等级和件数。"})
         self.progress = plan.Progress()
+        self._forget_screens()
+
+    def _forget_screens(self) -> None:
+        """What this run has read and need not read again while the pixels
+        are the same."""
         self._game_most: int | None = None  # 装备制作数量 the game stopped at
+        self._name_picture = None  # (gear id, its name on the recipe page)
+        self._level_picture = None  # (level, its row)
+        self._count_picture = None  # (pieces, its row)
+        self._title_picture = None  # 强化结果
+        self._spots = {}  # buttons found by their text
+        self._result_up = False  # the result window told by its pixels as well
+        self._unseen = 0  # pages not told by their pixels, one after another
 
     def status_bar_step(self) -> str:
         return "搓粉中"
@@ -169,6 +204,7 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
 
     def run_claim(self) -> bool:
         self._why = ""
+        self._forget_screens()
         rows = plan.orders(self.config.get(PLAN_KEY))
         if not rows:
             self._note_why("还没选要做的装备，在搓粉页点选至少一件")
@@ -181,10 +217,11 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
             self.log_info(f"{LABEL}：选的装备都已经做满，这次不再做。", notify=True)
             return True
         self._show_progress(rows)
-        if not self._open_equipment_bag(grid_view=False):
-            return self._claim_fail("打开背包装备页")
-        if not self._open_craft_page():  # 有备案：按钮等 5 秒、点三次，每次等标题
-            return self._claim_fail("打开装备制作")
+        if not self._crafting_already():
+            if not self._open_equipment_bag(grid_view=False):
+                return self._claim_fail("打开背包装备页")
+            if not self._open_craft_page():  # 有备案：按钮等 5 秒、点三次，每次等标题
+                return self._claim_fail("打开装备制作")
 
         waiting = self.progress.pending
         if waiting is not None:  # its recipe first: was that batch made?
@@ -202,10 +239,34 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         if failed:
             self._note_why(failed)
         self._log_summary(rows)
+        if screen.page_of(self.capture_frame()) == "recipe":
+            self._back_to_list()  # the way back to the bag waits for the bag at every step
         if not self._craft_back_to_bag():
             return self._claim_fail("制作强化" if failed else "返回背包")
         home = self._leave_to_home("背包", EQUIPMENT_TITLE_KEYWORDS)
         return self._claim_fail("制作强化") if failed else home
+
+    def _go_home_before_run(self) -> None:
+        """Not from a recipe page: the run begins right there."""
+        try:
+            if self._crafting_already():
+                self._recovery_saw_title = False
+                problem_report.forget_give_up()
+                self.log_info(f"{LABEL}：已经在装备的制作页，直接从这里开始。")
+                return
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as error:
+            self.log_info(f"{LABEL}：看不出现在是哪个页面（{error}），先回主页。")
+        super()._go_home_before_run()
+
+    def _crafting_already(self) -> bool:
+        """The player stands on a recipe, nothing open over it: begin right
+        there (Leo 2026-12-28 「假設我已經進這個頁面了」)."""
+        if screen.page_of(self.capture_frame()) != "recipe":
+            return False
+        title = self._title_text()
+        return "制作" in title and "装备" in title
 
     # -- progress ---------------------------------------------------------------
 
@@ -274,10 +335,10 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         if self._pending_for(row):
             self._settle_pending(row)
             self._show_progress(rows)
-        self._game_most = None
+        self._game_most = self._count_picture = None
+        stock = self._stock(row.gear)
         while self.progress.left(row):
-            count = self.progress.left(row)
-            stock = self._stock(row.gear)
+            count = made = self.progress.left(row)
             enough = plan.craftable(stock)
             if enough == 0:
                 return self._short_of_materials(row)
@@ -287,7 +348,19 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
             if problem:
                 return problem
             self._show_progress(rows)
+            made -= self.progress.left(row)
+            if self.progress.left(row):
+                stock = self._stock_after(row.gear, stock, made)
         return ""
+
+    def _stock_after(self, gear: plan.Gear, stock, made: int):
+        """The materials after ``made`` pieces: worked out while there is
+        plenty, read off the page again when it gets near the end."""
+        left = tuple((have - need * made, need) for have, need in stock)
+        enough = plan.craftable(left)
+        if enough is None or enough < 2 * max(made, 1):
+            return self._stock(gear)
+        return left
 
     def _short_of_materials(self, row: plan.Order) -> str:
         name = row.gear.name
@@ -298,6 +371,39 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
             no_redo=True,
         )
         return "素材或金币不够"
+
+    def _page_within(self, page: str, seconds: float = PAGE_SECONDS):
+        """The first frame with this page up (powder_screen.page_of), or
+        None: then it is read, as on a screen with other colours."""
+        if self._unseen >= UNSEEN_MOST:
+            self.sleep(min(seconds, UNSEEN_SLEEP))
+            return None
+        end_at = monotonic() + seconds  # 自己等：只看几个像素，没看到就交给调用处读字
+        while True:
+            frame = self.capture_frame()
+            if screen.page_of(frame) == page:
+                self._unseen = 0
+                return frame
+            if monotonic() >= end_at:
+                self._unseen += 1
+                return None
+            self.sleep(LOOK_GAP)
+
+    def _on_recipe(self, gear: plan.Gear) -> bool:
+        """The open recipe is ``gear``'s: its name read once, then the same
+        pixels again."""
+        frame = self._page_within("recipe")
+        kept = self._name_picture
+        if frame is not None and kept is not None and kept[0] == gear.id:
+            if screen.same_text(kept[1], screen.picture(frame, screen.RECIPE_NAME)):
+                return True
+        page_open, shown = self._recipe_shown()
+        if not page_open or shown is not gear:
+            return False
+        frame = self.capture_frame()
+        if screen.page_of(frame) == "recipe":
+            self._name_picture = (gear.id, screen.picture(frame, screen.RECIPE_NAME))
+        return True
 
     def _recipe_shown(self) -> tuple[bool, plan.Gear | None]:
         """(a recipe page is open, which N recipe it is for sure)."""
@@ -319,13 +425,23 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
     def _n_section(self) -> tuple[int, int] | None:
         """The N section's first cell, with the list scrolled to its end."""
         for _attempt in range(2):
-            self.scroll_client(CRAFT_LIST_SCROLL_POINT, -1, count=30, interval=0.03, after_sleep=1.2)
-            boxes = self._reference_boxes(self.capture_frame(), SECTION_HEADER_ROI, "装备分区")
+            self.scroll_client(CRAFT_LIST_SCROLL_POINT, -1, count=30, interval=0.03, after_sleep=0.2)
+            boxes = self._reference_boxes(self._still_list(), SECTION_HEADER_ROI, "装备分区")
             first = n_first_cell(boxes) or n_cell_below_r(boxes)
             if first is not None:
                 return first
         self.log_info(f"{LABEL}：装备制作列表里找不到 N 装备分区。")
         return None
+
+    def _still_list(self):
+        """The list once it has stopped rolling (about 1.2 s at most)."""
+        frame = self.capture_frame()
+        for _look in range(10):
+            self.sleep(0.1)
+            before, frame = frame, self.capture_frame()
+            if screen.same_pixels(*(screen.picture(seen, SECTION_HEADER_ROI) for seen in (before, frame))):
+                break
+        return frame
 
     def _places(self, gear: plan.Gear) -> list[int]:
         """Cells to look at: where it was last time, then the ones not known
@@ -351,7 +467,8 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
             for _attempt in range(2):
                 # Again only while no recipe opened: a retry never lands on
                 # the recipe page's own controls.
-                self._click_reference(*cell_point(first, place), after_sleep=1.2)  # 不用确认：循环里看配方页，没打开再点
+                self._click_reference(*cell_point(first, place))  # 不用确认：循环里看配方页，没打开再点
+                self._page_within("recipe")
                 page_open, shown = self._recipe_shown()
                 if page_open:
                     break
@@ -371,7 +488,7 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
 
     def _back_to_list(self) -> bool:
         for _attempt in range(2):
-            self._click_reference(*BACK_BUTTON_POINT, after_sleep=1.0)  # 不用确认：循环两次，还在配方页再按
+            self._click_reference(*BACK_BUTTON_POINT, after_sleep=0.4)  # 不用确认：循环两次，还在配方页再按
             if self._wait_until(
                 lambda: not self._recipe_open() and "制作" in self._title_text(), 4.0
             ):
@@ -405,16 +522,12 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
 
     def _batch(self, row: plan.Order, count: int, stock) -> str:
         """Craft, enhance and dismantle ``count`` pieces with one press."""
-        page_open, shown = self._recipe_shown()
-        if not page_open or shown is not row.gear:
+        if not self._on_recipe(row.gear):
             return "制作页和选的装备对不上，没有制作"
         if not self._open_settings():
             return "「强化设置」没有打开"
-        ready = self._enable_auto_dismantle(LABEL, CRAFT_COUNT_ROW) and self._set_target_level(
-            row.level, LABEL
-        )
-        count = self._set_batch_count(count) if ready else 0
-        start = self._enhance_start_box() if count else None
+        count = self._same_settings(row.level, count) or self._new_settings(row.level, count)
+        start = self._spot("start", self._enhance_start_box) if count else None
         if start is None:
             self._cancel_settings()
             return "「强化设置」设不好等级或件数，没有制作"
@@ -426,7 +539,7 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         }
         self._save_progress()  # before the press: see powder_plan.Progress
         self.info_set("当前阶段", f"{row.gear.name}：制作、强化并分解 {count} 件")
-        self._click_reference_box(start, after_sleep=1.0)  # 不用确认：开始制作会花素材、分解，不重按
+        self._click_reference_box(start, after_sleep=0)  # 不用确认：开始制作会花素材、分解，不重按
         outcome, text = self._wait_result()
         if outcome == NOT_STARTED:
             self.progress.pending = None
@@ -435,24 +548,120 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
             return self._short_of_materials(row) if text else "按了「强化」，游戏没有开始制作"
         if outcome == NO_RESULT:
             return "按了「强化」，没等到制作结果"
-        self._count_result(row, count, text)
-        return "" if self._close_result() else "制作结果的窗口关不掉"
+        if self._result_up:
+            # The window is known: closed first, its frame read while it fades.
+            self._click_reference(*RESULT_CONFIRM_POINT)  # 不用确认：下面 _close_result 看结果还在就再按
+        self._count_result(row, count, text if isinstance(text, str) else self._result_text(text))
+        return "" if self._close_result(pressed=self._result_up) else "制作结果的窗口关不掉"
+
+    def _spot(self, name: str, find):
+        """A button found by its text, looked for once a run: these windows
+        do not move, and every press is made on a page known to be up."""
+        if self._spots.get(name) is None:
+            self._spots[name] = find()
+        return self._spots[name]
+
+    def _find_settings_button(self):
+        return self.look_again(
+            lambda: self._box_with(
+                self._reference_boxes(self.capture_frame(), RECIPE_BUTTONS_ROI, "制作按钮"),
+                (ENHANCE_SETTINGS_TEXT,),
+            ),
+            f"{LABEL}：找「{ENHANCE_SETTINGS_TEXT}」",
+        )
 
     def _open_settings(self) -> bool:
         for _attempt in range(2):  # it only opens a dialog: a dropped press is made again
-            button = self.look_again(
-                lambda: self._box_with(
-                    self._reference_boxes(self.capture_frame(), RECIPE_BUTTONS_ROI, "制作按钮"),
-                    (ENHANCE_SETTINGS_TEXT,),
-                ),
-                f"{LABEL}：找「{ENHANCE_SETTINGS_TEXT}」",
-            )
+            button = self._spot("settings", self._find_settings_button)
             if button is None:
                 return False
-            self._click_reference_box(button, after_sleep=1.0)  # 不用确认：循环两次，没打开再点
-            if self._wait_dialog():
+            self._click_reference_box(button, after_sleep=0)  # 不用确认：循环两次，没打开再点
+            if self._page_within("settings") is not None or self._wait_dialog():
                 return True
         return False
+
+    def _switch_dismantle_on(self) -> bool:
+        """自动分解 pressed once; the slower way looks again and may press again."""
+        if self._auto_dismantle_on():
+            return True
+        self._click_reference(*AUTO_DISMANTLE_SWITCH_POINT)  # 不用确认：下面看开关变黄，没变走原来的做法
+        return self._wait_until(self._auto_dismantle_on, PAGE_SECONDS, LOOK_GAP)
+
+    def _press_track(self, x: int, y: int) -> None:
+        """A slider: a few pixels beside it are another number, so 点击随机偏移
+        does not count here."""
+        with click_jitter.exact(self):
+            self._click_reference(x, y)  # 不用确认：调用处读等级、读件数，不对再补
+
+    def _press_level(self, level: int) -> None:
+        x, step, y = LEVEL_TRACK
+        self._press_track(x + step * (level - 1), y)  # 不用确认：设完读等级，不对走原来的做法
+
+    def _slide_count(self, wanted: int) -> int | None:
+        x, pieces, y = COUNT_TRACK
+        self._press_track(x + round((wanted - 1) / pieces), y)  # 不用确认：点完读件数，不对再补
+        self.sleep(SETTLE)
+        return self._count_shown()
+
+    def _same_settings(self, level: int, wanted: int) -> int:
+        """The settings of the round before once more: the same presses, and
+        both rows must then be the very same pixels as when they were read.
+        Returns the number of pieces, 0 when they have to be read."""
+        kept_level, kept_count = self._level_picture, self._count_picture
+        if kept_level is None or kept_count is None or kept_level[0] != level:
+            return 0
+        if min(wanted, self._game_most or wanted) != kept_count[0]:
+            return 0
+        if not self._switch_dismantle_on():
+            return 0
+        same = self._row_same
+        if not same(screen.LEVEL_ROW, kept_level[1]):
+            self._press_level(level)  # 不用确认：下面看等级那一行，不对就读字重设
+        if not same(screen.COUNT_ROW, kept_count[1]):
+            most = self._spots.get("most")
+            if most is None or kept_count[0] not in (self._game_most, COUNT_TRACK_MOST):
+                return 0  # not a count 最大 gives
+            self._click_reference_box(most, after_sleep=0)  # 不用确认：下面看件数，不对就读字重设
+        if self._wait_until(
+            lambda: same(screen.LEVEL_ROW, kept_level[1]) and same(screen.COUNT_ROW, kept_count[1]),
+            ROW_SECONDS,
+            LOOK_GAP,
+        ):
+            return kept_count[0]
+        return 0
+
+    def _row_same(self, row, kept) -> bool:
+        return screen.same_text(kept, screen.picture(self.capture_frame(), row))
+
+    def _new_settings(self, level: int, wanted: int) -> int:
+        """自动分解 on, the level and the count set and read; the number of
+        pieces, 0 when something could not be set."""
+        # Only the window's layout with 自动分解 on has the count row, and that
+        # row is read below by its label.
+        if not self._switch_dismantle_on() and not self._enable_auto_dismantle(LABEL, CRAFT_COUNT_ROW):
+            return 0
+        kept = self._level_picture
+        if not (kept is not None and kept[0] == level and self._row_same(screen.LEVEL_ROW, kept[1])):
+            if not self._set_level(level):
+                return 0
+        count = self._set_batch_count(wanted)
+        if count:
+            frame = self.capture_frame()
+            if screen.page_of(frame) == "settings":
+                self._level_picture = (level, screen.picture(frame, screen.LEVEL_ROW))
+                self._count_picture = (count, screen.picture(frame, screen.COUNT_ROW))
+        return count
+
+    def _set_level(self, level: int) -> bool:
+        if self._target_value() == level:  # the game keeps the last one
+            self.info_set("目标强化等级", level)
+            return True
+        self._press_level(level)  # 不用确认：下面读等级，不对走原来的做法
+        self.sleep(SETTLE)
+        if self._target_value() == level:
+            self.info_set("目标强化等级", level)
+            return True
+        return self._set_target_level(level, LABEL)
 
     def _count_shown(self) -> int | None:
         row_text = digits = ""
@@ -473,7 +682,7 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
     def _press_count(self, box, times: int = 1) -> int | None:
         for _press in range(times):
             self._click_reference_box(box, after_sleep=COUNT_PRESS_GAP)  # 不用确认：点完读件数，不对再补
-        self.sleep(0.3)
+        self.sleep(SETTLE)
         return self._count_shown()
 
     def _set_batch_count(self, wanted: int) -> int:
@@ -486,10 +695,12 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         )
         self.info_set("件数按钮", " ".join(str(box.name) for _kind, _number, box in buttons) or "-")
         shown = self._count_shown()
-        most = next((box for kind, _number, box in buttons if kind == "most"), None)
+        most = self._spots["most"] = next((box for kind, _number, box in buttons if kind == "most"), None)
         if self._game_most is not None:
             wanted = min(wanted, self._game_most)
-        if most is not None and shown is not None and shown < wanted:
+        if shown is not None and wanted < COUNT_TRACK_MOST and abs(wanted - shown) > COUNT_TRACK_WORTH:
+            shown = self._slide_count(wanted)  # 不用确认：里面点完读件数，不对下面再补
+        if most is not None and shown is not None and wanted - shown > COUNT_TRACK_WORTH:
             before = shown
             for _attempt in range(2):  # a dropped press leaves the number as it was
                 shown = self._press_count(most)  # 不用确认：里面点完读件数，没变再点一次
@@ -542,30 +753,55 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         point = COUNT_STEP_POINTS["plus" if gap > 0 else "minus"]
         for _press in range(min(abs(gap), COUNT_SINGLE_PRESSES)):
             self._click_reference(*point, after_sleep=COUNT_PRESS_GAP)  # 不用确认：点完读件数，不对再补
-        self.sleep(0.3)
+        self.sleep(SETTLE)
         return self._count_shown()
 
-    def _wait_result(self) -> tuple[str, str]:
-        """(what the press came to, the text that says so)."""
-        end_at = monotonic() + LOADING_MAX_SECONDS  # 自己等：结果、素材不足、窗口没动三种要分开
+    def _wait_result(self) -> tuple[str, object]:
+        """(what the press came to, the text that says so; the frame of the
+        result instead when its window is known by its title's pixels)."""
+        begin = monotonic()
+        end_at = begin + LOADING_MAX_SECONDS  # 自己等：结果、素材不足、窗口没动三种要分开
+        read_at = begin + READ_GAP
         still = StillTimer()
-        dialog_left = False
+        dialog_left = dialog_up = self._result_up = False
         while True:
             frame = self.capture_frame()
-            text = normalize_ocr_text(self._boxes_text(self._roi_boxes(frame, RESULT_ROI, "强化结果")))
-            if "强化结果" in text or "分解结果" in text:
-                self.info_set("制作结果", text[:80])
-                return CRAFTED, text
-            dialog_up = "单个目标强化值" in text
-            if not dialog_left and any(word in text for word in SHORT_WORDS):
-                return NOT_STARTED, text
-            if not dialog_up:
-                dialog_left = True
+            page, now = screen.page_of(frame), monotonic()
+            if page == "result" and self._result_title_shown(frame):
+                self._result_up = True
+                return CRAFTED, frame
+            if page == "result" or now >= read_at:
+                text = self._result_text(frame, (RESULT_TEXT_ROI, RESULT_ROI) if page else (RESULT_ROI,))
+                if "强化结果" in text or "分解结果" in text:
+                    self.info_set("制作结果", text[:80])
+                    if page == "result":
+                        self._result_up = True  # its 确认 is lit, where it always is
+                        self._title_picture = screen.picture(frame, screen.RESULT_TITLE)
+                    return CRAFTED, text
+                dialog_up = "单个目标强化值" in text
+                if not dialog_left and any(word in text for word in SHORT_WORDS):
+                    return NOT_STARTED, text
+                if not dialog_up:
+                    dialog_left = True
+                read_at = now + (LOOK_GAP if page == "result" else READ_GAP)
             if still.still_for(frame, monotonic()) >= STUCK_SECONDS:
                 return (NOT_STARTED if dialog_up else NO_RESULT), ""
             if monotonic() >= end_at:
                 return NO_RESULT, ""
-            self.sleep(0.4)
+            self.sleep(LOOK_GAP)
+
+    def _result_title_shown(self, frame) -> bool:
+        return screen.alike(self._title_picture, screen.picture(frame, screen.RESULT_TITLE))
+
+    def _result_text(self, frame, rois=(RESULT_TEXT_ROI, RESULT_ROI)) -> str:
+        """The result window's own lines; the wider crop as well when they do
+        not say what was made."""
+        text = ""
+        for roi in rois:
+            text = normalize_ocr_text(self._boxes_text(self._roi_boxes(frame, roi, "强化结果")))
+            if parse_craft_result(text) is not None:
+                break
+        return text
 
     def _count_result(self, row: plan.Order, count: int, text: str) -> None:
         read = parse_craft_result(text)
@@ -587,8 +823,11 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
                 "游戏没有分解，留在背包里。"
             )
 
-    def _close_result(self) -> bool:
+    def _close_result(self, pressed: bool = False) -> bool:
         for attempt in range(6):
+            if pressed and self._page_within("recipe") is not None:
+                return True
+            pressed = False
             frame = self.capture_frame()
             text = self._boxes_text(self._roi_boxes(frame, RESULT_ROI, "强化结果"))
             if "强化结果" not in text and "分解结果" not in text:
@@ -599,9 +838,11 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
             boxes = self._reference_boxes(frame, RESULT_CONFIRM_ROI, "确认按钮")
             confirm = self._box_with(boxes, ("确认",))
             if confirm is not None:
-                self._click_reference_box(confirm, after_sleep=1.2)  # 不用确认：循环里结果还在就再按确认
+                self._click_reference_box(confirm, after_sleep=0)  # 不用确认：循环里结果还在就再按确认
             elif attempt:
-                self._click_reference(*RESULT_CONFIRM_POINT, after_sleep=1.2)  # 不用确认：循环里结果还在就再按
+                self._click_reference(*RESULT_CONFIRM_POINT)  # 不用确认：循环里结果还在就再按
             else:
                 self.sleep(0.6)  # not a frame mid-transition
+                continue
+            pressed = True
         return False

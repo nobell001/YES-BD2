@@ -23,7 +23,9 @@ from src.tasks.CraftGearTask import (
     RESULT_CONFIRM_ROI,
     SECTION_HEADER_ROI,
 )
+from src.tasks import powder_screen as screen
 from src.tasks.enhance_dialog import (
+    AUTO_DISMANTLE_SWITCH_POINT,
     COUNT_ROW_ROI,
     COUNT_STEP_POINTS,
     ENHANCE_CANCEL_POINT,
@@ -31,7 +33,7 @@ from src.tasks.enhance_dialog import (
     ENHANCE_START_ROI,
     RESULT_ROI,
 )
-from src.utils import player_fix
+from src.utils import click_jitter, player_fix
 from src.utils.game_text import to_tool_text
 
 
@@ -219,6 +221,32 @@ class RealPictureTest(unittest.TestCase):
             )
             self.assertEqual([("least", 1), ("by", -100), ("by", 100), ("most", 0)], [row[:2] for row in found])
 
+    def test_pages_are_told_by_their_buttons(self):
+        for picture, page in (
+            ("list_n_en_1080.jpg", ""),
+            ("recipe_sword_en_1080.jpg", "recipe"),
+            ("settings_one_en_1080.jpg", "settings"),
+            ("settings_most_en_1080.jpg", "settings"),
+        ):
+            frame = cv2.imread(str(FIXTURES / picture))
+            for size in ((1920, 1080), (2560, 1440), (1280, 720)):
+                self.assertEqual(page, screen.page_of(cv2.resize(frame, size)), (picture, size))
+            self.assertEqual("", screen.page_of((frame * 0.6).astype(np.uint8)), picture)  # fading
+        one, most = (cv2.imread(str(FIXTURES / f"settings_{name}_en_1080.jpg")) for name in ("one", "most"))
+        rows = [[screen.picture(frame, row) for frame in (one, most)] for row in (screen.LEVEL_ROW, screen.COUNT_ROW)]
+        self.assertEqual([True, False], [screen.same_text(*row) for row in rows])
+
+    def test_the_same_number_drawn_anew_is_the_same(self):
+        # 2K clone, 12-22 and 12-28: +5 and 2,000 each time, the letters' edges
+        # differ (41 and 101 pixels); then +9 and 2,000 at its price.
+        drawn = cv2.imread(str(FIXTURES / "rows_drawn_anew_tw_1080.png"))
+        rows = [np.hsplit(half, 3) for half in np.vsplit(drawn, 2)]
+        for first, again, other in rows:
+            self.assertFalse(np.array_equal(first, again))
+            self.assertTrue(screen.same_text(first, again))
+            self.assertFalse(screen.same_text(first, other))
+            self.assertFalse(screen.same_text(first, np.zeros_like(first)))
+
     def test_the_cells_are_where_the_list_has_them(self):
         frame = cv2.imread(str(FIXTURES / "list_n_en_1080.jpg"))
         first = self.game("list_n_en_1080.jpg")._n_section()
@@ -243,13 +271,16 @@ class FakeGame(task_file.PowderTask):
     def __init__(self, choice):  # no BaseBD2Task set-up
         self.config = {task_file.PLAN_KEY: choice}
         self.name = "自动搓粉"
-        self.screen, self.recipe, self.result = "list", None, ""
+        self.screen, self.recipe, self.result = "home", None, ""
+        self.bag_opened = 0
         self.stock = {gear.id: [10**6] * 3 for gear in plan.GEARS}
         self.game_count, self.game_level = 1, 0
         # One press and the row's buttons as on the 2K clone, 2026-12-22.
         self.game_most = 2000
         self.buttons = ["MIN", "-100", "+100", "MAX"]
         self.presses = 0  # on the count row
+        self.switch = False
+        self.slider = True
         self.crafted = []  # (id, level, count) per 强化 press
         self.miss = 0  # pieces that do not reach the target, per press
         self.die = ""  # "before" / "after" the game took the press
@@ -282,6 +313,7 @@ class FakeGame(task_file.PowderTask):
     # the game's side
     def _open_equipment_bag(self, *, grid_view=True):
         self.screen = "bag"
+        self.bag_opened += 1
         return True
 
     def _open_craft_page(self):
@@ -312,8 +344,15 @@ class FakeGame(task_file.PowderTask):
     def _wait_dialog(self):
         return self.screen == "dialog"
 
+    def _auto_dismantle_on(self):
+        return self.switch
+
     def _enable_auto_dismantle(self, *a):
+        self.switch = True
         return True
+
+    def _target_value(self):
+        return self.game_level
 
     def _set_target_level(self, target, label):
         self.game_level = target
@@ -326,7 +365,7 @@ class FakeGame(task_file.PowderTask):
     def _roi_boxes(self, frame, roi, name, enlarge=1.0):
         if roi == COUNT_ROW_ROI:
             return [box("装备制作数量", 664, 575), box(f"{self.game_count:,}", 607, 610)]
-        assert roi in (RESULT_ROI, ENHANCE_DIALOG_ROI)
+        assert roi in (RESULT_ROI, task_file.RESULT_TEXT_ROI, ENHANCE_DIALOG_ROI)
         if self.screen == "dialog":
             return [box("强化设置 单个目标强化值", 960, 300)]
         return [box(self.result, 960, 400)] if self.screen == "result" else []
@@ -362,7 +401,12 @@ class FakeGame(task_file.PowderTask):
             if (x, y) == BACK_BUTTON_POINT:
                 self.screen = "list"
             else:
-                self.screen, self.game_count = "dialog", 1
+                self.screen, self.game_count, self.switch = "dialog", 1, False
+        elif self.screen == "dialog" and (x, y) == AUTO_DISMANTLE_SWITCH_POINT:
+            self.switch = not self.switch
+        elif self.screen == "dialog" and y < 400:
+            self.assert_on_track(x, y)
+            self.game_level = 1 + round((x - 860) / 50)
         elif self.screen == "dialog":
             most = min(have // need for have, need in zip(self.stock[self.recipe], plan.BY_ID[self.recipe].needs))
             self.presses += y < 700
@@ -370,6 +414,9 @@ class FakeGame(task_file.PowderTask):
                 text, now = self.buttons[round((x - 864) / 130)], self.game_count
                 wish = {"MIN": 1, "MAX": self.game_most}.get(text) or (now + int(text) if text[0] in "+-" else int(text))
                 self.game_count = max(1, min(wish, self.game_most, most))
+            elif y == 587:  # the slider jumps there
+                if self.slider:
+                    self.game_count = max(1, min(5 * (x - 860) + 1, self.game_most, most))
             elif (x, y) == COUNT_STEP_POINTS["plus"]:
                 self.game_count = min(max(1, most), self.game_most, self.game_count + 1)
             elif (x, y) == COUNT_STEP_POINTS["minus"]:
@@ -380,6 +427,10 @@ class FakeGame(task_file.PowderTask):
                 self._enhance_pressed(most)
         elif self.screen == "result":
             self.screen = "recipe"
+
+    @staticmethod
+    def assert_on_track(x, y):
+        assert y == 345 and 845 <= x <= 1275, (x, y)
 
     def _enhance_pressed(self, most):
         if self.die == "before":
@@ -403,6 +454,81 @@ class FakeGame(task_file.PowderTask):
         return [text for level, text in self.logs if level == "warning"]
 
 
+class PixelGame(FakeGame):
+    """The same game with its pictures: pills, rows and titles are drawn, a
+    page takes a few frames to fade in, and every read is counted."""
+
+    FADE = 3
+
+    def __init__(self, choice):
+        super().__init__(choice)
+        self.drawn, self.fade = self.screen, 0
+        self.reads = []  # what was read since the last 强化
+        self.reads_by_round = []
+        self.early = []  # presses made while a page faded
+
+    def capture_frame(self):
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        frame[:] = (20, 11, 1)
+        if self.drawn != self.screen:
+            self.drawn, self.fade = self.screen, self.FADE
+        if self.fade:
+            self.fade -= 1
+            self.ticks += 1
+            frame[:40, :40] = self.ticks % 250
+            return frame
+
+        def pill(x, y, w, h):
+            frame[y : y + h, x : x + w] = screen.CREAM_BGR
+
+        def text(words, x, y):
+            cv2.putText(frame, words, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (230, 230, 230), 2)
+
+        if self.screen == "recipe":
+            pill(1010, 983, 240, 56)
+            pill(1267, 983, 362, 56)
+            text(self.recipe, 240, 115)
+        elif self.screen == "dialog":
+            pill(790, 806, 160, 46)
+            pill(960, 806, 170, 46)
+            text(str(self.game_level), 595, 370)
+            text(f"{self.game_count:,}", 595, 612)
+            text(f"{135 * self.game_count:,}", 620, 645)
+        elif self.screen == "result":
+            pill(820, 778, 280, 46)
+            text("RESULT", 890, 300)
+            frame[-1, -1] = 255
+        return frame
+
+    def _click_reference(self, x, y, after_sleep=0):
+        if self.fade or self.drawn != self.screen:
+            self.early.append((self.screen, x, y))
+        super()._click_reference(x, y, after_sleep)
+
+    def _enhance_pressed(self, most):
+        self.reads_by_round.append(self.reads)
+        self.reads = []
+        super()._enhance_pressed(most)
+
+    def _roi_boxes(self, frame, roi, name, enlarge=1.0):
+        self.reads.append(name)
+        if (frame[-1, -1] == 255).all():  # read off the picture, also after its window closed
+            return [box(self.result, 960, 400)]
+        return super()._roi_boxes(frame, roi, name, enlarge)
+
+    def _reference_boxes(self, frame, roi, name):
+        self.reads.append(name)
+        return super()._reference_boxes(frame, roi, name)
+
+    def _lone_read(self, frame, roi, name):
+        self.reads.append(name)
+        return super()._lone_read(frame, roi, name)
+
+    def _wait_dialog(self):
+        self.reads.append("强化设置")
+        return super()._wait_dialog()
+
+
 def on(level, count):
     return {"on": True, "level": level, "count": count}
 
@@ -416,16 +542,56 @@ class RunTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         # The waits run on the fake game's looks, not on the wall clock.
-        self.now = 0.0
+        self.now, self.step = 0.0, 0.5
 
         def clock():
-            self.now += 0.5
+            self.now += self.step
             return self.now
 
         for name in ("src.tasks.PowderTask.monotonic", "src.tasks.enhance_dialog.monotonic"):
             patch = mock.patch(name, clock)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def test_a_recipe_already_open_is_begun_right_there(self):
+        # Leo 2026-12-28 「假設我已經進這個頁面了」
+        self.step = 0.03
+        for page, shown, opened, homes in (
+            ("recipe", "sword", [], 0),
+            ("recipe", "staff", ["sword"], 0),
+            ("dialog", "sword", ["sword"], 1),  # a window over it: from home
+            ("home", None, ["sword"], 1),
+        ):
+            with self.subTest(page=page, shown=shown):
+                plan.save_progress(plan.Progress())
+                game = PixelGame({"sword": on(5, 2000)})
+                game.screen = game.drawn = page
+                game.recipe, went = shown, []
+
+                def go_home(task):
+                    went.append(1)
+                    task.screen = "home"
+
+                with mock.patch.object(task_file.DailyRefineTask, "_go_home_before_run", go_home):
+                    game._go_home_before_run()
+                self.assertTrue(game.run_claim())
+                self.assertEqual([("sword", 5, 2000)], game.crafted)
+                self.assertEqual((opened, homes, homes), (game.opened, game.bag_opened, len(went)))
+
+    def test_sliders_are_pressed_where_the_number_is(self):
+        # 2K 2026-12-28: 点击随机偏移 put 150 at 171, 21 times − took 11 s.
+        game = PixelGame({"sword": on(7, 150)})
+        self.step = 0.03
+        press, exact = game._click_reference, {}
+
+        def click(x, y, after_sleep=0):
+            exact.setdefault(y, set()).add(bool(getattr(game, click_jitter.EXACT_ATTR, False)))
+            press(x, y, after_sleep)
+
+        game._click_reference = click
+        self.assertTrue(game.run_claim())
+        self.assertEqual({True}, exact.pop(345) | exact.pop(587))
+        self.assertEqual({False}, set.union(*exact.values()))
 
     def test_several_recipes_each_with_its_level_and_count(self):
         game = FakeGame({"sword": on(5, 4025), "ring": on(9, 3)})
@@ -445,12 +611,65 @@ class RunTest(unittest.TestCase):
         self.assertLess(game.presses, 70)
         self.assertEqual(30050, plan.load_progress().made("sword"))
 
+    def test_the_same_round_again_reads_only_what_came_out(self):
+        # Leo 2026-12-28: 2,000 pieces within 5 s; reading took a third of a round.
+        self.step = 0.03
+        game = PixelGame({"sword": on(7, 12000)})
+        self.assertTrue(game.run_claim())
+        self.assertEqual([("sword", 7, 2000)] * 6, game.crafted)
+        self.assertEqual({"made": 12000, "dismantled": 12000, "powder": 120000}, plan.load_progress().row("sword"))
+        for reads in game.reads_by_round[2:]:
+            self.assertEqual(["强化结果"], reads)
+        self.assertEqual([], game.early)
+
+    def test_the_last_smaller_round_and_the_next_recipe_are_set_anew(self):
+        self.step = 0.03
+        game = PixelGame({"sword": on(5, 6150), "ring": on(9, 4000)})
+        self.assertTrue(game.run_claim())
+        self.assertEqual(
+            [("sword", 5, 2000)] * 3 + [("sword", 5, 150)] + [("ring", 9, 2000)] * 2, game.crafted
+        )
+
+    def test_a_dropped_press_on_most_is_never_taken_for_the_same_settings(self):
+        self.step = 0.03
+        game = PixelGame({"sword": on(5, 8000)})
+        press, dropped = game._click_reference, []
+
+        def flaky(x, y, after_sleep=0):
+            if len(game.crafted) == 2 and y == 632 and not dropped:
+                dropped.append((x, y))
+                return
+            press(x, y, after_sleep)
+
+        game._click_reference = flaky
+        self.assertTrue(game.run_claim())
+        self.assertEqual(1, len(dropped))
+        self.assertEqual([("sword", 5, 2000)] * 4, game.crafted)
+
+    def test_materials_that_end_in_the_middle_are_seen_in_time(self):
+        self.step = 0.03
+        game = PixelGame({"sword": on(5, 20000)})
+        game.stock["sword"] = [3 * 9100, 10**6, 10**6]
+        self.assertFalse(game.run_claim())
+        self.assertEqual(9100, plan.load_progress().made("sword"))
+        self.assertIn("还差 10900 件", game.info[player_fix.INFO_KEY])
+
     def test_a_hundred_is_one_step_past_and_back(self):
         # 2K 2026-12-22: 99 presses on + took 87 s.
         game = FakeGame({"sword": on(5, 100)})
         self.assertTrue(game.run_claim())
         self.assertEqual([("sword", 5, 100)], game.crafted)
         self.assertLess(game.presses, 8)
+
+    def test_any_count_takes_a_few_presses(self):
+        # 2K 2026-12-28: 237 took 18 s with + 36 times.
+        for count in (2, 50, 150, 237, 1003, 1999):
+            with self.subTest(count=count):
+                plan.save_progress(plan.Progress())
+                game = FakeGame({"sword": on(5, count)})
+                self.assertTrue(game.run_claim())
+                self.assertEqual([("sword", 5, count)], game.crafted)
+                self.assertLess(game.presses, 7)
 
     def test_without_a_most_button_the_limit_is_looked_for_once(self):
         game = FakeGame({"sword": on(5, 3000)})
@@ -461,11 +680,11 @@ class RunTest(unittest.TestCase):
 
     def test_the_count_is_reached_whatever_buttons_the_row_has(self):
         for buttons in ([], ["+10", "+100"], ["1", "10", "50", "100"], ["MIN", "MAX"], ["MIN", "-100", "+100", "MAX"]):
-            for most in (10, 100, 2000):
-                with self.subTest(buttons=buttons, most=most):
+            for most, slider in ((10, True), (100, False), (2000, False), (2000, True)):
+                with self.subTest(buttons=buttons, most=most, slider=slider):
                     plan.save_progress(plan.Progress())
                     game = FakeGame({"sword": on(5, 237)})
-                    game.buttons, game.game_most = buttons, most
+                    game.buttons, game.game_most, game.slider = buttons, most, slider
                     self.assertTrue(game.run_claim())
                     self.assertEqual(237, sum(count for _id, _level, count in game.crafted))
                     self.assertEqual(min(most, 237), game.crafted[0][2])
