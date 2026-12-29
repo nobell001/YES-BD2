@@ -92,6 +92,14 @@ def normalize_text(value: str) -> str:
     return re.sub(r"[^0-9a-zA-Z\u4e00-\u9fff%]", "", str(value).lower())
 
 
+def is_cooking_title(text: str) -> bool:
+    """「料理」 / 「料理 传说」.  English 「Cook Legendary」 lost its end under
+    the 「Event Mission … Completed!」 banner (「Cook Leger」, 2K 2026-12-29):
+    158 dishes were made and the step still counted as failed."""
+    text = normalize_text(text)
+    return "料理" in text or text.startswith("cook")
+
+
 def parse_used_limit(text: str, known_limit: int | None = None) -> tuple[int, int] | None:
     """A skill's "used/limit" by the shared count rules (src/utils/ocr_count.py):
     a slash read as 1 or 7 ("7170", "11775", "0775") splits before the

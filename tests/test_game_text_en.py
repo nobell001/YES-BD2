@@ -121,6 +121,15 @@ class ReadsOfTheRealClientTest(unittest.TestCase):
     def test_a_cut_name_is_completed(self):
         self.assertEqual(game_text_en.to_cn("Beauty Impossible"), game_text_en.to_cn("Beauty Impos···"))
 
+    def test_a_sentence_without_its_end_mark(self):
+        """第10章's 探查: the dot was not read in 6 reads (2K 2026-12-29)."""
+        said = "Detects the location of hidden objects for 240 seconds"
+        for read in (said, f"{said}.", f"{said} ", said.replace(" ", "")):
+            with self.subTest(read=read):
+                self.assertEqual("在240秒内确认隐藏物品的位置", game_text_en.to_cn(read))
+        # with more words after it, it is another sentence
+        self.assertIn("Detects", game_text_en.to_cn(f"{said} on this map"))
+
     def test_common_words_stay(self):
         for read in ("Christmas", "December 3, 2026", "Win the battle"):
             self.assertEqual(read, game_text_en.to_cn(read))
@@ -173,6 +182,11 @@ class ShippedTableTest(unittest.TestCase):
             boxes = [box(title)]
             game_text_en.fix_boxes(boxes)
             self.assertNotEqual("游戏卡珍藏集", boxes[0].name)
+
+    def test_a_count_glued_to_its_title(self):
+        # The fishing bag (2K 2026-12-29): not known as open, so nothing was sold.
+        self.assertEqual("钓鱼背包63/300", game_text_en.to_cn("Fishing Bag63/300"))
+        self.assertEqual("钓鱼背包9/300", game_text_en.to_cn("Fishing Bag 9/300"))
 
     def test_names(self):
         for english, cn_word in (("Lugo Inn", "卢戈旅馆"), ("Pool Party", "泳池派对场"), ("Herb Tracker", "草药猎人")):

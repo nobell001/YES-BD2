@@ -228,7 +228,10 @@ def _cooking(frame):
 class CookingSaysTheBarIsEmpty(unittest.TestCase):
     def test_issue_168_empty_bar_in_every_group(self):
         game, trader = _cooking(cv2.imread(str(SQUARE_168)))
-        self.assertFalse(trader._enter_cooking_list())
+        with patch(
+            "src.tasks.map_trade.trader_cooking.selected_skill_group", side_effect=[1, 2, 3]
+        ):  # one picture stands for all three groups
+            self.assertFalse(trader._enter_cooking_list())
         self.assertEqual(list(COOKING_SKILL_GROUP_POINTS), game.clicks)
         fixes = game.fixes()
         self.assertEqual(1, len(fixes))

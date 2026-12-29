@@ -22,7 +22,7 @@ from src.utils.ocr_utils import normalize_ocr_text
 
 BAG_POINT = (1692, 58)  # in the lobby
 BACK_POINT = (172, 50)
-TITLE_ROI = (220, 30, 260, 50)
+TITLE_ROI = (220, 30, 320, 50)  # 「Content Shop」 ends at 508
 TITLE_WORD = "玩法商店"
 TAB_ROI = (220, 130, 280, 420)
 TAB_WORD = "魂之盘商店"  # 「死魂之盘商店」 on the 繁中 client
@@ -64,7 +64,9 @@ def names() -> list[str]:
 
 
 def _known(text: str) -> str | None:
-    """season.json's name for what a card or the window is titled."""
+    """season.json's name for what a card or the window is titled (English:
+    「★5 R. Contract」, its star stays before the name)."""
+    text = text.lstrip("★☆*")
     for one in wares():
         if text in (one["name"], *one.get("also", ())):
             return one["name"]
@@ -214,6 +216,27 @@ def box_up(boxes) -> bool:
     return any(text in ("min", "max") or text.startswith(CAN_BUY_WORD) for text in texts)
 
 
+def _english_amount(boxes, name: str) -> tuple[int, int] | None:
+    """(amount, total) of the English window, 「1 [chip] 100」 without a 「个」
+    (2K clone 2026-12-29, another tab's window).  The thin 「1」 is not always
+    read and the chip may be a digit, so the numbers must be what one amount
+    of this thing costs."""
+    row = sorted(
+        (_middle(box)[0], str(box.game_raw))
+        for box in boxes
+        if getattr(box, "game_raw", "")
+        and BOX_AMOUNT_BAND[0] <= _middle(box)[1] <= BOX_AMOUNT_BAND[1]
+    )
+    digits = re.sub(r"\D", "", "".join(text for _x, text in row))
+    one = next(ware for ware in wares() if ware["name"] == name)
+    fits = [
+        (amount, amount * one["price"])
+        for amount in range(1, one["limit"] + 1)
+        if re.fullmatch(rf"(?:{amount}\d?)?{amount * one['price']}", digits)
+    ]
+    return fits[0] if len(fits) == 1 else None
+
+
 def read_box(boxes) -> Box | None:
     texts = [(box, normalize_ocr_text(box.name)) for box in boxes]
     name = next(
@@ -239,7 +262,10 @@ def read_box(boxes) -> Box | None:
         if len(amounts) == 1 and amounts[0] < len(row) - 1:
             line = AMOUNT.fullmatch(row[amounts[0]][1] + row[-1][1])
     button = any(text == BUY_WORD for _box, text in texts)
-    if name is None or line is None or not button:
+    if name is None or not button:
+        return None
+    counted = (int(line[1]), _number(line[2])) if line else _english_amount(boxes, name)
+    if counted is None or counted[1] is None:
         return None
     most = next(
         (
@@ -249,8 +275,7 @@ def read_box(boxes) -> Box | None:
         ),
         None,
     )
-    total = _number(line[2])
-    return None if total is None else Box(name, int(line[1]), total, most)
+    return Box(name, *counted, most)
 
 
 def plan(shown: list[Ware], tokens: int, wanted) -> list[tuple[Ware, int]]:

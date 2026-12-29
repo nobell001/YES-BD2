@@ -63,6 +63,24 @@ class HandleDialogTest(unittest.TestCase):
         self.assertEqual("none", recovery._handle_dialog(task, vision))
         self.assertEqual([], clicks)
 
+    def test_the_only_button_of_an_info_page(self):
+        """An unknown page with one 确认 at the bottom centre (2K 2026-12-29:
+        the English rank-down page stopped 一键日常)."""
+
+        def handled(extra=(), x=939, y=990):
+            task, vision, clicks = _task([])
+            confirm = SimpleNamespace(name="确认", x=x, y=y, width=42, height=24)
+            lines = [_box(name) for name in ("Dia II", "Unknown words", *extra)]
+            vision.ocr_boxes = lambda frame, name: [*lines, confirm]
+            return recovery._handle_dialog(task, vision), len(clicks)
+
+        self.assertEqual(("dismissed", 1), handled())
+        for extra in (("消耗 100",), ("Purchase",), ("Leave now?",), tuple("abcdefgh")):
+            with self.subTest(extra=extra):
+                self.assertEqual(("none", 0), handled(extra))
+        self.assertEqual(("none", 0), handled(x=1100))  # right one of two buttons
+        self.assertEqual(("none", 0), handled(y=600))  # a dialog in the middle
+
     def test_tap_anywhere_overlays_are_closed(self):
         task, vision, clicks = _task(["点击空白处关闭"])
         self.assertEqual("dismissed", recovery._handle_dialog(task, vision))

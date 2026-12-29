@@ -327,6 +327,7 @@ class TalkCapsLookalikeTest(unittest.TestCase):
         "affinity/story_playing_tw_1080p.jpg",
         "main_story/full/story_bright_snow_cn.jpg",
         "main_story/full/story_black_narration_cn.jpg",
+        "soul_wager/opening_story_en.jpg",
         "steal/hud_covered_1208/tw_2k_c5_talk_dialog.jpg",
     }
 

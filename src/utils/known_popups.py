@@ -360,6 +360,40 @@ def repeat_result_spot(boxes):
     return _Spot(REPEAT_RESULT_LABEL, x, sum(middles) / len(middles))
 
 
+# A page that only tells something: a few lines and one 确认 at the bottom
+# centre, nothing else to press.  镜中之战's rank-down page was in the game's
+# English words, which the tool did not know: it stood 5 minutes on it and
+# 一键日常 stopped with 16 items left (2K 桌面分身 2026-12-29).  Of 1381 saved
+# full screens only the rank pages look like this.
+INFO_PAGE_MAX_LINES = 8
+INFO_PAGE_CONFIRM_MIN_Y = 0.85
+INFO_PAGE_CONFIRM_MAX_OFF_CENTRE = 0.03
+INFO_PAGE_BLOCKING_WORDS = (
+    "购买", "購買", "钻石", "鑽石", "消耗", "支付", "是否", "Purchase", "Buy", "?", "？", "¥", "$",
+)
+
+
+def info_page_confirm(boxes, width: int, height: int):
+    """The only button of a page that just tells something, or None.  For the
+    way home only.  Off the centre it could be one of two buttons whose other
+    one was not read."""
+    lines = [box for box in boxes or () if str(getattr(box, "name", "")).strip()]
+    if len(lines) > INFO_PAGE_MAX_LINES or _exact(_named(lines), CANCEL_TEXT) is not None:
+        return None
+    text = "".join(f"{getattr(box, 'name', '')}{getattr(box, 'game_raw', '')}" for box in lines)
+    if any(word.lower() in text.lower() for word in INFO_PAGE_BLOCKING_WORDS):
+        return None
+    wanted = normalize_ocr_text(CONFIRM_TEXT)
+    confirms = [box for name, box in _named(lines) if name == wanted]
+    if len(confirms) != 1:
+        return None
+    x = (confirms[0].x + confirms[0].width / 2) / max(1, width)
+    y = (confirms[0].y + confirms[0].height / 2) / max(1, height)
+    if y < INFO_PAGE_CONFIRM_MIN_Y or abs(x - 0.5) > INFO_PAGE_CONFIRM_MAX_OFF_CENTRE:
+        return None
+    return confirms[0]
+
+
 def pick(boxes, *, allow_cancel: bool = False) -> PopupPress | None:
     """The harmless press that closes the popup on screen, or None."""
     named = _named(boxes)

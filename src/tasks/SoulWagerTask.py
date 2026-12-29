@@ -23,10 +23,12 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import replace
 from itertools import count
+from types import SimpleNamespace
 
 import cv2
 from qfluentwidgets import FluentIcon
 
+from src.tasks import story_skip
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.tasks.soul_wager import missions, planner, run_state, screen, token_shop
 from src.tasks.soul_wager.board import SIZE, Piece, cells_at, turned_cells
@@ -328,11 +330,21 @@ class SoulWagerTask(_ClaimTaskBase):
         self._click_reference(*point, after_sleep=1.0)  # 不用确认：还停在珍藏集就再点一次，再等大厅
         if not self._wait(lambda: not self._shelf_shown(), 5.0):
             self._click_reference(*point, after_sleep=1.0)  # 不用确认：下面等大厅
-        if self._wait(self._lobby, LOADING_MAX_SECONDS) is None:
+        if self._wait(self._lobby_past_story, LOADING_MAX_SECONDS) is None:
             self._note_why(f"点了第 {screen.SHELF_COLUMN + 1} 张战斗卡带，没看到{LABEL}的棋盘列表")
             self._save_flow_diagnostic("soul_wager_lobby_failed")
             return False
         return True
+
+    def _lobby_past_story(self):
+        """The lobby; the opening story that can play before it is skipped.
+        2K clone 2026-12-29: it played again on an account with all five
+        boards cleared, and the run waited for the lobby in vain."""
+        lobby = self._lobby()
+        if lobby is None and story_skip.reading_of(self.capture_frame()) is not None:
+            story_skip.leave_story(self, SimpleNamespace(capture=self.capture_frame), LABEL)
+            return self._lobby()
+        return lobby
 
     def _shelf_shown(self) -> bool:
         words = "".join(box.name for box in self._boxes(collection.COLLECTION_TITLE_ROI, "珍藏集"))

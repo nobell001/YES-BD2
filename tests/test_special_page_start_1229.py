@@ -205,7 +205,7 @@ class RealPicturesTest(unittest.TestCase):
                 self.assertEqual([], state.keys)
 
     def test_an_auto_fight_is_waited_out(self):
-        # Back and H did nothing, Esc only switched the game's auto battle off.
+        # Back, H and Esc did not leave it.
         fight, result = "fiend_hunt/practice_auto_fight_tw_720.jpg", "fiend_hunt/practice_battle_end_tw_720.jpg"
         home, state = self._way_home([fight], [(result, (1610, 1810), (980, 1040), "home")], {fight: result})
         self.assertTrue(home)

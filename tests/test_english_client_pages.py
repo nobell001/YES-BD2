@@ -11,7 +11,7 @@ from unittest import mock
 import cv2
 import numpy as np
 
-from src.tasks import CraftGearTask, DoomBookTask, EventBattleTask, FishingTask, FreeDiamondTask, FreeGachaTask, JunkGearTask, PVPTask, RedemptionTowerTask, TalosTask
+from src.tasks import CraftGearTask, DoomBookTask, EventBattleTask, EventRewardTask, FishingTask, FreeDiamondTask, FreeGachaTask, JunkGearTask, PVPTask, RedemptionTowerTask, TalosTask
 from src.tasks import enhance_dialog
 from src.tasks import PowderTask, infinite_gacha, powder_plan
 from src.tasks.InfiniteGachaTask import InfiniteGachaTask
@@ -605,6 +605,26 @@ class OtherPagesTest(EnglishPages):
         self.assertLess(abs(button.y + button.height / 2 - 1004), 15)
         self.assertIn("确认", known_popups.pick(boxes).label)
 
+    def test_rank_down_page(self):
+        # 2K 2026-12-29: 一键日常 stood 5 minutes on it and stopped.
+        frame = page("pvp_rank_fallen")
+        boxes = self.vision.ocr_boxes(frame, "x")
+        _text, title, button = PVPTask.PVPTask._pvp_special_page_action(boxes)
+        self.assertEqual("段位下滑", title)
+        self.assertLess(abs(button.y + button.height / 2 - 1004), 15)
+        self.assertIn("确认", known_popups.pick(boxes).label)
+
+    def test_a_page_with_only_a_confirm_is_closed_without_its_words(self):
+        for name in ("pvp_rank_fallen", "pvp_rank_up"):
+            boxes = self.vision.ocr_boxes(page(name), "x")
+            unknown = [box for box in boxes if box.name[:2] not in ("段位", "恭喜")]
+            self.assertLess(len(unknown), len(boxes))
+            self.assertIsNone(known_popups.pick(unknown, allow_cancel=True))
+            button = known_popups.info_page_confirm(unknown, 1920, 1080)
+            self.assertLess(abs(button.y + button.height / 2 - 1004), 15)
+        boxes = self.vision.ocr_boxes(page("craft_result"), "x")
+        self.assertIsNone(known_popups.info_page_confirm(boxes, 1920, 1080))
+
     def test_result_screens_of_the_daily(self):
         # 2K 2026-12-24: all four were done in the game and not recognised.
         frame = page("event_quick_reward")
@@ -859,6 +879,30 @@ class OtherPagesTest(EnglishPages):
         names = [box.name for box in self.vision.ocr_boxes(page("event_reward_puzzle"), "x")]
         self.assertIn("全部解锁", names)
         self.assertIn("即刻刷新", names)  # 「Renew」 over 「Now」
+
+    def test_event_exchange_buttons(self):
+        # 2K 2026-12-29: 「Exchange x 100」 was no known button, 210 tokens stayed.
+        frame = page("event_exchange_210")
+        task = self.task(EventRewardTask.EventRewardTask, frame)
+        panel = task._reference_boxes(frame, EventRewardTask.PANEL_ROI, "x")
+        self.assertFalse(task._page_is_paid(frame, panel, "", "x"))
+        buttons = [(word, lit) for word, _box, lit in task._page_buttons(frame, panel, set())]
+        self.assertIn(("兑换100次", True), buttons)
+        self.assertIn(("兑换1次", True), buttons)
+        self.assertEqual("兑换10次", game_text_en.to_cn("Exchange x 10"))
+        self.assertEqual("兑换10次", game_text_en.to_cn("Exchangex10"))
+        paid = [*panel, SimpleNamespace(name="Full Moon Paid Dia Exchange", x=600, y=600, width=300, height=30)]
+        self.assertTrue(task._page_is_paid(frame, paid, "", "x"))
+
+    def test_cook_title_under_the_mission_banner(self):
+        # 2K 2026-12-29: 「Cook Leger」; the dishes were made, the step failed.
+        # (The banner of the same run laid over the page's real picture.)
+        for name in ("cook_title", "cook_title_under_banner"):
+            trader = self.trader(page(name))
+            with self.subTest(page=name):
+                self.assertIsNotNone(trader._generic_cooking_detail_snapshot(page(name)))
+        trader = self.trader(page("craft_result"))
+        self.assertIsNone(trader._generic_cooking_detail_snapshot(page("craft_result")))
 
     def test_story_battle_tip_is_no_defeat(self):
         """2K 2026-12-24: the tip 「Use your Characters' skills to defeat your

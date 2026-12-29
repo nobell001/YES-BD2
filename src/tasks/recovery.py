@@ -131,8 +131,8 @@ TOP_RIGHT_HOME_PRESSES_MAX = 2
 # 魂之盘's fight cannot be left by back, H or Esc and ends by itself in about
 # a minute (growing damage from 20 s on); its result page's 「离开」 keeps the
 # run.  Waited for this long on the way home, then as any unknown page.
-# A fight on auto (魔兽 practice, 2K 2026-12-29) is waited out too: back and H
-# do nothing there and Esc only switches the game's auto battle off.
+# A fight on auto (魔兽 practice, 2K 2026-12-29) is waited out too: back, H
+# and Esc did not leave it.
 FIGHT_WAIT_SECONDS = 150.0
 # Skill pictures hide the fight's words for a moment: over after this many
 # looks without them (a result page ends the wait at once).
@@ -184,6 +184,10 @@ def _handle_dialog(task, vision: Vision) -> str:
         return "dismissed"
     press = known_popups.pick(boxes, allow_cancel=True)
     channel_dialog = _channel_dialog(boxes)
+    if press is None and not channel_dialog:
+        confirm = known_popups.info_page_confirm(boxes, width, height)
+        if confirm is not None:
+            press = known_popups.PopupPress(known_popups.CONFIRM_TEXT, confirm)
     if press is None:
         return "channel" if channel_dialog and _close_channel_dialog(task) else "none"
     if press.key == known_popups.NOTICE_BLANK_KEY:

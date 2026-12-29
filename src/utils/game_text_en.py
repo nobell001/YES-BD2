@@ -55,9 +55,12 @@ CUT_NAME_MIN_NO_DOTS = 9
 _ICON_READ = ("0", "O", "o", "Q")
 # A lone letter beside a label is an icon or its key cap (「F Elin」, 「z Inn」).
 # A button's word with the price behind its icon: 「Battle 🗝 1」 reads
-# 「Battle1」 (救赎之塔's 快速战斗 dialog, 2K 2026-12-22).
-_WORD_THEN_NUMBER = re.compile(r"([A-Za-z][A-Za-z' ]*[A-Za-z])(\d[\d,.]*)")
+# 「Battle1」 (救赎之塔's 快速战斗 dialog, 2K 2026-12-22); so does a title with its
+# count: 「Fishing Bag63/300」, and no fish was sold (2K 2026-12-29).
+# 不是次数：只把黏住的标题和数字分开，不读数
+_WORD_THEN_NUMBER = re.compile(r"([A-Za-z][A-Za-z' ]*[A-Za-z])(\d[\d,.]*(?:/\d[\d,.]*)?)")
 _NUMBER = re.compile(r"\d[\d,.]*")
+_SENTENCE_END = (".", "!", "?")
 _ENDS_IN_NUMBER = re.compile(r"(.*[A-Za-z]) ?\d{1,3}")
 # The battle's 「TURN.1 BATTLE」 button and the result's 「MISSION COMPLETE」 are
 # English on every client, and the tasks look for them as they are
@@ -116,7 +119,14 @@ def _pattern(template: str) -> re.Pattern:
         parts.append(_literal(template[at : place.start()]))
         parts.append(rf"(?P<{place.group(1)}>\d[\d,.]*)")
         at = place.end()
-    parts.append(_literal(template[at:]))
+    last = template[at:]
+    if last[-1:] in _SENTENCE_END and last[-2:-1].isalpha():
+        # OCR drops the thin mark at the end of a line (「… for 240 seconds」,
+        # 第10章's 探查 on the 2K 2026-12-29); nothing else may follow then.
+        parts.append(_literal(last[:-1]))
+        parts.append(rf"(?:{re.escape(last[-1])}|(?=\s*$))")
+    else:
+        parts.append(_literal(last))
     return re.compile(r"(?<![A-Za-z0-9])" + r"\s*".join(p for p in parts if p) + _WORD_END, re.IGNORECASE)
 
 

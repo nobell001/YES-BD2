@@ -244,6 +244,9 @@ class PagesTest(unittest.TestCase):
 
 class RowsTest(unittest.TestCase):
     def test_the_tutorial_s_lines_are_somebody_speaking(self):
+        def said(text):
+            return SimpleNamespace(name=text, x=700, y=600, width=400, height=28)
+
         for line in (
             "芦笛娜",
             "蘆笛娜",
@@ -251,9 +254,17 @@ class RowsTest(unittest.TestCase):
             "再次點擊已預約道具的價格標籤，",
             "Click the price tag under a shop item",
         ):
-            self.assertTrue(screen.talks([SimpleNamespace(name=line)]), line)
-        for word in ("确认阵形", "STAGE.1 BATTLE", "Confirm Formation", "Refresh List 1", "50/50"):
-            self.assertFalse(screen.talks([SimpleNamespace(name=word)]), word)
+            self.assertTrue(screen.talks([said(line)]), line)
+        for word in (
+            "确认阵形",
+            "STAGE.1 BATTLE",
+            "Confirm Formation",
+            "Refresh List 1",
+            "50/50",
+            "Out of StaminaOut of Stamina",
+            "OUT OF STANOUT OF STAMINA",
+        ):
+            self.assertFalse(screen.talks([said(word)]), word)
 
     def test_another_page_is_not_the_lobby(self):
         other = [SimpleNamespace(name="游戏卡珍藏集", x=239, y=30, width=200, height=30)]

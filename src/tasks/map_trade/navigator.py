@@ -126,7 +126,7 @@ from src.tasks.map_trade.navigator_constants import (
 from src.tasks.map_trade.navigator_sandbox import SandboxNavigationMixin
 from src.tasks.map_trade.navigator_story import StoryCardNavigationMixin
 from src.tasks.map_trade.navigator_trade import TradeNavigationMixin
-from src.tasks.map_trade.vision import Vision, normalize_text
+from src.tasks.map_trade.vision import Vision, is_cooking_title, normalize_text
 from src.utils import near_miss
 from src.utils.frozen_screen import LOADING_RING_ROI, ring_percent
 from src.utils.home_confirmation import (
@@ -593,7 +593,7 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
                 )
             )
         )
-        if "所需材料" in cooking_text and "料理" in cooking_text:
+        if "所需材料" in cooking_text and is_cooking_title(cooking_text):
             return ScreenState.COOKING
         return ScreenState.UNKNOWN
 

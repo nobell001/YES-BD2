@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from src.tasks.map_trade import other_skills, skill_bar_empty
 from src.utils import player_fix
 from src.tasks.map_trade.action_icons import (
     ABSORB_ICON,
@@ -132,6 +133,31 @@ def closest(detector, frame, number: int, skills, lead=CLOSEST_MIN_LEAD) -> str 
     if len(scores) < 2 or scores[0][0] - scores[1][0] <= lead:
         return None
     return scores[0][1]
+
+
+def group_holds(detector, frame) -> tuple[str, ...] | None:
+    """The skills in slots 1-5 of the group on screen, in slot order (empty:
+    ()).  None unless every slot is told for sure: a collection skill, another
+    known skill or a bare 「+」, so a skill nobody made out never counts as
+    missing (YES-BD2 #204)."""
+    if skill_bar_empty.bar_empty(frame):
+        return ()
+    bare = skill_bar_empty.slot_scores(frame)
+    names = []
+    for index, (number, slot) in enumerate(ALL_SLOTS):
+        name = other_skills.other_skill_at(frame, slot)
+        if name is None:
+            seen = [
+                skill
+                for _n, _s, skill, _i in FIXED_SLOTS
+                if detector.detect(frame, _SPECS[(number, skill)]).state in SEEN
+            ]
+            name = seen[0] if len(seen) == 1 else None
+        if name is not None:
+            names.append(name)
+        elif index >= len(bare) or bare[index] < skill_bar_empty.PLUS_SURE:
+            return None
+    return tuple(names)
 
 
 def conclusive(layout: dict[int, str | None]) -> bool:

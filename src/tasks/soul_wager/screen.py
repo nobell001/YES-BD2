@@ -13,7 +13,8 @@ only; a press opens a card on the left with the name), 「列表刷新」 and
 「STAGE.n BATTLE」 at the bottom right.  Result page: 关卡阶段, 挑战次数 and
 「离开」 with 「下一关卡」 or 「重新挑战」; only 「离开」 after the last stage.
 
-Not seen yet: the 繁中 words, what the page says when no try is left.
+Not seen yet: what the page says when no try is left; on the English client
+a board that is still locked.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import numpy as np
 
 from src.tasks.soul_wager.board import SIZE
 from src.tasks.soul_wager.items import MAX_LEVEL, all_items
+from src.utils import game_text_en
 from src.utils.game_text import to_tool_text
 from src.utils.ocr_count import parse_count
 from src.utils.ocr_utils import normalize_ocr_text
@@ -51,6 +53,9 @@ ROW_X = 270
 ROWS_MAX = 9  # more boards than the list can show
 HOME_POINT = (1797, 57)
 _ROW_NUMBER = re.compile(r"^[\d\W]+")
+# English: what stands there on a locked board was not seen yet.
+LOCKED_ENGLISH = re.compile(r"previous|clear", re.IGNORECASE)
+STAGES_MOST = 50  # no board has as many: 「5/50」 is 「5/5」 and the round 「?」
 
 
 @dataclass(frozen=True)
@@ -90,6 +95,32 @@ def _centre(box) -> tuple[int, int]:
     return round(box.x + box.width / 2), round(_middle(box))
 
 
+def _english(box) -> str:
+    """What was read on the English client, before game_text_en; "" on others."""
+    return str(getattr(box, "game_raw", "") or "")
+
+
+def _english_line(boxes, middle: float) -> str:
+    line = [box for box in boxes if _english(box) and abs(_middle(box) - middle) < 15]
+    return " ".join(_english(box) for box in sorted(line, key=lambda box: box.x))
+
+
+def _row_name(box) -> str:
+    """A board's name in the list, without its number: 「5 废弃据点2」 in one box
+    (live 2026-12-25), 「10Shrine of Madness 2」 (English, 2026-12-29)."""
+    raw = _english(box)
+    if raw:
+        return normalize_ocr_text(game_text_en.to_cn(_ROW_NUMBER.sub("", raw)))
+    return _ROW_NUMBER.sub("", normalize_ocr_text(box.name))
+
+
+def _stages(boxes) -> tuple[int, int] | None:
+    found = _count_after(boxes, STAGE_WORD)
+    if found is not None and found[1] >= STAGES_MOST and found[1] % 10 == 0:
+        return found[0], found[1] // 10  # English 2026-12-29
+    return found
+
+
 def _count_after(boxes, word: str) -> tuple[int, int] | None:
     """The 「n/m」 written after ``word``, also when read as a box of its own."""
     for box in boxes:
@@ -103,6 +134,12 @@ def _count_after(boxes, word: str) -> tuple[int, int] | None:
         line = [other for other in boxes if abs(_middle(other) - _middle(box)) < 15]
         line.sort(key=lambda other: other.x)
         found = parse_count("".join(other.name for other in line).split(word)[-1])
+        if found is not None:
+            return found
+    # 「Stage」 「Phase 3/5」: no box holds the whole word (English, 2026-12-29).
+    for box in boxes:
+        text = normalize_ocr_text(game_text_en.to_cn(_english_line(boxes, _middle(box))))
+        found = parse_count(text.split(word)[-1]) if word in text else None
         if found is not None:
             return found
     return None
@@ -124,22 +161,33 @@ def read_lobby(list_boxes, pane_boxes, button_boxes) -> Lobby | None:
     """The lobby, or None when it is not the page (or not read in full)."""
     if not is_lobby(list_boxes):
         return None
-    stage = _count_after(pane_boxes, STAGE_WORD)
+    stage = _stages(pane_boxes)
     tries = _count_after(pane_boxes, TRIES_WORD)
     if stage is None or tries is None or not 1 <= stage[0] <= stage[1]:
         return None
-    rows = {}
+    rows, english = {}, {}
     for box in list_boxes:
         row, off = divmod(_middle(box) - FIRST_ROW_Y + ROW_PITCH / 2, ROW_PITCH)
-        name = normalize_ocr_text(box.name)
-        name = _ROW_NUMBER.sub("", name)  # 「5 废弃据点2」 in one box, live 2026-12-25
+        name = _row_name(box)
         if row >= 0 and abs(off - ROW_PITCH / 2) < 15 and len(name) >= 2:
             rows[int(row)] = name
+            letters = game_text_en.fold(_ROW_NUMBER.sub("", _english(box)))
+            if len(letters) >= 4:
+                english[name] = letters
     # The board's picture beside the title reads as a word too (「国」, 「圣」).
-    title = "".join(normalize_ocr_text(box.name) for box in pane_boxes if _middle(box) < 160)
-    selected = max((name for name in rows.values() if name in title), key=len, default="")
+    above = [box for box in pane_boxes if _middle(box) < 160]
+    title = "".join(normalize_ocr_text(box.name) for box in above)
+    # English 「BLizard Lair」: glued to the name, which then is not translated.
+    read = game_text_en.fold("".join(_english(box) for box in above))
+    selected = max(
+        (name for name in rows.values() if name in title or english.get(name, "?") in read),
+        key=len,
+        default="",
+    )
     button = normalize_ocr_text("".join(box.name for box in button_boxes))
-    locked = LOCKED_WORD in button
+    locked = LOCKED_WORD in button or bool(
+        LOCKED_ENGLISH.search("".join(_english(box) for box in button_boxes))
+    )
     start = None
     if not locked:
         start = next(
@@ -167,7 +215,9 @@ SHOP_WORD = "商店"
 COINS_ROI = (1808, 20, 60, 60)  # right of the chip
 SHOP_BUTTONS_ROI = (1430, 985, 440, 70)
 BATTLE_WORD = "BATTLE"
-PRICE_ROIS = ((1425, 450, 370, 70), (1425, 760, 370, 70))  # offers 1-2, offers 3-4
+# Offers 1-2, offers 3-4.  「Reserve」 ends at 1848: cut to 「Rese」 it was not known,
+# and the next stage's 预约 took it back (English, 2K clone 2026-12-29).
+PRICE_ROIS = ((1425, 450, 440, 70), (1425, 760, 440, 70))
 SLOT_BORDER_X = 1610
 SELL_ROI = (1480, 480, 330, 150)  # 「拖拽到此处出售」, only while a piece is held
 SELL_WORD = "出售"
@@ -309,9 +359,9 @@ def read_tags(upper_boxes, lower_boxes) -> tuple[Tag, ...]:
             sale = next(filter(None, (_SALE.search(_joined([box])) for box in side)), None)
             tags.append(
                 Tag(
-                    sold="SOLD" in words or "OUT" in words,
+                    sold="SOLD" in words or "OUT" in words or "售罄" in words,
                     sale=int(sale[1]) if sale else None,
-                    reserved="预" in words or "約" in words or "约" in words,
+                    reserved=any(word in words for word in ("预", "約", "约", "RESE")),
                 )
             )
     return tuple(tags)
@@ -321,21 +371,42 @@ def read_tags(upper_boxes, lower_boxes) -> tuple[Tag, ...]:
 
 # Its lines wrap after 13 characters; the last bit of one can be short, so the
 # speaker counts too (YES-BD2 #193, 2026-12-27: 「芦笛娜」 in the first shop).
-TALK_SPEAKERS = ("芦笛娜",)
+TALK_SPEAKERS = ("芦笛娜", "Rudina")
 TALK_CHARACTERS, TALK_WORDS = 9, 5
+# The game's own notice, 「Item reserved. Item will not change until …」 (2K clone
+# 2026-12-29), is one line in the middle here and nobody's speech.
+NOTICE_X, NOTICE_Y = (900, 1020), (220, 255)
 _CHINESE = re.compile(r"[\u4e00-\u9fff]")
 _ENGLISH = re.compile(r"[A-Za-z']{2,}")
 
 
 def talks(boxes) -> bool:
-    """Someone speaks: whole sentences, which the shop and a fight never show."""
+    """Someone speaks: whole sentences, which the shop and a fight never show.
+    An open card has them too on the English client (live 2026-12-29)."""
+    cards = []
+    for x, y, width, height in CARD_ROIS:
+        on_it = [
+            box
+            for box in boxes
+            if _english(box)
+            and x <= _centre(box)[0] <= x + width
+            and y <= _centre(box)[1] <= y + height
+        ]
+        if on_it and read_card(on_it) is not None:
+            cards += on_it
     for box in boxes:
+        x, y = _centre(box)
+        notice = NOTICE_X[0] <= x <= NOTICE_X[1] and NOTICE_Y[0] <= y <= NOTICE_Y[1]
+        if notice or any(box is other for other in cards):
+            continue
         name = normalize_ocr_text(to_tool_text(box.name))
         if any(speaker in name for speaker in TALK_SPEAKERS):
             return True
         if len(_CHINESE.findall(name)) >= TALK_CHARACTERS:
             return True
-        if len(_ENGLISH.findall(box.name)) >= TALK_WORDS:
+        # Different words: two units' 「Out of Stamina」 in a fight can be one box
+        # (2K clone 2026-12-29, five times).
+        if len({word.lower() for word in _ENGLISH.findall(box.name)}) >= TALK_WORDS:
             return True
     return False
 
@@ -346,6 +417,9 @@ CARD_SHIFT = 1400  # a piece on the left of the board opens its card on the righ
 CARD_ROIS = ((58, 225, 404, 600), (58 + CARD_SHIFT, 225, 404, 600))
 NAME_BAND = (305, 343)
 UPGRADE_WORD, DONE_WORD = "升级", "升级完成"
+# 「Upgrade」 is 强化 everywhere else.  What stands there at +5 was not seen in
+# English: any other word behind it is taken for 升级完成.
+_UPGRADE_ENGLISH = re.compile(r"\W*upgrade[\s\W]*([a-z]{3,})?", re.IGNORECASE)
 # 「+」 right behind the name comes out as 十 at some sizes (繁中 「魯－小紅帽 +2」,
 # 4K clone 2026-12-27: the card was taken for none and the upgrade given up).
 # No piece has 十 in its name in either language.
@@ -390,11 +464,20 @@ def item_named(text: str) -> int | None:
     return item_id if best >= NAME_LEAST and best - second >= NAME_LEAD else None
 
 
+def _upgrade_words(box) -> str:
+    english = _UPGRADE_ENGLISH.match(_english(box))
+    if english:
+        return DONE_WORD if english[1] else UPGRADE_WORD
+    return normalize_ocr_text(box.name)
+
+
 def read_card(boxes) -> Card | None:
     """The card in one of CARD_ROIS, None when none is open (or its name is unread)."""
     line = [box for box in boxes if NAME_BAND[0] <= _middle(box) <= NAME_BAND[1]]
     line.sort(key=lambda box: box.x)
-    text = "".join(box.name for box in line).replace(" ", "")
+    # As it was read in English: 「Lathel - Herb」 is 拉德尔－香草 for the common table
+    # and the rest, 「Tracker」, was left (live 2026-12-29).
+    text = "".join(_english(box) or box.name for box in line).replace(" ", "")
     level = _LEVEL.search(text)
     item_id = item_named(text[: level.start()] if level else text)
     if item_id is None:
@@ -402,10 +485,10 @@ def read_card(boxes) -> Card | None:
     buttons = [
         box
         for box in boxes
-        if normalize_ocr_text(box.name).startswith(UPGRADE_WORD) and _middle(box) > 560
+        if _upgrade_words(box).startswith(UPGRADE_WORD) and _middle(box) > 560
     ]
     button = max(buttons, key=_middle, default=None)
-    if button is not None and DONE_WORD in normalize_ocr_text(button.name):
+    if button is not None and DONE_WORD in _upgrade_words(button):
         # The rainbow 「+5」 is not read; this stands where the button was.
         return Card(item_id, MAX_LEVEL, None)
     return Card(
@@ -445,7 +528,7 @@ class Result:
 
 
 def read_result(boxes, button_boxes) -> Result | None:
-    stage, tries = _count_after(boxes, STAGE_WORD), _count_after(boxes, TRIES_WORD)
+    stage, tries = _stages(boxes), _count_after(boxes, TRIES_WORD)
     leave = on = None
     won = retry = False
     for box in button_boxes:

@@ -30,13 +30,14 @@ from src.tasks.map_trade.trader_constants import (
     COOKING_BACK_POINT,
     split_items,
 )
-from src.tasks.map_trade.vision import normalize_text
+from src.tasks.map_trade.vision import is_cooking_title, normalize_text
 from src.utils.calibration import FHD_1080
 from src.utils.image_utils import to_gray
 from src.utils.wait_limits import CHANGED_LOAD_SECONDS, LOADING_MAX_SECONDS, STUCK_SECONDS, StillTimer
 from src.utils import ocr_size, player_fix
 from src.utils.stop_exc import reraise_if_stopping
-from src.tasks.map_trade import skill_bar_empty
+from src.tasks.map_trade import skill_layout
+from src.tasks.map_trade.action_icons import ActionIconDetector, selected_skill_group
 
 # The supplied 1920x1080 PC recording shows the complete recipe grid on one
 # page.  Every fixed control below is stored as a ratio; recipe and action
@@ -484,7 +485,7 @@ class CookingFlowMixin:
     def _open_cooking_skill(self) -> bool:
         """Click the cooking skill, switching skill groups until it shows."""
 
-        self._cooking_bar_empty = False
+        self._cooking_groups = {}
         if self.vision.click_stable_template(
             COOKING_ICON.template,
             timeout=COOKING_ICON_QUICK_TIMEOUT,
@@ -495,7 +496,6 @@ class CookingFlowMixin:
             # The player's own group (Leo keeps 跑图 on group 2): put back
             # after cooking, never left on the cooking group (4K 2026-10-10).
             self._group_before_cooking = self._read_skill_group()
-        empty_groups = 0
         for index, point in enumerate(COOKING_SKILL_GROUP_POINTS, start=1):
             self._status("料理状态", f"切换技能组{index}")
             self._group_switched = True
@@ -507,22 +507,24 @@ class CookingFlowMixin:
                 after_sleep=0.0,
             ):
                 return True
-            empty_groups += self._bar_shows_empty()
-        # YES-BD2 #168: every group was 1-5 bare 「+」 -- nothing to press.
-        self._cooking_bar_empty = empty_groups == len(COOKING_SKILL_GROUP_POINTS)
+            self._cooking_groups[index] = self._group_holds(index)
         return False
 
-    def _bar_shows_empty(self) -> bool:
-        """This group's slots 1-5 are all bare 「+」 (only asked on the
-        merchant's field, after the cooking icon was not found)."""
+    def _group_holds(self, group: int) -> tuple[str, ...] | None:
+        """What slots 1-5 of ``group`` hold, None when another group is still
+        on screen (a swallowed press) or not all are told for sure (only asked on the merchant's field, after the cooking icon was
+        not found)."""
         capture = getattr(self.vision, "capture", None)
         if not callable(capture):
-            return False
+            return None
         try:
-            return skill_bar_empty.bar_empty(capture())
+            frame = capture()
+            if selected_skill_group(frame) != group:
+                return None
+            return skill_layout.group_holds(ActionIconDetector(self.vision), frame)
         except Exception:  # a frame it cannot read says nothing
             reraise_if_stopping()
-            return False
+            return None
 
     def _say_cooking_skill_missing(self) -> None:
         """No 制作料理 in any group: the player's bar, in their words.
@@ -530,13 +532,27 @@ class CookingFlowMixin:
         YES-BD2 #168 (Leo 2026-12-21 「要讓用戶看摘要知道問題在哪裡」): the
         player read 「三个技能组中都未稳定识别到制作料理技能」 and could not
         tell it was their own empty bar.  The tool's line stays for the
-        author; the 【需要你处理】 line says what to do."""
+        author; the 【需要你处理】 line says what to do.
+
+        YES-BD2 #204: groups 2 and 3 were empty and group 1 held 制作装备, 探查,
+        吸收 and 炼金术, all made out; the player was still told to send a
+        report if the skill was there, and sent one.  Every slot told for sure
+        and none of them 料理 is the player's part, said as such."""
         self.task.log_warning("料理：三个技能组中都未稳定识别到制作料理技能。")
-        if getattr(self, "_cooking_bar_empty", False):
-            # Home and back shows the same empty bar: no redo.
+        held = getattr(self, "_cooking_groups", {})
+        proven = len(held) == len(COOKING_SKILL_GROUP_POINTS) and all(
+            names is not None and "料理" not in names for names in held.values()
+        )
+        if proven:
+            # Home and back shows the same bar: no redo.
+            what = (
+                f"技能栏三组里都没有「制作料理」（{skill_layout.groups_text(held)}）"
+                if any(held.values())
+                else "右下角技能栏三组都是空的（1~5 格都是「+」），没有「制作料理」可以点"
+            )
             player_fix.say(
                 self.task,
-                "右下角技能栏三组都是空的（1~5 格都是「+」），没有「制作料理」可以点",
+                what,
                 "请在游戏里把「制作料理」放到技能栏（哪一组都可以），再跑一次",
                 no_redo=True,
             )
@@ -789,7 +805,7 @@ class CookingFlowMixin:
             relative_roi=COOKING_HEADER_ROI,
             target_height=ocr_size.READ_HEIGHT,
         )
-        if "料理" not in normalize_text(self.vision.simplify(header)):
+        if not is_cooking_title(self.vision.simplify(header)):  # 有备案：等列表的循环里下一轮再看
             return None
         specs = list(COOKING_IDENTITY_SPECS.values())
         last = getattr(self, "_last_list_spec", None)
@@ -905,7 +921,7 @@ class CookingFlowMixin:
             relative_roi=COOKING_HEADER_ROI,
             target_height=ocr_size.READ_HEIGHT,
         )
-        if "料理" not in normalize_text(self.vision.simplify(header)):
+        if not is_cooking_title(self.vision.simplify(header)):  # 有备案：等详情的循环里下一轮再看
             return None
         name = self.vision.ocr_text(
             frame,
@@ -946,7 +962,7 @@ class CookingFlowMixin:
             relative_roi=COOKING_HEADER_ROI,
             target_height=ocr_size.READ_HEIGHT,
         )
-        if "料理" not in normalize_text(self.vision.simplify(header)):
+        if not is_cooking_title(self.vision.simplify(header)):  # 有备案：没认到就回主页整步再做一次
             return None
         bright_ratio = self.vision.bright_neutral_ratio(frame, COOKING_START_BRIGHT_ROI)
         return CookingDetailSnapshot(

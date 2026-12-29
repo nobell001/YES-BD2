@@ -72,6 +72,8 @@ TOKEN_ROI = (1700, 35, 110, 45)
 
 # Leo 2026-11-07: only 付费 skips an event page (see the module notes).
 PAID_WORDS = ("付费", "付費")
+# The English client: 「Paid Dia」 in a title or a sentence stays as it was read.
+PAID_WORD_EN = "paid"
 # 累积参与N次: how many spins so far (a spin that changed neither this nor
 # the token count did not happen).
 SPUN_PATTERN = re.compile(r"参与(\d+)次")
@@ -95,6 +97,8 @@ EXCHANGE_WORD = "兑换"
 # and 「即時更新」 (Leo's 2K PC 12-04, 3.5th 活動交換所), so the page had no
 # known button and was left with its red badge.  Both read as the 简中 words.
 EXCHANGE_PREFIXES = ("兑换", "交换")
+# 「Exchange x 1」 on the English client, its thin 1 read as a box of its own.
+EXCHANGE_EN_NO_COUNT = "exchangex"
 REFRESH_WORDS = ("即刻刷新", "即时更新")
 # The puzzle page's open-every-tile button: 「全部解锁」 (简中) and 「開啟全部」
 # (繁中, the 12-23 3.5th 拼圖活動).  Its grey 「即時更新」 was known, so the page
@@ -209,6 +213,10 @@ _TOKEN_DIGIT_FIXES = str.maketrans({"l": "1", "I": "1", "|": "1", "i": "1", "O":
 def parse_token_count(text: str) -> int | None:
     digits = re.sub(r"[^\d]", "", str(text or "").translate(_TOKEN_DIGIT_FIXES))
     return int(digits) if digits else None
+
+
+def _says_paid(text: str) -> bool:
+    return any(word in text for word in PAID_WORDS) or PAID_WORD_EN in text.lower()
 
 
 def _box_text(box) -> str:
@@ -606,7 +614,7 @@ class EventRewardTask(_ClaimTaskBase):
         currency = self._reference_boxes(frame, CURRENCY_ROI, "活动货币")
         text = caption + " " + self._boxes_text(panel) + " " + self._boxes_text(currency)
         self.info_set("活动页 OCR", text[:160] or "-")
-        if any(word in text for word in PAID_WORDS):
+        if _says_paid(text):
             self.log_info(f"活动「{label}」：页面有付费字样，整页跳过。")
             self._page_skip_why = "付费页面，不碰"
             return True
@@ -917,6 +925,8 @@ class EventRewardTask(_ClaimTaskBase):
             match = EXCHANGE_PATTERN.search(_box_text(box))
             if match:
                 found.append((int(match.group(1)), box))
+            elif _box_text(box).lower() == EXCHANGE_EN_NO_COUNT:
+                found.append((1, box))
         return sorted(found, key=lambda item: item[0], reverse=True)
 
     def _token_text(self, frame) -> str:
@@ -944,7 +954,7 @@ class EventRewardTask(_ClaimTaskBase):
             frame = self.capture_frame()
             boxes = self._reference_boxes(frame, DIALOG_ROI, f"{label}确认")
             text = self._boxes_text(boxes)
-            if any(word in text for word in PAID_WORDS):
+            if _says_paid(text):
                 self.log_info(f"活动「{label}」：确认框有付费字样，取消。")
                 cancel = self._box_with(boxes, ("取消",))
                 if cancel is not None:
