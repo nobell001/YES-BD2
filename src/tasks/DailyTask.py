@@ -5,7 +5,7 @@ from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
-from src.tasks import daily_settle
+from src.tasks import daily_settle, my_house
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.map_trade.models import TemplateSpec
 from src.tasks.quick_hunt import QuickHuntConfigMixin
@@ -146,6 +146,7 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
         "公会签到返回主页 亮度",
         "公会签到返回主页 抽抽乐 OCR",
         "公会签到返回主页结果",
+        "执行我的小屋",
         "执行一键收菜",
         "一键收菜结果",
         "执行游戏内容奖励",
@@ -179,7 +180,7 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "公会、小屋、酒馆"
-        self.description = "进入公会领取每日签到奖励。"
+        self.description = "进入公会领取每日签到奖励，再进一次我的小屋（有的活动任务要去）。"
         self.icon = FluentIcon.CAR
         self.group_name = "日常/周常"
         self.group_icon = FluentIcon.CALENDAR
@@ -189,6 +190,7 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
         self.default_config.update(
             {
                 '执行公会签到': True,
+                '执行我的小屋': True,
                 '执行一键收菜': False,
                 '执行游戏内容奖励': False,
                 '公会入口阈值': 0.78,
@@ -205,6 +207,7 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
         self.config_description.update(
             {
                 '执行公会签到': "从主页进入公会，领取每日签到奖励。",
+                '执行我的小屋': "从主页进一次我的小屋再回来，有的活动任务要去。",
                 '执行一键收菜': "打开每日结算，按「餐馆营业额」的结算和「渔笼」的回收。",
                 '执行游戏内容奖励': (
                     "打开每日结算，按「游戏内容奖励」的完成：派遣、末日之书、恶魔城、"
@@ -215,7 +218,7 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
         # The card is only 公会签到 now: 每日结算's 一键进行 does 收菜 and 内容
         # 奖励 (Leo 2026-12-03 「裡面的 公會酒館 常客 已經可以都拿掉了」), so no
         # switches are shown; the card's own switch is the one.
-        for key in ("执行公会签到", "执行一键收菜", "执行游戏内容奖励"):
+        for key in ("执行公会签到", "执行我的小屋", *SETTLE_STEP_KEYS):
             self.config_type[key] = {**(self.config_type.get(key) or {}), "hidden": True}
 
     def load_config(self):
@@ -225,14 +228,17 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
         # does 收菜 and 内容奖励, so a saved True from before is dropped.
         for key in SETTLE_STEP_KEYS:
             self.config[key] = False
-        # Its switch is hidden too (the card's own is the one): never stuck off.
+        # Their switches are hidden too (the card's own is the one): never
+        # stuck off.
         self.config["执行公会签到"] = True
+        self.config["执行我的小屋"] = True
 
     def run(self):
         self.info_set("状态", "公会、小屋、酒馆启动。")
         self._why = ""
         steps = [
             ("公会签到", "执行公会签到", self.run_guild_sign_in),
+            ("我的小屋", "执行我的小屋", self.run_house_visit),
             ("一键收菜", "执行一键收菜", self.run_business_collect),
             ("游戏内容奖励", "执行游戏内容奖励", self.run_content_rewards),
         ]
@@ -354,6 +360,17 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
     def _recover_home_after_failed_step(self, name: str) -> bool:
         self.log_info(f"{name}：失败后不在主页，先返回主页再继续。")
         return bool(recover_to_home(self))
+
+    def run_house_visit(self) -> bool | str:
+        """Leo 2026-12-29 「那就把進小屋加進日常裡面」 (YES-BD2 #203).
+
+        Not opened = skipped, not failed: the guild sign-in is done, and
+        领取活动奖励 goes once more when an event task still asks for it."""
+        opened, home = my_house.visit(self)
+        if opened:
+            return True if home else self._home_after_done("我的小屋")
+        recover_to_home(self)
+        return STEP_SKIPPED
 
     def _find_guild_entry(self):
         """Best guild entry match, looked for on a few frames."""

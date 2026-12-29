@@ -54,12 +54,29 @@ class WeeklyTicksTest(unittest.TestCase):
         config = {"街机": True, "书": True}
         self.done("浏览街机菜单", self.now - 60)
         self.sync(config)
+        weekly_ticks.ticked_by_player("街机", True, path=self.path)
         config["街机"] = True  # the player wants it once more
         self.assertEqual([], self.sync(config))
         self.assertIs(True, config["街机"])
         self.done("浏览街机菜单", self.now + 600)
         self.assertEqual(["街机"], self.sync(config, now=self.now + 700))
         self.assertIs(False, config["街机"])
+
+    def test_the_other_tools_old_tick_goes_too(self):
+        # YES-BD2 #202: the run in the 桌面分身 took the tick away; the tool
+        # outside kept showing it and wrote it back with its next save.
+        inside, outside = {"街机": True, "书": True}, {"街机": True, "书": True}
+        weekly_ticks.mark_done(inside, "书", self.now, now=self.now, path=self.path)
+        self.assertEqual(["书"], self.sync(outside))
+        self.assertIs(False, outside["书"])
+        # Ticked again by the player, it stays in both until it ran again.
+        weekly_ticks.ticked_by_player("书", True, path=self.path)
+        outside["书"] = inside["书"] = True
+        self.assertEqual([], self.sync(outside))
+        self.assertEqual([], self.sync(inside))
+        weekly_ticks.mark_done(inside, "书", self.now + 60, now=self.now + 60, path=self.path)
+        self.assertEqual(["书"], self.sync(outside, now=self.now + 70))
+        self.assertEqual(["书"], self.sync({"书": False, "街机": True}, now=self.now + WEEK))
 
     def test_the_players_own_untick_is_not_given_back(self):
         config = {"街机": True, "书": False}
@@ -73,7 +90,6 @@ class WeeklyTicksTest(unittest.TestCase):
         self.assertIs(False, config["书"])
         # run_history stamps the same run a moment later: not a new completion.
         self.done("末日之书", self.now + 1)
-        config["书"] = True
         self.assertEqual([], self.sync(config))
         self.assertEqual(["书"], self.sync({"街机": True, "书": False}, now=self.now + WEEK))
 

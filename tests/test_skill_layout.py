@@ -10,7 +10,7 @@ from unittest import mock
 import cv2
 
 from src.tasks.map_trade import skill_layout
-from src.tasks.map_trade.action_icons import ActionIconDetector
+from src.tasks.map_trade.action_icons import ACTION_SLOT_CENTERS_REFERENCE, ActionIconDetector
 from src.tasks.map_trade.collector import Collector
 from src.tasks.map_trade.collector_constants import (
     SEARCH_ACTION,
@@ -46,7 +46,11 @@ class _Host(SkillExecutionMixin):
     def __init__(self, image):
         self.action_icons = detector()
         self.vision = SimpleNamespace(capture=lambda: image)
-        self.task = SimpleNamespace(sleep=lambda *_args: None)
+        self.lines = []
+        self.task = SimpleNamespace(sleep=lambda *_args: None, log_info=self.lines.append)
+
+    def _status(self, *_args):
+        pass
 
 
 class ReadLayoutTest(unittest.TestCase):
@@ -79,9 +83,29 @@ class ReadLayoutTest(unittest.TestCase):
         self.assertFalse(skill_layout.conclusive(layout))
 
 
+def without_summon():
+    """The player's bar with 飞奔 (slot 5) in slot 1 too: no 召集 anywhere."""
+    image = frame(WRONG)
+    (x, y), (from_x, from_y) = (
+        ACTION_SLOT_CENTERS_REFERENCE[slot] for slot in ("search", "teleport")
+    )
+    image[y - 52 : y + 52, x - 52 : x + 52] = image[
+        from_y - 52 : from_y + 52, from_x - 52 : from_x + 52
+    ]
+    return image
+
+
 class CheckTest(unittest.TestCase):
-    def test_a_run_stops_on_the_wrong_bar(self):
+    def test_a_skill_under_the_character_does_not_stop_a_run(self):
+        # 召集 is there, in slot 1, only covered: until YES-BD2 #201 this
+        # ended the run with 「没找到召集」.
         host = _Host(frame(WRONG))
+        host._skill_layout_checked = False
+        host._check_skill_layout()
+        self.assertTrue(any("没看清「召集」" in line for line in host.lines), host.lines)
+
+    def test_a_run_stops_on_the_wrong_bar(self):
+        host = _Host(without_summon())
         host._skill_layout_checked = False
         with self.assertRaises(skill_layout.SkillLayoutWrong) as caught:
             host._check_skill_layout()

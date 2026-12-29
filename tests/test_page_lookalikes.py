@@ -28,7 +28,7 @@ from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.vision import Vision
 from src.tasks.soul_wager import screen as soul_wager
-from src.utils import field_battle, known_popups, pvp_repeat, terms_dialog, title_screen
+from src.utils import field_battle, known_popups, pvp_repeat, special_pages, terms_dialog, title_screen
 from src.utils.game_text import to_tool_text
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -50,6 +50,7 @@ TRADE_STATES = {
     "merchant_field": ScreenState.SANDBOX,
     # Its P and H key caps are the field's (going home from it: live 4K 2026-12-25).
     "soul_wager_lobby": ScreenState.SANDBOX,
+    "arena_lobby": ScreenState.SANDBOX,
     "merchant_menu": ScreenState.MERCHANT_DIALOG,
     # The discount shop's 购买 page (a player's 1080p frame, 2026-11-02):
     # 跑商 presses its back once more, then Esc, only while it reads SHOP.
@@ -89,6 +90,10 @@ def _glu_talk_scene(nav, frame):
     return glu_talk.dialog_scene(boxes)
 
 
+def _special(nav, frame) -> str:
+    return special_pages.name(nav.task.ocr(frame=frame), frame.shape[0])
+
+
 def _regulars_book(nav, frame):
     """常客笔记 (繁中 熟客錄) as GluTalkTask knows it: its title, or a card's line."""
     from src.tasks.claim_page import PAGE_TITLE_ROI, ClaimPageMixin
@@ -114,6 +119,19 @@ CHECKS = {
     "魂之盘大厅": (
         lambda nav, frame: soul_wager.is_lobby(_words_in(nav, frame, soul_wager.LIST_ROI)),
         {"soul_wager_lobby"},
+    ),
+    # The special gameplay's pages by the words on the whole picture: the
+    # login and the way home ask these (player 2026-12-29).
+    "特殊玩法：魂之盘大厅": (lambda nav, frame: _special(nav, frame) == special_pages.SOUL_LOBBY, {"soul_wager_lobby"}),
+    "特殊玩法：魂之盘战斗": (lambda nav, frame: _special(nav, frame) == special_pages.SOUL_FIGHT, {"soul_wager_fight"}),
+    "特殊玩法：黄金竞技场": (lambda nav, frame: _special(nav, frame) == special_pages.ARENA_LOBBY, {"arena_lobby"}),
+    # Its 确认 leaves the fight; the menu's 「离开」 opens it.
+    "特殊玩法：离开战斗的确认": (
+        lambda nav, frame: special_pages.leave_question(nav.task.ocr(frame=frame)) is not None,
+        {"battle_leave_question"},
+    ),
+    "特殊玩法：战斗的暂停菜单": (
+        lambda nav, frame: _special(nav, frame) == special_pages.FIGHT_MENU, {"battle_pause_menu"},
     ),
     "魂之盘商店": (
         lambda nav, frame: soul_wager.shop_stage(
@@ -166,7 +184,7 @@ CHECKS = {
     "场景按键": (
         lambda nav, frame: nav._field_keycaps_shown(frame),
         # The lobby's P and H keys; the way home from it works like the field's.
-        {"field", "field_nav_menu", "merchant_field", "soul_wager_lobby"},
+        {"field", "field_nav_menu", "merchant_field", "soul_wager_lobby", "arena_lobby"},
     ),
     # 跑商 presses the 价目表's ✕ again, then Esc, only while its title reads,
     # and the sale dialog's ✕ only while 拥有/可购买 read (no picture of the
@@ -250,7 +268,9 @@ CHECKS = {
     # caps' letters too (a player 2026-11-09: bright maps were not known).
     "剧情跳过列": (
         lambda nav, frame: _story_row(frame),
-        {"story_scene"},
+        # 末日之书's fight has ⏭ ▶ ‖ there too: the way home tells it by its
+        # words first (recovery._leave_story), nothing else looks in a fight.
+        {"story_scene", "doom_fight"},
     ),
     # Enter is pressed on the story's 「跳过对话」 box, on the way into a
     # cartridge and on every way home too (YES-BD2 #177).
@@ -394,6 +414,15 @@ def _win_back(boxes) -> bool:
     return button is not None and "返回" in str(getattr(button, "name", ""))
 
 
+# Pages that are past the login and have no page title (special_pages.name).
+SPECIAL_GAMEPLAY_PAGES = {
+    "soul_wager_lobby", "soul_wager_fight", "soul_wager_result", "arena_lobby",
+    "battle_leave_question", "battle_pause_menu", "battle_result", "battle_result_win",
+    "fiend_hunt", "doom", "doom_fight", "doom_result", "gacha_result", "gacha_redraw_dialog", "field_battle",
+    "server_error",  # its picture is a notice over a fight
+}
+
+
 def navigator_with_real_ocr():
     engine = ONNXPaddleOcr(use_angle_cls=False, use_openvino=True, use_npu=False)
     cache = {}
@@ -477,6 +506,14 @@ class PageLookalikeTest(unittest.TestCase):
                 with self.subTest(check=name, picture=path):
                     said = bool(check(self.navigator, self.frame(path)))
                     self.assertEqual(page in pages, said, f"「{name}」 on a {page} picture")
+
+    def test_no_other_page_is_taken_for_special_gameplay(self):
+        # A login, title, download or loading page taken for one would end
+        # the login before it was made.
+        for path, page in self.pages.items():
+            with self.subTest(picture=path):
+                if _special(self.navigator, self.frame(path)):
+                    self.assertIn(page, SPECIAL_GAMEPLAY_PAGES, path)
 
     def test_trade_screen_names_each_page(self):
         for path, page in self.pages.items():

@@ -597,6 +597,7 @@ class DailyBatchTaskTest(unittest.TestCase):
         task = self._weekly_batch(calls, {"做完的周常": True, "没做的周常": False})
         self._run_with_week_done(task)
         self.assertIs(False, task.config["做完的周常"])
+        weekly_ticks.ticked_by_player("做完的周常", True)  # as the list does
         task.config["做完的周常"] = True
         calls.clear()
         self._run_with_week_done(task)

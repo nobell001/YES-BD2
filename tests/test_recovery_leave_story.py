@@ -58,7 +58,7 @@ class RecoveryLeavesTheStoryTest(unittest.TestCase):
 
         class FakeNavigator:
             def __init__(self, task, _vision):
-                self.vision = SimpleNamespace(capture=lambda: state["frame"])
+                self.vision = SimpleNamespace(capture=lambda: state["frame"], ocr_boxes=lambda *_a, **_k: [])
 
             def _home_confirmation_signals(self, frame):
                 return (frame is home, 0, 0.0, "")

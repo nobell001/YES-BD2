@@ -11,9 +11,11 @@ REFERENCE_WIDTH = FHD_1080.width
 REFERENCE_HEIGHT = FHD_1080.height
 
 # 快速切换入口位于底部按钮带或餐厅左上角；分别搜索，排除两者之间的场景内容。
+# 魂之盘大厅把它放在最左下角 (144, 997)：打过魂之盘后主页的最近卡带就是它（玩家 2026-12-29）。
 QUICK_SWITCH_SEARCH_REGIONS = (
     (0.15, 0.85, 0.65, 1.0),
     (0.16, 0.08, 0.24, 0.19),
+    (0.03, 0.85, 0.15, 1.0),
 )
 
 # Leo 10-11 「你一開始有認到四次為什麼不點」: two agreeing frames are enough

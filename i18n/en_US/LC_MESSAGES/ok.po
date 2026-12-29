@@ -4485,8 +4485,11 @@ msgstr "Daily Settlement · click to enlarge"
 msgid "公会签到"
 msgstr "Guild Check-in"
 
-msgid "进入公会领取每日签到奖励。"
-msgstr "Enter the guild and claim the daily check-in reward."
+msgid "进入公会领取每日签到奖励，再进一次我的小屋（有的活动任务要去）。"
+msgstr "Enter the guild and claim the daily check-in reward, then open My Room once (some event missions ask for it)."
+
+msgid "从主页进一次我的小屋再回来，有的活动任务要去。"
+msgstr "Opens My Room once from the home screen and comes back; some event missions ask for it."
 
 msgid "需要你操作"
 msgstr "Your turn"
@@ -5787,8 +5790,8 @@ msgstr "Pick Packs"
 msgid "先设好快速狩猎，再按一键进行，抽抽乐、收菜、任务奖励一起领"
 msgstr "Sets up quick hunt, then runs the daily list: draws, crops and mission rewards"
 
-msgid "公会签到，顺便收小屋和酒馆"
-msgstr "Guild check-in, plus cabin and tavern"
+msgid "公会签到，再进一次我的小屋"
+msgstr "Guild check-in, then one visit to My Room"
 
 msgid "用自动战斗打完设置的场数"
 msgstr "Auto battles for the set number of fights"

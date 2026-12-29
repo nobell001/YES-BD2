@@ -184,7 +184,8 @@ class HomeTest(unittest.TestCase):
 
 class GuildCardTest(unittest.TestCase):
     """Leo 12-03 「把工會簽到拆出來一個小卡 預設打開」「不要跑在裡面每日結算
-    裡面 因為他們是不同東西」: the card signs in at the guild, nothing else."""
+    裡面 因為他們是不同東西」: the card signs in at the guild and, since
+    12-29 (「那就把進小屋加進日常裡面」), opens 我的小屋 once."""
 
     def test_saved_switches_from_before_become_guild_only(self):
         from src.tasks.BaseBD2Task import BaseBD2Task
@@ -195,7 +196,13 @@ class GuildCardTest(unittest.TestCase):
         with mock.patch.object(BaseBD2Task, "load_config", lambda self: None):
             DailyTask.load_config(task)
         self.assertEqual(
-            {"执行公会签到": True, "执行一键收菜": False, "执行游戏内容奖励": False}, task.config
+            {
+                "执行公会签到": True,
+                "执行我的小屋": True,
+                "执行一键收菜": False,
+                "执行游戏内容奖励": False,
+            },
+            task.config,
         )
 
     def test_guild_is_its_own_card_on_by_default(self):

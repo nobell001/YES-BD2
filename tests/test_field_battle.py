@@ -126,12 +126,24 @@ class ScreensTest(unittest.TestCase):
         self.assertFalse(MapTradeTask.FIELD_BATTLE_ESCAPE)
         self.assertFalse(EventBattleTask.FIELD_BATTLE_ESCAPE)
         self.assertFalse(BaseBD2Task.FIELD_BATTLE_ESCAPE)
+        # Not run from: waited out, with nothing pressed (no click, key or Esc
+        # on this task, so any press would fail here).
+        frame = np.zeros((1080, 1920, 3), np.uint8)
         task = SimpleNamespace(
-            capture_frame=lambda: np.zeros((1080, 1920, 3), np.uint8),
+            capture_frame=lambda: frame,
             log_info=lambda *a, **k: None,
+            info_set=lambda *a: None,
+            sleep=lambda *_a: None,
         )
-        vision = SimpleNamespace(ocr_boxes=lambda frame, name: _boxes(*IN_BATTLE_AUTO))
-        self.assertEqual("none", recovery._handle_dialog(task, vision))
+        looks = []
+
+        def read(_frame, _name):
+            looks.append(1)
+            return _boxes(*IN_BATTLE_AUTO) if len(looks) < 6 else []
+
+        vision = SimpleNamespace(ocr_boxes=read, capture=lambda: frame)
+        self.assertEqual("dismissed", recovery._handle_dialog(task, vision))
+        self.assertGreater(len(looks), 6)
 
 
 class _Clock:

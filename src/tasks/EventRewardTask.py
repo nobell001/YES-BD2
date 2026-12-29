@@ -26,10 +26,11 @@ import numpy as np
 from qfluentwidgets import FluentIcon
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
+from src.tasks import my_house
 from src.tasks.BaseBD2Task import TEMPLATE_DIR
 from src.tasks.claim_page import find_red_badges
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
-from src.utils import image_io
+from src.utils import image_io, ocr_count
 from src.utils.chinese import to_simplified
 from src.utils.image_utils import template_match_response
 from src.utils.known_popups import OVERLAY_DISMISS_KEYWORDS, REWARD_DIALOG_TITLES
@@ -40,6 +41,17 @@ NO_KNOWN_BUTTON = "页面上没有认得的按钮"
 
 EVENT_ENTRY_POINT = (889, 985)  # 主页 bottom bar 「活动」
 EVENT_TITLE_KEYWORDS = ("活动",)
+
+# An event's task page can ask for one visit to 我的小屋 a day (YES-BD2 #203, 简中
+# 3.5th Pickup活动任务 12-27..29: 「前往「我的小屋」 0/1」, two 拼图用触控笔).  The
+# 公会签到 item goes there every day; this is for a run without it.
+# The verb differs by client (简中 「前往「我的小屋」」, 繁中 「移動至我的小屋」, 2K
+# 12-29; the English words are not known), so any few words that end in the
+# room's name count, with nothing but the task's count behind it.
+HOUSE_TASK_WORDS = re.compile(r"^.{1,12}?(?:我的小屋|myroom)[^\w]*(?=[\do]|$)")
+# The task's count starts at most this far right of its name (the reward's
+# own number is at the far right of the row).
+HOUSE_COUNT_MAX_GAP = 260
 
 # Left card list (1920x1080 reference).
 LIST_CARD_X = 422
@@ -217,6 +229,36 @@ def spin_buttons(boxes: list) -> list[tuple[int, object]]:
     return sorted(found, key=lambda item: item[0], reverse=True)
 
 
+def house_visit_open(boxes: list) -> bool:
+    """A task on this page asks to visit 我的小屋 and is not done yet.
+
+    The task's name is on screen twice (the task and its note under it), its
+    count right after the first.  A done one reads 「1/1」 or, with the slash
+    lost, 「11」; a count that cannot be read counts as open (a visit costs
+    nothing and is made once a run)."""
+    asked = done = False
+    for box in boxes:
+        name = _box_text(box)
+        match = HOUSE_TASK_WORDS.search(name)
+        if match is None:
+            continue
+        asked = True
+        middle, right = box.y + box.height / 2, box.x + box.width
+        beside = [
+            _box_text(other)
+            for other in sorted(boxes, key=lambda item: item.x)
+            if other is not box
+            and abs(other.y + other.height / 2 - middle) <= box.height / 2
+            and right - box.height <= other.x <= right + HOUSE_COUNT_MAX_GAP
+        ]
+        text = re.sub(r"[^\d/]", "", name[match.end() :] + "".join(beside))
+        count = ocr_count.parse_count(text, limit=1)
+        if text.startswith("0") or (count is not None and count[0] < count[1]):
+            return True
+        done = done or count is not None or text == "11"
+    return asked and not done
+
+
 def spun_count(boxes: list) -> int | None:
     for box in boxes:
         match = SPUN_PATTERN.search(_box_text(box))
@@ -324,6 +366,8 @@ def _same_place(first, second) -> bool:
 
 class EventRewardTask(_ClaimTaskBase):
     claim_log_name = "event_reward"
+    _house_asked_by = ""  # the event whose task asks for a 我的小屋 visit
+    _house_tried = False  # once a run
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -341,12 +385,15 @@ class EventRewardTask(_ClaimTaskBase):
             return self._claim_fail("打开活动页")
         skipped: dict[str, str] = {}  # card -> why its badge was left
         claimed = 0
+        self._house_asked_by, self._house_tried = "", False
         # Leo 10-04: a second pass from the top, since a claim can badge
-        # another card; skipped pages (付费, unknown) do not count.
-        for sweep in (1, 2):
-            if sweep == 2 and not self._reopen_event_page():
+        # another card; skipped pages (付费, unknown) do not count.  A third
+        # one only after a 我的小屋 visit: its reward (拼图用触控笔) is claimed
+        # in the second, and what it opens is badged after one more reopening.
+        for sweep in (1, 2, 3):
+            if sweep > 1 and not self._reopen_event_page():
                 return self._claim_fail("重新打开活动页")
-            if sweep == 2:
+            if sweep > 1:
                 # Leo 11-19 「第二次打開活動頁檢查 他沒有去點紅色驚嘆號」: only
                 # pages that must not be touched (付费, unknown) stay skipped;
                 # one that kept its badge after two goes gets looked at again
@@ -356,8 +403,12 @@ class EventRewardTask(_ClaimTaskBase):
             done = self._sweep_list(skipped)
             claimed += done
             self.info_set("活动领取轮次", f"第{sweep}轮处理 {done} 个")
-            if sweep == 1 and done == 0:
+            if done == 0 or (sweep == 2 and not self._house_tried):
                 break
+        if self._house_tried and self._house_asked_by:
+            self.log_warning(
+                f"活动「{self._house_asked_by}」：我的小屋那个任务还没算完成。"
+            )
         self.info_set("活动领取结果", f"处理 {claimed} 个，跳过 {len(skipped)} 个")
         if not self._leave_to_home("活动", EVENT_TITLE_KEYWORDS):
             return self._claim_fail("活动页返回主页")
@@ -374,7 +425,22 @@ class EventRewardTask(_ClaimTaskBase):
         self.info_set("当前阶段", "活动：关闭后重新打开，再看一轮")
         if not self._leave_to_home("活动", EVENT_TITLE_KEYWORDS):
             return False
+        if self._house_asked_by and not self._house_tried:
+            self._visit_house()
         return self._open_page_from_home("活动", EVENT_ENTRY_POINT, EVENT_TITLE_KEYWORDS)
+
+    def _visit_house(self) -> bool:
+        """Open 我的小屋 and come back, for the task that asks for it.
+
+        Never fails the run: the other events are still to be claimed, and
+        opening 活动 again goes back to 主页 by itself."""
+        self._house_tried = True
+        self.log_info(f"活动「{self._house_asked_by}」：有「前往我的小屋」的任务，去一次。")
+        why_before = getattr(self, "_why", "")
+        opened, _home = my_house.visit(self)
+        self._house_asked_by = ""  # set again only by a page that still asks
+        self._why = why_before  # not why a later step of this run fails
+        return opened
 
     def _sweep_list(self, skipped: dict[str, str]) -> int:
         self._list_to_top()
@@ -607,6 +673,8 @@ class EventRewardTask(_ClaimTaskBase):
             panel = self._reference_boxes(frame, PANEL_ROI, f"{label}按钮")
             if self._paid_now(frame, panel, label):
                 return False
+            if house_visit_open(panel):
+                self._house_asked_by = label
             if (
                 not auto_tried
                 and self._dice_button(panel) is not None

@@ -357,7 +357,7 @@ class PVPTaskHelperTest(unittest.TestCase):
         self.assertEqual("快速切换按钮阈值", QUICK_PACK_TEMPLATE.threshold_key)
         self.assertTrue(QUICK_PACK_TEMPLATE.green_mask)
         self.assertEqual(
-            ((0.15, 0.85, 0.65, 1.0), (0.16, 0.08, 0.24, 0.19)),
+            ((0.15, 0.85, 0.65, 1.0), (0.16, 0.08, 0.24, 0.19), (0.03, 0.85, 0.15, 1.0)),
             QUICK_PACK_TEMPLATE.relative_rois,
         )
         self.assertIn(0.975, QUICK_PACK_TEMPLATE.scale_ratios)

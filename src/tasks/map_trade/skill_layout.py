@@ -107,6 +107,33 @@ def read_layout(detector, frame) -> dict[int, str | None]:
     return layout
 
 
+# A slot with a used/limit under it holds 吸收, 召集 or 压制.  Which one, when
+# none of the three passes as an icon (grey is see-through: on snow and sand
+# the picture under it is brighter than the icon), is the one it looks most
+# like.  1169 real 16:9 pictures with the collection skills on the bar
+# (2026-12-29): the icons alone gave all three on 954, with this rule on 1133.
+# Right for every slot that also passed as an icon (0.10 ahead at least) and
+# for every other one from 0.02 ahead on; the two wrong ones led by 0.007 at
+# most.
+CLOSEST_MIN_LEAD = 0.04
+
+
+def closest(detector, frame, number: int, skills, lead=CLOSEST_MIN_LEAD) -> str | None:
+    """The one of ``skills`` that slot ``number`` looks most like, more than
+    ``lead`` ahead of the others."""
+    scores = []
+    for skill in skills:
+        match = getattr(detector.detect(frame, _SPECS[(number, skill)]), "match", None)
+        score = getattr(match, "composite_evidence_score", None)
+        if not isinstance(score, (int, float)) or not score > 0:
+            return None
+        scores.append((float(score), skill))
+    scores.sort(reverse=True)
+    if len(scores) < 2 or scores[0][0] - scores[1][0] <= lead:
+        return None
+    return scores[0][1]
+
+
 def conclusive(layout: dict[int, str | None]) -> bool:
     return sum(skill is not None for skill in layout.values()) >= CONCLUSIVE_SLOTS
 

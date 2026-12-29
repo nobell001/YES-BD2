@@ -84,6 +84,7 @@ LOGIN_MAX_CLICKS = 3
 # forever with a gated batch never released: no login-screen signal this long
 # while a batch waits -> check whether the game is already in (once per span).
 PRELOGIN_QUIET_RECOVERY_SECONDS = 180.0
+SPECIAL_PAGE_RETRY_SECONDS = 20.0  # s between ways home from one (_already_in_special_page)
 FISHING_LOOK_SECONDS = 5.0  # s between looks for the fishing boat / 码头 (_already_fishing)
 # The check above found the game neither in nor at the login, and the run
 # kept waiting with a warning every 3 minutes for as long as the tool stayed
@@ -733,6 +734,9 @@ class AutoLoginTask(BaseBD2Task):
             self._set_action("等待 BrownDustX、Confirm、更新下载提示或 TOUCH TO START。")
         if self._state == "waiting" and self._already_fishing(frame):
             return False
+        # A dark fight can pass for the BrownDustX panel by its pixels.
+        if self._state in ("waiting", "browndustx") and self._already_in_special_page(frame, boxes):
+            return False
         if self._state in ("waiting", "browndustx") and (
             self._quiet_prelogin_recovery() or self._rest_when_nobody_waits()
         ):
@@ -943,7 +947,31 @@ class AutoLoginTask(BaseBD2Task):
             return False
         if not where:
             return False
-        self.log_info(f"自动登录：游戏已经在钓鱼{'码头' if where == 'dock' else '场景'}，不用登录。")
+        return self._past_login_at(f"钓鱼{'码头' if where == 'dock' else '场景'}")
+
+    def _already_in_special_page(self, frame, boxes: list) -> bool:
+        """The game stands on a special gameplay page (魂之盘, 塔洛斯, 魔兽,
+        无限抽抽乐 ...): long past login, like the fishing boat above.
+
+        Player 2026-12-29: 魂之盘 left on its page, the tool started the next
+        day 「卡住…不会返回主页」.  A fight or its result has no page title,
+        so the waiting run only got its first look after 180 s and was called
+        off after nine minutes.  ``boxes`` is the whole-frame read this round
+        made anyway.  Two reads in a row: one misread never ends the login."""
+        from src.utils import special_pages
+
+        where = special_pages.name(boxes, frame.shape[0]) if boxes else ""
+        before, self._special_page_seen = getattr(self, "_special_page_seen", ""), where
+        now = monotonic()
+        if not where or not before or now < getattr(self, "_special_page_retry_at", 0.0):
+            return False
+        self._special_page_retry_at = now + SPECIAL_PAGE_RETRY_SECONDS
+        return self._past_login_at(where)
+
+    def _past_login_at(self, page: str) -> bool:
+        """The game is on ``page``, so no login comes: a waiting run is taken
+        home, with nobody waiting the login just ends (True when it ended)."""
+        self.log_info(f"自动登录：游戏已经在{page}，不用登录。")
         if self._gated_batch_waiting():
             return self._finish_by_recovery()
         self.mark_logged_in()
@@ -952,7 +980,7 @@ class AutoLoginTask(BaseBD2Task):
         self._release_login_gated_batch()
         self._login_retry_not_before = 0.0
         self._set_stage("已完成")
-        self._set_action("游戏已经在钓鱼画面，结束自动登录。")
+        self._set_action(f"游戏已经在{page}，结束自动登录。")
         return True
 
     def _go_home_anyway(self) -> bool:

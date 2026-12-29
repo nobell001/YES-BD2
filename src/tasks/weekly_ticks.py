@@ -104,6 +104,16 @@ def sync(
             dirty = True
             if bool(config.get(key, True)):
                 untick.append(key)
+        elif (
+            entry is not None
+            and entry.get("week", 0) >= week
+            and not entry.get("again")
+            and bool(config.get(key, True))
+        ):
+            # Its tick was taken away by the other tool (the one in the
+            # 桌面分身): this one still holds the old tick in memory, and its
+            # next save would write it back (YES-BD2 #202).
+            untick.append(key)
         elif (entry is not None and entry.get("week", 0) < week) or (entry is None and lost):
             # A new week: give back the tick the tool took away.  With the
             # records lost, every untick comes back (the safe side).
@@ -123,6 +133,18 @@ def sync(
         config[key] = False
         changed.append(key)
     return changed
+
+
+def ticked_by_player(key: str, on: bool, path: Path | None = None) -> None:
+    """The player ticked a 周常 done this week again: this tick stays until it
+    has run once more.  Told apart from an old tick another tool still holds."""
+    path = accounts.scoped(STATE_FILE) if path is None else path
+    state = _read(path, week_start_ts())
+    entry = _entry(state, key) if state else None
+    if entry is None or bool(entry.get("again")) == bool(on):
+        return
+    entry["again"] = bool(on)
+    _write(path, state)
 
 
 def mark_done(

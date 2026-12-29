@@ -25,13 +25,19 @@
   "daily_settle/settle_1205_cn_menu_crystal_scrolled_player.png": "settle_hunt_menu",
   "doom/doom_page_after_record_1080.jpg": "doom",
   "doom/doom_page_after_record_4k.jpg": "doom",
+  "doom/fight_cn_720.jpg": "doom_fight",
+  "doom/fight_tw_720.jpg": "doom_fight",
   "doom/new_record_2k.jpg": "doom",
+  "doom/result_tw_720.jpg": "doom_result",
   "doom/field_red_costume_1440_as_1080.png": "field",
   "event_battle/defeat_screen_leo_1440_as_1080.jpg": "battle_result",
   "event_battle/victory_tw_player_summary_as_1080.jpg": "battle_result_win",
   "event_reward/collab_card_badge_cn_4k_as_1080.png": "part_event_list",
   "event_reward/login_card_red_curtain_tw_2k.png": "part_event_list",
   "event_reward/exchange_page_tw_2k_as_1080.jpg": "event_page",
+  "event_reward/house_task_open_tw_2k_1229.jpg": "event_page",
+  "event_reward/house_task_done_tw_2k_1229.jpg": "event_page",
+  "event_reward/house_page_tw_2k_1229.jpg": "my_house",
   "field/battle_turn1_player_summary_as_1080.jpg": "field_battle",
   "field/bright_4k/beach_battle1_glare_full.jpg": "field",
   "field/bright_4k/beach_safe_glare_full.jpg": "field",
@@ -169,6 +175,9 @@
   "soul_wager/shop_stage4_cn.jpg": "soul_wager_shop",
   "soul_wager/card_right_cn.jpg": "soul_wager_shop",
   "soul_wager/result_won_cn.jpg": "soul_wager_result",
-  "soul_wager/result_lost_cn.jpg": "soul_wager_result"
+  "soul_wager/result_lost_cn.jpg": "soul_wager_result",
+  "soul_wager/fight_stage5_cn.jpg": "soul_wager_fight",
+  "pvp/arena_lobby_cn_1080.jpg": "arena_lobby",
+  "talos/leave_confirm_tw_4k_720p_as_1080.jpg": "battle_leave_question"
  }
 }

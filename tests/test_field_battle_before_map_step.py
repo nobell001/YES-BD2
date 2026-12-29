@@ -30,9 +30,12 @@ except ImportError:  # pragma: no cover
 PLAYER_BATTLE = "field/battle_turn1_player_summary_as_1080.jpg"
 # Pages where a battle word in the bottom strip is right (a battle, its menu,
 # its result, a dialog over one): the full look runs there and finds out.
-BATTLE_PAGES = {"field_battle", "fiend_hunt", "battle_result", "server_error", "battle_pause_menu"}
+# 黄金竞技场's lobby has a 「BATTLE」 button; the full look then says no battle.
+BATTLE_PAGES = {"arena_lobby", "field_battle", "fiend_hunt", "battle_result", "server_error", "battle_pause_menu"}
 # 「STAGE.n BATTLE」 and 「离开」 of 魂之盘: no map step comes after them.
 BATTLE_PAGES |= {"soul_wager_shop", "soul_wager_result"}
+# 末日之书's result has 「离开」 / 「重新挑战」 at the bottom too.
+BATTLE_PAGES |= {"doom_result"}
 # A won stage's result has 返回 / 重新挑战 at the bottom, as a lost field
 # battle's has (YES-BD2 #200).
 BATTLE_PAGES |= {"battle_result_win"}

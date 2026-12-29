@@ -21,7 +21,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 # Pages where the field cues may show: the field itself, and a menu opened
 # over it (still in the game: in_game_page says so too).
 # 魂之盘's lobby has the field's P and H keys, and H goes home from it too.
-FIELD_PAGES = {"field", "field_nav_menu", "soul_wager_lobby"}
+FIELD_PAGES = {"field", "field_nav_menu", "soul_wager_lobby", "arena_lobby"}
 NEVER = {"title", "title_starting", "loading", "home", "home_notice", "home_notice_dimmed", "no_picture"}
 
 

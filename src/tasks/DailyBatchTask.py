@@ -281,6 +281,7 @@ PVP_FINISH_BEFORE_KEYS = ("领取任务奖励", "领取人气投票")
 SETTLE_CHILD_KEYS = (GACHA_CHILD_KEY, "领取任务奖励")
 VOTE_CHILD_KEY = "领取人气投票"
 MAP_FIRST_KEY = "每周跑图最先跑"
+WEEK_DONE_NOTE = "本周已经做完"
 
 
 def ordered_children(children, map_first: bool) -> tuple:
@@ -677,6 +678,10 @@ class ChildBatchTask(BaseTask):
             self.log_error(f"{self.batch_label}：记录停止前已完成的子任务失败。", exc)
 
     def _begin_report(self, run_mode: str) -> None:
+        from src.tasks.run_history import default_store
+
+        # Before the rows are listed: a 周常 whose tick goes away now has none.
+        self._sync_weekly_ticks(default_store())
         rows = []
         for child in self.child_tasks:
             if not self._ticked(child.config_key):
@@ -837,6 +842,16 @@ class ChildBatchTask(BaseTask):
                     f"{self.batch_label}：{child.config_key} 上次失败，"
                     "这次是你按的开始，现在就再跑一次。"
                 )
+            if waiting and schedule_store.last_run_ok(str(task.name)):
+                # Due next week (or tomorrow) because it is done: this said
+                # 「上次失败，约 8619 分钟后再试」 for a 周常 (YES-BD2 #202).
+                note = WEEK_DONE_NOTE if child.weekly else self.period_done_note
+                skipped.append(child.config_key)
+                pre_completed.append(child.config_key)
+                publish_outcome()
+                run_report.row_ended(child.config_key, run_report.SKIP, note)
+                self.log_info(f"{self.batch_label}：{child.config_key} {note}，跳过。")
+                continue
             if waiting:
                 remaining = schedule_store.backoff_remaining_minutes(str(task.name))
                 skipped.append(child.config_key)
@@ -888,9 +903,10 @@ class ChildBatchTask(BaseTask):
                     # 每周跑图 steals on its way (跑图时顺便偷窃): not on top.
                     overlay[with_map_run.MAP_RUN_STEALS_KEY] = self._map_run_steals()
                 if child.config_key == GUILD_CHILD_KEY:
-                    # The card is 公会签到 only, nothing on 每日结算 (Leo
+                    # 公会签到 and 我的小屋, nothing on 每日结算 (Leo
                     # 2026-12-03 「不要跑在每日結算裡面 因為他們是不同東西」).
                     overlay["执行公会签到"] = True
+                    overlay["执行我的小屋"] = True
                     overlay.update({key: False for key in GUILD_SETTLE_STEPS})
                 task.config = ChainMap(overlay, original_config or {})
                 task._item_limit_seconds = item_limit_seconds(child.config_key)
@@ -990,14 +1006,49 @@ class ChildBatchTask(BaseTask):
 
         self.info_set("状态", f"{self.batch_label}完成。")
         self._report_ended = run_report.ENDED_DONE
+        # Only ticked items count as 跳过, as on the results page (YES-BD2
+        # #202: 「跳过 7 项」 here, 「跳过 2」 there, and no word on which).
+        left_out = [key for key in skipped if not self._ticked(key)]
+        if getattr(self, "_slot_ticks", None) is None or getattr(self, "_slot_run", False):
+            # Not for 每日结算's 单独跑一次: the player picked that one item.
+            self._log_left_out(left_out)
         log_task_completion(
             self,
-            f"{self.batch_label}完成：已执行 {len(completed)} 项，跳过 {len(skipped)} 项。",
+            f"{self.batch_label}完成：已执行 {len(completed)} 项，"
+            f"跳过 {len(skipped) - len(left_out)} 项。",
         )
         self._maybe_close_game_after_daily(completed, pre_completed)
         self._maybe_shutdown_after_daily(completed, pre_completed)
         self._plan_close_clone(True, completed, pre_completed)
         return True
+
+    def _log_left_out(self, keys: list[str]) -> None:
+        """Name the items this run did not do because they were not picked."""
+        from src.tasks.run_history import default_store
+
+        weekly = {child.config_key: child for child in self.child_tasks if child.weekly}
+        done = []
+        for key in keys:
+            task = self._child_task(weekly[key].task_class) if key in weekly else None
+            if task is not None and default_store().is_completed_this_week(str(task.name)):
+                done.append(key)  # its tick went away by itself
+        if done:
+            self.log_info(f"{self.batch_label}：{'、'.join(done)} {WEEK_DONE_NOTE}，这次不用跑。")
+        keys = [key for key in keys if key not in done]
+        if not keys:
+            return
+        if getattr(self, "_slot_ticks", None) is None:
+            self.log_info(f"{self.batch_label}：没有勾选、所以没跑：{'、'.join(keys)}。")
+            return
+        self.log_info(
+            f"{self.batch_label}：这次只跑这个时段自己选的任务，没选、所以没跑：{'、'.join(keys)}。"
+        )
+        at_home = [key for key in keys if self.config.get(key, True)]
+        if at_home:
+            self.log_info(
+                f"{self.batch_label}：其中首页有勾的：{'、'.join(at_home)}。"
+                "要一起跑，请到「定时启动」点开这个时段，在「任务」里勾上。"
+            )
 
     period_done_note = "今天已经做完"
 
@@ -1629,7 +1680,7 @@ class WeeklyBatchTask(ChildBatchTask):
             self.config_description.pop(key, None)
             self.config_type.pop(key, None)
 
-    period_done_note = "本周已经做完"
+    period_done_note = WEEK_DONE_NOTE
 
     @staticmethod
     def _completed_this_period(history, task_name: str) -> bool:

@@ -3277,6 +3277,16 @@ class BaseBD2Task(BaseTask):
                 return False
         self.info_set("当前阶段", "寻找快速切换按钮")
         quick_switch_opened = click_quick_switch()
+        if (
+            not quick_switch_opened
+            and not by_collection
+            and home_shown is not None
+            and callable(getattr(self, "_gameplay_lobby", None))
+            and self._gameplay_lobby()
+        ):
+            return self._quick_switch_from_lobby(
+                home_shown, click_quick_switch, confirm_quick_switch_page
+            )
         if not quick_switch_opened and self._press_field_quick_switch_by_keycaps():  # 不用确认：本身就是补救（按键打开快速切换）
             quick_switch_opened = True
         if not quick_switch_opened:
@@ -3742,7 +3752,7 @@ class BaseBD2Task(BaseTask):
                 frame = self.capture_frame()
                 if frame is None or is_loading_dark(frame):
                     return False
-                if home_shown() or field_shown(self):
+                if home_shown() or (field_shown(self) and not BaseBD2Task._gameplay_lobby(self)):
                     return False
         except (TaskDisabledException, FinishedException):
             raise
@@ -3751,6 +3761,40 @@ class BaseBD2Task(BaseTask):
             self.log_info(f"看最近卡带进了哪里时出错（{exc!r}），照原流程按快捷键。")
             return False
         return True
+
+    def _gameplay_lobby(self) -> str:
+        """The lobby of 魂之盘 or 黄金竞技场 on screen, or "".  Its C / H key caps
+        are the field's, so ``field_shown`` says yes there too."""
+        from src.tasks.map_trade.vision import Vision
+        from src.tasks.recovery import special_page
+        from src.utils.special_pages import LOBBIES
+
+        try:
+            frame = self.capture_frame()
+            page = special_page(Vision(self), frame) if frame is not None else ""
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:  # 只是多看一眼：看不出来就照原流程
+            reraise_if_stopping()
+            self.log_info(f"看最近卡带是不是进了特殊玩法时出错（{exc!r}），照原流程。")
+            return ""
+        return page if page in LOBBIES else ""
+
+    def _quick_switch_from_lobby(
+        self,
+        home_shown: Callable[[], bool],
+        click_quick_switch: Callable[[], bool],
+        confirm_quick_switch_page: Callable[[], bool],
+    ) -> bool:
+        """The recent card opened a gameplay lobby (魂之盘 played last) and its
+        quick-switch button did not read: the P written on that button once,
+        else home and 梦幻广场 through 游戏卡珍藏集."""
+        self.log_info(f"最近卡带是特殊玩法，进了大厅，没认出切换按钮，按快捷键 {QUICK_SWITCH_KEY}。")
+        if self.tap_key(QUICK_SWITCH_KEY, after_sleep=1.5) and confirm_quick_switch_page():
+            return True
+        return self._quick_switch_from_collection(
+            "进卡带", home_shown, click_quick_switch, confirm_quick_switch_page
+        )
 
     def _quick_switch_from_collection(
         self,
