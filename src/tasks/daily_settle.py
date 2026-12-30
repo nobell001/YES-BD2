@@ -522,6 +522,7 @@ class DailySettleMixin(ClaimPageMixin):
             f"{label}：关掉奖励",
             lambda: self._click_reference(960, 1000, after_sleep=0.8),
             lambda: not self._settle_reward_seen()[0],
+            eager=True,
             still_before=lambda: self._settle_reward_seen()[0],
             timeout=3.0,
         )

@@ -21,20 +21,31 @@ STUCK_SECONDS = 10.0
 # does not count towards STUCK_SECONDS; it is still not waited for past this.
 # Leo 2026-10-20 「改成45秒」 (was 30 s: a 1080p player's 「MIRROR WARS」
 # loading screen was still at 94% when the wait gave up).
-LOADING_MAX_SECONDS = 45.0
+# Leo 2026-12-30 「45秒改80秒」「總之各種加載都要久一點」, then 100 s: players'
+# loads of 84 s (YES-BD2 #180, standing at 0%) and 96 s (#189) are in it.
+LOADING_MAX_SECONDS = 100.0
+
+# A picture that only keeps moving and shows no loading screen (the fishing
+# dock, a square with people walking) is waited for this long, as before
+# 2026-12-30: Leo wants loading waited for longer, and a page that is not
+# loading does not turn into another one.  2K clone 2026-12-30: 每日跑商 stood
+# at the dock for the whole 100 s before it went on another way.
+MOVING_MAX_SECONDS = 45.0
 
 # Leo 2026-10-19 「可以20秒」 (after the 2K clone's bright 「FANTASIA SQUARE」
 # splash was cut at 10 s): the 10 s is for 判断不出来 / 按了没反应 / 不知道要做
 # 什么, not for loading.  A screen that a press changed and that then stands
 # still is loading, whatever it looks like: waited for up to this long.  Only a
 # screen the press left as it was counts as stuck after STUCK_SECONDS.
-CHANGED_LOAD_SECONDS = 20.0
+# Leo 2026-12-30 「改25秒以上」 (was 20 s).
+CHANGED_LOAD_SECONDS = 25.0
 
 # A loading ring whose percent still climbs when LOADING_MAX_SECONDS end is
 # waited for that long again, at most this many times (YES-BD2 #189, a slow
 # PC: 「MIRROR WARS」 0% -> 50% in 45 s was given up on, the hall came at 96 s).
-# A percent that stands still gets no more time.
-LOADING_MORE_ROUNDS = 2
+# A percent that stands still gets no more time.  Once (200 s in all; it was
+# twice 45 s more, 135 s).
+LOADING_MORE_ROUNDS = 1
 # How often a longer wait reads the percent, to know later whether it moved.
 LOADING_PERCENT_LOOK_SECONDS = 15.0
 
@@ -61,6 +72,13 @@ def capped(seconds, limit: float = STUCK_SECONDS) -> float:
     except (TypeError, ValueError):
         return limit
     return min(value, limit)
+
+
+def moving_limit(seconds: float) -> float:
+    """How long a wait of ``seconds`` for a page lasts while no loading screen
+    shows: MOVING_MAX_SECONDS at most, or what the player set above
+    LOADING_MAX_SECONDS."""
+    return seconds if seconds > LOADING_MAX_SECONDS else min(seconds, MOVING_MAX_SECONDS)
 
 
 # Mean grey change (0-255, on a 1/8 thumbnail) between two looks that counts
@@ -337,11 +355,35 @@ def _percent(sign: str) -> int | None:
     return int(digits) if digits.isdigit() else None
 
 
+def loads_on(check, capture, sleep, poll: float = 0.5):
+    """MOVING_MAX_SECONDS brought nothing: a loading screen that shows now is
+    waited for up to LOADING_MAX_SECONDS in all.  What ``check`` gives first,
+    None at once when nothing loads."""
+    from src.utils.mouse_guard import clock
+
+    end_at = clock() + LOADING_MAX_SECONDS - MOVING_MAX_SECONDS
+    loading_at = None
+    while clock() < end_at:  # 自己等：只等加载画面，不在加载就马上停
+        frame = capture()
+        now = clock()
+        if is_loading_dark(frame) or read_loading_sign(frame):
+            loading_at = now
+        elif loading_at is None or now - loading_at >= STUCK_SECONDS:
+            return None
+        sleep(poll)
+        found = check()
+        if found:
+            return found
+    return None
+
+
 class ProgressWait:
     """A wait that ends after STUCK_SECONDS without progress, or after
     LOADING_MAX_SECONDS in all (longer while a loading ring's percent still
     moves, LOADING_MORE_ROUNDS).  A loading screen or a moving picture is
     progress; a still screen that is not the target is not (卡死／辨識不到).
+    One that only moves, and shows no loading screen, ends after
+    MOVING_MAX_SECONDS (after ``cap`` when the player set a longer one).
 
     With ``before`` (the screen right before the press, ``scene_at_press``),
     a still screen that the press changed is loading and stops only after
@@ -362,6 +404,8 @@ class ProgressWait:
         self.still = StillTimer()
         self.stuck = stuck
         self.cap_at = now + cap
+        self.moving_until = now + max(moving_limit(cap), stuck)
+        self.sign_missed = False
         self.before = before
         self.rounds_left = LOADING_MORE_ROUNDS
         self.percent: int | None = None  # the ring's percent at an earlier look
@@ -382,8 +426,11 @@ class ProgressWait:
             if self.percent is None and not loading:
                 self.percent = _percent(read_loading_sign(frame))
         if loading:
+            self._seen_loading(now)
             self.still.reset()
             return False
+        if now >= self.moving_until and self._only_moves(frame, now):
+            return True
         if self._closed_popup(now):
             self.still.reset()
             return False
@@ -395,9 +442,27 @@ class ProgressWait:
         # Leo 2026-10-20 「10秒限制 不該在這種時候」: a still screen that shows
         # the loading ring's percent or a loading word is loading, not stuck.
         if read_loading_sign(frame):
+            self._seen_loading(now)
             self.still.reset()
             return False
         return True
+
+    def _seen_loading(self, now: float) -> None:
+        """Loading: the page it ends in gets its STUCK_SECONDS to show."""
+        self.moving_until = max(self.moving_until, now + STUCK_SECONDS)
+        self.sign_missed = False
+
+    def _only_moves(self, frame, now: float) -> bool:
+        """MOVING_MAX_SECONDS are over: no loading percent or word is on the
+        screen either, in two looks (one may be misread)."""
+        if read_loading_sign(frame):
+            self._seen_loading(now)
+            return False
+        if self.sign_missed:
+            return True
+        self.sign_missed = True
+        self.moving_until = now + MISS_GRACE_SECONDS
+        return False
 
     def _percent_moved(self, frame, loading: bool) -> bool:
         """The time is up: has the loading ring's percent moved since it was
@@ -425,8 +490,8 @@ def load_wait(now: float, seconds, before=None, popups: bool = True) -> Progress
     """A wait for a page that comes after a loading screen (Leo 2026-10-15
     「你單純等載入怎麼可以改成只等10秒」): ``seconds`` (a saved setting) or
     LOADING_MAX_SECONDS in all, whichever is longer; it gives up sooner only
-    on a screen that stands still, not loading, for STUCK_SECONDS (or the
-    shorter ``seconds``), or CHANGED_LOAD_SECONDS when ``before`` shows the
+    on a screen that only moves (MOVING_MAX_SECONDS) or stands still, not
+    loading, for STUCK_SECONDS (or the shorter ``seconds``), or CHANGED_LOAD_SECONDS when ``before`` shows the
     press changed the screen.  A popup covering the page is closed on the
     way (``popups``; off for a wait whose page is itself a result overlay)."""
     seconds = max(0.0, float(seconds))

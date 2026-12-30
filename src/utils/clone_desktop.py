@@ -21,7 +21,6 @@ from pathlib import Path
 
 from src.compat.own_python import PYTHON_FLAGS
 from src.utils import real_registry
-from src.utils.wait_limits import LOADING_MAX_SECONDS
 
 REPO = Path(__file__).resolve().parents[2]
 SETUP_SCRIPT = REPO / "tools" / "clone_desktop" / "setup.ps1"
@@ -429,7 +428,7 @@ GAME_NAMES = {"browndust ii.exe"}
 # `logoff` at 20:39:23.2 and 「Session logoff succeeded」 at 20:39:44.1 (20.9 s)
 # with the game and the tool in it.  The 20 s wait gave up 0.9 s before the
 # clone was gone, so the run here never started.  Waited like a loading screen.
-LOGOFF_WAIT_SECONDS = LOADING_MAX_SECONDS
+LOGOFF_WAIT_SECONDS = 45.0
 
 
 def _tool_names() -> set[str]:

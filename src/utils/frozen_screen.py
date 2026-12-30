@@ -20,6 +20,7 @@ up to LOADING_MAX_SECONDS instead.
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import cv2
@@ -52,7 +53,7 @@ INEFFECTIVE_PRESSES = 3
 # without moving).  Such a still screen is waited for up to
 # LOADING_WORDS_SECONDS (Leo 2026-10-18 「黑畫面一樣30秒 第二個20秒」).
 # Not "BROWNDUST": the home announcement banner carries the logo too.
-# Leo 2026-10-20 「改成45秒」: the same cap as the black loading screen.
+# The same cap as the black loading screen (Leo 2026-10-20).
 LOADING_WORDS_SECONDS = LOADING_MAX_SECONDS
 # Presses reset the still count above (a press may still be working), so a
 # tool pressing on and on at a screen that never changes was never called
@@ -214,6 +215,7 @@ class FrozenWatch:
     seen: float = 0.0
     paused: int = 0
     fired: bool = False
+    why: str = ""  # said again at every later look, "" = nothing changed
     last: np.ndarray | None = None
     at_last_press: np.ndarray | None = None
     last_point: tuple | None = None
@@ -269,7 +271,7 @@ class FrozenWatch:
         if self.paused:
             return
         if self.fired:
-            raise FrozenScreen()
+            raise FrozenScreen(self.why)
         now = monotonic() if now is None else now
         picture = thumbnail(frame)
         if picture is None:
@@ -332,6 +334,21 @@ class FrozenWatch:
                     "（可能网络或电脑比较慢，或认不出这个画面）"
                 )
             raise FrozenScreen()
+
+
+@contextmanager
+def resting(task):
+    """The watch does not fire meanwhile: a wait with its own end is running."""
+    watch = getattr(task, "_frozen_watch", None)
+    if watch is None:
+        yield
+        return
+    watch.paused += 1
+    try:
+        yield
+    finally:
+        watch.paused -= 1
+        watch.pressed()
 
 
 def watch_over_again(task) -> None:

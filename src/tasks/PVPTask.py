@@ -447,7 +447,8 @@ PVP_HUB_SPECIAL_PAGE_GRACE_SECONDS = 2.0
 # The black loading screen (_wait_out_black_loading): rounds of
 # LOADING_MAX_SECONDS, how often one wait sits through one, and how long the
 # page gets to show once it is gone.
-PVP_BLACK_LOAD_ROUNDS = 2
+# One round of 100 s (Leo 2026-12-30; it was two of 45 s).
+PVP_BLACK_LOAD_ROUNDS = 1
 PVP_BLACK_LOADS_PER_WAIT = 2
 PVP_AFTER_LOAD_SECONDS = 3.0
 QUICK_SWITCH_PAGE_PATTERNS = (
@@ -1890,6 +1891,7 @@ class PVPTask(BaseBD2Task):
                 *PVP_BATTLE_START_SCREEN_POINT, after_sleep=PVP_BATTLE_START_FIRST_LOOK
             ),
             started,
+            patient=False,
             still_before=lambda: self._start_dialog_unchanged(multiplier),
             timeout=capped(self.config.get("PVP 战斗开始等待秒数", STUCK_SECONDS)),
             poll=0.5,
@@ -2455,6 +2457,7 @@ class PVPTask(BaseBD2Task):
                 "镜中之战「战斗次数」",
                 lambda: self._click_reference(*PVP_COUNT_STEP_POINTS[step], after_sleep=0.4),
                 lambda: self._battle_count_value() not in (None, current),
+                patient=False,
                 still_before=lambda: self._battle_count_value() == current,
                 timeout=PVP_COUNT_CONFIRM_SECONDS,
             ):
@@ -3088,6 +3091,7 @@ class PVPTask(BaseBD2Task):
                     after_sleep=1.0,
                 ),
                 lambda: not self._repeat_result_up(),
+                eager=True,
                 still_before=self._repeat_result_up,
                 timeout=PVP_REPEAT_RESULT_SECONDS,
                 poll=0.5,

@@ -20,6 +20,7 @@ import numpy as np
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.tasks.map_trade.vision import normalize_text
 from src.utils.image_utils import relative_roi_frame
+from src.utils.frozen_screen import resting
 from src.utils.press_confirm import press_and_confirm
 
 REF_W, REF_H = 1920, 1080
@@ -258,6 +259,7 @@ class PriceListMixin:
                 log=self.task.log_info,
                 still_before=lambda: self._price_list_button() is not None,
                 timeout=PRICE_LIST_OPEN_SECONDS,
+                resting=lambda: resting(self.task),
             )
         )
 

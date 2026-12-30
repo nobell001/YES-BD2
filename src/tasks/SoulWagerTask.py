@@ -39,7 +39,7 @@ from src.tasks.soul_wager.run_state import Run
 from src.tasks.soul_wager.teams import closest_board, known_board, season
 from src.utils import cartridge_collection as collection
 from src.utils.press_confirm import wait_for
-from src.utils.wait_limits import CHANGED_LOAD_SECONDS, LOADING_MAX_SECONDS, STUCK_SECONDS
+from src.utils.wait_limits import CHANGED_LOAD_SECONDS, MOVING_MAX_SECONDS, STUCK_SECONDS, loads_on
 
 LABEL = "魂之盘"
 COLLECTION_LABEL = "游戏卡珍藏集"
@@ -330,7 +330,10 @@ class SoulWagerTask(_ClaimTaskBase):
         self._click_reference(*point, after_sleep=1.0)  # 不用确认：还停在珍藏集就再点一次，再等大厅
         if not self._wait(lambda: not self._shelf_shown(), 5.0):
             self._click_reference(*point, after_sleep=1.0)  # 不用确认：下面等大厅
-        if self._wait(self._lobby_past_story, LOADING_MAX_SECONDS) is None:
+        lobby = self._wait(self._lobby_past_story, MOVING_MAX_SECONDS)
+        if lobby is None:
+            lobby = loads_on(self._lobby_past_story, self.capture_frame, self.sleep)
+        if lobby is None:
             self._note_why(f"点了第 {screen.SHELF_COLUMN + 1} 张战斗卡带，没看到{LABEL}的棋盘列表")
             self._save_flow_diagnostic("soul_wager_lobby_failed")
             return False

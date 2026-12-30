@@ -221,7 +221,7 @@ class QuickHuntRewardTapTest(unittest.TestCase):
         # The double check behind it would skip the route without a word.
         result, taps, warnings = self._wait(taps_needed=99)
         self.assertEqual("failed", result)
-        self.assertEqual(2, len(taps))
+        self.assertEqual(4, len(taps))  # at once, then 3, 8 and 15 s after it
         self.assertEqual(1, len(warnings))
 
 

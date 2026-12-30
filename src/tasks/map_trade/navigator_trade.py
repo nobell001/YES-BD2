@@ -115,7 +115,15 @@ from src.utils.press_next import Next, per_frame, press_next
 from src.utils.settle import SETTLE_POLL_SECONDS, ReadWhenMoved, settle_pause, wait_settled
 from src.utils.frozen_screen import FrozenScreen
 from src.utils.screen_unchanged import screen_changed, small_screen
-from src.utils.wait_limits import STUCK_SECONDS, HeldFor, is_loading_dark, ProgressWait, StillTimer, scene_at_press
+from src.utils.wait_limits import (
+    STUCK_SECONDS,
+    HeldFor,
+    ProgressWait,
+    StillTimer,
+    is_loading_dark,
+    moving_limit,
+    scene_at_press,
+)
 
 # After closing a shop with no discount-close dialog, how long the merchant
 # menu (or the field) is looked for.
@@ -1368,7 +1376,8 @@ class TradeNavigationMixin:
         # gets that much longer and a re-press comes no sooner than before.
         # Confirmed then, it is followed by the 0.1-0.3 s settle pause.
         started = monotonic() + max(0.0, press_wait)  # 自己等：原本按完的固定等待挪进这里，补点不比以前早
-        end_at = started + max(0.0, timeout)
+        end_at = started + moving_limit(max(0.0, timeout))
+        load_end = started + max(0.0, timeout)
         consecutive_hits = 0
         # A swallowed 确认 / 商店 press leaves the bargain popup or the merchant
         # menu up; it is pressed once more only while that screen is still read.
@@ -1432,6 +1441,8 @@ class TradeNavigationMixin:
                 if press_wait:
                     settle_pause(self.task.sleep)
                 return True
+            if is_loading_dark(frame):  # the shop loads: the whole wait, then its look
+                end_at = max(end_at, min(load_end, monotonic() + STUCK_SECONDS))
             if monotonic() >= end_at:
                 break
             if not reclicked and consecutive_hits == 0:
@@ -1741,7 +1752,7 @@ class TradeNavigationMixin:
             )
             closed = self._close_confirmed_map_page(
                 expected_modes,
-                timeout=self._loading_timeout(),
+                timeout=moving_limit(self._loading_timeout()),
             )
             if not closed.success:
                 return NavigationResult(

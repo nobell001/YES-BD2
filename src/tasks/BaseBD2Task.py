@@ -46,6 +46,7 @@ from src.utils.frozen_screen import (
     loading_sign,
     ring_crop,
     ring_percent,
+    resting,
 )
 from src.utils import click_jitter
 from src.utils.game_day import DAILY_REFRESH_HOUR
@@ -70,10 +71,24 @@ from src.utils.image_utils import (
 )
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.press_confirm import POLL_SECONDS as LOOK_AGAIN_POLL_SECONDS
-from src.utils.press_confirm import SERVER_WAIT, SLOW_PC_GRACE_SECONDS, PressOutcome, wait_for
+from src.utils.press_confirm import (
+    PATIENCE_SECONDS,
+    SERVER_WAIT,
+    SLOW_PC_GRACE_SECONDS,
+    PressOutcome,
+    keep_looking,
+    wait_for,
+)
 from src.utils.press_confirm import press_and_confirm as _press_and_confirm
 from src.utils.template_resolution import offline_template_scale
-from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, scene, set_loading_reader, set_popup_closer
+from src.utils.wait_limits import (
+    LOADING_MAX_SECONDS,
+    STUCK_SECONDS,
+    StillTimer,
+    scene,
+    set_loading_reader,
+    set_popup_closer,
+)
 from src.utils import ocr_size
 from src.utils.stop_exc import reraise_if_stopping
 
@@ -290,6 +305,44 @@ def _ring_stuck_lately(task) -> bool:
     """The game's server-wait ring outlasted its wait a moment ago."""
     at = getattr(task, "_ring_stuck_at", None)
     return at is not None and monotonic() - at <= server_wait.STUCK_RECENT_SECONDS
+
+
+def _ring_watch(task) -> server_wait.RingWatch:
+    """The task's one count of how long the server-wait ring has turned."""
+    watch = getattr(task, "_server_ring_watch", None)
+    if not isinstance(watch, server_wait.RingWatch):
+        watch = task._server_ring_watch = server_wait.RingWatch()
+    return watch
+
+
+def _give_ring_time_back(task, now: float) -> None:
+    """The ring's time is no step's time (mouse_guard.clock); the time limit
+    of an 一键日常 item still counts it (``_ring_given``)."""
+    from src.utils import mouse_guard
+
+    seconds = _ring_watch(task).credit(now)
+    if seconds > 0:
+        mouse_guard.add_waited(seconds)
+        task._ring_given = getattr(task, "_ring_given", 0.0) + seconds
+
+
+def _ring_wait_limit(task) -> float:
+    """How long a wait for the ring may take: seen turning until its watch is
+    ``over``, a still one (maybe the page's own picture) or one already waited
+    for to the end less."""
+    watch = _ring_watch(task)
+    return float("inf") if watch.up and not watch.over else server_wait.UNPROVEN_WAIT_SECONDS
+
+
+def _stop_on_stuck_ring(task, note: str) -> None:
+    """The ring turned to its end: this try is over like any stuck screen (Esc,
+    主页, once more), with the network as the reason.  Not on the way home,
+    nor where no watch runs: the step's own limits go on there."""
+    watch = getattr(task, "_frozen_watch", None)
+    if watch is None or watch.paused:
+        return
+    watch.fired, watch.why = True, note
+    raise FrozenScreen(note)
 
 
 def _run_watched_tries(task, run, args, kwargs, stepped_in):
@@ -1461,6 +1514,8 @@ class BaseBD2Task(BaseTask):
         if game_size.keep_fixed(self):
             frame = self._next_picture()
 
+        self._note_server_ring(frame)
+
         # Every wait asks the task looking at the game whether a still screen
         # shows the loading ring or a loading word before calling it stuck.
         set_loading_reader(self._loading_words_on)
@@ -1480,7 +1535,9 @@ class BaseBD2Task(BaseTask):
                 self.log_info(f"画面停着但写着「{word}」，当成加载继续等。")
         item_clock = getattr(self, "_item_clock", None)
         if item_clock is not None:
-            item_clock.look()  # 一键日常 item past its time limit: ItemTooLong
+            # 一键日常 item past its time limit: ItemTooLong.  Time spent on the
+            # server's ring counts here, or a loop of slow answers never ends.
+            item_clock.look(monotonic() + getattr(self, "_ring_given", 0.0))
         self._last_scene = scene(frame)
         height, width = frame.shape[:2]
         self.info_set("截图方式", self.capture_method_name)
@@ -2009,23 +2066,63 @@ class BaseBD2Task(BaseTask):
         faint = _ring_stuck_lately(self) or again
         if frame is None or not (server_wait.ring_shown(frame) or (faint and self._server_ring_up(quick=True))):
             return False
-        started = monotonic()
+        # Real time: what it waits is given back to the steps (RingWatch).
+        started, watch = time.monotonic(), _ring_watch(self)
+        already_over = watch.over
+        watch.look(frame, started)
         self.info_set("游戏转圈等服务器", f"{label}：等转圈消失再点")
         while True:
             self.sleep(server_wait.LOOK_EVERY_SECONDS)
-            waited = monotonic() - started
+            now = time.monotonic()
+            waited = now - started
             frame = self._ring_frame()
+            if frame is not None and watch.look(frame, now):
+                _give_ring_time_back(self, now)
             if frame is None or not (server_wait.ring_shown(frame) or (faint and self._server_ring_up())):
                 self.info_set("游戏转圈等服务器", f"{label}：转圈 {waited:.1f} 秒后消失")
                 if waited >= 1.0:
                     self.log_info(f"{label}：游戏在转圈等服务器，等了 {waited:.1f} 秒才点。")
                 return False
-            if waited >= server_wait.WAIT_MAX_SECONDS:
-                note = server_wait.GIVE_UP_NOTE.format(seconds=waited)
+            over = watch.over and not already_over
+            if over or waited >= _ring_wait_limit(self):
+                note = server_wait.GIVE_UP_NOTE.format(seconds=max(waited, watch.total if over else 0.0))
                 self._ring_stuck_at = monotonic()
                 self.info_set("游戏转圈等服务器", f"{label}：{note}")
+                if over:
+                    _stop_on_stuck_ring(self, note)
                 self.log_warning(f"{label}：{note}，照样点一下（转圈时游戏不理点击）。")
                 return True
+
+    def _note_server_ring(self, frame) -> None:
+        """The server-wait ring on a picture the task took anyway: while it
+        turns no step's time runs (Leo 2026-12-30 「10秒是有點太短」, a page
+        wait gave up 10 s into it).  Nothing is waited for here.  Turned for
+        WAIT_MAX_SECONDS over a page that stands still: stuck, with the
+        network as the reason."""
+        if problem_report.is_trigger(self):
+            return  # looks beside a run: must not touch the run's clock
+        now, watch = time.monotonic(), _ring_watch(self)
+        was_up, was_over, turned = watch.up, watch.over, watch.total
+        turning = watch.look(frame, now)
+        if not turning:
+            if was_up and not watch.up and turned >= 1.0 and not was_over:
+                self.log_info(f"游戏刚才在转圈等服务器，等了 {turned:.0f} 秒（这段时间不算卡住）。")
+            return
+        if was_over:
+            return
+        _give_ring_time_back(self, now)
+        if not was_up:
+            self._ring_scene = StillTimer()
+            self.info_set("游戏转圈等服务器", "正在等游戏的服务器，这段时间不算卡住")
+        still = self._ring_scene.still_for(frame, now)
+        if not watch.over or getattr(self, "_ring_waited_by_press", 0):
+            return
+        note = server_wait.GIVE_UP_NOTE.format(seconds=watch.total)
+        self._ring_stuck_at = monotonic()
+        self.info_set("游戏转圈等服务器", note)
+        self.log_warning(f"{note}，不再等了。")
+        if still >= STUCK_SECONDS:
+            _stop_on_stuck_ring(self, note)
 
     def _server_ring_up(self, quick: bool = False) -> bool:
         """The server-wait ring is up, also over a light page where only its
@@ -2038,6 +2135,9 @@ class BaseBD2Task(BaseTask):
             frame = self._ring_frame()
             if frame is None:
                 return False
+            now = time.monotonic()
+            if _ring_watch(self).look(frame, now):
+                _give_ring_time_back(self, now)
             if server_wait.ring_shown(frame):
                 return True
             patches.append(server_wait.ring_patch(frame))
@@ -2053,13 +2153,22 @@ class BaseBD2Task(BaseTask):
         "none" / "done" / "gone" / "stuck", see press_confirm."""
         if not self._server_ring_up():
             return "none"
-        started = monotonic()
+        started, watch = time.monotonic(), _ring_watch(self)
+        already_over = watch.over
         self.log_info(f"{label}：按了之后游戏在转圈等服务器，等它的结果，先不补按。")
+
+        def answered() -> bool:
+            self._ring_waited_by_press = getattr(self, "_ring_waited_by_press", 0) + 1
+            try:
+                return bool(confirmed())
+            finally:
+                self._ring_waited_by_press -= 1
+
         while True:
-            if confirmed():
+            if answered():
                 return "done"
-            waited = monotonic() - started
-            if waited >= server_wait.WAIT_MAX_SECONDS:
+            waited = time.monotonic() - started
+            if (watch.over and not already_over) or waited >= _ring_wait_limit(self):
                 note = server_wait.GIVE_UP_NOTE.format(seconds=waited)
                 self._ring_stuck_at = monotonic()
                 self.info_set("游戏转圈等服务器", f"{label}：{note}")
@@ -2067,7 +2176,7 @@ class BaseBD2Task(BaseTask):
                 return "stuck"
             self.sleep(server_wait.LOOK_EVERY_SECONDS)
             if not self._server_ring_up():
-                self.log_info(f"{label}：转圈 {monotonic() - started:.1f} 秒后消失。")
+                self.log_info(f"{label}：转圈 {time.monotonic() - started:.1f} 秒后消失。")
                 return "gone"
 
     def press_and_confirm(
@@ -2075,6 +2184,7 @@ class BaseBD2Task(BaseTask):
         label: str,
         press: Callable[[], object],
         confirmed: Callable[[], object],
+        patient: bool = True,
         **options,
     ) -> PressOutcome:
         """Press and count it only once the screen shows it worked.
@@ -2089,7 +2199,14 @@ class BaseBD2Task(BaseTask):
 
         The game still waiting for its server: waited out first
         (``_wait_ring_after_press``); reason SERVER_WAIT when it never ends.
+
+        Still no answer and the screen as it was: looked at for PATIENCE_SECONDS
+        in all (``keep_looking``; ``eager=True`` presses again on the way, see
+        press_confirm).  ``patient=False`` where waiting on is no use: the
+        caller has another way out (Esc), or "nothing changed" is an answer
+        (MAX already at its most, a locked row).
         """
+        since = monotonic()
         ring = getattr(self, "_wait_ring_after_press", None)
         if callable(ring):
             options.setdefault("waiting", lambda done: ring(label, done))
@@ -2107,7 +2224,24 @@ class BaseBD2Task(BaseTask):
         if outcome.reason == SERVER_WAIT:
             return outcome
         if not self.close_known_popup(label, info_only=True):
-            return outcome
+            if not patient or outcome.reason != "not-confirmed":
+                return outcome
+            hold = getattr(self, "_hold_guard", None)
+            if callable(hold):
+                hold(PATIENCE_SECONDS)
+            more = {key: options[key] for key in ("poll", "waiting", "eager") if key in options}
+            with resting(self):
+                return keep_looking(
+                    label,
+                    press,
+                    confirmed,
+                    still_before,
+                    outcome,
+                    since=since,
+                    sleep=self.sleep,
+                    log=self.log_info,
+                    **more,
+                )
         if confirmed():
             return PressOutcome(True, outcome.presses, "late")
         if not still_before():
@@ -2141,6 +2275,9 @@ class BaseBD2Task(BaseTask):
         (``close_known_popup``) and the page looked at once more.
         Returns the first truthy result, else the last (falsy) one.
         """
+        from src.utils import mouse_guard
+
+        given = mouse_guard.waited_total()
         result = look()
         waited = 0.0
         while not result and waited < grace:
@@ -2148,6 +2285,9 @@ class BaseBD2Task(BaseTask):
             self.sleep(step)
             waited += step
             result = look()
+            now_given = mouse_guard.waited_total()
+            if now_given > given:  # the game waited for its server meanwhile: no look counted
+                given, waited = now_given, waited - step
         if result:
             return result
         if label:

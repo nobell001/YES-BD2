@@ -5962,7 +5962,7 @@ class BuyPhaseAndClassifyTest(unittest.TestCase):
                 self.assertTrue(result.success)
                 self.assertEqual(
                     [
-                        ("close", {"timeout": 45.0}),  # a saved 45 s stays: loading (Leo 2026-10-15)
+                        ("close", {"timeout": 45.0}),  # no loading screen: MOVING_MAX_SECONDS
                         ("click", *CHAPTER_HOME_POINT, 0.0),
                         (
                             "home",
@@ -6042,7 +6042,7 @@ class BuyPhaseAndClassifyTest(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(
             [
-                ({ScreenState.HOME, ScreenState.SANDBOX}, 45.0),  # loading: saved 45 s stays (Leo 2026-10-15)
+                ({ScreenState.HOME, ScreenState.SANDBOX}, 100.0),  # loading; a saved 45 s is the old default (Leo 2026-12-30)
                 (*CHAPTER_HOME_POINT, 0.0),
                 (
                     "wait_home",

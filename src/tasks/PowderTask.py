@@ -61,7 +61,7 @@ from src.tasks.enhance_dialog import (
 from src.tasks.GearTasks import EQUIPMENT_TITLE_KEYWORDS, DailyRefineTask
 from src.utils import click_jitter, player_fix
 from src.utils.ocr_utils import normalize_ocr_text
-from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, StillTimer
+from src.utils.wait_limits import MOVING_MAX_SECONDS, STUCK_SECONDS, StillTimer
 
 LABEL = "自动搓粉"
 PLAN_KEY = "搓粉清单"
@@ -760,7 +760,7 @@ class PowderTask(NGearCraftMixin, EnhanceDialogMixin, DailyRefineTask):
         """(what the press came to, the text that says so; the frame of the
         result instead when its window is known by its title's pixels)."""
         begin = monotonic()
-        end_at = begin + LOADING_MAX_SECONDS  # 自己等：结果、素材不足、窗口没动三种要分开
+        end_at = begin + MOVING_MAX_SECONDS  # 自己等：结果、素材不足、窗口没动三种要分开
         read_at = begin + READ_GAP
         still = StillTimer()
         dialog_left = dialog_up = self._result_up = False

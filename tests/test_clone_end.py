@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 from src.utils import clone_desktop
-from src.utils.wait_limits import LOADING_MAX_SECONDS
+from src.utils.clone_desktop import LOGOFF_WAIT_SECONDS
 
 CHILD = 15
 # Measured on the 4K (TerminalServices-LocalSessionManager, 20:39:23.2 -> 20:39:44.1).
@@ -92,11 +92,11 @@ class EndCloneTest(unittest.TestCase):
         self.assertEqual(order, [("icons", 4321)])
         self.assertEqual(steps[0], "viewer closed")
 
-    def test_a_clone_that_never_signs_out_is_given_up_at_the_loading_cap(self):
+    def test_a_clone_that_never_signs_out_is_given_up_at_the_cap(self):
         ended, waited, _steps = self._end(None)
         self.assertFalse(ended)
-        self.assertGreaterEqual(waited, LOADING_MAX_SECONDS)
-        self.assertLess(waited, LOADING_MAX_SECONDS + 1)
+        self.assertGreaterEqual(waited, LOGOFF_WAIT_SECONDS)
+        self.assertLess(waited, LOGOFF_WAIT_SECONDS + 1)
 
 
 if __name__ == "__main__":

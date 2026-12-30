@@ -294,6 +294,8 @@ class GluTalkTask(RefillMixin, _ClaimTaskBase):
             f"关闭{LABEL}",
             lambda: self._click_reference(*screen.CLOSE_POINT, after_sleep=0.6),
             lambda: not self._window_open(),
+            patient=False,
+            second_at=0.0,
             still_before=self._window_open,
         )
         if not closed and self._window_open():
@@ -363,6 +365,7 @@ class GluTalkTask(RefillMixin, _ClaimTaskBase):
                 f"{LABEL}{name}分页",
                 lambda: self._click_reference(*point, after_sleep=0.6),
                 shown,
+                eager=True,
                 still_before=self._window_open,
             )
         )
@@ -610,6 +613,7 @@ class GluTalkTask(RefillMixin, _ClaimTaskBase):
             "进行相遇事件",
             lambda: self._click_reference_box(button, after_sleep=0.6),
             lambda: not self._window_open(),
+            patient=False,
             still_before=self._window_open,
         )
         boxes = self._wait(self._event_dialog, 3.0)
@@ -749,6 +753,8 @@ class GluTalkTask(RefillMixin, _ClaimTaskBase):
             "好感度奖励",
             lambda: self._click_reference(*screen.REWARD_TAP_POINT, after_sleep=0.8),
             lambda: not shown(),
+            patient=False,
+            second_at=0.0,
             still_before=shown,
         )
         if not closed and shown():
@@ -972,6 +978,7 @@ class GluTalkTask(RefillMixin, _ClaimTaskBase):
                 "放开镜头",
                 lambda: self._click_reference(*screen.GUEST_LOCK_CLOSE_POINT, after_sleep=0.6),
                 lambda: not locked(),
+                eager=True,
                 still_before=locked,
             )
 

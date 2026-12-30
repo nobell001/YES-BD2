@@ -31,6 +31,7 @@ for at 160 px and 27-31 px, it was never seen on a 2K full screen.
 
 from __future__ import annotations
 
+from collections import deque
 from itertools import combinations
 
 import cv2
@@ -77,8 +78,27 @@ TURN_ELSEWHERE_MAX = 0.6  # of the band's own share: more = the scene moves
 TURN_SECTORS = 12
 TURN_SECTOR_SHARE = 0.12
 TURN_SECTORS_MIN = 3  # the arc moved, not one sparkle on the band
+# In all the pictures together the arc went round: 9-12 sectors on #171 and
+# #175, 3-5 on drifting light and breathing characters.
+TURN_SECTORS_ROUND_MIN = 7
 TURN_LOOKS = 4  # pictures, LOOK_EVERY_SECONDS apart
+TURN_PAIRS_SHARE = 2 / 3  # of the pairs of pictures (at least TURN_PAIRS_MIN)
 TURN_PAIRS_MIN = 2
+# How much the light changes beside the band, against the band itself.  Light
+# drifting over a floor, a glow or the edge of a breathing character goes
+# through the band and past it (2K clone 2026-12-30, 每日跑商: taken for
+# the ring in chapter 1, 47 s waited for nothing).  The ring
+# changes only its own band: outside 0.02-0.24, disk 0.04-0.42 (#171, #175,
+# #138) against 0.30-0.88 and 0.20-0.93 on such pictures.
+TURN_LIGHT_BAND = (19, 23)
+TURN_LIGHT_DISK = (9, 14)
+TURN_LIGHT_OUTSIDE = (29, 40)
+TURN_LIGHT_DISK_MAX = 0.45
+TURN_LIGHT_OUTSIDE_MAX = 0.27
+# The arc is about 6 px thick, so on a ray the light changes across the whole
+# band: least change over most 0.11-0.58 on ring pictures; the edge of a round
+# head that breathes is a thin line, 0.00-0.08 for most pairs.
+TURN_THICK_MIN = 0.10
 # After a wait that ran out, the next presses look for the faint ring too
 # (it costs TURN_LOOKS pictures) for this long.
 STUCK_RECENT_SECONDS = 60.0
@@ -93,9 +113,21 @@ REPEAT_SPOT_SHARE = 0.005  # of the window; whole numbers are pixels
 REPEAT_SPOT_PIXELS = 8
 QUICK_LOOKS = 3  # nothing turned in the first three pictures: no ring
 
-# How long a click waits for the ring to go (Leo 2026-12-19 「那就改 但也不能
-# 無限等下去吧」): the general stuck limit, 10 s.
-WAIT_MAX_SECONDS = 10.0
+# How long the ring is waited for in all, by clicks and by page waits alike
+# (Leo 2026-12-19 「但也不能無限等下去吧」 10 s; Leo 2026-12-30 「10秒是有點太短」
+# 「45秒改80秒」: 29 of 561 rings in 40 player reports outlasted 10 s, the
+# longest about 40 s).
+WAIT_MAX_SECONDS = 80.0
+# A ring that never turned may be a page's own picture, and one waited for to
+# the end already is not waited for again: a click waits this long at most.
+UNPROVEN_WAIT_SECONDS = 10.0
+# RingWatch: looks this close together are one; older ones are forgotten; not
+# seen for this long is gone; one step between two looks counts at most so much
+# (a longer one is a pause).
+SAMPLE_GAP_SECONDS = 0.2
+SAMPLE_AGE_SECONDS = 8.0
+GONE_SECONDS = 4.0
+STEP_MAX_SECONDS = 10.0
 LOOK_EVERY_SECONDS = 0.25
 GIVE_UP_WORDS = "转圈等服务器"
 GIVE_UP_NOTE = "游戏一直在转圈等服务器（可能网络卡），等了 {seconds:.0f} 秒还没好"
@@ -217,7 +249,39 @@ def _patch_at(frame, place):
     return cv2.resize(patch, (side, side), interpolation=way)
 
 
-def _arc_moved(before, after) -> bool:
+def _only_the_band_lit(before, after) -> bool:
+    """The light changed in the arc's band and hardly beside it."""
+    change = np.abs(after.astype(np.float32).mean(axis=2) - before.astype(np.float32).mean(axis=2))
+    yy, xx = np.mgrid[0 : 2 * PATCH_REACH, 0 : 2 * PATCH_REACH] + 0.5 - PATCH_REACH
+    radius = np.hypot(yy, xx)
+
+    def mean(radii):
+        return float(change[(radius >= radii[0]) & (radius <= radii[1])].mean())
+
+    band = mean(TURN_LIGHT_BAND)
+    return (
+        mean(TURN_LIGHT_OUTSIDE) <= TURN_LIGHT_OUTSIDE_MAX * band
+        and mean(TURN_LIGHT_DISK) <= TURN_LIGHT_DISK_MAX * band
+    )
+
+
+_TURN_ANGLES = np.linspace(0.0, 2 * np.pi, RAYS, endpoint=False, dtype=np.float32)
+_TURN_RADII = np.arange(TURN_LIGHT_BAND[0], TURN_LIGHT_BAND[1] + 1, dtype=np.float32)
+_TURN_XS = PATCH_REACH - 0.5 + np.outer(np.cos(_TURN_ANGLES), _TURN_RADII)
+_TURN_YS = PATCH_REACH - 0.5 + np.outer(np.sin(_TURN_ANGLES), _TURN_RADII)
+
+
+def _whole_width_lit(before, after) -> bool:
+    """The light changed across the band's whole width, not along a line."""
+    change = after.astype(np.float32).mean(axis=2) - before.astype(np.float32).mean(axis=2)
+    rays = np.abs(cv2.remap(change, _TURN_XS, _TURN_YS, cv2.INTER_LINEAR))
+    return float(rays.min(axis=1).mean()) >= TURN_THICK_MIN * float(rays.max(axis=1).mean())
+
+
+def _arc_sectors(before, after, plain: bool = False):
+    """Which twelfths of the band the arc moved in between two patches, None
+    when it is not the arc that moved.  ``plain``: the ring is plain to
+    see in both, so the page behind it may move a little too."""
     changed = cv2.absdiff(before, after).max(axis=2) > TURN_DIFF_MIN
     yy, xx = np.mgrid[0 : 2 * PATCH_REACH, 0 : 2 * PATCH_REACH] + 0.5 - PATCH_REACH
     radius = np.hypot(yy, xx)
@@ -227,16 +291,26 @@ def _arc_moved(before, after) -> bool:
 
     band = share(ARC_RADII)
     if band < TURN_BAND_MIN:
-        return False
+        return None
     if max(share(TURN_DISK_RADII), share(TURN_OUTSIDE_RADII)) > TURN_ELSEWHERE_MAX * band:
-        return False
+        return None
     in_band = (radius >= ARC_RADII[0]) & (radius < ARC_RADII[1])
     sector = ((np.arctan2(yy, xx) + np.pi) / (2 * np.pi) * TURN_SECTORS).astype(int) % TURN_SECTORS
-    moved = sum(
-        float(changed[in_band & (sector == index)].mean()) >= TURN_SECTOR_SHARE
-        for index in range(TURN_SECTORS)
+    moved = np.array(
+        [
+            float(changed[in_band & (sector == index)].mean()) >= TURN_SECTOR_SHARE
+            for index in range(TURN_SECTORS)
+        ]
     )
-    return moved >= TURN_SECTORS_MIN
+    if moved.sum() < TURN_SECTORS_MIN or not _whole_width_lit(before, after):
+        return None
+    if not (plain or _only_the_band_lit(before, after)):
+        return None
+    return moved
+
+
+def _arc_moved(before, after, plain: bool = False) -> bool:
+    return _arc_sectors(before, after, plain) is not None
 
 
 def same_spot(one, other) -> bool:
@@ -246,29 +320,115 @@ def same_spot(one, other) -> bool:
     return all(abs(a - b) <= reach for a, b in zip(one, other))
 
 
-def _moved_pairs(patches) -> int:
-    """Pairs of these pictures (ring_patch) that show the arc moving, at the
-    place where most do."""
-    patches = [patch for patch in patches if patch is not None]
-    return max(
-        (
-            sum(
-                _arc_moved(before, after)
-                for before, after in combinations(at_place, 2)
-                if before is not None and after is not None
-            )
-            for at_place in zip(*patches)
-        ),
-        default=0,
-    )
+def _moved_at_places(patches) -> list[list]:
+    """For each of the ring's places, the sectors (_arc_sectors) of every pair
+    of these pictures (ring_patch) that shows the arc moving."""
+    found = []
+    for at_place in zip(*(patch for patch in patches if patch is not None)):
+        pairs = (
+            _arc_sectors(before, after)
+            for before, after in combinations(at_place, 2)
+            if before is not None and after is not None
+        )
+        found.append([sectors for sectors in pairs if sectors is not None])
+    return found
 
 
 def nothing_turned(patches) -> bool:
     """Not one pair of these pictures shows the arc moving."""
-    return not _moved_pairs(patches)
+    return not any(_moved_at_places(patches))
 
 
 def turning(patches) -> bool:
     """The arc turns in these pictures (ring_patch, oldest first) while
-    everything beside it holds still."""
-    return _moved_pairs(patches) >= TURN_PAIRS_MIN
+    everything beside it holds still, in most pairs of them, all round."""
+    needed = max(TURN_PAIRS_MIN, TURN_PAIRS_SHARE * len(patches) * (len(patches) - 1) / 2)
+    return any(
+        len(moved) >= needed and np.any(moved, axis=0).sum() >= TURN_SECTORS_ROUND_MIN
+        for moved in _moved_at_places(patches)
+    )
+
+
+class RingWatch:
+    """The ring on the pictures a task takes anyway, without an extra look.
+
+    While it turns no step's time runs (Leo 2026-12-30): ``look`` says whether
+    it is up, ``credit`` how many seconds to give back (mouse_guard.add_waited),
+    WAIT_MAX_SECONDS in all for one ring.  Nothing is waited for here, so a
+    page that comes is taken at once.  A picture mistaken for the ring makes
+    every look for something that is not there last longer, so it takes proof.
+
+    Up: plain to see (``ring_shown``) in two pictures between which its arc
+    moved (a drawing on a page stands still), or turning over a still page
+    (``turning``, too faint to be seen in one).
+    """
+
+    def __init__(self) -> None:
+        self.samples: deque = deque(maxlen=TURN_LOOKS)  # (when, patch, plain)
+        self._start_over()
+
+    def _start_over(self) -> None:
+        self.since: float | None = None
+        self.last_up: float | None = None
+        self.credited_to: float | None = None
+        self.total = 0.0
+
+    @property
+    def over(self) -> bool:
+        """This ring was waited for to the end."""
+        return self.total >= WAIT_MAX_SECONDS
+
+    @property
+    def up(self) -> bool:
+        """Seen turning and not gone since."""
+        return self.last_up is not None
+
+    def look(self, frame, now: float) -> bool:
+        """This picture shows the ring, and it turns."""
+        if self.last_up is not None and now - self.last_up > GONE_SECONDS:
+            self._start_over()
+        patch = ring_patch(frame)
+        if patch is None:
+            return False
+        while self.samples and not 0 <= now - self.samples[0][0] <= SAMPLE_AGE_SECONDS:
+            self.samples.popleft()
+        if self.samples and now - self.samples[-1][0] < SAMPLE_GAP_SECONDS:
+            return False
+        plain = ring_shown(frame)
+        since = None
+        if plain:
+            since = next(
+                (
+                    when
+                    for when, other, other_plain in self.samples
+                    if other_plain
+                    and any(
+                        a is not None and b is not None and _arc_moved(a, b, plain=True)
+                        for a, b in zip(other, patch)
+                    )
+                ),
+                None,
+            )
+        self.samples.append((now, patch, plain))
+        if since is None and not plain and len(self.samples) == TURN_LOOKS:
+            if turning([sample[1] for sample in self.samples]):
+                since = self.samples[0][0]
+        if since is None:
+            return False
+        self.seen(now, since)
+        return True
+
+    def seen(self, now: float, since: float | None = None) -> None:
+        """The ring turns now (and did at ``since``)."""
+        if self.since is None:
+            self.since = self.credited_to = now if since is None else since
+        self.last_up = now
+
+    def credit(self, now: float) -> float:
+        """Seconds the ring was up that no step has been given back yet."""
+        if self.credited_to is None:
+            return 0.0
+        seconds = min(max(0.0, now - self.credited_to), STEP_MAX_SECONDS, WAIT_MAX_SECONDS - self.total)
+        self.credited_to = now
+        self.total += seconds
+        return seconds

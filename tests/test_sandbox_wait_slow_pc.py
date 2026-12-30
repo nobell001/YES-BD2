@@ -17,6 +17,7 @@ from src.tasks.map_trade.navigator_sandbox import (
     STORY_ENTRY_AFTER_PAGE_SECONDS,
     STORY_ENTRY_PAGE_RESERVE_SECONDS,
 )
+from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS
 
 
 class _Clock:
@@ -72,7 +73,9 @@ class LoadingIsProgressTest(unittest.TestCase):
                 timeout=15.0, interval=0.0, success_message="ok", failure_message="stuck"
             )
         self.assertFalse(result.success)
-        self.assertLess(clock.now, 15.0 + navigator_sandbox.SANDBOX_NAVIGATION_WALK_TIMEOUT + 2)
+        # Leo 2026-12-30: a loading screen 100 s (its own time), then one last look.
+        self.assertLessEqual(clock.now, LOADING_MAX_SECONDS + STUCK_SECONDS + 2)
+        self.assertGreaterEqual(clock.now, LOADING_MAX_SECONDS)
 
 
 class RewardPageGetsItsTurnTest(unittest.TestCase):

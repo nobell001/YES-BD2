@@ -134,7 +134,7 @@ class _Shop:
 class RepeatPressTest(unittest.TestCase):
     def _shop(self, ring_until):
         shop = _Shop(ring_until)
-        patcher = mock.patch.object(base_module, "monotonic", shop.monotonic)
+        patcher = mock.patch.object(base_module.time, "monotonic", shop.monotonic)
         patcher.start()
         self.addCleanup(patcher.stop)
         return shop
@@ -149,7 +149,7 @@ class RepeatPressTest(unittest.TestCase):
     def test_a_server_that_never_answers_is_what_the_player_reads(self):
         shop = self._shop(1e9)
         self.assertFalse(shop._open_pack_section())
-        self.assertLess(shop.now - 1000.0, 45.0)
+        self.assertLess(shop.now - 1000.0, server_wait.WAIT_MAX_SECONDS + 25.0)
         shop._note_why("付费商店里切不到「礼包」分区")
         shop._claim_fail("领取免费钻石")
         self.assertIn("失败：游戏一直在转圈等服务器（可能网络卡）", shop.lines[-1])

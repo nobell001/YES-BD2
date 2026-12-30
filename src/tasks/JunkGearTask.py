@@ -1328,6 +1328,7 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
                     GRID_COLUMNS[column], GRID_ROWS[row], after_sleep=1.3
                 ),
                 lambda: self._wait_detail(True, timeout=0),
+                eager=True,
                 still_before=lambda: self._wait_detail(False, timeout=0),
                 timeout=DETAIL_STATE_TIMEOUT,
                 poll=0.4,
@@ -1399,6 +1400,8 @@ class JunkGearTask(BagFilterMixin, NGearCraftMixin, EnhanceDialogMixin, DailyRef
                 f"{LABEL}：{label}",
                 press,
                 lambda: self._wait_detail(False, timeout=0),
+                patient=False,  # the next way is tried instead
+                second_at=0.0,
                 # Only while the popup still shows: without it the ✕ point is
                 # the cell at row 2, column 6 and would open another item.
                 still_before=lambda: self._wait_detail(True, timeout=0),

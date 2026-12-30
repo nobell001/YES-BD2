@@ -31,6 +31,7 @@ from src.utils import field_battle, home_confirmation, known_popups, special_pag
 from src.utils.game_text import to_tool_text
 from src.utils.press_confirm import wait_for
 from src.utils.home_confirmation import HOME_LEFT_COLUMN_REQUIRED_HITS
+from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
 # Room for the Esc steps after the back arrow and H, plus the top-right
@@ -71,10 +72,12 @@ TRANSITION_WAIT_SECONDS = LOADING_MAX_SECONDS
 # #183 (12-23, 2560x1440 full screen): black for 26 min and twice for 9 min,
 # each step of the way home waiting its 45 s, until the run gave up; starting
 # again (a new capture) had a picture.  The first such wait makes the capture
-# anew, this many end the way home with the reason said.
-BLACK_WAITS_MAX = 3
+# anew, this many end the way home with the reason said (two since a wait is
+# 100 s, Leo 2026-12-30: 200 s, it was three of 45 s).
+BLACK_WAITS_MAX = 2
 # Top-left page title beside the back arrow ("活动", "通行证", "装备"...).
 PAGE_TITLE_RELATIVE_ROI = home_confirmation.PAGE_TITLE_RELATIVE_ROI
+GLU_TALK_NAME = "glutalk"  # 格魯Talk's window has no page title and no back arrow
 NAVIGATOR_STATES = frozenset(
     {
         ScreenState.SANDBOX,
@@ -491,8 +494,12 @@ def in_game_page(task) -> bool:
     vision = Vision(task)
     navigator = Navigator(task, vision)
     frame = vision.capture()
-    if frame is None or _transition_frame(frame):
+    if frame is None:
         return False
+    if _transition_frame(frame):
+        # As dark as a loading screen, but a page dimmed under a small box
+        # (「购买完成。」 over the shop) still has its title.
+        return _page_words(vision.ocr_boxes(frame, "变暗的页面"), frame.shape)
     confirmed, left_hits, _p95, _gacha = navigator._home_confirmation_signals(frame)
     # Home itself, or home dimmed under a dialog (一键收菜 left open by a
     # stopped run): the left-column labels still read through the dimming.
@@ -504,7 +511,35 @@ def in_game_page(task) -> bool:
     task.info_set("页面标题 OCR", title or "-")
     if re.search(r"[一-鿿]{2,}", str(title)):
         return True
-    return fishing_screen(vision, frame) != "" or special_page(vision, frame) != ""
+    # Pages without a title the tool reads: an English one, a shop keeper's
+    # menu, a story, 格魯Talk (survey of all pictures, 2026-12-30).  The login
+    # screens have no back arrow at the top left and no F1/F2/F3 row.
+    if back_arrow_shown(vision, frame) or story_skip.reading_of(frame) is not None:
+        return True
+    if fishing_screen(vision, frame):
+        return True
+    boxes = vision.ocr_boxes(frame, "特殊玩法画面")
+    return special_pages.name(boxes, frame.shape[0]) != "" or _page_words(boxes, frame.shape)
+
+
+def _page_words(boxes, shape) -> bool:
+    """A page by its words in the whole-frame read: its title dimmed under a
+    box (the crop alone reads nothing then), or the 格魯Talk window's name,
+    the same in every language."""
+    left, top, right, bottom = PAGE_TITLE_RELATIVE_ROI
+    height, width = shape[:2]
+    for box in boxes or ():
+        text = str(getattr(box, "name", ""))
+        if normalize_ocr_text(text, alnum_only=True) == GLU_TALK_NAME:
+            return True
+        try:
+            x = (box.x + box.width / 2) / width
+            y = (box.y + box.height / 2) / height
+        except (AttributeError, TypeError):
+            continue
+        if left <= x <= right and top <= y <= bottom and re.search(r"[一-鿿]{2,}", text):
+            return True
+    return False
 
 
 def special_page(vision, frame) -> str:

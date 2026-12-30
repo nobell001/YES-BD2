@@ -42,7 +42,7 @@ from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.task_vision_mixin import TaskVisionMixin
 from src.utils import player_call, server_wait
 from src.utils.ocr_utils import keyword_match_count
-from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, StillTimer
+from src.utils.wait_limits import MOVING_MAX_SECONDS, STUCK_SECONDS, StillTimer
 from src.utils.stop_exc import reraise_if_stopping
 
 LABEL = "无限抽抽乐"
@@ -559,7 +559,7 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
         last = None
         started = monotonic()
         stray = self._new_stray(started)
-        while monotonic() - started <= LOADING_MAX_SECONDS:
+        while monotonic() - started <= MOVING_MAX_SECONDS:
             frame, seen = self._see()
             kind = seen["kind"]
             now = monotonic()
@@ -658,10 +658,10 @@ class InfiniteGachaTask(TaskVisionMixin, BaseBD2Task):
         last_press["reroll"] = monotonic()
         while True:
             now = monotonic()
-            if now - started > LOADING_MAX_SECONDS:
+            if now - started > MOVING_MAX_SECONDS:
                 if now - ring["up"] <= 2 * RING_CHECKED_FOR:
                     return self._stop_stuck(server_wait.GIVE_UP_NOTE.format(seconds=now - started))
-                return self._stop_stuck("再抽一次后 45 秒还没看到新的结果页")
+                return self._stop_stuck(f"再抽一次后 {MOVING_MAX_SECONDS:.0f} 秒还没看到新的结果页")
             frame, seen = self._see()
             kind = seen["kind"]
             if kind == "spend":

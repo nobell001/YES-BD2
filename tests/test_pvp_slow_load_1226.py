@@ -108,10 +108,10 @@ class WalkOntoStageWhileLoadingTest(unittest.TestCase):
 
     def test_a_load_that_never_ends_stops_and_says_so(self):
         task = self.task(10_000)
-        with self.assertRaisesRegex(FrozenScreen, "黑色加载画面 90 秒"):
+        with self.assertRaisesRegex(FrozenScreen, "黑色加载画面 100 秒"):
             task._walk_onto_stage()
         self.assertEqual(1, len(task.moves))
-        self.assertLess(task.clock.now - task.stepped_at, 2 * LOADING_MAX_SECONDS + 5)
+        self.assertLess(task.clock.now - task.stepped_at, LOADING_MAX_SECONDS + 5)
 
     def test_back_in_the_hall_after_a_load_the_walk_goes_on(self):
         # The same still picture of the hall is shown for ever here.
@@ -155,7 +155,7 @@ class PercentStillMovingTest(unittest.TestCase):
         # 0% for 26 s, then 42 .. 50% at 45 s; the hall came at 96 s.
         self.assertGreater(self.ends_at(lambda t: "0%" if t < 26 else "50%" if t < 80 else "94%"), 96)
 
-    def test_a_percent_that_stands_still_ends_after_45_s(self):
+    def test_a_percent_that_stands_still_ends_at_the_cap(self):
         for sign in ("0%", "94%", "加载"):
             with self.subTest(sign=sign):
                 self.assertEqual(LOADING_MAX_SECONDS, self.ends_at(lambda _t: sign))
@@ -164,11 +164,11 @@ class PercentStillMovingTest(unittest.TestCase):
         end = self.ends_at(lambda t: "50%" if t < 40 else "", dark=lambda t: t >= 40)
         self.assertEqual(2 * LOADING_MAX_SECONDS, end)
 
-    def test_a_black_screen_alone_still_ends_after_45_s(self):
+    def test_a_black_screen_alone_still_ends_at_the_cap(self):
         self.assertEqual(LOADING_MAX_SECONDS, self.ends_at(lambda _t: "", dark=lambda _t: True))
 
     def test_it_ends_even_when_the_percent_never_stops_moving(self):
-        self.assertEqual(3 * LOADING_MAX_SECONDS, self.ends_at(lambda t: f"{t % 100}%"))
+        self.assertEqual(2 * LOADING_MAX_SECONDS, self.ends_at(lambda t: f"{t % 100}%"))
 
 
 if __name__ == "__main__":

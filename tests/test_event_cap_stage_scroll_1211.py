@@ -155,7 +155,7 @@ class CapStageAboveListTest(unittest.TestCase):
         task._click_reference = click_reference
         task.operate = lambda func, **_k: (task._progressed(), func())[1]
 
-        def press_and_confirm(_label, press, confirm, still_before=None):
+        def press_and_confirm(_label, press, confirm, still_before=None, **_options):
             press()
             return confirm()
 

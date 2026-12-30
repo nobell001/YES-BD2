@@ -1392,6 +1392,7 @@ class QuickHuntFeatureMixin:
             f"快速狩猎：{stage}结算「点击画面即可返回」",
             lambda: self._click_mf_reference(1, 1, after_sleep=0.8),
             gone,
+            eager=True,
             still_before=lambda: self._quick_hunt_reward_shown(stage),
             timeout=QUICK_HUNT_REWARD_GONE_SECONDS,
         ):
@@ -1461,6 +1462,8 @@ class QuickHuntFeatureMixin:
             "快速狩猎：点开右上的圣石栏",
             lambda: self._click_reference(*point, after_sleep=0.8),
             counts_show,
+            patient=False,
+            second_at=0.0,
             still_before=lambda: (
                 quick_hunt_fold_button(self.capture_frame()) is not None
                 and not self._quick_hunt_stone_seen

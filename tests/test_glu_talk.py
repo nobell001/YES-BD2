@@ -551,7 +551,7 @@ class FlowTest(unittest.TestCase):
             return task._wait_for_title(label, keywords)
 
         task._open_page_from_home = open_page
-        task.press_and_confirm = lambda label, press, confirmed, **options: press_and_confirm(
+        task.press_and_confirm = lambda label, press, confirmed, patient=True, **options: press_and_confirm(
             label, press, confirmed, sleep=sleep, log=task.logs.append, clock=self.clock, **options
         )
         return task

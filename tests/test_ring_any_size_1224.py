@@ -120,7 +120,7 @@ class RedrawWaitsForTheServerTest(unittest.TestCase):
         self.assertFalse(done)
         self.assertEqual(1, confirms)
         self.assertIn(server_wait.GIVE_UP_WORDS, status)
-        self.assertLess(spent, 60)
+        self.assertLess(spent, 110)
 
     def test_without_the_ring_it_is_pressed_again_as_before(self):
         done, confirms, status, _spent = self.run_game(9999.0, ring=False)

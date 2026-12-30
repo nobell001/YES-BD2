@@ -8,7 +8,7 @@ from src.tasks.task_vision_mixin import BACK_LOOK_SECONDS, LOADING_TEMPLATE, Tas
 from src.utils import day_record
 from src.utils.ocr_count import count_values
 from src.utils.ocr_utils import keyword_match_count
-from src.utils.press_confirm import SLOW_PC_GRACE_SECONDS
+from src.utils.press_confirm import SECOND_PRESS_SECONDS, SLOW_PC_GRACE_SECONDS
 from src.utils.press_next import Next, per_frame, press_next
 from src.utils.wait_limits import LOADING_MAX_SECONDS, STUCK_SECONDS, StillTimer, is_loading_dark, load_wait, scene_at_press
 from src.utils import ocr_size
@@ -392,7 +392,9 @@ class FreeGachaTask(TaskVisionMixin, BaseBD2Task):
         ocr_name: str,
         interval: float = 0.5,
     ) -> tuple[str, bool, str]:
-        end_at = monotonic() + float(self.config.get("loading 出现等待秒数", 6.0))
+        # The caller presses the entry again after this: not sooner than a slow page comes.
+        seconds = max(float(self.config.get("loading 出现等待秒数", 6.0)), SECOND_PRESS_SECONDS)
+        end_at = monotonic() + seconds
         last_text = ""
         while monotonic() <= end_at:
             frame = self.capture_frame()

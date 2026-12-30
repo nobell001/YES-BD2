@@ -56,6 +56,7 @@ from src.tasks.fishing import species
 from src.utils import cartridge_collection as collection
 from src.utils import game_language
 from src.utils import known_popups
+from src.utils import mouse_guard
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 from src.utils.stop_exc import reraise_if_stopping
 from src.utils.wait_limits import STUCK_SECONDS
@@ -735,10 +736,15 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         return True
 
     def _until(self, check, seconds: float, step: float = 0.15):
-        """First truthy check() within ``seconds`` (always looks once)."""
+        """First truthy check() within ``seconds`` (always looks once).  Time
+        the game's server-wait ring turns does not count (_note_server_ring)."""
+        given = mouse_guard.waited_total()
         end_at = monotonic() + max(0.0, seconds)  # 自己等：每个调用处给自己的秒数，至少看一次
         while True:
             result = check()
+            if not result:
+                self._note_server_ring(self._ring_frame())
+                end_at, given = end_at + mouse_guard.waited_total() - given, mouse_guard.waited_total()
             if result or monotonic() >= end_at:
                 return result
             self.sleep(step)

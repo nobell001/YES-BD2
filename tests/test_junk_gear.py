@@ -1021,7 +1021,7 @@ class DetailPressTest(unittest.TestCase):
     def test_a_cell_that_never_opens_is_a_failure(self):
         task = self._task(opens_on=0, closes_on=1)
         self.assertIsNone(self._classify([(0, 0), (0, 1)], task))
-        self.assertEqual(2, len(task.cell_clicks))
+        self.assertEqual(4, len(task.cell_clicks))  # at once, then 3, 8 and 15 s after it
         self.assertEqual([], task.close_clicks)
         self.assertEqual(1, len(task.warnings))
 

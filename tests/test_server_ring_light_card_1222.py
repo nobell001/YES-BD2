@@ -137,7 +137,7 @@ class _Task:
 class PressWhileTheServerIsSlowTest(unittest.TestCase):
     def setUp(self):
         self.clock = _Clock()
-        patcher = mock.patch.object(base_module, "monotonic", self.clock.monotonic)
+        patcher = mock.patch.object(base_module.time, "monotonic", self.clock.monotonic)
         patcher.start()
         self.addCleanup(patcher.stop)
 

@@ -590,6 +590,8 @@ class VoteRewardTask(_ClaimTaskBase):
                 "关闭投票券任务",
                 lambda: self._click_reference_box(cancel, after_sleep=0.6),
                 lambda: not self._popup_open(),
+                patient=False,
+                second_at=0.0,
                 still_before=self._popup_open,
             )
         if self._popup_open():

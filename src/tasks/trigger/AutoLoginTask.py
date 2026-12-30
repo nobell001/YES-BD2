@@ -85,6 +85,8 @@ LOGIN_MAX_CLICKS = 3
 # while a batch waits -> check whether the game is already in (once per span).
 PRELOGIN_QUIET_RECOVERY_SECONDS = 180.0
 SPECIAL_PAGE_RETRY_SECONDS = 20.0  # s between ways home from one (_already_in_special_page)
+IN_GAME_LOOK_SECONDS = 5.0  # s between looks for any other page of the game (_already_in_game_page)
+EARLY_HOME_TRIES = 3  # ways home begun by those looks; then only the 180 s check goes on
 FISHING_LOOK_SECONDS = 5.0  # s between looks for the fishing boat / 码头 (_already_fishing)
 # The check above found the game neither in nor at the login, and the run
 # kept waiting with a warning every 3 minutes for as long as the tool stayed
@@ -656,6 +658,7 @@ class AutoLoginTask(BaseBD2Task):
             # A confirm / update / download step was seen: the login screen is up.
             self._no_login_signal_since = None
             self._quiet_spans = 0
+            self._early_home_tries = 0
         boxes, login_text = self._login_page_ocr(frame)
         if self._maintenance_blocks(boxes, login_text):
             return False
@@ -736,6 +739,8 @@ class AutoLoginTask(BaseBD2Task):
             return False
         # A dark fight can pass for the BrownDustX panel by its pixels.
         if self._state in ("waiting", "browndustx") and self._already_in_special_page(frame, boxes):
+            return False
+        if self._state in ("waiting", "browndustx") and self._already_in_game_page(login_text):
             return False
         if self._state in ("waiting", "browndustx") and (
             self._quiet_prelogin_recovery() or self._rest_when_nobody_waits()
@@ -968,6 +973,43 @@ class AutoLoginTask(BaseBD2Task):
         self._special_page_retry_at = now + SPECIAL_PAGE_RETRY_SECONDS
         return self._past_login_at(where)
 
+    def _already_in_game_page(self, login_text: str) -> bool:
+        """A run waits and the game stands on any page of its own (每日结算,
+        活动, 通行证, 背包, a shop, a story ...): taken home now.
+
+        2K clone 2026-12-30 13:42: the tool started on 每日结算 and only asked
+        in_game_page, which knows that page, after the 180 s of the quiet
+        check.  Two looks in a row, and _finish_by_recovery looks once more:
+        a page passing by never ends the login.  A few tries only, each a way
+        home of its own; the quiet check stays behind them."""
+        now = monotonic()
+        if (
+            now < getattr(self, "_in_game_look_at", 0.0)
+            or getattr(self, "_early_home_tries", 0) >= EARLY_HOME_TRIES
+            or not self._run_waits_for_login()
+        ):
+            return False
+        flat = self._normalize_ocr_text(login_text)
+        if "browndustx" in flat or "bdx" in flat:
+            return False  # the panel itself, over the login
+        from src.tasks import recovery
+
+        try:
+            inside = recovery.in_game_page(self)
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception:
+            inside = False
+        before, self._in_game_seen = getattr(self, "_in_game_seen", False), inside
+        self._in_game_look_at = monotonic() + (0.0 if inside and not before else IN_GAME_LOOK_SECONDS)  # 自己等：隔几秒再看一次，不是按完等画面
+        if not inside or not before:
+            return False
+        self._in_game_seen = False
+        self._early_home_tries = getattr(self, "_early_home_tries", 0) + 1
+        self._in_game_look_at = monotonic() + SPECIAL_PAGE_RETRY_SECONDS  # 自己等：两次回主页之间隔开
+        self.log_info("自动登录：画面不是登录页，游戏已经在里面的某一页，不等登录画面。")
+        return self._finish_by_recovery()
+
     def _past_login_at(self, page: str) -> bool:
         """The game is on ``page``, so no login comes: a waiting run is taken
         home, with nobody waiting the login just ends (True when it ended)."""
@@ -1012,6 +1054,7 @@ class AutoLoginTask(BaseBD2Task):
         note = UNKNOWN_SCREEN_GIVE_UP_NOTE.format(m=max(1, round(waited / 60)))
         self._cancel_with_report("认不出游戏画面", note)
         self._quiet_spans = 0
+        self._early_home_tries = 0
         self._no_login_signal_since = None
 
     def _server_notice_blocks(self, boxes: list) -> bool:
@@ -1940,6 +1983,8 @@ class AutoLoginTask(BaseBD2Task):
         self._last_download_click_at = 0.0
         self._no_login_signal_since = None
         self._quiet_spans = 0
+        self._early_home_tries = 0
+        self._in_game_seen = False
         self._rest_pids = None
         self._title_held_for().reset()
         self._wake_taps = 0

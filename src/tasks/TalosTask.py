@@ -47,7 +47,7 @@ from src.utils import accounts
 from src.utils.image_utils import template_match_response
 from src.utils.ocr_utils import keyword_match_count, word_centre_x
 from src.utils.press_confirm import wait_for
-from src.utils.wait_limits import STUCK_SECONDS
+from src.utils.wait_limits import MOVING_MAX_SECONDS, STUCK_SECONDS, loads_on
 
 LABEL = "塔洛斯战术教材"
 TITLE_KEYWORDS = ("塔洛斯战术教材", "塔洛斯戰術教材", "战术教材", "戰術教材")
@@ -102,7 +102,7 @@ MISSION_CLAIM = ClaimButton((780, 765, 360, 72), ("全部获得", "全部獲得"
 
 STAGE_TRIES = 2  # a stage that stops is opened once more, then skipped
 NO_LIST = "回不到关卡列表"
-PLANNING_WAIT = 45.0  # 战斗 → the planning screen (a load)
+PLANNING_WAIT = MOVING_MAX_SECONDS  # 战斗 → the planning screen; a load that goes on: _wait_page
 # The game's own auto battle (4K PC clone 2026-10-28, stage 7): with it on,
 # 战斗 goes straight into a fight the game plays by itself, no planning
 # screen: 「自动战斗中」 bottom left, the pill 「✕ 结束自动战斗 / ESC」 bottom
@@ -517,7 +517,7 @@ class TalosTask(_ClaimTaskBase):
             lambda: self._fight_shown(self.capture_frame()),
             still_before=lambda: self._popup_visible(stage=stage),
             timeout=PLANNING_WAIT,
-        ):
+        ) and not self._loads_on(lambda: self._fight_shown(self.capture_frame())):
             self._note_why(f"按了第 {stage} 关的「战斗」，没进到排位画面")
             return False
         return True
@@ -582,7 +582,7 @@ class TalosTask(_ClaimTaskBase):
         if not self._wait_for(lambda: not self._auto_battle_visible(), timeout=STUCK_SECONDS):
             self.log_info(f"{LABEL}：「结束自动战斗」点了还在，按它下面写的 Esc")
             self.tap_escape(after_sleep=1.0)
-        if not self._wait_for(self._turn_or_result, timeout=PLANNING_WAIT):
+        if not self._wait_page(self._turn_or_result):
             self.log_info(f"{LABEL}：关掉自动战斗后没等到排位画面或结算")
 
     def _turn_or_result(self) -> bool:
@@ -737,12 +737,12 @@ class TalosTask(_ClaimTaskBase):
 
     def _confirm_leave(self) -> bool:
         self._press_text("确认", LEAVE_DIALOG_ROI, CONFIRM_WORDS, LEAVE_CONFIRM_POINT)  # 不用确认：「是否中断」还在会再按一次
-        if self._wait_for(self._list_visible, timeout=PLANNING_WAIT):
+        if self._wait_page(self._list_visible):
             return True
         if self._leave_dialog_visible():
             self.log_info(f"{LABEL}：按了确认，离开确认框还在，再按一次")
             self._press_text("确认", LEAVE_DIALOG_ROI, CONFIRM_WORDS, LEAVE_CONFIRM_POINT)  # 不用确认：只补这一次
-            if self._wait_for(self._list_visible, timeout=PLANNING_WAIT):
+            if self._wait_page(self._list_visible):
                 return True
         self.log_info(f"{LABEL}：确认离开后没回到关卡列表")
         return False
@@ -781,6 +781,13 @@ class TalosTask(_ClaimTaskBase):
     def _wait_for(self, check, timeout: float, interval: float = 0.5) -> bool:
         # The shared wait (looks at least once), not one of its own (test_press_guard).
         return bool(wait_for(check, timeout, sleep=self.sleep, poll=interval))
+
+    def _loads_on(self, check) -> bool:
+        return bool(loads_on(check, self.capture_frame, self.sleep))
+
+    def _wait_page(self, check) -> bool:
+        """``check`` within PLANNING_WAIT, longer while a loading screen shows."""
+        return self._wait_for(check, timeout=PLANNING_WAIT) or self._loads_on(check)
 
 
 # Leaving a fight (2K PC 2026-10-28): ‖ top right, the 暂停 screen's 离开

@@ -816,6 +816,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             f"{label}：打开☰设置",
             lambda: self._click_reference(*menu, after_sleep=0.6),
             lambda: self._settle_hunt_window(row),
+            eager=True,
             still_before=lambda: not self._settle_any_window(),
             timeout=3.0,
         )
@@ -833,6 +834,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 f"{label}：选{DIFFICULTIES[want]}",
                 lambda: self._click_reference(*point, after_sleep=0.5),
                 lambda: lit_tab(self.capture_frame(), window) == want,
+                eager=True,
                 still_before=lambda: lit_tab(self.capture_frame(), window) != want,
                 timeout=2.0,
             )
@@ -899,6 +901,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             f"{label}：取消",
             lambda: self._click_reference(*window.cancel_point, after_sleep=0.6),
             lambda: not self._settle_any_window(),
+            eager=True,
             still_before=self._settle_any_window,
             timeout=3.0,
         )
@@ -945,6 +948,8 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             f"{label}：选{element}属性洞穴",
             lambda: self._click_reference_box(box, after_sleep=0.5),
             lambda: radio_chosen(self.capture_frame(), y),
+            patient=False,
+            second_at=0.0,
             still_before=lambda: not radio_chosen(self.capture_frame(), y),
             timeout=2.0,
         )
@@ -1067,6 +1072,8 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 f"{label}：选关卡",
                 lambda: self._click_reference(RADIO_X, round(y), after_sleep=0.5),
                 lambda: radio_chosen(self.capture_frame(), y),
+                patient=False,
+                second_at=0.0,
                 still_before=lambda: not radio_chosen(self.capture_frame(), y),
                 timeout=2.0,
             )
@@ -1089,6 +1096,8 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             lambda: self._click_reference(*point, after_sleep=0.5),
             lambda: (self._settle_row_count(title_y) or 0) > 0,
             # 0 rice/torches: MAX leaves 0次; one look again is enough.
+            patient=False,
+            second_at=0.0,
             still_before=lambda: self._settle_row_count(title_y) == before,
             timeout=1.5,
         )

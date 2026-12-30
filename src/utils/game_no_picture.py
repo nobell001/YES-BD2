@@ -22,7 +22,7 @@ taken for it:
 
 Both for ``NO_PICTURE_SECONDS`` (past the 10 s stuck limit) make the call.
 When the log cannot be read at all, flat captures alone count, but only
-after ``NO_PICTURE_FALLBACK_SECONDS`` (past the 45 s loading limit).
+after ``NO_PICTURE_FALLBACK_SECONDS`` (past the loading limit).
 """
 
 from __future__ import annotations

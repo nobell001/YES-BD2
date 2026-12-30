@@ -321,13 +321,13 @@ class BlackPictureTest(unittest.TestCase):
         reached, seconds, closed, _lines, _task = self._go_home(back_after_anew=True)
         self.assertTrue(reached)
         self.assertEqual(1, len(closed))
-        self.assertLess(seconds, 70)
+        self.assertLess(seconds, 110)
 
     def test_black_for_good_stops_with_the_reason(self):
         reached, seconds, closed, lines, task = self._go_home(back_after_anew=False)
         self.assertFalse(reached)
         self.assertEqual(1, len(closed))
-        self.assertLess(seconds, 200)  # was ~9 min
+        self.assertLess(seconds, 215)  # was ~9 min
         self.assertIn("一直是黑的", task._recovery_why)
         self.assertTrue(any("游戏关掉重开" in line for line in lines))
 

@@ -36,10 +36,11 @@ from src.utils.known_popups import (  # noqa: F401 - re-exported for the tasks
     REWARD_DIALOG_TITLES,
 )
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
-from src.utils.press_confirm import SERVER_WAIT, SLOW_PC_GRACE_SECONDS
+from src.utils.press_confirm import SECOND_PRESS_SECONDS, SERVER_WAIT, SLOW_PC_GRACE_SECONDS
 from src.utils.stop_exc import reraise_if_stopping
 from src.utils.wait_limits import (
     LOADING_MAX_SECONDS,
+    MOVING_MAX_SECONDS,
     POPUP_LOOK_SECONDS,
     STUCK_SECONDS,
     is_loading_dark,
@@ -62,7 +63,9 @@ OVERLAY_TAP_POINT = (960, 22)
 # Shared with every task (src/utils/known_popups).
 # Home entry clicks are occasionally swallowed; re-click while home persists.
 ENTRY_CLICK_ATTEMPTS = 3
-ENTRY_RETRY_SECONDS = 4.0
+# Not sooner than a slow page takes (live 2K clone 2026-12-30, 6 s late: at 4 s
+# the blank spot and the entry were pressed again, on the page that had come).
+ENTRY_RETRY_SECONDS = SECOND_PRESS_SECONDS
 # A tab click sent while a page is still opening can be dropped (the bag's
 # 装备 tab, live 2026-09-27), so tab switches are clicked again.
 TAB_CLICK_ATTEMPTS = 3
@@ -449,7 +452,12 @@ class ClaimPageMixin(TaskVisionMixin):
             self.info_set("当前阶段", f"打开{label}（第{attempt}次点击）")
             point = entry_point() if callable(entry_point) else entry_point
             self._click_reference(*point, after_sleep=0.8)  # 不用确认：循环里没见标题、还在主页就再点
-            if self._wait_for_title(label, title_keywords, timeout=ENTRY_RETRY_SECONDS, quiet=True):
+            # 主页 shows the player's name where a page has its title, so an
+            # unchanged text there does not mean the press was lost: a page
+            # that came 6 s late was pressed on (2K clone 2026-12-30).
+            if self._wait_for_title(
+                label, title_keywords, timeout=ENTRY_RETRY_SECONDS, quiet=True, same_text_ends=False
+            ):
                 return True
             # The game sometimes swallows a click on a confirmed home screen;
             # only click again while the home screen is still showing.
@@ -495,6 +503,7 @@ class ClaimPageMixin(TaskVisionMixin):
         title_keywords: tuple[str, ...],
         timeout: float | None = None,
         quiet: bool = False,
+        same_text_ends: bool = True,
     ) -> bool:
         # The page after an entry press comes after a loading screen: a load
         # wait (Leo 2026-10-15 「你單純等載入怎麼可以改成只等10秒」).
@@ -524,7 +533,7 @@ class ClaimPageMixin(TaskVisionMixin):
             # (live 2026-09-27: 17 s on 消耗品).  Loading screens show no title.
             if text != last_text:
                 last_text, same_since = text, now
-            elif text and now - same_since >= STUCK_TITLE_SECONDS:
+            elif same_text_ends and text and now - same_since >= STUCK_TITLE_SECONDS:
                 self.log_info(
                     f"{label}：画面停在「{text}」{STUCK_TITLE_SECONDS:.0f}秒未变化，停止等待。"
                 )
@@ -654,7 +663,7 @@ class ClaimPageMixin(TaskVisionMixin):
     ) -> bool:
         wait = float(self.config.get("领取结果等待秒数", STUCK_SECONDS))
         end_at = monotonic() + wait
-        hard_end = monotonic() + LOADING_MAX_SECONDS  # 自己等：每关一次弹窗等待重算，总共不超过这个
+        hard_end = monotonic() + MOVING_MAX_SECONDS  # 自己等：每关一次弹窗等待重算，总共不超过这个
         stable_frames = 0
         unknown_frames = 0
         blind_taps = 0

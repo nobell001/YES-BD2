@@ -61,8 +61,8 @@ class WaitAsksBeforeStuckTest(unittest.TestCase):
         self.assertFalse(wait.over(STILL, 0.0))
         self.assertTrue(wait.over(STILL, STUCK_SECONDS))
 
-    def test_cap_is_45_s(self):
-        self.assertEqual(LOADING_MAX_SECONDS, 45.0)
+    def test_cap_is_100_s(self):
+        self.assertEqual(LOADING_MAX_SECONDS, 100.0)  # Leo 2026-12-30 (45 s before)
 
 
 if __name__ == "__main__":

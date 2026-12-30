@@ -194,6 +194,8 @@ class RefillMixin:
                 "关闭补充次数",
                 lambda: self._click_reference(*screen.REFILL_CLOSE_POINT, after_sleep=0.6),
                 self._window_open,
+                patient=False,
+                second_at=0.0,
                 still_before=self._refill_shown,
             )
         if not self._window_open():

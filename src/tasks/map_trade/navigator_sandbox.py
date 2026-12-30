@@ -204,10 +204,18 @@ from src.tasks.map_trade.navigator_constants import (
 from src.tasks.map_trade.vision import normalize_text
 from src.utils.calibration import FHD_1080
 from src.utils import field_battle
+from src.utils.frozen_screen import resting
 from src.utils.press_confirm import press_and_confirm, wait_for
 from src.tasks.map_trade.field_circle import find_field_circle
 from src.utils.stage_walk import STAGE_PROGRESS_PIXELS, plan_step
-from src.utils.wait_limits import STUCK_SECONDS, MotionWatch, StillTimer
+from src.utils.wait_limits import (
+    LOADING_MAX_SECONDS,
+    STUCK_SECONDS,
+    MotionWatch,
+    StillTimer,
+    moving_limit,
+    read_loading_sign,
+)
 from src.utils.stop_exc import reraise_if_stopping
 
 
@@ -1090,7 +1098,9 @@ class SandboxNavigationMixin:
         group 2), so entry is judged by the field HUD as trade does, and the
         skill step picks the group that holds the icons.
         """
-        stall = max(0.0, timeout)
+        # Without a loading screen the field is waited for this long; one
+        # that shows gets its own time in the loop.
+        stall = moving_limit(max(0.0, timeout))
         end_at = monotonic() + stall
         # Walking is progress, not a stall (Leo 2026-09-30: a stall ends after
         # 15 s): time under "自动移动中" does not count, up to the walk cap.
@@ -1133,8 +1143,16 @@ class SandboxNavigationMixin:
         # Loading and walking only hold the wait while the screen moves: one
         # still for STUCK_SECONDS is stuck (Leo 2026-10-14 「頂多等8秒到10秒」).
         still = StillTimer()
+        loading_since = None
         while True:
             if monotonic() > end_at:
+                if hits == 0 and stall > STUCK_SECONDS and frame is not None:
+                    # Not black, but with a loading percent or word on it.
+                    now = monotonic()
+                    loading_since = now if loading_since is None else loading_since
+                    if now - loading_since < LOADING_MAX_SECONDS and read_loading_sign(frame):
+                        end_at = now + STUCK_SECONDS
+                        continue
                 if hits == 0 or grace_used:
                     break
                 # The field was on the last frame when time ran out: look
@@ -1166,6 +1184,12 @@ class SandboxNavigationMixin:
                     end_at = min(max(end_at, monotonic() + stall), walk_cap)
                 if last_state == ScreenState.LOADING:
                     self._card_press = None  # the press on the card was taken
+                    now = monotonic()
+                    loading_since = now if loading_since is None else loading_since
+                    if stall > STUCK_SECONDS and now - loading_since < LOADING_MAX_SECONDS:
+                        # Loading, also a still black screen (Leo 2026-12-30
+                        # 「各種加載都要久一點」); then the field gets its look.
+                        end_at = max(end_at, now + STUCK_SECONDS)
                 elif handle_intermediate and self._card_press_dropped(frame):
                     continue
                 if handle_intermediate and last_state != ScreenState.LOADING:
@@ -1189,7 +1213,7 @@ class SandboxNavigationMixin:
         timeout: float | None = None,
         interval: float = 0.5,
     ) -> NavigationResult:
-        wait_seconds = max(0.0, self._loading_timeout() if timeout is None else float(timeout))
+        wait_seconds = moving_limit(max(0.0, self._loading_timeout() if timeout is None else float(timeout)))
         deadline = monotonic() + wait_seconds
         for attempt in range(2):
             # Capped at the budget: deadline - now can round a hair above it.
@@ -2039,6 +2063,7 @@ class SandboxNavigationMixin:
                 still_before=lambda: look() == "same",
                 sleep=self.task.sleep,
                 log=self.task.log_info,
+                resting=lambda: resting(self.task),
             )
         )
 
@@ -2231,7 +2256,7 @@ class SandboxNavigationMixin:
             )
         if self._map_page_marks(self.vision.capture()):
             return self._use_page_opened_by_itself("徒步回退")
-        if not self._click_sandbox_teleport_interaction(timeout=self._loading_timeout()):  # 不用确认：读不到改按 F，再取消走路
+        if not self._click_sandbox_teleport_interaction(timeout=moving_limit(self._loading_timeout())):  # 不用确认：读不到改按 F，再取消走路
             if self._map_page_marks(self.vision.capture()):
                 return self._use_page_opened_by_itself("徒步回退")
             if walked == "done" and self._press_interact_key_on_circle():
