@@ -354,23 +354,44 @@ class OverrideSignatureTest(unittest.TestCase):
                 names.append(a.kwarg.arg)
             return names
 
-        for path in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
-            fakes = set()
-            grew = True
-            while grew:  # a fake may subclass another fake in the same file
-                grew = False
-                for cls in classes:
-                    if cls.name not in fakes and any(
-                        base_name(b) in claim_names | fakes for b in cls.bases
-                    ):
-                        fakes.add(cls.name)
+        files = {
+            path.stem: ast.parse(path.read_text(encoding="utf-8"))
+            for path in sorted(Path(__file__).resolve().parent.glob("test_*.py"))
+        }
+        classes = {
+            stem: [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)] for stem, tree in files.items()
+        }
+        # 12-30 v0.6.20: a fake built on a fake of another test file passed the
+        # per-file gate and failed the Build.  {local name: (file, its name)}.
+        borrowed = {
+            stem: {
+                name.asname or name.name: (node.module.rpartition(".")[2], name.name)
+                for node in ast.walk(tree)
+                if isinstance(node, ast.ImportFrom) and node.module
+                for name in node.names
+            }
+            for stem, tree in files.items()
+        }
+        fakes = {stem: set() for stem in files}
+
+        def is_fake(stem, name):
+            origin, theirs = borrowed[stem].get(name, ("", ""))
+            return name in claim_names or name in fakes[stem] or theirs in fakes.get(origin, ())
+
+        grew = True
+        while grew:  # a fake may subclass another fake, here or in another file
+            grew = False
+            for stem, found in classes.items():
+                for cls in found:
+                    if cls.name not in fakes[stem] and any(is_fake(stem, base_name(b)) for b in cls.bases):
+                        fakes[stem].add(cls.name)
                         grew = True
-            for cls in classes:
-                if cls.name not in fakes:
+        self.assertIn("StageFlow", fakes["test_hunt_stage_locked_1230"])  # one of another file's
+        for stem, found in classes.items():
+            for cls in found:
+                if cls.name not in fakes[stem]:
                     continue
                 for func in cls.body:
                     if isinstance(func, ast.FunctionDef) and func.name in shared:
-                        with self.subTest(file=path.name, cls=cls.name, method=func.name):
+                        with self.subTest(file=f"{stem}.py", cls=cls.name, method=func.name):
                             self.assertEqual(shared[func.name], params(func))

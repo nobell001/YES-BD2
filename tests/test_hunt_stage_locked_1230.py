@@ -79,9 +79,9 @@ class StageFlow(WindowFlow):
             image[800:845, 970:1175] = 80
         return image
 
-    def _reference_boxes(self, image, roi, name):
+    def _reference_boxes(self, frame, roi, name):
         if not self.open or roi != sqh.LIST_ROI:
-            return super()._reference_boxes(image, roi, name)
+            return super()._reference_boxes(frame, roi, name)
         rows = []
         for number, y in self.visible():
             rows.append((NAMES[number - 1], 638, y - 11, 140, 22))
