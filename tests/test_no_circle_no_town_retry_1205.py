@@ -85,7 +85,7 @@ class NoCircleNoTownRetryTest(unittest.TestCase):
                 patch("src.tasks.map_trade.collector.COLLECTABLE_CARDS", (card,)),
                 patch(
                     "src.tasks.problem_report.note_skip",
-                    lambda _task, frame: noted.append(frame),
+                    lambda _task, frame, note="": noted.append(frame),
                 ),
             ):
                 result = collector.run()

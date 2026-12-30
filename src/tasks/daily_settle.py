@@ -36,6 +36,7 @@ import cv2
 import numpy as np
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
+from src.tasks import problem_report
 from src.tasks.claim_page import (
     CLAIM_GREY,
     claim_button_dimmed,
@@ -343,6 +344,7 @@ class DailySettleMixin(ClaimPageMixin):
         if title_y is None:
             self.info_set(f"{row.label}结果", "页面上没有这一行")
             self.log_info(f"{label}：页面上没找到这一行（可能还没解锁），跳过。")
+            problem_report.keep_skip_frame(f"每日结算没有「{row.label}」这一行（可能还没解锁）", own=True)
             return ROW_MISSING
         button = ClaimButton(button_roi(title_y), BUTTON_WORDS)
         if not self._claim_all(label, button, TITLE_KEYWORDS):
@@ -463,6 +465,9 @@ class DailySettleMixin(ClaimPageMixin):
                 verdicts[row.label] = ROW_MISSING
                 self.info_set(f"{row.label}结果", "页面上没有这一行")
                 self.log_info(f"{LABEL}·{row.label}：页面上没找到这一行（可能还没解锁），跳过。")
+        absent = "、".join(f"「{row.label}」" for row in rows if verdicts[row.label] == ROW_MISSING)
+        if absent:
+            problem_report.keep_skip_frame(f"每日结算没有{absent}这一行（可能还没解锁）", own=True)
         return verdicts
 
     def _settle_button(self, frame, row: SettleRow, title_y: float):

@@ -163,6 +163,10 @@ class Shell(QObject):
         # 「需要你」: a run waiting for the player rings and shows a card
         # (player 2026-12-03 「提示音…弹窗提醒」).
         player_call_card.start(self)
+        from src.ui.shell import shutdown_card
+
+        # 自动钓鱼's 「时间到就关机」 counting down (Leo 2026-12-30).
+        self._shutdown_watch = shutdown_card.start(self)
         from src.ui.shell import sound_watch
 
         # 设置「跑的时候游戏静音」 (Leo 2026-10-09).

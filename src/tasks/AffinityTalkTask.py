@@ -255,7 +255,7 @@ class AffinityTalkTask(_ClaimTaskBase):
             note = no_panel_note(no_panel, self._other_names)
             self.log_info(f"{LABEL}：{note}")
             if opened:
-                run_report.add_current_note(note)
+                run_report.add_skip_note(note)
             else:
                 # Not one panel opened: the presses are what fails, not the costumes.
                 problems.append(note)
@@ -565,7 +565,7 @@ class AffinityTalkTask(_ClaimTaskBase):
             note = f"「{card.costume}」的新故事没看成（{why}），下次打开再看。"
             self.log_info(f"{LABEL}：{note}")
             self._save_flow_diagnostic("affinity_story_unread")
-            run_report.add_current_note(note)
+            run_report.add_skip_note(note)
         if not self._back_to_panel(card):
             return None
         return self._settled_detail(card.key, f"{card.costume}详情") or detail

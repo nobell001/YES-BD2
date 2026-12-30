@@ -233,6 +233,7 @@ class StageListDroppedScrollTest(unittest.TestCase):
         flow.drop_scrolls = 1
         flow._reference_boxes = lambda frame, roi, name: flow.pages[flow.page]
         flow._boxes_text = lambda boxes: " ".join(b.name for b in boxes)
+        flow._settle_confirm_grey = lambda _window: False  # its frames are page numbers
         flow.pressed = []
         flow._click_reference = lambda x, y, after_sleep=0.0: flow.pressed.append((x, y))
         return flow

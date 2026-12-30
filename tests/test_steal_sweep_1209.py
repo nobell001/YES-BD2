@@ -154,7 +154,7 @@ class FailureFrameTest(unittest.TestCase):
         runner._absent_frame = None
         self.assertIsNone(runner._pick_leg(self.LOVE, legs, runner._leg_locators(self.LOVE, legs)))
         kept = []
-        with mock.patch("src.tasks.problem_report.note_skip", lambda task, frame: kept.append(frame)):
+        with mock.patch("src.tasks.problem_report.note_skip", lambda task, frame, note="": kept.append(frame)):
             runner._keep_failure_frame(self.LOVE)
         self.assertEqual(1, len(kept))
         self.assertIs(runner._absent_frame, kept[0])
@@ -165,7 +165,7 @@ class FailureFrameTest(unittest.TestCase):
         runner.reach = lambda target: False
         runner._reach_why = "测试走不到"
         kept = []
-        with mock.patch("src.tasks.problem_report.note_skip", lambda task, f: kept.append(f)):
+        with mock.patch("src.tasks.problem_report.note_skip", lambda task, f, note="": kept.append(f)):
             outcome = runner.steal_from(self.LOVE)
         self.assertEqual("测试走不到", outcome.why)
         self.assertEqual([frame], kept)
@@ -173,7 +173,7 @@ class FailureFrameTest(unittest.TestCase):
     def test_a_frame_that_cannot_be_kept_never_stops_the_steal(self):
         runner = StealRunner(_Task(), SimpleNamespace(capture=lambda: np.zeros((4, 4, 3), np.uint8)), None)
 
-        def boom(*_a):
+        def boom(*_a, **_k):
             raise OSError("disk full")
 
         with mock.patch("src.tasks.problem_report.note_skip", boom):
@@ -309,7 +309,7 @@ class ShopSecondTripTest(unittest.TestCase):
         runner, nav, _task = self._runner(refused_first=True, beside_after_trip=99)
         runner.open_panel = lambda target: False
         runner.close_panel = lambda: None
-        runner._keep_failure_frame = lambda target: None
+        runner._keep_failure_frame = lambda target, _why="": None
         runner.reach = runner._reach_shop
         outcome = runner.steal_from(self.BRUN)
         self.assertEqual(2, nav.trips)

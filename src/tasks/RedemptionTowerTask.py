@@ -37,7 +37,7 @@ from src.tasks.DoomBookTask import (
     QUICK_SLOT_XS,
     CartridgeFieldTask,
 )
-from src.tasks import run_report
+from src.tasks import problem_report, run_report
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
 from src.utils import game_language, image_io
 from src.utils.image_utils import template_match_response
@@ -704,6 +704,7 @@ class RedemptionTowerTask(CartridgeFieldTask):
         ):
             if self._settling_page_visible(self.capture_frame()):
                 self.log_info(f"{LABEL}：{SETTLING_NOTE}，跳过。")
+                problem_report.keep_skip_frame(SETTLING_NOTE)
                 self.done_already(SETTLING_NOTE)
             return True
         self._note_why("点了救赎之塔没有进入")

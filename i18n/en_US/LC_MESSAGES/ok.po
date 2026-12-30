@@ -6375,11 +6375,44 @@ msgstr "At {time} only the ticked tasks run; those done today are not run again 
 msgid "时间到了，但这个时段勾的任务今天都做完了，所以没有再跑。"
 msgstr "It is time, but everything ticked for this slot is already done today, so nothing was run again."
 
-msgid "游戏静音"
-msgstr "Mute game"
-
-msgid "不管跑哪个功能，跑的时候都关掉游戏声音，停下来就恢复；和设置里的是同一个开关"
-msgstr "Turns the game sound off while anything runs and back on when it stops; the same switch as in Settings"
-
 msgid "每个功能都一样：开跑时关掉游戏声音，跑完恢复"
 msgstr "For every feature: turns the game sound off when a run starts and back on when it ends"
+
+msgid "秒后自动关机"
+msgstr "seconds to shutdown"
+
+msgid "{n} 秒后自动关机"
+msgstr "Shutting down in {n} s"
+
+msgid "取消关机"
+msgstr "Cancel shutdown"
+
+msgid "钓鱼时间到了。不想关机就按「取消关机」。"
+msgstr "Fishing time is up. Press \"Cancel shutdown\" to keep the PC on."
+
+msgid "时间到就关机"
+msgstr "Shut down when time is up"
+
+msgid "小时后收竿并关机"
+msgstr "hours, then shut down"
+
+msgid "{time} 收竿并关机"
+msgstr "Stops and shuts down at {time}"
+
+msgid "钓满设好的小时数、停下来后，倒数 60 秒关机，倒数时可以取消"
+msgstr "Once the set hours are up and it has stopped, the PC shuts down after a 60 s countdown you can cancel"
+
+msgid "打开时会自动选「钓几小时」"
+msgstr "Turning this on picks \"Hours\" for you"
+
+msgid "背包满、卡住或自己按停止都不关机"
+msgstr "The PC stays on if the bag is full, the run gets stuck or you press Stop"
+
+msgid "在桌面分身里钓不会关机"
+msgstr "The PC stays on when fishing in the Clone Desktop"
+
+msgid "点一下游戏马上静音"
+msgstr "Press to mute the game now"
+
+msgid "已静音，点一下恢复声音"
+msgstr "Muted. Press to turn the sound back on"

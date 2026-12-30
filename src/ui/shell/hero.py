@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
 from src.ui.shell import hero_art, icons, motion, sound_watch, start_place, theme
@@ -312,37 +312,101 @@ class ChipButton(QAbstractButton):
         painter.drawText(words, Qt.AlignVCenter | Qt.AlignLeft, shown)
 
 
-class MuteChip(ChipButton):
-    """「游戏静音」 beside every start button: the one switch 设置 has too."""
+class SoundButton(QAbstractButton):
+    """One loudspeaker like the one at the right of Windows' taskbar: a press
+    mutes the game at once, the next gives the sound back (Leo 2026-12-30
+    「點擊有動效的這種 比較不占位置」「點擊就生效」「顏色 圖標有區隔就好」).
+
+    Violet with waves: sound.  Red with a cross: muted.  On a press the waves
+    go back into the loudspeaker and the cross is drawn, or the other way.
+    """
+
+    SIDE = 36  # as high as the choice of place beside it
+    ICON = 18
 
     def __init__(self, parent=None):
-        super().__init__(
-            "游戏静音",
-            "volume-2",
-            hint="不管跑哪个功能，跑的时候都关掉游戏声音，停下来就恢复；和设置里的是同一个开关",
-            checkable=True,
-            parent=parent,
-        )
-        self.toggled.connect(sound_watch.set_muted)
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setFixedSize(self.SIDE, self.SIDE)
+        self._hover = motion.HoverFade(self, self.update)
+        self._muted = motion.Tween(self, self.update, 320, 0.0)
+        self._press = motion.Tween(self, self.update, 260, 0.0, QEasingCurve.OutBack)
+        self.pressed.connect(lambda: self._press.go(1.0))
+        self.released.connect(lambda: self._press.go(0.0))
+        self.clicked.connect(lambda on: sound_watch.set_muted(on, always=True))
         sound_watch.changes.changed.connect(self._show)
         self._show(game_sound.enabled())
 
     def _show(self, on: bool) -> None:
-        self.set_checked_quietly(on)
-        self.set_icon("volume-x" if on else "volume-2")
+        self.setChecked(on)
+        self._muted.go(1.0 if on else 0.0)
+        attach_hint(self, t("已静音，点一下恢复声音" if on else "点一下游戏马上静音"))
 
     def showEvent(self, event):
         # The tool in 桌面分身 shares the setting and may have changed it.
         self._show(game_sound.enabled())
         super().showEvent(event)
 
+    def paintEvent(self, _event):
+        from src.ui.shell.widgets import mix
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        muted, hover = float(self._muted.value), float(self._hover.value)
+        ground = mix(theme.color("glass"), theme.color("card"), hover)
+        ground = mix(ground, theme.color("bad_soft"), muted)
+        ink = mix(theme.color("tag_ink"), theme.color("bad"), muted)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(ground)
+        corner = float(theme.shape("button"))
+        painter.drawRoundedRect(QRectF(self.rect()), corner, corner)
+        # The lines of the icons volume-2 and volume-x, on their 24 px square.
+        size = self.ICON / 24 * (1.0 - 0.14 * float(self._press.value) + 0.06 * hover)
+        painter.translate(self.width() / 2, self.height() / 2)
+        painter.scale(size, size)
+        painter.translate(-12, -12)
+        painter.setPen(QPen(ink, 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(_loudspeaker())
+        # First half: the outer wave goes, then the inner one; second half: one
+        # line of the cross, then the other.
+        for middle, radius, half, gone in ((12.0, 5.0, 37.0, 0.25), (13.0, 9.0, 45.0, 0.0)):
+            left = 1.0 - _part(muted, gone, gone + 0.25)
+            if left > 0:
+                box = QRectF(middle - radius, 12 - radius, 2 * radius, 2 * radius)
+                painter.drawArc(box, round(-half * left * 16), round(2 * half * left * 16))
+        for start, end, begins in (((16.5, 9.5), (21.5, 14.5), 0.5), ((21.5, 9.5), (16.5, 14.5), 0.75)):
+            drawn = _part(muted, begins, begins + 0.25)
+            if drawn > 0:
+                first, last = QPointF(*start), QPointF(*end)
+                painter.drawLine(first, first + (last - first) * drawn)
+
+
+def _part(value: float, begin: float, end: float) -> float:
+    return min(1.0, max(0.0, (value - begin) / (end - begin)))
+
+
+def _loudspeaker() -> QPainterPath:
+    path = QPainterPath(QPointF(11, 5))
+    path.lineTo(6, 8.4)
+    path.lineTo(3, 8.4)
+    path.quadTo(2, 8.4, 2, 9.4)
+    path.lineTo(2, 14.6)
+    path.quadTo(2, 15.6, 3, 15.6)
+    path.lineTo(6, 15.6)
+    path.lineTo(11, 19)
+    path.closeSubpath()
+    return path
+
 
 class StartBox(QWidget):
-    """「这台桌面 | 桌面分身」 over the page's one start button.
+    """「这台桌面 | 桌面分身」 and the game's sound over the page's one start button.
 
     ``here`` and ``clone`` are what a press does in each place; the place is
     shared by every page (:mod:`start_place`).  A page without a clone run
-    leaves ``clone`` out and gets the button alone.
+    leaves ``clone`` out.
     """
 
     place_changed = Signal(str)
@@ -358,6 +422,7 @@ class StartBox(QWidget):
         super().__init__(parent)
         self._here, self._clone = here, clone
         column = vbox(self, (0, 0, 0, 0), 8)
+        over = hbox(None, (0, 0, 0, 0), 6)
         self.where: Segmented | None = None
         if clone is not None:
             self.where = Segmented(
@@ -374,7 +439,11 @@ class StartBox(QWidget):
             self.where.changed.connect(start_place.set_place)
             start_place.changes.changed.connect(self._place_changed)
             self.where.setVisible(start_place.available())
-            column.addWidget(self.where)
+            over.addWidget(self.where, 1)
+        over.addStretch(0)  # keeps the loudspeaker on the right when it is alone
+        self.sound = SoundButton()
+        over.addWidget(self.sound)
+        column.addLayout(over)
         self.button = Button(text, "primary", icon_name, on_click=self.press)
         self.button.setProperty("tall", "xl")
         self.button.setMinimumWidth(200)
@@ -451,7 +520,6 @@ class Hero(Card):
         self.strip: QWidget | None = None
         self.foot: QWidget | None = None
         self.start: StartBox | None = None
-        self.mute_chip: MuteChip | None = None
 
     # ------------------------------------------------------------ parts
 
@@ -465,15 +533,12 @@ class Hero(Card):
             self.number.set_value(value, of)
 
     def add_chip(self, chip: QWidget) -> QWidget:
-        self.chips.add(chip, before=self.mute_chip)
+        self.chips.add(chip)
         return chip
 
     def set_start(self, box: StartBox) -> StartBox:
-        """The page's start button; 「游戏静音」 comes with it, after the page's
-        own chips."""
+        """The page's start button."""
         self.start = box
-        self.mute_chip = MuteChip()
-        self.chips.add(self.mute_chip)
         self.side.addWidget(box)
         return box
 

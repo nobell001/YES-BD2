@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from math import hypot
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
+from src.tasks import problem_report
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.steal import map_walk, week_check, week_record
 from src.tasks.steal import panel as screen
@@ -348,10 +349,11 @@ class StealRunner:
         outcome = NpcOutcome(target)
         self._absent_frame = None
         self._reach_unconfirmed = False
+        problem_report.forget_skip_frames(f"{target.label}：")
         self.status(f"走到{target.label}旁")
         if not self.reach(target):
             outcome.why = getattr(self, "_reach_why", "") or "没走到他旁边"
-            self._keep_failure_frame(target)
+            self._keep_failure_frame(target, outcome.why)
             return outcome
         self.status(f"和{target.label}说话")
         if not self.open_panel(target):
@@ -360,17 +362,19 @@ class StealRunner:
                 if getattr(self, "_reach_unconfirmed", False)
                 else "按 F 后没出现天赋技能"
             )
-            self._keep_failure_frame(target)
+            self._keep_failure_frame(target, outcome.why)
             self.close_panel()
             return outcome
         try:
             self.steal_all(target, outcome)
+            if outcome.why:
+                problem_report.keep_skip_frame(f"{target.label}：{outcome.why}", own=True)
         finally:
             if not self.close_panel():
                 self.task.log_info(f"{LOG}：{target.label}的天赋技能关不掉，交给下一步回主页。")
         return outcome
 
-    def _keep_failure_frame(self, target: StealTarget) -> None:
+    def _keep_failure_frame(self, target: StealTarget, why: str = "没偷到") -> None:
         """The screen of an NPC that was not stolen goes with the problem
         report (the run goes on, and its end screen is another place): the
         frame where the minimap was missing when that happened, else now.
@@ -380,9 +384,7 @@ class StealRunner:
         try:
             if frame is None:
                 frame = self.vision.capture()
-            from src.tasks import problem_report
-
-            problem_report.note_skip(self.task, frame)
+            problem_report.note_skip(self.task, frame, note=f"{target.label}：{why}")
         except Exception as exc:  # 只是附图：存不下也不能停掉偷窃
             reraise_if_stopping()
             self.task.log_info(f"{LOG}：存{target.name}没偷到时的画面出错（{exc}）。")

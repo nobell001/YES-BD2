@@ -10,6 +10,7 @@ shows them, through the word table.
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -385,14 +386,21 @@ class PageFlowTest(unittest.TestCase):
         self.assertEqual({"哥布林遗迹", "史莱姆王国"}, sqh.hunt_rows_locked(boxes, titles))
         self.assertEqual(["狩猎场"], sqh.usable_hunt_rows(titles, sqh.hunt_rows_locked(boxes, titles)))
 
-    def test_locked_target_row_falls_back_to_hunting_ground(self):
+    def test_locked_target_row_is_skipped_and_told(self):
+        # Leo 12-30 「不要直接挑戰低難度的」「就跳過提醒」: 狩猎场 does not
+        # take the rice in its place.
         titles = sqh.hunt_row_titles(read(BEFORE_CN))
         flow = FakeFlow({}, {"史莱姆王国": True}, {"狩猎场": 6, "圣石洞穴": 3}, titles=titles)
         flow._settle_hunt_locked = lambda _titles: {"哥布林遗迹"}
         flow.config = {"史莱姆双倍时": "金币"}  # 金币 = 哥布林遗迹, locked
-        self.assertTrue(flow._settle_quick_hunt_on_page())
-        self.assertIn(("setup", "狩猎场", "极难"), flow.calls)
-        self.assertEqual(("one_click", ("狩猎场", "圣石洞穴")), flow.calls[-1])
+        with mock.patch.object(sqh.run_report, "add_skip_note") as told:
+            self.assertTrue(flow._settle_quick_hunt_on_page())
+        self.assertNotIn(("setup", "狩猎场", "极难"), flow.calls)
+        self.assertEqual(("one_click", ("圣石洞穴",)), flow.calls[-1])
+        told.assert_called_once_with(
+            "【需要你处理】哥布林遗迹没解锁，米饭未消耗。"
+            "请在游戏里解锁，或至设置页把「史莱姆双倍时」改成能打的"
+        )
 
 
 # 每日结算 after its hunts ran (settle_1203_cn_after: Leo's 4K 12-03 after

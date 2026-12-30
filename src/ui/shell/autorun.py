@@ -380,20 +380,28 @@ def _must_wait(reason: str | None) -> bool:
     return reason in WAIT_REASONS
 
 
+def _set_waiting(since: float | None) -> None:
+    global _waiting_since
+    from src.utils import scheduled_start
+
+    _waiting_since = since
+    # 自动钓鱼's 时间到就关机 leaves the PC on for the run that waits for it.
+    scheduled_start.waiting = since is not None
+
+
 def _wait(delay_ms: int) -> None:
     """Look again in a moment; after :data:`WAIT_MINUTES`, say why not."""
-    global _waiting_since
     from PySide6.QtCore import QTimer
 
     from src.ui.shell.safe import guarded
 
     if _waiting_since is None:
-        _waiting_since = time.time()
+        _set_waiting(time.time())
         logger.info("scheduled start: the tool is not free yet, waiting")
     behind = _other_run_seen and time.time() - _other_run_seen < GAP_AFTER_RUN_S + 60
     limit = QUEUE_WAIT_MINUTES if behind else WAIT_MINUTES
     if time.time() - _waiting_since >= limit * 60:
-        _waiting_since = None
+        _set_waiting(None)
         from src.ui.shell import schedule_ui
 
         schedule_ui.report_failure(BUSY_NOTE.format(m=limit))
@@ -431,14 +439,13 @@ def _take_account() -> bool:
 
 
 def _retry(delay_ms: int) -> None:
-    global _waiting_since
     if _waiting_since is None:
         return  # cancelled
     reason = _why_not(True)
     if _must_wait(reason):
         _wait(delay_ms)
         return
-    _waiting_since = None
+    _set_waiting(None)
     if reason in ACCOUNT_REASONS:
         if not _take_account():
             _next()
@@ -522,8 +529,8 @@ def seconds_left() -> int | None:
 
 
 def cancel() -> None:
-    global _due, _waiting_since, _account, _tasks, _item_settings, _other_run_seen
-    _waiting_since = None
+    global _due, _account, _tasks, _item_settings, _other_run_seen
+    _set_waiting(None)
     _other_run_seen = 0.0
     _queue.clear()
     _publish_queue()

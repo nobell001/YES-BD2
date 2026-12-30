@@ -83,8 +83,22 @@ CAST_LIT_LEVEL = 235
 # short tap did not always let it go.  Box over the arc's lower left part,
 # which shows at every charge level but the lowest few frames; 0 % on idle,
 # line-out, bite and 132 minigame frames, 6-38 % while charging.
+# Live 2K 2026-12-30, 深淵岔口 on the turtle: once the line is out the camera
+# turns the boat behind the button, and by day its sunlit yellow-green shell
+# is as warm as the arc: 14-44 % of the box with the arc gone.  The run took
+# every cast for a stuck charge, reeled it in and went home (a player's
+# 「抛竿失败就自己回码头」, YES-BD2 #202).  So the arc is looked for in its own
+# slot: the slot's bottom warm (>= 95 % at any charge, <= 12 % without) and
+# the thin line round the slot not (<= 8 %, windows 1152 to 3840 wide).  The
+# box slid all over that turtle's frame: 0 of 136,000 places read as lit.
 CHARGE_ROI = (1570, 790, 90, 190)
-CHARGE_MIN_PART = 0.05
+CHARGE_SLOT = (  # the slot's outline in the box
+    (54, 0), (41, 20), (30, 40), (23, 60), (19, 80), (17, 100), (19, 120), (22, 140), (29, 160), (38, 168),
+    (50, 168), (58, 160), (58, 140), (53, 120), (52, 100), (54, 80), (60, 60), (70, 40), (86, 20), (89, 0),
+)
+CHARGE_LOW_FROM = 135  # box rows from here down: lit at the lowest charge too
+CHARGE_LOW_MIN = 0.8
+CHARGE_RIM_MAX = 0.12
 
 # Where the bite 「!」 shows (over the girl's head).
 BITE_ROI = (800, 220, 320, 230)
@@ -117,6 +131,10 @@ BAG_FULL_ROI = (480, 180, 960, 110)
 # 繁中 (live 2K 2026-12-23): 「目前位置無法拋竿，請到船邊再試一次。」.
 # On a big boat (a turtle) every sail starts in its middle.
 OFF_EDGE_WORDS = ("无法抛竿", "移至船边", "无法拋竿", "请到船边")
+
+# The same row counts down to night or day, 「稍後將進入下一個時間段。3」 (繁中
+# live 2K 2026-12-30; 简中 the same words by its own spelling, not seen).
+TURN_WORDS = ("进入下一个时间段",)
 
 # The fishing bag (I).
 BAG_KEY = 0x49  # I
@@ -867,14 +885,44 @@ def cast_lit(frame) -> bool:
     return bool(part.size) and float((part[..., :3].max(axis=2) > CAST_LIT_LEVEL).mean()) >= CAST_LIT_MIN
 
 
+def black(frame) -> bool:
+    """The whole screen is black (between night and day)."""
+    if frame is None or getattr(frame, "size", 0) == 0 or getattr(frame, "ndim", 0) != 3:
+        return False
+    return float(frame[::16, ::16, :3].max(axis=2).mean()) < 4.0
+
+
+@lru_cache(maxsize=1)
+def _charge_masks():
+    """(the slot's bottom, the thin line round it) in CHARGE_ROI."""
+    import cv2
+
+    slot = np.zeros((CHARGE_ROI[3], CHARGE_ROI[2]), np.uint8)
+    cv2.fillPoly(slot, [np.array(CHARGE_SLOT, np.int32)], 1)
+
+    def grown(px):
+        return cv2.dilate(slot, np.ones((2 * px + 1, 2 * px + 1), np.uint8)) > 0
+
+    low = cv2.erode(slot, np.ones((7, 7), np.uint8)) > 0
+    rim = grown(4) & ~grown(1)
+    low[:CHARGE_LOW_FROM] = False
+    rim[:CHARGE_LOW_FROM - 35] = False
+    return low, rim
+
+
 def charge_ring(frame) -> bool:
     """The cast charge ring's arc is lit (Space held, or the game thinks so)."""
     hsv = _part(frame, CHARGE_ROI)
     if hsv is None:
         return False
+    import cv2
+
+    if hsv.shape[:2] != (CHARGE_ROI[3], CHARGE_ROI[2]):
+        hsv = cv2.resize(hsv, (CHARGE_ROI[2], CHARGE_ROI[3]), interpolation=cv2.INTER_NEAREST)
     h = hsv[..., 0].astype(np.int16) * 2
     warm = (h >= 16) & (h <= 70) & (hsv[..., 1] >= 140) & (hsv[..., 2] >= 170)
-    return float(warm.mean()) >= CHARGE_MIN_PART
+    low, rim = _charge_masks()
+    return float(warm[low].mean()) >= CHARGE_LOW_MIN and float(warm[rim].mean()) <= CHARGE_RIM_MAX
 
 
 def bite_marks(frame, roi=BITE_ROI) -> list[tuple[int, int, int, int]]:

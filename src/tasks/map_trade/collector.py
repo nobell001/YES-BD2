@@ -961,6 +961,7 @@ class Collector(SkillExecutionMixin):
         from src.tasks import problem_report
 
         problem_report.forget_skip()
+        problem_report.forget_skip_frames(card.label)
         self._skipped_cards = [item for item in self._skipped_cards if item.card_id != card.card_id]
         self._skill_skips.pop(card.card_id, None)
         self._skip_reasons.pop(card.card_id, None)
@@ -1070,7 +1071,11 @@ class Collector(SkillExecutionMixin):
         try:
             from src.tasks import problem_report
 
-            problem_report.note_skip(self.task, page if page is not None else capture())
+            problem_report.note_skip(
+                self.task,
+                page if page is not None else capture(),
+                note=f"{card.label}{reason}" if card is not None else "",
+            )
         except (TaskDisabledException, FinishedException):
             raise
         except Exception as exc:  # a lost picture must never stop the run

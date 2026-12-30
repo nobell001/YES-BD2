@@ -38,6 +38,10 @@ logger = Logger.get_logger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS_FILE = ROOT / "configs" / "game_sound.json"
 MUTE_KEY = "mute_while_running"
+# The loudspeaker on the pages was pressed: silent at once and for as long as it
+# stays pressed, run or no run (Leo 2026-12-30 「我希望點擊就生效 就像windows右下
+# 那樣」).  A setting saved before that, or made in 设置, only covers the runs.
+ALWAYS_KEY = "mute_always"
 # The game process this tool muted, the outputs it muted it on (and whether it
 # was muted on all of them already), per Windows session: the tool in 桌面分身
 # shares this file with the one outside.
@@ -88,10 +92,17 @@ def enabled() -> bool:
     return bool(_read().get(MUTE_KEY, False))
 
 
-def set_enabled(on: bool) -> None:
+def _wanted_now(running: bool) -> bool:
+    saved = _read()
+    return bool(saved.get(MUTE_KEY, False) and (running or saved.get(ALWAYS_KEY, False)))
+
+
+def set_enabled(on: bool, always: bool = False) -> None:
+    """``always``: also while nothing runs."""
     with _lock:
         saved = _read()
         saved[MUTE_KEY] = bool(on)
+        saved[ALWAYS_KEY] = bool(on and always)
         if not on:
             # Turned off by the player: the game gets its sound back wherever
             # it is seen next, even with no record of why it is muted.
@@ -263,13 +274,14 @@ def holding() -> bool:
 
 
 def follow(running: bool, pid: int, now: float | None = None) -> None:
-    """Called about once a second: mute the game while a run goes, give the
-    sound back when it ends (also when the player turns the setting off)."""
+    """Called about once a second and on every press: mute the game while a run
+    goes (or all the time, ``ALWAYS_KEY``), give the sound back when it ends
+    (also when the player turns the setting off)."""
     now = time.monotonic() if now is None else now
     with _lock:
         if pid and _closing and pid not in _closing:
             _closing.clear()  # a new game opened
-        want = bool(running and pid and pid not in _closing and enabled())
+        want = bool(pid and pid not in _closing and _wanted_now(running))
         if _held["pid"] and (not want or _held["pid"] != pid):
             restore()
         if want and _held["pid"] != pid:
@@ -360,7 +372,7 @@ def _mute(pid: int, now: float) -> None:
     saved[MUTED_KEY] = marks
     _write(saved)
     logger.info(
-        f"game sound: muted the game while running (pid {pid}, on {_names(outputs)}, "
+        f"game sound: muted the game (pid {pid}, on {_names(outputs)}, "
         f"muted before: {_names([output for output in found if output not in outputs])})"
     )
 

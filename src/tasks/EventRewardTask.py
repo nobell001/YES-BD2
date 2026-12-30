@@ -26,7 +26,7 @@ import numpy as np
 from qfluentwidgets import FluentIcon
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
-from src.tasks import my_house
+from src.tasks import my_house, problem_report
 from src.tasks.BaseBD2Task import TEMPLATE_DIR
 from src.tasks.claim_page import find_red_badges
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
@@ -485,6 +485,8 @@ class EventRewardTask(_ClaimTaskBase):
                     self.log_info(f"活动「{key}」：页面上没有认得的按钮，再点一次这个活动。")
                 else:
                     skipped[key] = self._page_skip_why or "跳过"
+                    if self._page_skip_why == NO_KNOWN_BUTTON:
+                        problem_report.keep_skip_frame(f"活动「{key}」{NO_KNOWN_BUTTON}", own=True)
                 continue  # same scroll position: look again
             list_text = self._list_text(frame)
             if not list_text.strip() and empty_reads < 4:
@@ -533,6 +535,7 @@ class EventRewardTask(_ClaimTaskBase):
         """The page is still open: a lit button the tool does not know shows
         only there (拼圖活動 12-23 left nothing to look at).  Not a give-up
         frame: the run goes on (see the list-end note in ``_sweep_list``)."""
+        problem_report.keep_skip_frame(f"活动「{key}」处理两次后红点还在", frame, own=True)
         try:
             self.save_frame(f"event_reward_still_badged_{key}", frame)
         except Exception as exc:

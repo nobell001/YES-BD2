@@ -756,8 +756,9 @@ class SoundWatchTest(unittest.TestCase):
         self.assertEqual(seen, [(False, 0)])
 
 
-class MuteChipTest(unittest.TestCase):
-    """「游戏静音」 on every run page (Leo 2026-12-28 「能在其他功能上也加上靜音功能嗎」)."""
+class SoundButtonTest(unittest.TestCase):
+    """Sound / no sound over every start button (Leo 2026-12-28 「能在其他功能上也加上
+    靜音功能嗎」; 2026-12-30 「就像windows右下那樣 他不會做兩個開關」)."""
 
     @classmethod
     def setUpClass(cls):
@@ -780,33 +781,96 @@ class MuteChipTest(unittest.TestCase):
         banner.set_start(StartBox("开始", lambda: None))
         return banner
 
+    def game(self, pid=7):
+        """An open game with sound; nothing runs."""
+        from types import SimpleNamespace
+
+        from src.ui.shell import data
+
+        volume, mixer = FakeVolume(), FakeMixer()
+        mixer.games[pid] = [volume]
+        window = SimpleNamespace(hwnd=55)
+        og = SimpleNamespace(device_manager=SimpleNamespace(hwnd_window=window))
+        game_sound._held.update(pid=0, outputs=[])
+        self.addCleanup(game_sound._held.update, pid=0, outputs=[])
+        for patch in (
+            mock.patch.object(game_sound, "mixer", mixer),
+            mock.patch.object(game_sound, "pid_of", lambda _hwnd: pid),
+            mock.patch.object(data, "current_task", lambda: None),
+            mock.patch.object(data, "onetime_tasks", lambda: []),
+            mock.patch.object(data, "og", lambda: og),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return volume
+
+    def test_a_press_mutes_at_once_with_nothing_running(self):
+        # Leo 2026-12-30 「我希望點擊就生效」.
+        from src.ui.shell import sound_watch
+
+        volume = self.game()
+        button = self.banner().start.sound
+        button.click()
+        self.assertTrue(volume.muted)
+        sound_watch.tick()  # and it stays so
+        self.assertTrue(volume.muted)
+        button.click()
+        self.assertFalse(volume.muted)
+        self.assertFalse(game_sound.holding())
+
+    def test_a_press_outlasts_the_run_that_ends(self):
+        volume = self.game()
+        self.banner().start.sound.click()
+        game_sound.follow(True, 7)
+        game_sound.follow(False, 7)
+        self.assertTrue(volume.muted)
+        game_sound.restore()  # the tool closes
+        self.assertFalse(volume.muted)
+
+    def test_the_setting_alone_still_covers_only_the_runs(self):
+        from src.ui.shell import sound_watch
+
+        volume = self.game()
+        sound_watch.set_muted(True)  # 设置
+        self.assertFalse(volume.muted)
+        game_sound.follow(True, 7)
+        self.assertTrue(volume.muted)
+        game_sound.follow(False, 7)
+        self.assertFalse(volume.muted)
+
     def test_one_switch_for_every_page(self):
         one, other = self.banner(), self.banner()
-        self.assertFalse(one.mute_chip.isChecked())
-        one.mute_chip.click()
+        self.assertFalse(one.start.sound.isChecked())
+        one.start.sound.click()
         self.assertTrue(game_sound.enabled())
-        self.assertTrue(other.mute_chip.isChecked())
-        self.assertEqual("volume-x", other.mute_chip._icon)
-        other.mute_chip.click()
+        self.assertTrue(other.start.sound.isChecked())
+        other.start.sound.click()
         self.assertFalse(game_sound.enabled())
-        self.assertFalse(one.mute_chip.isChecked())
-        self.assertEqual("volume-2", one.mute_chip._icon)
+        self.assertFalse(one.start.sound.isChecked())
+
+    def test_sound_and_muted_look_different(self):
+        button = self.banner().start.sound
+        loud = button.grab().toImage()
+        button.click()
+        self.assertNotEqual(loud, button.grab().toImage())
 
     def test_a_change_made_by_another_tool_is_shown(self):
         # The tool in 桌面分身 shares configs/game_sound.json.
         banner = self.banner()
         game_sound.set_enabled(True)
         banner.show()
-        self.assertTrue(banner.mute_chip.isChecked())
+        self.assertTrue(banner.start.sound.isChecked())
         self.assertTrue(game_sound.enabled())
         banner.close()
 
-    def test_it_stays_after_the_page_own_chips(self):
+    def test_it_is_not_among_the_page_own_chips_and_stays_while_it_runs(self):
         from src.ui.shell.hero import ChipButton
 
         banner = self.banner()
-        late = banner.add_chip(ChipButton("later"))
-        self.assertEqual([late, banner.mute_chip], banner.chips.parts())
+        own = banner.add_chip(ChipButton("own"))
+        self.assertEqual([own], banner.chips.parts())
+        banner.start.set_busy(True)
+        self.assertFalse(banner.start.sound.isHidden())
 
     def test_turned_off_mid_run_from_a_page_gives_the_sound_back(self):
         # 2026-12-08 / 12-17: a switch must never leave the game muted for good.
@@ -817,10 +881,10 @@ class MuteChipTest(unittest.TestCase):
         mixer.games[7] = [volume]
         with mock.patch.object(game_sound, "mixer", mixer):
             banner = self.banner()
-            banner.mute_chip.click()
+            banner.start.sound.click()
             game_sound.follow(True, 7, now=1.0)
             self.assertTrue(volume.muted)
-            banner.mute_chip.click()
+            banner.start.sound.click()
             game_sound.follow(True, 7, now=2.0)
             self.assertFalse(volume.muted)
             self.assertFalse(game_sound.holding())

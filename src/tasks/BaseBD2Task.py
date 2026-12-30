@@ -345,6 +345,7 @@ def _run_watched_tries(task, run, args, kwargs, stepped_in):
                 return result
             task._why = ""
             task.log_info(f"{name}：已回主页，再做一次。")
+            problem_report.forget_skip_frames()
             continue
         except FrozenScreen as exc:
             # Leo 2026-10-14 「那就按esc 而且要跟用戶說明是哪裡卡住觸發了這個」:
@@ -364,6 +365,7 @@ def _run_watched_tries(task, run, args, kwargs, stepped_in):
             return False
         first_why = why[:80]
         task.log_info(f"{name}：已回主页，再试一次。")
+        problem_report.forget_skip_frames()
     return False
 
 
@@ -3580,7 +3582,10 @@ class BaseBD2Task(BaseTask):
         try:
             from src.tasks import run_report
 
-            run_report.add_current_note(note)
+            if outcome == field_followers.FOLLOWERS_STILL_VISIBLE:
+                run_report.add_skip_note(note)
+            else:
+                run_report.add_current_note(note)
         except Exception:
             pass
 

@@ -337,6 +337,11 @@ def read_bar(frame: np.ndarray | None, roi=BAR_ROI, colours: BarColours = DEFAUL
     cursor = None
     if cursor_cols.size:
         runs = np.split(cursor_cols, np.nonzero(np.diff(cursor_cols) > 1)[0] + 1)
+        # White past the bar's ends is scenery, not the star: 天空島 by day
+        # from a small boat is white cloud or white float right of the bar
+        # (x 1250-1275, live 2K 2026-12-30), the widest white run of all, so
+        # the star was passed over and 322 of 365 looks read no bar.
+        runs = [r for r in runs if BAR_SPAN[0] <= roi[0] + (float(r.mean()) + 0.5) / sx <= BAR_SPAN[1]]
         if len(runs) > 1:
             # 分身指针: three paler copies (live 2K 天空島: the real star's
             # white has saturation 10-19, the copies 48-51).  Only the
@@ -667,6 +672,14 @@ GLOW_BLUE_MAX = 30.0  # px: a blue this narrow at the cursor may be mostly glow
 HAZARD_CURSOR_ROOM = 13.0  # px each side of the cursor left out (its glow)
 HAZARD_RIM_TOP = 3.0 / 45.0  # top rows of the bar not counted (the rim)
 HAZARD_RIM_PINK_TOP = 8.0 / 45.0  # for pink: the lit rim reaches further down
+# Pink in the last rows (y 967-971) alone is what is under the bar: a pale
+# pink float read as 别按 966-1001 over a yellow there, and with the red rim
+# lit on it as 别按 over most of the bar (芙拉薇亞, live 2K 天空島 by day
+# 2026-12-30).  A column of it counts only beside pink higher up.
+HAZARD_PINK_BOTTOM = 5.0 / 45.0
+# The same float shows round the bar's rounded ends (750-775, 1222-1263) and
+# hid a mouth beside it by joining it.
+HAZARD_PINK_SPAN = (776.0, 1226.0)
 # 大嘴 (live 4K 天空島 round 10 raw/mouth, 简中): the teeth read pink on
 # both sides of its red / gold count (e.g. 960-980 and 1010-1030, the
 # count's columns 993-1005 barely), ~70 px in all, with the cursor's glow
@@ -740,6 +753,12 @@ def _hazards(
 
     purple = _runs(cols(HAZARD_PURPLE), x0, sx, HAZARD_MIN, HAZARD_JOIN)
     pink_cols = cols(HAZARD_PINK, HAZARD_RIM_PINK_TOP)
+    top, end = int(round(height * HAZARD_RIM_PINK_TOP)), height - int(round(height * HAZARD_PINK_BOTTOM))
+    higher = HAZARD_PINK.mask(hsv[top:end]).any(axis=0)
+    near = 2 * int(round(HAZARD_JOIN * sx)) + 1
+    pink_cols &= np.convolve(higher, np.ones(near), "same") > 0
+    pink_cols[: max(0, int(round((HAZARD_PINK_SPAN[0] - x0) * sx)))] = False
+    pink_cols[max(0, int(round((HAZARD_PINK_SPAN[1] - x0) * sx))) :] = False
     pink = _runs(pink_cols, x0, sx, HAZARD_PINK_MIN, HAZARD_JOIN)
     teeth = _mouths(pink_cols, x0, sx)
     if mouths is not None:

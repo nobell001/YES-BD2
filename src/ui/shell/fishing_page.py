@@ -70,7 +70,10 @@ class LakeHero(Hero):
             self.change_ground()
 
     def ground_key(self) -> tuple:
-        return (self.spot, self._reach())
+        return (self.spot, self._reach(), self._start_width())
+
+    def _start_width(self) -> int:
+        return self.start.sizeHint().width() if self.start is not None else 0
 
     def _reach(self) -> int:
         used = 24 + self.WORDS + 40
@@ -81,7 +84,7 @@ class LakeHero(Hero):
 
     def _fit_figure(self) -> None:
         """The empty place that keeps the words off the picture."""
-        side = 22 + 20 + (self.start.sizeHint().width() if self.start is not None else 0)
+        side = 22 + 20 + self._start_width()
         room = max(0, self._reach() - side)
         self.figure.setFixedSize(room, 10)
         self._room.setFixedWidth(room)  # so the chips go on to a second line
@@ -111,8 +114,10 @@ class LakeHero(Hero):
         picture = QPixmap(str(ART_DIR / f"lake-{self.spot}.jpg")) if self.spot else QPixmap()
         if picture.isNull():
             painter.fillRect(area, mix(theme.color("hero"), theme.color("primary"), 0.12))
-            pin = QRectF(box.right() - reach + (reach - 222) / 2 - 28, high / 2 - 28, 56, 56)
-            icons.paint(painter, pin, "map-pin", theme.color("tag_ink"), 1.3)
+            free = reach - 22 - self._start_width()  # what the start button leaves
+            if free >= 72:
+                pin = QRectF(box.right() - reach + free / 2 - 28, high / 2 - 28, 56, 56)
+                icons.paint(painter, pin, "map-pin", theme.color("tag_ink"), 1.3)
             return
         # The part around the horizon, where the shores are.
         share = area.height() / area.width()
@@ -425,7 +430,7 @@ class FishingPage(Page):
         keys = _keys()
         self.banner = self.set_hero(LakeHero("钓到你按停止"))
         self.stop_at = self.banner.add_chip(Segmented(keys.STOP_CHOICES))
-        self.stop_at.changed.connect(lambda mode: self._save(keys.STOP_KEY, mode))
+        self.stop_at.changed.connect(self._pick_stop)
         self.hour_steps = self.banner.add_chip(HourSteps(self._step_hours))
         self.tip = self.banner.add_chip(InfoTip())
         self.tip.set_hint(
@@ -537,6 +542,23 @@ class FishingPage(Page):
             "bell",
             "自己停下来时（时间到、背包满、卡住）发一个通知",
         )
+        # A player via Leo, 2026-12-30.  A chip beside the hours was 「不是很直覺」:
+        # a switch like the others, and the banner says what will happen.
+        self.power = SwitchRow(
+            "时间到就关机",
+            self.shuts_down,
+            self._pick_shutdown,
+            "\n".join(
+                t(line)
+                for line in (
+                    "钓满设好的小时数、停下来后，倒数 60 秒关机，倒数时可以取消",
+                    "打开时会自动选「钓几小时」",
+                    "背包满、卡住或自己按停止都不关机",
+                )
+            ),
+            icon_name="power",
+        )
+        lefts.addWidget(self.power)
         # Leo 12-11 「可以設定成自動買魚餌 最大量 最少量」.
         add(
             rights,
@@ -580,6 +602,37 @@ class FishingPage(Page):
         config[key] = value
         self.refresh()
 
+    def _pick_stop(self, mode: str) -> None:
+        """Another way to stop has no hours to shut down after: the switch
+        goes off for good, not to come back by itself with the hours."""
+        keys = _keys()
+        if mode != keys.STOP_HOURS:
+            self._save(keys.SHUTDOWN_KEY, False)
+        self._save(keys.STOP_KEY, mode)
+
+    def _pick_shutdown(self, on: bool) -> None:
+        keys = _keys()
+        if on:
+            self._save(keys.STOP_KEY, keys.STOP_HOURS)
+        self._save(keys.SHUTDOWN_KEY, on)
+
+    def _place_is_clone(self) -> bool:
+        """Where it fishes, or will once started."""
+        if self.running():
+            return False
+        return self.remote() is not None or self.start_box.in_clone()
+
+    def shuts_down(self) -> bool:
+        """The PC will go off when the hours are up, as it stands.  Never from
+        the 桌面分身: the player is using the PC."""
+        keys = _keys()
+        config = self._config() or {}
+        return (
+            bool(config.get(keys.SHUTDOWN_KEY, False))
+            and keys.stop_mode(config.get(keys.STOP_KEY)) == keys.STOP_HOURS
+            and not self._place_is_clone()
+        )
+
     def _save_bait(self, low: int, high: int) -> None:
         keys = _keys()
         self._save(keys.BAIT_MIN_KEY, low)
@@ -607,6 +660,10 @@ class FishingPage(Page):
         task = self.task()
         return task is not None and bool(task.enabled) and data.current_task() is task
 
+    def shutdown_left(self) -> int | None:
+        """Seconds to the shutdown while the run counts down to it."""
+        return getattr(self.task(), "shutdown_left", None) if self.running() else None
+
     def toggle(self) -> None:
         task = self.task()
         if task is None:
@@ -615,7 +672,10 @@ class FishingPage(Page):
             clone_flow.log_remote_press("stop", "自动钓鱼页")
             clone_flow.remote_control("stop")
         elif self.running():
-            actions.stop(task)
+            if self.shutdown_left() is not None:
+                task.cancel_shutdown()
+            else:
+                actions.stop(task)
         elif self.start_box.in_clone():
             if not data.busy() and not clone_flow.busy_in_clone():
                 start_place.start_in_clone(self.window(), task)
@@ -651,6 +711,11 @@ class FishingPage(Page):
         self.bait.setVisible(bool(config.get(keys.BUY_BAIT_KEY, False)))
         self.hour_steps.setVisible(mode == keys.STOP_HOURS)
         self.hour_steps.show_hours(self.hours() if busy else None)
+        clone = self._place_is_clone()
+        self.power.refresh()
+        self.power.set_note("在桌面分身里钓不会关机" if clone else "")
+        if self.power.toggle.isEnabled() == clone:
+            fade(self.power.toggle, not clone)  # the words stay readable: they say why
         return mode
 
     def refresh(self) -> None:
@@ -665,7 +730,8 @@ class FishingPage(Page):
         self.start_box.set_busy(busy)
         self.where.setVisible(remote is not None)
         until = str(info.get("收竿") or "") if busy else ""
-        self.until.set_text(tf("{time} 收竿", time=until))
+        goes_off = self.shuts_down()
+        self.until.set_text(tf("{time} 收竿并关机" if goes_off else "{time} 收竿", time=until))
         self.until.setVisible(bool(until))
         landed = str(info.get("钓到") or "") if busy else ""
         self.landed.set_text(tf("钓到 {n}", n=t(landed)))
@@ -675,11 +741,15 @@ class FishingPage(Page):
         names = [t(name) for name in str(info.get("图鉴缺的鱼") or "").split("、") if name]
         self.lacking.set_hint("、".join(names))
         self.lacking.setVisible(lacking is not None)
-        if busy:
+        left = self.shutdown_left()
+        if left is not None:
+            self.banner.set_title("秒后自动关机")
+            self.banner.set_number(left)
+        elif busy:
             self.banner.set_title("正在钓鱼")
             self.banner.set_number(str(info.get("钓鱼") or 0))
         elif mode == keys.STOP_HOURS:
-            self.banner.set_title("小时后收竿")
+            self.banner.set_title("小时后收竿并关机" if goes_off else "小时后收竿")
             self.banner.set_number(self.hours())
         else:
             if mode == keys.STOP_FULL:
@@ -688,7 +758,11 @@ class FishingPage(Page):
                 title = "图鉴补满就收竿" if self.dex.isChecked() else "钓到你按停止"
             self.banner.set_title(title)
             self.banner.set_number(None)
-        self.start_button.set_label("停止" if busy else "开始钓鱼")
-        self.start_button.set_icon_name("square" if busy else "play")
+        if left is not None:
+            self.start_button.set_label("取消关机")
+            self.start_button.set_icon_name("x")
+        else:
+            self.start_button.set_label("停止" if busy else "开始钓鱼")
+            self.start_button.set_icon_name("square" if busy else "play")
         free = actions.can_start() and not (in_clone and clone_flow.busy_in_clone())
         self.start_button.setEnabled(task is not None and (busy or free))

@@ -5,7 +5,7 @@ from ok.task.exceptions import FinishedException, TaskDisabledException
 from qfluentwidgets import FluentIcon
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
-from src.tasks import daily_settle, my_house
+from src.tasks import daily_settle, my_house, run_report
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.map_trade.models import TemplateSpec
 from src.tasks.quick_hunt import QuickHuntConfigMixin
@@ -369,6 +369,7 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
         opened, home = my_house.visit(self)
         if opened:
             return True if home else self._home_after_done("我的小屋")
+        run_report.add_skip_note("我的小屋没打开，跳过")
         recover_to_home(self)
         return STEP_SKIPPED
 
@@ -395,6 +396,7 @@ class DailyTask(daily_settle.DailySettleMixin, QuickHuntConfigMixin, BaseBD2Task
             self._status_set("公会签到成功", "否")
             if self._frame_confirms_home(frame, "公会入口"):
                 self.log_info("公会签到：未找到公会入口（可能未加入公会），跳过公会签到。")
+                run_report.add_skip_note("没找到公会入口（可能还没加入公会），公会签到跳过", frame)
                 return STEP_SKIPPED
             self.log_info("公会签到：未检测到公会入口模板，且画面已不是主页，不点击公会按钮。")
             return self._step_failed("没认出公会入口，画面也不是主页")

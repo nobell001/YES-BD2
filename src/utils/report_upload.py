@@ -42,7 +42,7 @@ NOTHING = "这一次没有可以上传的记录"
 
 # Paths in a loaded record that point into this PC; the bundle carries the
 # files themselves instead.
-_LOCAL_KEYS = ("path", "frame_path", "log_path", "before_paths")
+_LOCAL_KEYS = ("path", "frame_path", "log_path", "before_paths", "skip_paths")
 
 
 # ------------------------------------------------------------------ privacy
@@ -135,6 +135,10 @@ def bundle(
     frame = _read(record.get("frame_path")) if record.get("frame_path") else None
     if frame:
         files.append(("frame" + Path(record["frame_path"]).suffix, frame))
+    for index, item in enumerate(record.get("skip_paths") or [], 1):
+        raw = _read(item.get("path"))
+        if raw:
+            files.append((f"skipped-{index}{Path(item['path']).suffix}", raw))
     small = []
     for index, item in enumerate(record.get("before_paths") or [], 1):
         raw = _read(item.get("path"))

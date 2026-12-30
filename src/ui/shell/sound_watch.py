@@ -25,10 +25,12 @@ class _Changes(QObject):
 changes = _Changes()
 
 
-def set_muted(on: bool) -> None:
-    """Every place that shows the switch follows the one that was pressed."""
-    game_sound.set_enabled(on)
+def set_muted(on: bool, always: bool = False) -> None:
+    """Every place that shows the switch follows the one that was pressed, and
+    the game follows at once, not at the next look."""
+    game_sound.set_enabled(on, always)
     changes.changed.emit(bool(on))
+    guarded("game sound", tick)()
 
 
 def start(parent) -> QTimer:

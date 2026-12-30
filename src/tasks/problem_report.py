@@ -32,7 +32,7 @@ from ok.util.file import get_relative_path
 
 from src.compat import ocr_memory
 from src.compat.safe_json import write_text_atomic
-from src.utils import image_io
+from src.utils import image_io, player_fix
 from src.utils.game_day import GAME_TZ
 from src.utils.plain_text import DIAGNOSTIC_PREFIX, plain
 
@@ -88,6 +88,12 @@ BEFORE_WIDTH = FRAME_WIDTH
 BEFORE_QUALITY = 80
 # A before-frame this close to the problem is the problem's own frame.
 BEFORE_SKIP = 0.5
+# Pictures of the parts a run left out (keep_skip_frame): at most this many a
+# run, JPEG, about 200 KB each.  They are the record's own files, so KEEP_DAYS
+# and KEEP_BYTES clear them with it.
+SKIP_FRAMES = 12
+# A frame a step gave up on this long ago is still the skip's own.
+SKIP_GIVE_UP_SECONDS = 30.0
 # ok-script's own line for every task.info_set call.
 INFO_SET_PREFIX = "info_set "
 
@@ -478,12 +484,23 @@ def note_frame(frame, now: float | None = None) -> None:
     now = time.time() if now is None else now
     if _before and now - _before[-1][0] < BEFORE_GAP:
         return
+    kept = _jpeg(frame)
+    if kept is None:
+        return
+    with _lock:
+        if _current is not None:
+            _before.append((now, kept))
+
+
+def _jpeg(frame) -> bytes | None:
+    """A frame as JPEG bytes, at most BEFORE_WIDTH wide; None when it fails
+    (a copy that fails must never break the run)."""
     try:
         import cv2
 
         height, width = frame.shape[:2]
         if width <= 0 or height <= 0:
-            return
+            return None
         if width > BEFORE_WIDTH:
             small = cv2.resize(
                 frame, (BEFORE_WIDTH, max(1, round(height * BEFORE_WIDTH / width))),
@@ -494,14 +511,71 @@ def note_frame(frame, now: float | None = None) -> None:
         if small.ndim == 3 and small.shape[2] == 4:
             small = cv2.cvtColor(small, cv2.COLOR_BGRA2BGR)
         ok, encoded = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, BEFORE_QUALITY])
-        if not ok:
-            return
-        kept = encoded.tobytes()
+        return encoded.tobytes() if ok else None
     except Exception:
-        return  # a copy that fails must never break the run
+        return None
+
+
+def last_screen():
+    """The last watched frame as ``keep_skip_frame`` takes it, for a skip told
+    only after its screen was left; None outside a run."""
     with _lock:
-        if _current is not None:
-            _before.append((now, kept))
+        return _before[-1] if _current is not None and _before else None
+
+
+def keep_skip_frame(note: str, frame=None, *, own: bool = False, now: float | None = None) -> None:
+    """Keep the screen of a part that was left out, with why (``note``).
+
+    Leo 2026-12-30 「就跳過提醒」「而且一定要截圖」「不只這個 其他也是」: in every
+    feature.  YES-BD2 #206: the rice was skipped over a grey 确认 and the
+    report had no picture of it, so nobody could tell whether the stages were
+    really locked.
+
+    ``frame``: a game frame, or ``last_screen()`` taken before the screen was
+    left.  None = the frame a step just gave up on (it may have gone home
+    since), else the last watched one.  Saved when the run ends with the note
+    still on its rows; ``own`` ones, which no row carries, always.
+    """
+    note = str(note or "").strip()
+    if _current is None or not note:
+        return
+    now = time.time() if now is None else now
+    with _lock:
+        current = _current
+        if current is None or current.get("thread") != threading.get_ident():
+            return
+        kept = current.setdefault("skip_frames", [])
+        if len(kept) >= SKIP_FRAMES or any(item["note"] == note for item in kept):
+            return
+        if frame is None:
+            left = current.get("give_up")
+            if left is not None and 0 <= now - left["at"] <= SKIP_GIVE_UP_SECONDS:
+                now, frame = left["at"], left["frame"]
+            elif _before:
+                frame = _before[-1]
+    if isinstance(frame, tuple):
+        now, raw = frame
+    else:
+        raw = _jpeg(frame)
+    if raw is None:
+        return
+    with _lock:
+        kept.append({"at": now, "note": note, "jpeg": raw, "own": own})
+
+
+def forget_skip_frames(about: str = "") -> None:
+    """The part (a note starting with ``about``; "" = the whole item) is done
+    again: its ``own`` pictures go, the new try leaves its own."""
+    from src.tasks import run_report
+
+    since = run_report.current_started()
+    with _lock:
+        if _current is None or _current.get("thread") != threading.get_ident():
+            return
+        _current["skip_frames"] = [
+            item for item in _current.get("skip_frames") or []
+            if not (item["own"] and item["note"].startswith(about) and item["at"] >= since)
+        ]
 
 
 def note_give_up(task, frame, now: float | None = None) -> None:
@@ -557,16 +631,18 @@ def note_give_up(task, frame, now: float | None = None) -> None:
         }
 
 
-def note_skip(task, frame, now: float | None = None) -> None:
+def note_skip(task, frame, now: float | None = None, note: str = "") -> None:
     """A task skipped a part and went on (跑图 skips a card): keep that screen.
 
     The run's record was taken at its end, so a skipped card showed a later
     card's last screen and lines (player v0.2.11 2026-10-23: 第11章 回主城失败
     under 第14章's frame).  Only the first skip of a run is kept; a give-up
-    noted later (note_give_up) still wins.
+    noted later (note_give_up) still wins.  With ``note`` (which part, why)
+    every one keeps its own picture (keep_skip_frame).
     """
     if _current is None or frame is None:
         return
+    keep_skip_frame(note, frame, own=True, now=now)
     now = time.time() if now is None else now
     try:
         import cv2
@@ -874,10 +950,12 @@ def _save(record: dict, whole=()) -> str | None:
 
 
 def _frame_files(record: dict) -> list[str]:
-    """The image files a record's problem saved (its frame and the ones before)."""
+    """The image files a record saved: its problem's frame, the ones before,
+    and those of the parts left out."""
     problem = record.get("problem") or {}
     names = [problem.get("frame")]
     names += [item.get("file") for item in problem.get("before") or [] if isinstance(item, dict)]
+    names += [item.get("file") for item in record.get("skip_frames") or [] if isinstance(item, dict)]
     return [str(name) for name in names if name]
 
 
@@ -927,6 +1005,13 @@ def records(limit: int = 60) -> list[dict]:
         ]
         if before:
             record["before_paths"] = before
+        skips = [
+            {"path": str(path.parent / item["file"]), "note": str(item.get("note") or "")}
+            for item in record.get("skip_frames") or []
+            if isinstance(item, dict) and item.get("file")
+        ]
+        if skips:
+            record["skip_paths"] = skips
         found.append(record)
     found.sort(key=lambda r: r.get("finished") or 0, reverse=True)
     return found[:limit]
@@ -1164,6 +1249,46 @@ def _logs(current: dict, until: float, count: int = LOG_LINES) -> list[dict]:
     return kept
 
 
+def _fixes_of_done_run(report: dict | None, current: dict, now: float) -> list[dict]:
+    """The 【需要你处理】 notes of a run that ended well: a part left out
+    because of the player's own setup is no failure, so nothing said it.
+
+    YES-BD2 #206 (12-30): every 史莱姆 day the rice stayed unused, its note
+    was in the run's own rows only, and the 问题摘要 read 「全部完成 · 没有
+    失败」 -- the player never learnt why.  Read from the rows' notes (what
+    the 结算 shows): a try that was done again and worked left none there."""
+    found = []
+    for name, note in _row_notes(report, current, now):
+        for part in note.split(player_fix.PREFIX)[1:]:
+            text = f"{player_fix.PREFIX}{part.strip('，')}"
+            text = plain(f"{name}：{text}" if name else text)[:NOTE_CHARS]
+            if not any(entry["text"] == text for entry in found):
+                found.append({"at": now, "level": logging.WARNING, "text": text, "count": 1})
+    return found
+
+
+def _row_notes(report: dict | None, current: dict, now: float) -> list[tuple[str, str]]:
+    """(item, note) of the run's rows; a single run's own notes without rows."""
+    if report:
+        return [(str(row.get("name") or ""), str(row.get("note") or "")) for row in report.get("rows") or []]
+    from src.tasks import run_report
+
+    return [("", run_report.loose_note(current.get("started"), now))]
+
+
+def _save_skip_frames(report: dict | None, current: dict, now: float) -> list[dict]:
+    """The kept pictures whose note still stands at the end, saved."""
+    notes = [note for _name, note in _row_notes(report, current, now)]
+    saved = []
+    for item in current.get("skip_frames") or []:
+        if item["own"] or any(item["note"] in note for note in notes):
+            name = _save_jpeg(item["jpeg"], now, suffix=f"-s{len(saved) + 1}")
+            if name:
+                note = plain(scrub(player_fix.strip(item["note"])))[:NOTE_CHARS]
+                saved.append({"at": item["at"], "file": name, "note": note})
+    return saved
+
+
 def end(task, ended: str | None, error: str = "", ok: bool = True) -> dict | None:
     """Close the run's record and save it; ``ended`` None reads it from the run."""
     global _current
@@ -1232,7 +1357,10 @@ def _end(task, current: dict, ended: str | None, error: str, ok: bool) -> dict:
         # A run that went fine still keeps its screen facts and last lines
         # (「没失败但觉得不对劲」), without a frame.
         record["env"] = environment(getattr(task, "executor", None))
-        record["logs"] = _logs(current, now)
+        record["logs"] = _fixes_of_done_run(report, current, now) + _logs(current, now)
+    skip_frames = _save_skip_frames(report, current, now)
+    if skip_frames:
+        record["skip_frames"] = skip_frames
     _save(record, whole)
     return record
 

@@ -201,7 +201,7 @@ class MapAutomationTaskBase(BaseBD2Task):
                         # with the reason on the report (Leo 2026-10-28).
                         skipped.append(name)
                         held.append(name)
-                        run_report.add_current_note(f"{name}跳过：{message}")
+                        run_report.add_skip_note(f"{name}跳过：{message}", getattr(result, "screen", None))
                     else:
                         (completed if success else failed).append(name)
                     if not success:

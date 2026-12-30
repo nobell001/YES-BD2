@@ -96,7 +96,7 @@ class RefillMixin:
     def _no_refill(self, why: str) -> None:
         self.log_info(f"{LABEL}：没有用装饰币补充次数，{why}。")
         self.info_set("装饰币补充次数", f"{self._refilled} 次，{why}")
-        run_report.add_current_note(f"没有用装饰币补充次数：{why}")
+        run_report.add_skip_note(f"没有用装饰币补充次数：{why}")
 
     def _buy_one(self, wanted: int, names: list[str]) -> bool | None:
         used = screen.refill_used(self._refill_head())

@@ -34,6 +34,7 @@ from ok.util.file import get_relative_path
 from qfluentwidgets import FluentIcon
 
 from src.utils import player_fix
+from src.tasks import problem_report
 from src.tasks.claim_page import ClaimButton
 from src.tasks.fiend_hunt import vision as fight_vision
 from src.tasks.fiend_hunt.fight import ScreenReadError, minutes_and_seconds, replay_fight
@@ -313,14 +314,17 @@ class TalosTask(_ClaimTaskBase):
     def _play_stage(self, stage: int) -> bool:
         self.stage_picker.current = stage
         why = ""
+        screen = None  # where the last try stopped
         for attempt in range(1, STAGE_TRIES + 1):
             self._set_step(stage, None)
             again = "（再打一次）" if attempt > 1 else ""
             self.log_info(f"{LABEL}：第 {stage} 关开始{again}")
             if not self._to_list():
                 why = NO_LIST
+                screen = problem_report.last_screen()
                 break
             if not self._open_stage(stage):
+                screen = problem_report.last_screen()
                 why = self._take_why() or "关卡打不开"
                 continue
             won, why = self._fight(stage)
@@ -329,9 +333,11 @@ class TalosTask(_ClaimTaskBase):
                 self._back_to_list()
                 return True
             self.log_info(f"{LABEL}：第 {stage} 关停下：{why}，退出这关")
+            screen = problem_report.last_screen()
             self._leave_fight(why)
         self._results[stage] = why or "没打下来"
         self.log_warning(f"{LABEL}：第 {stage} 关跳过：{why}")
+        problem_report.keep_skip_frame(f"第 {stage} 关跳过：{why}", screen, own=True)
         return False
 
     def _fight(self, stage: int) -> tuple[bool, str]:

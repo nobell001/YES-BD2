@@ -3114,7 +3114,7 @@ class SkillExecutionMixin:
                 why = "多半是这章剧情（或重玩）还没打完，打完才能压制"
             note = f"{name}压制没做到：图标是灰的，怪还没清。{why}"
             self.task.log_warning(f"地图采集：{note}。")
-            run_report.add_current_note(note)
+            run_report.add_skip_note(note)
         return True
 
     def _prepare_before_click(

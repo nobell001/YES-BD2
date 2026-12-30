@@ -250,11 +250,30 @@ def replace_note(key: str, prefix: str, note: str) -> bool:
         return True
 
 
+def add_skip_note(note: str, frame=None) -> None:
+    """``add_current_note`` for a part that was left out or did not work: its
+    screen is kept too, for the 问题摘要 and the 回报 zip (Leo 2026-12-30
+    「就跳過提醒」「而且一定要截圖」「不只這個 其他也是」).  ``frame``: see
+    problem_report.keep_skip_frame."""
+    from src.tasks import problem_report
+
+    problem_report.keep_skip_frame(note, frame)
+    add_current_note(note)
+
+
+def current_started() -> float:
+    """When the running row started; 0.0 outside a batch."""
+    with _lock:
+        row = _row(_active["current"]) if _active is not None and _active.get("current") else None
+        return float((row or {}).get("started") or 0.0)
+
+
 def add_current_note(note: str) -> None:
     """A note on the running row, from the task itself.  Outside a batch the
     single run's run-log entry picks it up when it ends, as with add_trade
     (Leo 2026-10-28: the 买 skipped for no favourites says so in the report
-    whichever way 每日跑商 was started)."""
+    whichever way 每日跑商 was started).  Something left out or not done goes
+    through ``add_skip_note``."""
     with _lock:
         if _active is not None:
             if _active.get("current"):

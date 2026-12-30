@@ -824,6 +824,7 @@ class ProblemPage(Page):
         took = finished - started if started and finished else None
         self.run_took.set_text(fmt_clock(took) if took is not None else "")
         why, fix = why_text(record), t(problem_image.fix_text(record))
+        fix = "\n".join(line for line in (fix, *problem_image.skip_lines(record)) if line)
         ended = t(problem_image.ended_text(record))
         if not why and record.get("ended") != problem_report.DONE:
             why = ended

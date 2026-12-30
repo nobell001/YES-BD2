@@ -178,15 +178,32 @@ def last_line(record: dict) -> str:
     return text
 
 
-def fix_text(record: dict) -> str:
-    """What the player has to do, without the marker ("" when the problem is
-    not the player's own setup): the first card of the picture."""
+def fix_lines(record: dict) -> list[str]:
+    """The 【需要你处理】 lines to show: the last one of a run that stopped;
+    every one of a run that ended well (each a part it left out, YES-BD2 #206)."""
     fixes = [
         str(entry.get("text") or "")
         for entry in problem_report.logs_of(record)
         if player_fix.is_fix(str(entry.get("text") or ""))
     ]
-    return player_fix.strip(fixes[-1]).strip() if fixes else ""
+    if record.get("problem"):
+        return fixes[-1:]
+    # The row's note first; the same words from the log are not repeated.
+    return list({line.split(player_fix.PREFIX, 1)[1]: line for line in reversed(fixes)}.values())[::-1]
+
+
+def fix_text(record: dict) -> str:
+    """What the player has to do, without the marker ("" when the problem is
+    not the player's own setup): the first card of the picture."""
+    return "\n".join(player_fix.strip(line).strip() for line in fix_lines(record))
+
+
+def skip_lines(record: dict) -> list[str]:
+    """「跳过：…」 of each part left out whose picture was kept, but those the
+    【需要你处理】 lines say already (Leo 2026-12-30 「就跳過提醒」)."""
+    told = fix_text(record)
+    notes = [str(item.get("note") or "") for item in record.get("skip_frames") or [] if isinstance(item, dict)]
+    return [tf("跳过：{text}", text=note) for note in notes if note and note not in told]
 
 
 # 「读到」 on the copied text: the last few readings, short.
@@ -215,8 +232,9 @@ def summary_text(record: dict) -> str:
     last = last_line(record)
     if player_fix.is_fix(last):
         # What the player has to do comes right under the title (#168).
-        lines.append(last)
+        lines.extend([last] if record.get("problem") else fix_lines(record))
         last = ""
+    lines.extend(skip_lines(record))
     if record.get("upload_code"):
         lines.append(tf("上传代号：{code}", code=record["upload_code"]))
     where = where_text(record)
@@ -288,7 +306,7 @@ class _Pen:
             self.p.drawRoundedRect(rect, radius, radius)
 
 
-def _paint(pen: _Pen, record: dict, frame, before=()) -> float:
+def _paint(pen: _Pen, record: dict, frame, before=(), skipped=()) -> float:
     env = problem_report.env_of(record)
     inner = WIDTH - 2 * PAD
     y = PAD
@@ -398,18 +416,27 @@ def _paint(pen: _Pen, record: dict, frame, before=()) -> float:
 
     # The game at that moment.
     if frame is not None and not frame.isNull():
-        def picture(p, top):
-            width = inner - 2 * CARD_PAD
-            height = p.text(PAD + CARD_PAD, top, width, t("停下前的游戏画面"), p.font(14), INK3)
-            shown = width * frame.height() / max(1, frame.width())
-            if p.p is not None:
-                p.p.drawImage(QRectF(PAD + CARD_PAD, top + height + 8, width, shown), frame)
-            return height + 8 + shown
-        y = _card(pen, y, inner, picture)
+        y = _card(pen, y, inner, lambda p, top: _picture(p, top, inner, t("停下前的游戏画面"), frame))
+
+    # The screens of the parts left out, each under its reason (YES-BD2 #206).
+    for note, image in skipped:
+        if not image.isNull():
+            title = tf("跳过时的游戏画面：{text}", text=note)
+            y = _card(pen, y, inner, lambda p, top, title=title, image=image: _picture(p, top, inner, title, image))
 
     y += pen.text(PAD, y, inner, t("由 YES-BD2 生成 · 不含账号和电脑用户名"), pen.font(12), INK3,
                   Qt.AlignHCenter)
     return y + PAD
+
+
+def _picture(pen: _Pen, top: float, inner: float, title: str, image) -> float:
+    """A title and the game picture under it."""
+    width = inner - 2 * CARD_PAD
+    height = pen.text(PAD + CARD_PAD, top, width, title, pen.font(14), INK3)
+    shown = width * image.height() / max(1, image.width())
+    if pen.p is not None:
+        pen.p.drawImage(QRectF(PAD + CARD_PAD, top + height + 8, width, shown), image)
+    return height + 8 + shown
 
 
 def _card(pen: _Pen, y: float, inner: float, body, colour: QColor = CARD) -> float:
@@ -532,9 +559,10 @@ def render(record: dict) -> QImage:
         for item in record.get("before_paths") or []
         if item.get("path")
     ]
+    skipped = [(item["note"], QImage(item["path"])) for item in record.get("skip_paths") or []]
     family = _family()
     trad = traditional(record)
-    height = _paint(_Pen(None, family, trad), record, frame, before)
+    height = _paint(_Pen(None, family, trad), record, frame, before, skipped)
     image = QImage(round(WIDTH * SCALE), round(height * SCALE), QImage.Format_RGB32)
     image.fill(GROUND)
     painter = QPainter(image)
@@ -542,7 +570,7 @@ def render(record: dict) -> QImage:
     painter.setRenderHint(QPainter.TextAntialiasing)
     painter.setRenderHint(QPainter.SmoothPixmapTransform)
     painter.scale(SCALE, SCALE)
-    _paint(_Pen(painter, family, trad), record, frame, before)
+    _paint(_Pen(painter, family, trad), record, frame, before, skipped)
     painter.end()
     return image
 

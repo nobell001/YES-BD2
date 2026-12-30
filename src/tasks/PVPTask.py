@@ -2869,7 +2869,7 @@ class PVPTask(BaseBD2Task):
         note = f"{other}还在后台打，要先停掉它才能打镜中之战，没有停它；等它打完再跑一次镜中之战"
         self.info_set("状态", f"镜中之战失败：{note}。")
         self.log_warning(f"镜中之战：{note}。")
-        run_report.add_current_note(note)
+        run_report.add_skip_note(note)
         return False
 
     def _repeat_now(self) -> RepeatState | None:
@@ -3273,7 +3273,7 @@ class PVPTask(BaseBD2Task):
         lists 镜中之战 as 跳过."""
         self.info_set("状态", f"{note}。")
         self.log_info(f"镜中之战：{note}，跳过，回主页。")
-        run_report.add_current_note(note)
+        run_report.add_skip_note(note)
         self.done_already(note)
         self._close_auto_battle_dialogs()
         self._click_reference(*PVP_STAGE_BACK_REFERENCE_POINT, after_sleep=1.0)  # 不用确认：下面等箱庭，没回到箱庭就按 H 回主页
@@ -3297,7 +3297,7 @@ class PVPTask(BaseBD2Task):
         self._server_error_note = note
         self.info_set("PVP 服务器提示", f"{error.message} error:{error.code}")
         self.log_warning(f"镜中之战：{note}，按「确认」关掉，退出镜中之战。", notify=True)
-        run_report.add_current_note(note)
+        run_report.add_skip_note(note)
         point = self._ocr_box_center(error.confirm)
         if point is not None:
             self._click_frame_point(frame, point, after_sleep=1.0)  # 不用确认：调用处循环两次，弹窗还在再按确认

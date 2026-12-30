@@ -589,7 +589,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
         if stuck and farm is None:
             note = "；".join(stuck) + "。活动AP留着没用（不会拿去快速战斗还没推到的关卡）"
             self.log_warning(f"活动每日战斗：{note}", notify=True)
-            run_report.add_current_note(note)
+            run_report.add_skip_note(note)
             return self._finish("没推到设置的关卡，没有快速战斗")
         if farm and self._battle_budget() > 0:
             mode, stage = farm
@@ -616,7 +616,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
                     "今天剩下的活动AP没用掉"
                 )
                 self.log_warning(f"活动每日战斗：{note}。", notify=True)
-                run_report.add_current_note(note)
+                run_report.add_skip_note(note)
                 return self._finish("快速战斗未执行")
             if result == "no_ap":
                 return self._finish(f"{done_text}，{self._no_ap_text()}")
@@ -632,7 +632,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
             f"{where}打输了{unused}，今天的活动战斗不再继续，已回主页。"
             "可以把「挑战战斗最高关卡」设成打得过的关卡，或打开「只刷普通难度」"
         )
-        run_report.add_current_note(note)
+        run_report.add_skip_note(note)
         return self._finish(f"{where}打输了{unused}，今天不再打")
 
     def _modes(self) -> tuple[str, ...]:

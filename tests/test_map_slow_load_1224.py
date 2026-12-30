@@ -72,7 +72,7 @@ class MapRunTest(unittest.TestCase):
             collector = Collector(task, object(), navigator, progress)
             with (
                 mock.patch.object(collector_module, "COLLECTABLE_CARDS", tuple(CARD_BY_ID[c] for c in CARDS)),
-                mock.patch("src.tasks.problem_report.note_skip", lambda *_a: None),
+                mock.patch("src.tasks.problem_report.note_skip", lambda *_a, **_k: None),
                 mock.patch("src.tasks.problem_report.note_stuck", lambda *_a: None),
                 mock.patch("src.tasks.problem_report.forget_skip", lambda: None),
                 mock.patch("src.tasks.recovery.recover_to_home", lambda *_a: home),

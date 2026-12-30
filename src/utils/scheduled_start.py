@@ -96,6 +96,8 @@ _run_settings: dict[str, dict] = {}
 # Other 帳號 waiting to run right after this one (autorun's line): 做完关闭
 # 游戏 / 做完关机 wait for the last.
 queued = 0
+# A slot came due while another run was on and waits for it to end.
+waiting = False
 
 
 def mark_run_pending(

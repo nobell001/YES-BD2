@@ -267,7 +267,7 @@ class CollectorNoteTest(unittest.TestCase):
             collector._suppress_first = lambda *_a, **_k: SkillExecutionResult(True)
             with (
                 patch("src.tasks.map_trade.collector.COLLECTABLE_CARDS", (card,)),
-                patch("src.tasks.problem_report.note_skip", lambda *_a: None),
+                patch("src.tasks.problem_report.note_skip", lambda *_a, **_k: None),
             ):
                 result = collector.run()
         return result, events, stages

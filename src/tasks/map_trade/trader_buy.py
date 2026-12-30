@@ -312,7 +312,7 @@ class BuyFlowMixin:
             self.task.log_warning(f"买：{left.message}")
             return False
         # Only 买 is skipped; 料理 and 卖 go on (Leo 2026-10-28).
-        return PhaseDeferred(NO_FAVORITES_MESSAGE, skipped=True)
+        return PhaseDeferred(NO_FAVORITES_MESSAGE, skipped=True, screen=frame)
 
     def _confirm_unread_purchase_dialog(self) -> bool:
         """No confirm dialog was read: press 确认 where it sits, then the

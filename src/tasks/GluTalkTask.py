@@ -222,17 +222,19 @@ class GluTalkTask(RefillMixin, _ClaimTaskBase):
         self.log_info(f"{LABEL}：已经聊了 {MAX_CHATS} 段，今天先到这里。")
         return not stuck
 
-    def _finished(self, why: str) -> bool:
+    def _finished(self, why: str, used_up: bool = False) -> bool:
         self.log_info(f"{LABEL}：{why}（这次做了 {self._events} 次相遇事件）。")
-        if not self._events:
+        if not self._events and used_up:
             run_report.add_current_note(why)
+        elif not self._events:
+            run_report.add_skip_note(why)
         return True
 
     def _used_up(self) -> bool:
         if not self._events and game_day_login.on_old_day():
             self._note_why(f"今日剩余相遇显示 0：{game_day_login.OLD_DAY_WHY}")
             return False
-        return self._finished("今天的免费相遇已经用完")
+        return self._finished("今天的免费相遇已经用完", used_up=True)
 
     # -- window ---------------------------------------------------------------------
 
@@ -871,7 +873,7 @@ class GluTalkTask(RefillMixin, _ClaimTaskBase):
             return
         why = why or f"没看到{REGULARS_LABEL}"
         self.log_warning(f"{REGULARS_LABEL}：这次没领到常客的奖励，{why}。")
-        run_report.add_current_note(f"没领到常客笔记的奖励：{why}")
+        run_report.add_skip_note(f"没领到常客笔记的奖励：{why}")
 
     def _regulars_rewards(self) -> str:
         """What was done, or "" when it did not work (reason in ``_why``)."""

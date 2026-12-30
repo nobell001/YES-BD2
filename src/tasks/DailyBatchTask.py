@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import subprocess
 import time
 from collections import ChainMap
@@ -37,6 +36,7 @@ from src.tasks.task_notifications import (
 )
 from src.utils import game_day_login, game_process, game_size, keep_awake, scheduled_start
 from src.utils.stop_exc import reraise_if_stopping
+from src.utils.system_shutdown import schedule as _schedule_system_shutdown
 
 RUN_MODE_ALL = "all"
 RUN_MODE_INCOMPLETE = "incomplete"
@@ -105,33 +105,6 @@ REOPEN_AFTER_CRASH = "游戏关掉了，{left} 秒后重开，按停止取消。
 REOPEN_FOR_NEW_DAY = "游戏是早上 8 点前打开的，次数还是昨天的，{left} 秒后重开游戏，按停止取消。"
 CRASH_NOTE = "游戏闪退了"
 CRASH_DONE_NOTE = "中断前已经做完"
-
-
-def _schedule_system_shutdown(seconds: int) -> bool:
-    """Schedule a Windows shutdown via System32 shutdown.exe.
-
-    shutdown.exe 注册计划后立即退出，返回值即计划是否被系统接受；不等待
-    倒计时。使用绝对路径防止安装目录内同名可执行文件顶替，并以
-    CREATE_NO_WINDOW 避免在 GUI 进程里闪出控制台窗口。
-    """
-    command = [
-        os.path.join(
-            os.environ.get("SystemRoot", r"C:\Windows"),
-            "System32",
-            "shutdown.exe",
-        ),
-        "/s",
-        "/t",
-        str(int(seconds)),
-    ]
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        timeout=10,
-        check=False,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    return result.returncode == 0
 
 
 # A stuck reason names the step and what it waited for (「在活动页（挑战战斗15：

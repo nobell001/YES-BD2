@@ -560,7 +560,7 @@ class FakeGame:
         if chr(code) in "WASD":
             key = chr(code).lower()
             self.walks.append((key, round(seconds, 2)))
-            if key not in self.edge_blocked and self.state == "idle":
+            if self.edge is not None and key not in self.edge_blocked and self.state == "idle":
                 axis, sign = {"w": (1, 1), "s": (1, -1), "a": (0, -1), "d": (0, 1)}[key]
                 self.place[axis] = max(-self.edge, min(self.edge, self.place[axis] + sign * seconds))
         elif code == task_file.SPACE:
@@ -874,6 +874,7 @@ def fake_task(game, clock, count=3, sell=True, home=True, spot=None, **options):
     task._send_game_key = game.key
     task._click_reference = game.click
     task.cast_lit = lambda _frame: game.at_edge()
+    task._screen_black = lambda _frame: game.state == "black"  # the made-up frames are mostly black
     task.sleep = lambda seconds: game.tick(max(0.0, float(seconds)))
     task.info = {}
     task.info_set = lambda key, value: task.info.__setitem__(key, value)
@@ -1684,10 +1685,12 @@ class SceneTest(unittest.TestCase):
     def test_charge_ring_on_real_frames(self):
         # The ring has no words: the same on both clients.  Lit at full and
         # nearly empty; dark on idle, with the line out and in a minigame.
-        for name in ("charge_on.png", "charge_low.png"):
+        # The turtle ones: by day in 深渊岔口 its sunlit shell is behind it.
+        for name in ("charge_on.png", "charge_low.png", "charge_on_turtle_day.png"):
             with self.subTest(name=name):
                 self.assertTrue(scene.charge_ring(_embed(name, scene.CHARGE_ROI)))
-        for name in ("charge_off_idle.png", "charge_off_line_out.png", "charge_off_minigame.png"):
+        for name in ("charge_off_idle.png", "charge_off_line_out.png", "charge_off_minigame.png",
+                     "charge_off_turtle_day.png", "charge_off_turtle_line_out.png"):
             with self.subTest(name=name):
                 self.assertFalse(scene.charge_ring(_embed(name, scene.CHARGE_ROI)))
 

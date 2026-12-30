@@ -105,6 +105,7 @@ class EventPresetMixin:
         try:
             if not self._open_team_page(mode):
                 self.log_info(f"{LABEL}：没打开「角色」页，这次不换预设队伍，用现在的队伍打。")
+                run_report.add_skip_note("没换预设队伍：没打开「角色」页")
                 return self._back_to_stage_page(mode)
             outcome = preset.use_preset(
                 _Port(self),
@@ -128,9 +129,10 @@ class EventPresetMixin:
                 "选了图示的话也要和游戏里那组名字前面的图示一样。",
                 notify=True,
             )
-            run_report.add_current_note(f"没换预设队伍：{outcome.why}")
+            run_report.add_skip_note(f"没换预设队伍：{outcome.why}")
         else:
             self.log_info(f"{LABEL}：战斗开始前没换预设队伍：{outcome.why}。")
+            run_report.add_skip_note(f"没换预设队伍：{outcome.why}")
 
     # -- to 「更換角色」 and back ---------------------------------------------
 

@@ -99,7 +99,8 @@ class PhaseDeferred:
     success = True
     record = False
 
-    def __init__(self, message: str, *, skipped: bool = False) -> None:
+    def __init__(self, message: str, *, skipped: bool = False, screen=None) -> None:
         self.message = message
         self.skipped = skipped
+        self.screen = screen  # the skip's picture, when its page was left since
 

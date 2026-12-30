@@ -36,7 +36,7 @@ import cv2
 import numpy as np
 
 from src.utils import game_day_login, player_fix
-from src.tasks import daily_settle, run_report
+from src.tasks import daily_settle, problem_report, run_report
 from src.tasks.quick_hunt import (
     QUICK_HUNT_DIFFICULTIES as DIFFICULTIES,
     QUICK_HUNT_DIFFICULTY_DEFAULT as DIFFICULTY_DEFAULT,
@@ -151,6 +151,7 @@ LIST_ROI = (590, 380, 740, 400)
 LIST_SCROLL_POINT = (960 / 1920, 580 / 1080)
 LIST_SCROLL_NOTCHES = 3
 LIST_MAX_SCROLLS = 4
+STAGE_MAX_SCROLLS = 12  # 10 stages, four on screen; the end stops it sooner
 RADIO_X = 616
 RADIO_HALF = 3
 RADIO_LIT_MIN = 150  # chosen ≈ 215, empty ≈ 31
@@ -161,6 +162,14 @@ CAVE_LOCKED_NOTE = player_fix.mark("关卡未解锁，材料未消耗，请至�
 # tab but keeps 确认 grey (YES-BD2 #156, player 12-19: 哥布林遗迹 极难, the
 # row still 普通; 确认 pressed twice, the whole 快速狩猎 tried three times).
 RICE_LOCKED_NOTE = player_fix.mark("{row}{difficulty}关卡未解锁，米饭未消耗，请至设置页修改关卡")
+# The hunt set to take the rice is locked itself: no other hunt takes it
+# (Leo 12-30 「不要直接挑戰低難度的」「就跳過提醒」).
+HUNT_LOCKED_NOTE = player_fix.mark("{row}没解锁，米饭未消耗。请在游戏里解锁，或至设置页把「{key}」改成能打的")
+# 狩猎场: the chosen stage itself is locked in this 难度 (YES-BD2 #206).
+STAGE_LOCKED_NOTE = player_fix.mark(
+    "狩猎场{difficulty}选着的「{stage}」没解锁，米饭未消耗。请在游戏的每日结算点狩猎场的 ☰ 改选能打的关卡{can}，或至设置页修改难度"
+)
+STAGE_LOCKED, STAGE_OPEN = "锁着", "能打"
 # 确认 grey: its middle well under 取消's (lit ≈ 190 both, grey ≈ 80).
 CONFIRM_GREY_SHARE = 0.6
 CONFIRM_GREY_CANCEL_MIN = 120
@@ -510,19 +519,24 @@ def usable_hunt_rows(titles: dict[str, float], locked: set[str]) -> list[str]:
     ]
 
 
-def stage_rows(boxes: list) -> list[tuple[float, bool]]:
-    """(centre y, locked) of each stage in the 狩猎场 list, top to bottom."""
+def stage_list(boxes: list) -> list[tuple[str, float, bool]]:
+    """(name, centre y, locked) of each stage in the 狩猎场 list, top to bottom."""
     stages = []
     locks = []
     for box in boxes:
         text = normalize_ocr_text(getattr(box, "name", ""))
         centre = float(box.y) + float(getattr(box, "height", 0) or 0) / 2
         if STAGE_PATTERN.match(text):
-            stages.append(centre)
+            stages.append((text, centre))
         elif any(word in text for word in LOCK_WORDS):
             locks.append(centre)
-    stages.sort()
-    return [(y, any(abs(y - lock) < 40 for lock in locks)) for y in stages]
+    stages.sort(key=lambda stage: stage[1])
+    return [(name, y, any(abs(y - lock) < 40 for lock in locks)) for name, y in stages]
+
+
+def stage_rows(boxes: list) -> list[tuple[float, bool]]:
+    """(centre y, locked) of each stage in the 狩猎场 list, top to bottom."""
+    return [(y, locked) for _name, y, locked in stage_list(boxes)]
 
 
 # 「火之洞穴」 「水之洞穴」 「风之洞穴」 「光明洞穴」 「黑暗洞穴」 (繁中 「風之洞穴」
@@ -643,6 +657,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         if left_out:
             self._status_set("快速狩猎没解锁", "、".join(left_out))
             self.log_info(f"快速狩猎：{'、'.join(left_out)}没解锁（或不在页面上），不打。")
+            problem_report.keep_skip_frame(f"快速狩猎：{'、'.join(left_out)}没解锁（或不在页面上）", own=True)
         if not usable:
             self._note_why("每日结算上没有能打的狩猎")
             self._save_flow_diagnostic("settle_quick_hunt_rows_missing")
@@ -676,7 +691,8 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             )
             target = self._settle_rice_target(doubled)
         else:
-            # Neither unlocked (new account): the rice goes to 狩猎场.
+            # Neither unlocked (Leo's new account 12-03): 狩猎场 is the only
+            # hunt there is, no pick of the player's is passed over.
             target = HUNTING_GROUND.target if HUNTING_GROUND.label in usable else None
             if target:
                 self.log_info("快速狩猎：哥布林遗迹和史莱姆王国都没解锁，米饭打狩猎场。")
@@ -684,12 +700,11 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
         ok = target is not None or not (rice_rows & set(usable))
         chosen = next((row for row in HUNT_ROWS if row.target == target), None)
         if chosen is not None and chosen.label not in usable:
-            fallback = HUNTING_GROUND if HUNTING_GROUND.label in usable else None
-            self.log_info(
-                f"快速狩猎：米饭目标{chosen.label}没解锁，"
-                + (f"改打{fallback.label}。" if fallback else "米饭不打。")
-            )
-            target = fallback.target if fallback else None
+            note = HUNT_LOCKED_NOTE.format(row=chosen.label, key=self._settle_target_key)
+            self.log_info(f"快速狩猎：米饭目标{chosen.label}没解锁，不换别的，米饭不打。")
+            self._status_set("快速狩猎米饭", note)
+            run_report.add_skip_note(note)
+            target = None
 
         rows = [
             row for row in HUNT_ROWS
@@ -705,7 +720,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             )
             if skip:
                 self._status_set("快速狩猎火把" if row is CRYSTAL else "快速狩猎米饭", skip)
-                run_report.add_current_note(skip)
+                run_report.add_skip_note(skip)
             else:
                 ok = False
             rows.remove(row)
@@ -757,7 +772,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             self._note_why("每日结算上没认出哥布林遗迹/史莱姆王国左上角双倍的↑标记")
             self._save_flow_diagnostic("settle_quick_hunt_no_double")
             return None
-        key = QUICK_HUNT_TARGET_KEYS[case]
+        key = self._settle_target_key = QUICK_HUNT_TARGET_KEYS[case]
         target = str(self.config.get(key, QUICK_HUNT_TARGET_DEFAULTS[key]) or "")
         if target not in QUICK_HUNT_TARGETS:
             target = QUICK_HUNT_TARGET_DEFAULTS[key]
@@ -833,7 +848,10 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 return False
             if cave_problem:
                 return self._settle_hunt_give_up(label, cave_problem)
-        if row is HUNTING_GROUND and not self._settle_keep_stage(label):
+        kept = row is not HUNTING_GROUND or self._settle_keep_stage(label, DIFFICULTIES[want])
+        if self._settle_row_skip:
+            return self._settle_hunt_cancel(label)
+        if not kept and not self._settle_confirm_grey(window):  # grey: skipped below
             return self._settle_hunt_give_up(label, "狩猎场这个难度没有能打的关卡")
         if row is not CRYSTAL and self._settle_confirm_grey(window):
             # Leo 12-15 for the cave (YES-BD2 #125) 「處理就是跳過 然後結算要說
@@ -843,6 +861,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 f"{label}：{difficulty}的确认是灰的（这个难度还没解锁），跳过，米饭不用。"
             )
             self._settle_row_skip = RICE_LOCKED_NOTE.format(row=row.label, difficulty=difficulty)
+            problem_report.keep_skip_frame(self._settle_row_skip, self.capture_frame())
             self._settle_hunt_cancel(label)
             return False
 
@@ -916,6 +935,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
             )
             # Leo's own words for the summary (12-15).
             self._settle_cave_skip = CAVE_LOCKED_NOTE
+            problem_report.keep_skip_frame(CAVE_LOCKED_NOTE, self.capture_frame())
             return CAVE_LOCKED_NOTE
         y = float(box.y) + float(box.height) / 2
         if radio_chosen(self.capture_frame(), y):
@@ -957,27 +977,91 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                     break  # this end of the list
         return None, seen
 
-    def _settle_keep_stage(self, label: str) -> bool:
-        """Keep the chosen 狩猎场 stage; none chosen in this 难度 → the last open one."""
-        end = ListEnd()
-        last_open = None
-        for scroll in range(LIST_MAX_SCROLLS + 2):  # +1: a dropped wheel tried again
+    def _settle_keep_stage(self, label: str, difficulty: str = "") -> bool:
+        """Keep the chosen 狩猎场 stage; locked in this 难度 → not hunted, and
+        ``_settle_row_skip`` says which stage and what to do.  None chosen in
+        this 难度 → the last open one.
+
+        Each stage has its own lock in each 难度, and the radio stays on the
+        stage chosen before when the 难度 changes, open there or not (seen
+        on the caves, YES-BD2 #125).  YES-BD2 #206 (12-28 and 12-30): 确认
+        was grey and the whole 难度 was said to be locked without a look at
+        the stages.  No other stage or 难度 is taken instead (Leo 12-30
+        「我建議不要直接挑戰低難度的」「直接停下來說明」)."""
+        chosen, is_open = self._settle_chosen_stage()
+        if is_open:
+            return True
+        if chosen:
+            screen = self.capture_frame()  # the chosen stage in view, before the list moves
+            listed = self._settle_stages_listed()
+            self.log_info(
+                f"{label}：选着的「{chosen}」没解锁，不换别的关卡，米饭不用。名单："
+                f"{'、'.join(f'{name}（{state}）' for name, state in listed.items())}。"
+            )
+            # Its own lock line unread: the others' may be too, so none is named.
+            sure = listed.get(chosen) == STAGE_LOCKED
+            can = [name for name, state in listed.items() if state == STAGE_OPEN] if sure else []
+            if can or not sure:
+                self._settle_row_skip = STAGE_LOCKED_NOTE.format(
+                    difficulty=difficulty, stage=chosen,
+                    can=f"（能打的：{'、'.join(can)}）" if can else "",
+                )
+            else:
+                self._settle_row_skip = RICE_LOCKED_NOTE.format(row=HUNTING_GROUND.label, difficulty=difficulty)
+            problem_report.keep_skip_frame(self._settle_row_skip, screen)
+            return False
+        self.log_info(f"{label}：这个难度还没选关卡，选最后一个能打的。")
+        for _page in self._settle_stage_pages(-LIST_SCROLL_NOTCHES):
+            pass  # to the end of the list: the last open stage is wanted
+        tried = set()
+        for _frame, stages in self._settle_stage_pages(LIST_SCROLL_NOTCHES):
+            for name, y, locked in reversed(stages):
+                if locked or name in tried:
+                    continue
+                tried.add(name)
+                if self._settle_press_stage(label, y):
+                    self.log_info(f"{label}：选了「{name}」。")
+                    return True
+        return False
+
+    def _settle_stages_listed(self) -> dict[str, str]:
+        """Every stage of the list → locked or open, top to bottom."""
+        for _page in self._settle_stage_pages(LIST_SCROLL_NOTCHES):
+            pass  # to the top first
+        listed = {}
+        for _frame, stages in self._settle_stage_pages(-LIST_SCROLL_NOTCHES):
+            for name, _y, locked in stages:
+                listed.setdefault(name, STAGE_LOCKED if locked else STAGE_OPEN)
+        return listed
+
+    def _settle_stage_pages(self, notches: int):
+        """(frame, stages) of the list now and after each scroll, to its end."""
+        end = None
+        for scroll in range(STAGE_MAX_SCROLLS + 1):
+            if scroll:
+                self.scroll_client(LIST_SCROLL_POINT, notches, after_sleep=0.6)
             frame = self.capture_frame()
             boxes = self._reference_boxes(frame, LIST_ROI, "狩猎场关卡")
-            stages = stage_rows(boxes)
-            if any(radio_chosen(frame, y) for y, _locked in stages):
-                return True
-            open_stages = [y for y, locked in stages if not locked]
-            if open_stages:
-                last_open = open_stages[-1]
-            if end.reached(self._boxes_text(boxes)):
-                break
-            if scroll < LIST_MAX_SCROLLS + 1:
-                self.scroll_client(LIST_SCROLL_POINT, -LIST_SCROLL_NOTCHES, after_sleep=0.6)
-        if last_open is None:
-            return False
-        y = last_open
-        self.log_info(f"{label}：这个难度还没选关卡，选最后一个能打的。")
+            yield frame, stage_list(boxes)
+            text = self._boxes_text(boxes)
+            if end is None:
+                end = ListEnd(text)
+            elif end.reached(text):
+                return
+
+    def _settle_chosen_stage(self) -> tuple[str, bool]:
+        """(name, open) of the stage whose radio is lit: this page, then down,
+        then up; ("", False) when none is.  确认 grey says locked too: the
+        lock line may go unread."""
+        for notches in (-LIST_SCROLL_NOTCHES, LIST_SCROLL_NOTCHES):
+            for frame, stages in self._settle_stage_pages(notches):
+                for name, y, locked in stages:
+                    if radio_chosen(frame, y):
+                        return name, not locked and not self._settle_confirm_grey(self._settle_window())
+        return "", False
+
+    def _settle_press_stage(self, label: str, y: float) -> bool:
+        """Press the stage at ``y``; True when it is chosen and 确认 is lit."""
         return bool(
             self.press_and_confirm(
                 f"{label}：选关卡",
@@ -986,7 +1070,7 @@ class SettleQuickHuntMixin(daily_settle.DailySettleMixin):
                 still_before=lambda: not radio_chosen(self.capture_frame(), y),
                 timeout=2.0,
             )
-        )
+        ) and not self._settle_confirm_grey(self._settle_window())
 
     # -- MAX and 一键进行 -------------------------------------------------------
 
@@ -1047,6 +1131,7 @@ __all__ = [
     "radio_chosen",
     "settings_title",
     "settings_window",
+    "stage_list",
     "stage_rows",
     "up_ribbon",
     "window_edges",

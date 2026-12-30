@@ -418,7 +418,7 @@ class SellFlowMixin:
                 f"程序的出售日历写{ours}，请回报给作者"
             )
             self.task.log_warning(f"卖：{text}。")
-            run_report.add_current_note(f"卖：{text}")
+            run_report.add_skip_note(f"卖：{text}")
 
     def _say_why_price_list_dropped(
         self,
@@ -445,11 +445,11 @@ class SellFlowMixin:
         lower = [item for item in missing if self._normal(item) in shown]
         absent = [item for item in missing if self._normal(item) not in shown]
         if lower:
-            run_report.add_current_note(
+            run_report.add_skip_note(
                 f"卖：{table}上的{'、'.join(lower)}，价目表显示今天不是↑120%，所以没卖"
             )
         if absent:
-            run_report.add_current_note(
+            run_report.add_skip_note(
                 f"卖：{table}上的{'、'.join(absent)}，价目表（仅显示已拥有）里没看到，所以没卖"
             )
         if rates:
@@ -733,7 +733,7 @@ class SellFlowMixin:
                     # The list cannot be moved, or a dialog is still up: the
                     # counts cannot be trusted, so no book is sold.
                     self.task.log_warning("卖：招募契约书没能数完三种的数量，这次一本都不卖。")
-                    run_report.add_current_note("卖：招募契约书没能数完数量，所以没卖")
+                    run_report.add_skip_note("卖：招募契约书没能数完数量，所以没卖")
                     return {}
         finally:
             self._contract_counting = None

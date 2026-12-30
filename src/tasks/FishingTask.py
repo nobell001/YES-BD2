@@ -35,6 +35,7 @@ gives 34.
 from __future__ import annotations
 
 import random
+import subprocess
 from collections import deque
 from datetime import datetime, timedelta
 from time import monotonic, perf_counter
@@ -75,6 +76,12 @@ HOURS_LIMIT = 24
 # lacks, spot after spot, and end once it is full; the hours and the full bag
 # still stop it before that.
 DEX_KEY = "自动补图鉴"
+# A player via Leo, 2026-12-30: shut the PC down once the hours are up (Leo
+# 「時間到可以加」「背包滿沒意義吧」): never for a full bag, a stuck run or 停止.
+SHUTDOWN_KEY = "时间到就关机"
+SHUTDOWN_COUNTDOWN_SECONDS = 60
+# Windows' own wait after the count down: the tool writes its records down.
+SHUTDOWN_GRACE_SECONDS = 5
 NOTIFY_KEY = "停下来通知我"
 # Where to fish: a spot of scene.SPOTS by its 简中 name, or stay where the
 # run starts (from the 码头 that is 烟波湖, the one the map picks itself).
@@ -165,6 +172,20 @@ CAST_SEEN_SECONDS = 2.5  # the HUD hides within this after a cast that took
 # ring this long after the press = not taken: cast again now.
 CAST_RETRY_SECONDS = 1.2
 CAST_QUICK_TRIES = 2  # quick casts again per cast, then the full waits
+# At :00 and :30 of every hour the game turns night to day and back.  Live 2K
+# 2026-12-30 14:00: a countdown toast 「稍後將進入下一個時間段。3」, a black
+# screen, then day with the character back where the sail started: 10 s in
+# which no cast is taken.  Players' logs 2026-12-21..29: 60 of 60 casts lost
+# with no other toast came at a turn, 12.3 s at the longest.
+TURN_SECONDS = 20.0  # for the scene to come back after the countdown
+TURNS_MAX = 2  # per cast
+CAST_PATIENCE_SECONDS = 40.0  # from the first press, before a cast is given up
+# Leo 2026-12-30 「你應該要做到都往船邊走吧」: a cast not taken = walk to the
+# edge on every boat, whether its toast was read or not.  At once with the
+# cast button dim; with it lit only this long after the first press (the
+# longest wait at a turn was 12.3 s, and the place was right all along).
+CAST_LIT_SECONDS = 13.0
+CAST_DIM_SECONDS = 0.8  # no lit button this long before the first press: walk first
 # 「当前位置无法抛竿。请移至船边重新尝试。」 (YES-BD2 #174): walk one way a
 # step at a time.  Live 2K 2026-12-23 on the same turtle: a cast is taken only
 # at the rail and facing the water; the cast button is dim where it would be
@@ -222,9 +243,11 @@ THROWN_BACK_PX = 100.0  # moved off to within this of the left end: thrown back
 STUCK_CHARGE_SECONDS = 4.0  # neither idle nor a card nor a bar this long
 # A stuck cast charge (scene.charge_ring): the ring seen CHARGE_LOOKS times
 # over CHARGE_SPAN s (it runs down to empty a few frames each cycle, and a
-# normal cast shows it for its 0.2 s hold only).
+# normal cast shows it for its 0.2 s hold and the glow below).
 CHARGE_LOOKS = 3
-CHARGE_SPAN = 0.6
+# After an ordinary cast the arc glows on for 0.34-0.56 s of the wait (2K
+# 2026-12-30, 5 casts): at 0.6 a slower PC would have reeled a good cast in.
+CHARGE_SPAN = 1.5
 CHARGE_GAP = 1.2  # s without the ring: it was not a stuck one
 CHARGE_GONE_SECONDS = 1.2  # this long with no ring after a release: let go
 # Presses to let it go: Space held this long (s); 0 = a click on the button.
@@ -454,6 +477,9 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
     start_from_home = False
     rounds_limit: int | None = None  # a test run ends after so many fish
     login_wait_label = LABEL  # the auto-login's 「等…」 line while this run waits
+    shutdown_left: int | None = None  # s to the shutdown while it counts down (the page, the card)
+    _shutdown_cancelled = False
+    _hours_ended = False  # this run stopped because its hours were up
     _edge_way = None  # ((key, steps), ...) that led to this boat's edge, kept between runs
 
     def __init__(self, *args, **kwargs):
@@ -470,6 +496,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             {
                 STOP_KEY: STOP_NEVER,
                 HOURS_KEY: HOURS_DEFAULT,
+                SHUTDOWN_KEY: False,
                 DEX_KEY: False,
                 SELL_KEY: True,
                 SELL_RARE_KEY: False,
@@ -490,6 +517,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             {
                 STOP_KEY: "一直钓＝钓到你按停止；钓几小时＝时间到，这条鱼钓完就收竿；背包满就停＝不卖鱼，满了就收竿。",
                 HOURS_KEY: "选「钓几小时」时钓多久。",
+                SHUTDOWN_KEY: "选「钓几小时」时，时间到停下来后倒数 60 秒自动关机，倒数时可以取消；背包满、卡住、自己按停止都不关机，在桌面分身里钓也不关机。",
                 DEX_KEY: "看图鉴还缺哪些鱼，自己去它们在的钓场钓，缺的都钓到就收竿；没解锁的钓场去不了，会提醒你，工具不会花银币去解锁。",
                 SELL_KEY: "背包满了先把一般鱼卖掉再继续钓（稀有、传说鱼看下面的开关；上锁的鱼永远不卖）；关掉就停在那里。",
                 SELL_RARE_KEY: "卖鱼时一般鱼之外也卖没上锁的稀有鱼（两颗蓝贝壳）。",
@@ -519,6 +547,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self._reset_counts()
 
     def _reset_counts(self) -> None:
+        self._hours_ended = False
         self.rounds = 0
         self.caught = 0
         self.escaped = 0
@@ -530,6 +559,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         # since (2K 12-14 13:37: only the top-left panel stayed; H and taps
         # did nothing, Esc opened 返回码头).
         self._hud_gone = False
+        self._ring_is_scenery = False
         self._dex = None  # 自动补图鉴: what is missing (dex.Plan), once the map was read
         self._dex_spot = None  # the spot it fishes at
         self._dex_look_at = None  # monotonic() of the next look at the spot's own list
@@ -660,11 +690,17 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
 
     def cast_refused(self, frame) -> str | None:
         """The toast that says why a cast did nothing: "bag_full" or
-        "off_edge" (the character stands too far from the boat's edge)."""
+        "off_edge" (the character stands too far from the boat's edge) or
+        "turn" (night to day or back in a moment)."""
         words = self._words(frame, scene.BAG_FULL_ROI, "抛竿提示")
         if self._has(words, scene.BAG_FULL_WORDS):
             return "bag_full"
+        if self._has(words, scene.TURN_WORDS):
+            return "turn"
         return "off_edge" if self._has(words, scene.OFF_EDGE_WORDS) else None
+
+    def _screen_black(self, frame) -> bool:
+        return scene.black(frame)
 
     def cast_lit(self, frame) -> bool:
         return scene.cast_lit(frame)
@@ -723,7 +759,11 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         try:
             done = self._run()
             if not self._start_after_login:
-                self._tell_stopped()
+                kept_on = self._why_kept_on()
+                if kept_on is None:
+                    self._shut_down()
+                else:
+                    self._tell_stopped(kept_on)
             return done
         except RuntimeError as exc:
             # 4K 12-19: the game closed mid-run (Alt+F4) and fishing ended ~2
@@ -732,11 +772,68 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 raise
             return True
 
-    def _tell_stopped(self) -> None:
+    def _why_kept_on(self) -> str | None:
+        """None: the PC is to be shut down now (「时间到就关机」); else why not,
+        for the notice (empty when it was not asked for)."""
+        self._read_settings()
+        if not self._hours_ended or not self.config.get(SHUTDOWN_KEY, False):
+            return ""
+        from src.utils import clone_desktop, scheduled_start
+
+        why = None
+        if clone_desktop.in_clone():
+            # As 一键日常 has it: the player is using the PC outside.
+            why = "在桌面分身里钓，没有关机。"
+        elif scheduled_start.waiting:
+            why = "定时启动在等着跑，先不关机。"
+        if why:
+            self.log_info(f"{LABEL}：{why}")
+        return why
+
+    def cancel_shutdown(self) -> None:
+        """取消关机 on the page or the card (the window's thread)."""
+        self._shutdown_cancelled = True
+
+    def _shut_down(self) -> None:
+        """Count down where the player can see and cancel it, then have Windows
+        shut down.  Nothing is scheduled before the count down is over: 取消,
+        停止, or the tool being closed all leave the PC on."""
+        summary = str(self.info.get("状态") or f"{LABEL}：时间到了。")
+        self._shutdown_cancelled = False
+        self.log_info(f"{LABEL}：时间到了，{SHUTDOWN_COUNTDOWN_SECONDS} 秒后自动关机。")
+        self.notification(
+            f"{summary}{SHUTDOWN_COUNTDOWN_SECONDS} 秒后自动关机，不想关机就按「取消关机」。", title=LABEL, tray=True
+        )
+        try:
+            for left in range(SHUTDOWN_COUNTDOWN_SECONDS, 0, -1):
+                self.shutdown_left = left
+                self.info_set("状态", f"{LABEL}：时间到了，{left} 秒后自动关机。")
+                self.sleep(1)  # 自己等：给玩家取消的时间（停止会从 sleep 抛出）
+                if self._shutdown_cancelled or not self.config.get(SHUTDOWN_KEY, False):
+                    self.info_set("状态", f"{summary}已取消关机。")
+                    self.log_info(f"{LABEL}：取消了关机。")
+                    return
+        finally:
+            self.shutdown_left = None
+        from src.utils import system_shutdown
+
+        error = None
+        try:
+            accepted = system_shutdown.schedule(SHUTDOWN_GRACE_SECONDS)
+        except (OSError, subprocess.SubprocessError) as exc:
+            accepted, error = False, exc
+        if accepted:
+            self.info_set("状态", f"{summary}正在关机。")
+            self.log_info(f"{LABEL}：正在关机。")
+            return
+        self.info_set("状态", f"{summary}Windows 没有接受关机，电脑还开着。")
+        self.log_error(f"{LABEL}：自动关机没成功，Windows 没有接受。", error)
+
+    def _tell_stopped(self, note: str = "") -> None:
         """「停下来通知我」: the run ended by itself (停止 never gets here)."""
         self._read_settings()
         if self.config.get(NOTIFY_KEY, True):
-            message = str(self.info.get("状态") or f"{LABEL}：停下来了")
+            message = str(self.info.get("状态") or f"{LABEL}：停下来了") + note
             self.notification(message, title=LABEL, tray=True)
 
     def next_frame(self):
@@ -841,6 +938,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         while True:
             self._take_settings()
             if self._time_is_up():
+                self._hours_ended = self._hours_are_over()
                 break
             if not self._go_to_picked_place():
                 if recover_or_stop("改了设置，换钓场没成功"):
@@ -890,7 +988,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                     "请在游戏里把人物走到船边，再重新开始自动钓鱼",
                 ))
             elif outcome == "cast_lost":
-                why = f"连续 {CAST_TRIES} 次按了抛竿画面都没变（还是待机）"
+                why = "一直按抛竿，画面都没变（还是待机）"
             elif outcome == "no_bite":
                 why = f"抛竿后 {BITE_MAX_SECONDS:.0f} 秒都没看到鱼上钩的「!」"
             elif outcome == "no_bar":
@@ -1055,6 +1153,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         after = "在游戏里解锁后重新开始，就会去。" if locked else ""
         message = f"「{ui_text(name)}」{why}，先在原来的钓场接着钓。{after}"
         self.log_warning(f"{LABEL}：{message}")
+        problem_report.keep_skip_frame(message, own=True)
         self.notification(message, title=LABEL, tray=True)
         if on_map:
             return self._back_from_map(message.rstrip("。"))
@@ -1201,6 +1300,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         names = "、".join(f"「{ui_text(scene.SPOTS[spot][0])}」（缺 {len(plan.lacks[spot])} 种）" for spot in spots)
         message = f"{names}还没解锁，先在能去的钓场接着钓。在游戏里解锁后重新开始，就会去补。"
         self.log_warning(f"{LABEL}：{message}")
+        problem_report.keep_skip_frame(message, own=True)
         self.notification(message, title=LABEL, tray=True)
 
     def _read_spots(self, spots) -> bool:
@@ -1273,6 +1373,9 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
     def _time_is_up(self) -> bool:
         if self.rounds_limit is not None and self.rounds >= self.rounds_limit:
             return True
+        return self._hours_are_over()
+
+    def _hours_are_over(self) -> bool:
         until = getattr(self, "_fish_until", None)
         return until is not None and monotonic() >= until
 
@@ -1460,7 +1563,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         while True:
             frame = self.next_frame()
             now = monotonic()
-            if ring.add(scene.charge_ring(frame), now):
+            if ring.add(self._charge_lit(frame), now):
                 # Releasing the charge casts the line.
                 return "line_out" if self._release_charge() else "not_idle"
             if fish_bar.read_bar(frame).valid or scene.timer_shown(frame):
@@ -1514,12 +1617,21 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
     def cast(self) -> str:
         """Cast and see the line go out: "cast", "bag_full", "off_edge" (no
         way to the boat's edge found) or "cast_lost"."""
-        attempt = quick = 0
+        attempt = quick = turns = 0
         edge = _EdgeWalk(self._edge_way)
-        while attempt < CAST_TRIES:  # 自己等：最多 CAST_TRIES 次整段等 + CAST_QUICK_TRIES 次快速补抛
+        told_off_edge = False  # the game's own toast said so
+        lit_lies = False  # lit where a cast was refused: a bright picture (snow), not the button
+        if self._cast_button_told and not self._until(
+            lambda: self.cast_lit(self.next_frame()), CAST_DIM_SECONDS, step=0.1
+        ):
+            self._walk_to_edge(edge)  # 不用确认：没走到的话下面抛竿时再走
+        started = monotonic()
+        # The walk ends by itself (_walk_to_edge says False).
+        while attempt < CAST_TRIES or edge.walked or monotonic() - started < CAST_PATIENCE_SECONDS:  # 自己等：游戏白天黑夜切换时不收抛竿，最多 CAST_PATIENCE_SECONDS；走船边最多 EDGE_ROUNDS 轮
             self.info_set("当前阶段", "抛竿" if not attempt + quick else f"抛竿（第{attempt + quick + 1}次）")
             hold = random.uniform(*(CAST_HOLD_RANGE if not attempt + quick else CAST_HOLD_AGAIN_RANGE))
             self.cast_holds.append(hold)
+            lit = self.cast_lit(self.next_frame())
             self._press_button(hold)  # 不用确认：下面看银币栏有没有收起来，没收就再抛
             # A quick retry only while some are left; then the old full wait
             # (a game slower to take casts still gets CAST_TRIES of them).
@@ -1530,9 +1642,14 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 # 「背包已满，请清理背包。」 shows top middle for ~2 s only
                 # (gone by the old one look after 2.5 s): look for it all along.
                 frame = self.next_frame()
-                if scene.charge_ring(frame) or not self.idle(frame):
+                if self._screen_black(frame):  # a turn: the line is not out
+                    return "turn"
+                if self._charge_lit(frame):
                     return "cast"
+                idle = self.idle(frame)
                 refused = self.cast_refused(frame)
+                if not idle:  # one look without the coin pill, the toast up: not cast
+                    return refused or "cast"
                 if refused:
                     return refused
                 if monotonic() - pressed_at >= CAST_RETRY_SECONDS:
@@ -1540,42 +1657,81 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 return None
 
             seen = self._until(went_out, CAST_SEEN_SECONDS, step=0.1)
+            if seen == "turn" and turns < TURNS_MAX:
+                turns += 1
+                self._wait_for_turn()
+                continue
+            if seen == "off_edge":
+                told_off_edge = True
+                lit_lies = lit_lies or lit
+            elif seen in (None, "ignored") and self.idle(self.next_frame()):
+                lit_lies = lit_lies or (lit and monotonic() - started >= CAST_LIT_SECONDS)
+                if lit_lies or not self.cast_lit(self.next_frame()):
+                    seen = "off_edge"
             if seen == "ignored":
                 quick += 1
                 self.casts_ignored += 1
                 self.log_info(f"{LABEL}：按了抛竿 {CAST_RETRY_SECONDS:.1f} 秒还是待机（游戏没接这一下），马上再抛。")
                 continue
             if seen == "off_edge":
-                if self._walk_to_edge(edge):
+                if self._walk_to_edge(edge, whole=lit_lies):
                     continue
-                return seen
+                if told_off_edge:
+                    return seen
+                break  # the game never said so: home and back in may help
             if seen:
+                if seen == "cast":
+                    self._cast_button_told = lit
                 if edge.walked:  # a full bag is only said at the edge too
                     self._edge_way = edge.way()
                     self.log_info(f"{LABEL}：走到船边了，可以抛竿。")
+                if not edge.walked and monotonic() - started >= CAST_SEEN_SECONDS * 2:
+                    self.log_info(f"{LABEL}：等了 {monotonic() - started:.0f} 秒游戏才收抛竿（白天黑夜切换时会这样）。")
                 return seen
             attempt += 1
             frame = self.next_frame()
             if self.result_card(frame):
                 self.close_result()
             self.log_info(f"{LABEL}：按了抛竿，画面还是待机，再抛一次。")
+        # The boat as it refuses, not 主页 after it: for a 回报 to show why.
+        problem_report.note_give_up(self, self.next_frame())
         return "cast_lost"
 
-    def _walk_to_edge(self, edge: "_EdgeWalk") -> bool:
+    def _wait_for_turn(self) -> None:
+        """The game counts down, goes black and comes back in the other half
+        of the day (~10 s): nothing it takes until then."""
+        self.info_set("当前阶段", "等白天黑夜切换")
+        self.log_info(f"{LABEL}：游戏正在切换白天黑夜，等它换好再抛竿。")
+
+        def back():
+            frame = self.next_frame()
+            return not self._screen_black(frame) and self.idle(frame) and self.cast_refused(frame) != "turn"
+
+        self._until(back, TURN_SECONDS, step=0.3)
+        self.sleep(scene.IDLE_SETTLE_SECONDS)
+
+    # The last cast was taken with its button lit: dim now means "not here".
+    _cast_button_told = False
+
+    def _walk_to_edge(self, edge: "_EdgeWalk", whole: bool = False) -> bool:
         """Walk on until the cast button lights or a way ends; False when
-        every way was tried (or the key could not be sent)."""
+        every way was tried (or the key could not be sent).  ``whole``: the
+        button looks lit where a cast is refused, so only one that was dim
+        on the way and lights then counts."""
         self.info_set("当前阶段", "走到船边")
         if not edge.walked:
-            self.log_info(f"{LABEL}：游戏提示站的位置不能抛竿，自己往船边走。")
+            self.log_info(f"{LABEL}：站的位置抛不了竿，自己往船边走。")
         while True:  # 自己等：最多 EDGE_ROUNDS 轮四个方向，每步 0.4 秒
             step = edge.next()
             if step is None:
-                self.log_warning(f"{LABEL}：四个方向都走过了，游戏还是说这里不能抛竿。")
+                self.log_warning(f"{LABEL}：四个方向都走过了，游戏还是抛不了竿。")
                 return False
             key, steps, last = step
             if not self.hold_key(key, steps * EDGE_STEP_SECONDS):
                 return False
-            if self._until(lambda: self.cast_lit(self.next_frame()), EDGE_LIT_SECONDS, step=0.1) or last:
+            lit = bool(self._until(lambda: self.cast_lit(self.next_frame()), EDGE_LIT_SECONDS, step=0.1))
+            whole = whole and lit
+            if last or (lit and not whole):
                 break
 
         def ready():
@@ -1603,7 +1759,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         while True:  # 自己等：鱼上钩前浮标一直在动，是游戏在跑不是卡住，最多 BITE_MAX_SECONDS
             frame = self.next_frame()
             now = monotonic()
-            if ring.add(scene.charge_ring(frame), now):
+            if ring.add(self._charge_lit(frame), now):
                 # Live 天空島 a22e8c3: the cast's Space stuck as held; a tap
                 # did not let it go and the run waited 40 s for a bite.
                 if not self._release_charge():
@@ -1680,8 +1836,17 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 if attempt:
                     self.log_info(f"{LABEL}：第 {attempt + 1} 次才放开蓄力。")
                 return True
-        self.log_warning(f"{LABEL}：按了 {len(CHARGE_RELEASE_HOLDS)} 次，蓄力圈还在转。")
+        # Three presses let every real one go (2K, 4K); each also reels a cast
+        # line in (2K 12-30: a sunlit turtle behind the button, cast after
+        # cast, home and back, again).  Not believed again in a wait.
+        self._ring_is_scenery = True
+        self.log_warning(f"{LABEL}：按了 {len(CHARGE_RELEASE_HOLDS)} 次，蓄力圈还在转；应该是船或背景的颜色，接下来不再当成蓄力。")
         return False
+
+    _ring_is_scenery = False  # a "stuck charge" no press let go: it is the picture
+
+    def _charge_lit(self, frame) -> bool:
+        return not self._ring_is_scenery and scene.charge_ring(frame)
 
     def _charge_gone(self) -> bool:
         """No charge ring for CHARGE_GONE_SECONDS (it runs through empty for
@@ -2385,7 +2550,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         notice_at = monotonic() + NOTICE_LOOK_SECONDS  # 自己等：等结果卡时隔一会儿看一次 150402 提示框
         while True:
             frame = self.next_frame()
-            if ring.add(scene.charge_ring(frame), monotonic()):
+            if ring.add(self._charge_lit(frame), monotonic()):
                 # Live 天空島 a22e8c3: right as the minigame closed the game
                 # went into a cast charge, no card (the last press's key-up
                 # lost).  The catch cannot be read; the next round lets it go.
