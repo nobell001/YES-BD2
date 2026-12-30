@@ -568,7 +568,9 @@ class ChildBatchTask(BaseTask):
                 if self._setup_stops():
                     return False
                 return self._run_children(run_mode)
-            except (TaskDisabledException, FinishedException):
+            except (TaskDisabledException, FinishedException, SystemExit):
+                # SystemExit: the player closed the tool (YES-BD2 #209), as good
+                # as a Stop: 继续 goes on from here the next time.
                 self._report_ended = run_report.ENDED_STOPPED
                 self._record_stopped_progress()
                 raise

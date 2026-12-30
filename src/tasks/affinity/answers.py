@@ -239,3 +239,32 @@ def pick_answer(choices: list[str], costume: Costume | None, screen_text: str = 
     top_texts = next(texts for texts, value in answers if value == top)
     other = max(others, key=lambda i: _similar(read[i], top_texts))
     return Pick(other, True, f"题库答案（{top}）")
+
+
+# Both read answers must be this close to one question's two answers before a
+# talk whose costume is not known is answered from the bank.
+ANYWHERE_MIN_RATIO = 0.85
+
+
+def pick_anywhere(choices: list[str], path: Path = BANK_FILE) -> int:
+    """Which read choice to press when nobody knows whose talk this is (the way
+    home met it, YES-BD2 #208): the better answer of the one question whose
+    answers are all on the screen, else the first.  All of them, not one: a
+    look-alike answer of another costume must not pick the second
+    (Leo 2026-11-22)."""
+    read = [normalize(choice) for choice in choices]
+    if len(read) < 2 or not all(read):
+        return 0
+    best_score, best_slot = 0.0, 0
+    for costume in bank(path):
+        for question in costume.questions:
+            if len(question) != len(read):
+                continue
+            matched = [max(range(len(read)), key=lambda i: _similar(read[i], texts)) for texts, _exp in question]
+            if len(set(matched)) != len(read):
+                continue
+            score = min(_similar(read[slot], texts) for slot, (texts, _exp) in zip(matched, question))
+            if score >= ANYWHERE_MIN_RATIO and score > best_score:
+                top = max(range(len(question)), key=lambda i: question[i][1])
+                best_score, best_slot = score, matched[top]
+    return best_slot

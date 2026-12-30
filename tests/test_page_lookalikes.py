@@ -22,7 +22,7 @@ try:
 except ImportError:  # pragma: no cover - CI without OCR
     ONNXPaddleOcr = None
 
-from src.tasks import recovery, story_skip
+from src.tasks import recovery, story_answers, story_skip
 from src.tasks.glu_talk import screen as glu_talk
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
@@ -270,13 +270,20 @@ CHECKS = {
         lambda nav, frame: _story_row(frame),
         # 末日之书's fight has ⏭ ▶ ‖ there too: the way home tells it by its
         # words first (recovery._leave_story), nothing else looks in a fight.
-        {"story_scene", "doom_fight"},
+        # A talk at its answers keeps the row, without F2: the way home answers
+        # first (story_skip.leave_story, YES-BD2 #208).
+        {"story_scene", "doom_fight", "talk_answers"},
     ),
     # Enter is pressed on the story's 「跳过对话」 box, on the way into a
     # cartridge and on every way home too (YES-BD2 #177).
     "跳过对话框": (
         lambda nav, frame: getattr(story_skip.reading_of(frame), "kind", None) == story_skip.SKIP_DIALOG,
         {"story_skip_box"},
+    ),
+    # Every way home answers these before anything else (YES-BD2 #208).
+    "谈心选答案": (
+        lambda nav, frame: bool(story_answers.buttons(frame)),
+        {"talk_answers"},
     ),
     # 推剧情 keeps pressing Enter on black narration with no F1/F2/F3 row, by
     # its middle lines (player 2026-12-04 「黑色背景纯文字的画面…卡住不动」).

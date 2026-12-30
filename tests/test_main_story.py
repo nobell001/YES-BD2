@@ -623,6 +623,25 @@ class WaitPressesNothingTest(unittest.TestCase):
         pressed, _seconds = self.run_on([Kind.BATTLE], looks=30, first=Kind.DEFEAT)
         self.assertEqual([], pressed)
 
+    def test_a_lost_battle_is_fought_again_without_auto(self):
+        # YES-BD2 #209: the player wanted to play the retry of a hard fight.
+        for first, expected in ((Kind.DEFEAT, 0), (Kind.RESULT, 1)):
+            with mock.patch.object(screen, "turn_one", return_value=True), \
+                    mock.patch.object(screen, "sp_text", return_value=""), \
+                    mock.patch.object(story.MainStoryTask, "_battle_preset", return_value=False) as preset, \
+                    mock.patch.object(story.MainStoryTask, "_press_auto") as auto:
+                self.run_on([Kind.BATTLE], looks=60, first=first)
+            self.assertEqual(expected, min(1, auto.call_count), first)
+            self.assertEqual(expected, preset.call_count, first)
+
+    def test_every_lost_battle_calls_the_player(self):
+        # Leo 2026-12-30 「但打輸要提醒」: at once, and again when the retry is lost too.
+        calls = []
+        with mock.patch.object(story.player_call, "call", lambda _task, message: calls.append(message)):
+            self.run_on([Kind.BATTLE, Kind.DEFEAT, Kind.DEFEAT], looks=6, first=Kind.DEFEAT)
+        self.assertEqual(2, len(calls), calls)
+        self.assertTrue(all("战斗输了" in each and "不会再按自动战斗" in each for each in calls), calls)
+
     def test_no_press_with_the_screens_changing(self):
         pressed, _seconds = self.run_on(sorted(story.PLAYER_STEP_KINDS, key=lambda each: each.name))
         self.assertEqual([], pressed)

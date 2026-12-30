@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
+from src.tasks import story_answers
 from src.tasks.BaseBD2Task import KEY_TAP_SECONDS
 from src.tasks.main_story import screen as story_screen
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
@@ -23,6 +24,8 @@ from src.utils.mouse_guard import clock as step_clock
 DIALOG_WAIT_SECONDS = 3.0
 END_WAIT_SECONDS = 8.0
 POLL_SECONDS = 0.3
+# A talk asks once; a story a few times.
+QUESTIONS_MAX = 4
 ENTER_KEY_CODE = 0x0D
 SKIP = story_screen.Kind.SKIP
 SKIP_DIALOG = story_screen.Kind.SKIP_DIALOG
@@ -96,26 +99,50 @@ def confirm_box(task, vision, reading, where: str, clock=None, then: str = "接�
 
 def leave_story(task, vision, where: str, clock=None, then: str = "接着往下做") -> str:
     """Skip a story that is playing: "none" (no story), "left" or "stuck".
-    F2 (or the skip button when F2 brings no box), then the box's 确认 by
-    Enter (or its button)."""
+    Answer buttons are answered first (nothing else leaves them, YES-BD2
+    #208); then F2 (or the skip button when F2 brings no box) and the box's
+    确认 by Enter (or its button)."""
     reading = reading_now(vision)
-    if reading is None:
+    answering = story_answers.shown(vision)
+    if reading is None and not answering:
         return "none"
-    if reading.kind != SKIP_DIALOG:
+
+    def look(done) -> bool:
+        return wait_story(task, vision, lambda _reading: done(), story_answers.GONE_SECONDS, clock)[0]
+
+    def box_shown(found) -> bool:
+        return found is not None and found.kind == SKIP_DIALOG
+
+    def box_or_answers(found) -> bool:
+        return box_shown(found) or story_answers.shown(vision)
+
+    for _question in range(QUESTIONS_MAX):
+        if answering:
+            if not story_answers.answer(task, vision, where, look):
+                return "stuck"
+            reading = reading_now(vision)
+            if reading is None:
+                # The talk goes on (its icons fade in again) or is over.
+                _back, reading = wait_story(task, vision, lambda r: r is not None, DIALOG_WAIT_SECONDS, clock)
+            if reading is None:
+                task.log_info(f"{where}：答案选好了，{then}。")
+                return "left"
+        if reading.kind == SKIP_DIALOG:
+            return confirm_box(task, vision, reading, where, clock, then)
         task.log_info(f"{where}：还在播放故事（右上角 F1/F2/F3），返回、H、Esc 在这里都没用，按 F2 跳过。")
         tap = getattr(task, "tap_key", None)
         if callable(tap):
             tap("F2", after_sleep=0.3)
-
-        def box_shown(found) -> bool:
-            return found is not None and found.kind == SKIP_DIALOG
-
-        shown, found = wait_story(task, vision, box_shown, DIALOG_WAIT_SECONDS, clock)
-        if not shown and reading.point is not None:
+        came, found = wait_story(task, vision, box_or_answers, DIALOG_WAIT_SECONDS, clock)
+        if not came and found is None:
+            return "left"
+        if not came and reading.point is not None:
             task.log_info(f"{where}：F2 没叫出「跳过对话」框，点右上角的跳过按钮。")
             click_1080(task, reading.point, f"{where}：故事跳过按钮")  # 不用确认：下一行等跳过框
-            shown, found = wait_story(task, vision, box_shown, DIALOG_WAIT_SECONDS, clock)
-        if not shown:
+            came, found = wait_story(task, vision, box_or_answers, DIALOG_WAIT_SECONDS, clock)
+        if not came:
             return "left" if found is None else "stuck"
-        reading = found
-    return confirm_box(task, vision, reading, where, clock, then)
+        answering, reading = not box_shown(found), found
+        if not answering:
+            return confirm_box(task, vision, reading, where, clock, then)
+    return "stuck"

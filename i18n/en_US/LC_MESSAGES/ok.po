@@ -6416,3 +6416,12 @@ msgstr "Press to mute the game now"
 
 msgid "已静音，点一下恢复声音"
 msgstr "Muted. Press to turn the sound back on"
+
+msgid "连不上桌面分身（Windows 代码 {code}）：这台电脑的 Windows 没有启动分身要用的功能，不是密码的问题。请依序试：重新开机再试 → 在「开始」按钮上点右键选「终端（管理员）」，输入 sfc /scannow 按 Enter，跑完重新开机再试 → 还不行就是这个 Windows 少了这个功能（常见于精简版），请用「这台桌面」跑"
+msgstr "Couldn't reach the Clone Desktop (Windows code {code}): Windows on this PC did not start the feature it needs. It's not a password problem. Try in order: restart the PC and try again → right-click the Start button, choose Terminal (Admin), type sfc /scannow, press Enter, and restart when it finishes → if it still fails, this Windows lacks the feature (common in trimmed versions); run on This desktop instead"
+
+msgid "还不行：在「开始」按钮上点右键选「终端（管理员）」，输入 sfc /scannow 按 Enter，跑完重新开机"
+msgstr "Still failing: right-click the Start button, choose Terminal (Admin), type sfc /scannow, press Enter, and restart when it finishes"
+
+msgid "跑到一半关掉了工具"
+msgstr "The tool was closed partway through"

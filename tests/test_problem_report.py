@@ -89,6 +89,17 @@ class RecordTest(unittest.TestCase):
         self.assertEqual("stop", record["problem"]["how"])
         self.assertEqual("找第 12 章卡带", record["problem"]["stage"])
 
+    def test_closing_the_tool_during_a_run_is_no_error(self):
+        # YES-BD2 #209: ok-script ends the run with sys.exit(0).
+        task = Task()
+        with self.assertRaises(SystemExit):
+            with problem_report.run_scope(task):
+                raise SystemExit(0)
+        [record] = self.saved()
+        self.assertEqual("stopped", record["ended"])
+        self.assertEqual("stop", record["problem"]["how"])
+        self.assertEqual("跑到一半关掉了工具", record["problem"]["note"])
+
     def test_error_without_a_note_is_captured_at_the_end(self):
         task = Task()
         with self.assertRaises(RuntimeError):

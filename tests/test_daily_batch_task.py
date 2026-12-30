@@ -424,10 +424,18 @@ class DailyBatchTaskTest(unittest.TestCase):
         self.assertIn("完成（1项失败）", task.info.get("状态"))
 
     def test_stop_keeps_children_done_before_it_so_continue_skips_them(self):
+        from ok.task.exceptions import TaskDisabledException
+
+        self._ended_halfway(TaskDisabledException)
+
+    def test_closing_the_tool_halfway_is_the_same_as_stop(self):
+        # YES-BD2 #209: ok-script leaves the run by sys.exit(0) then.
+        self._ended_halfway(SystemExit)
+
+    def _ended_halfway(self, ending):
         # Leo 2026-10-06: stopped during 抽抽乐, 继续 must not redo the
         # children already done.  ok-script sends no task_done on Stop, so
         # the batch records them itself.
-        from ok.task.exceptions import TaskDisabledException
 
         class First:
             pass
@@ -441,7 +449,7 @@ class DailyBatchTaskTest(unittest.TestCase):
         class _StoppedChild(_ChildTask):
             def run(self):
                 super().run()
-                raise TaskDisabledException()
+                raise ending()
 
         calls = []
         stopped = _StoppedChild("gacha", calls)
@@ -461,7 +469,7 @@ class DailyBatchTaskTest(unittest.TestCase):
             set_default_store(store)
             try:
                 with mock.patch("src.tasks.scheduler.default_store", return_value=schedule):
-                    with self.assertRaises(TaskDisabledException):
+                    with self.assertRaises(ending):
                         DailyBatchTask.run(task, RUN_MODE_ALL)
                     reloaded = RunHistoryStore(store.path)
                     self.assertTrue(reloaded.is_completed_today("first"))

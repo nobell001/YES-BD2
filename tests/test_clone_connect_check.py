@@ -157,7 +157,7 @@ class ViewerLogTest(unittest.TestCase):
         self.assertIn("HideAccountInOldLog();\n            return Run(", self.source)
 
     def test_a_connect_failure_logs_what_windows_says(self):
-        failed = self.source.index('WriteLaunchResult("failed noconnect " + reason)')
+        failed = self.source.index('WriteLaunchResult("failed noconnect " + reason')
         shown = self.source.index("MessageBox.Show(", failed)
         self.assertIn("LogConnectFacts(", self.source[failed:shown])  # before the box waits
         facts = self._method("LogConnectFacts")
@@ -181,6 +181,52 @@ class ViewerLogTest(unittest.TestCase):
         for pattern, shown in patterns:
             text = re.sub(pattern, shown, text)
         self.assertEqual("Base64(SHA256(UserName)) is = *** of S-1-5-21-*** at session 5", text)
+
+
+class CloneListenerTest(unittest.TestCase):
+    """YES-BD2 #207: 516 on every try since 12-12 with child sessions on and
+    the service running.  Reproduced on two GitHub Windows machines
+    (2026-12-30): Windows' own listener for the clone was not running, and
+    turning child sessions off and on brought it back."""
+
+    def setUp(self):
+        self.source = (REPO / "tools" / "clone_desktop" / "CloneDesktop.cs").read_text(encoding="utf-8")
+
+    def _method(self, head):
+        start = self.source.index(head)
+        return self.source[start : self.source.index("\n    }", start)]
+
+    def test_woken_once_before_the_player_is_told(self):
+        failed = self.source.index("if (IsConnectFailure(reason))")
+        woken = self.source.index("if (WakeListener())", failed)
+        told = self.source.index('WriteLaunchResult("failed noconnect " + reason', failed)
+        self.assertLess(woken, told)
+        block = self.source[failed:told]
+        self.assertIn("if (!listenerWoken)", block)
+        self.assertIn("listenerWoken = true;", block)
+        self.assertIn("connect();", block[block.index("WakeListener()"):])
+
+    def test_only_a_missing_listener_is_touched(self):
+        wake = self._method("static bool WakeListener(")
+        off = wake.index("WTSEnableChildSessions(false)")
+        self.assertIn('if (state != "not listening") return false;', wake[:off])
+        self.assertIn("WTSGetChildSessionId(", wake[:off])  # a running clone is left alone
+        self.assertIn("WTSEnableChildSessions(true)", wake[off:])
+
+    def test_the_log_says_if_it_was_there(self):
+        facts = self._method("static void LogConnectFacts(")
+        self.assertIn("clone listener", facts)
+        self.assertIn("rdpcorets.dll", facts)
+
+    def test_player_text(self):
+        self.assertEqual(
+            ("nolistener", 516), clone_desktop.launch_failure("failed noconnect 516 nolistener")
+        )
+        text = clone_flow.launch_failure_text("failed noconnect 516 nolistener")
+        self.assertIn("516", text)
+        self.assertIn("sfc /scannow", text)
+        self.assertIn("不是密码的问题", text)
+        self.assertNotIn("{", text)
 
 
 class AskAndStartTest(unittest.TestCase):

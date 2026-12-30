@@ -19,7 +19,7 @@ from qfluentwidgets import FluentIcon
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils import click_jitter
 from src.tasks.BaseBD2Task import HOME_KEY, BaseBD2Task, _ring_stuck_lately
-from src.tasks import story_skip
+from src.tasks import story_answers, story_skip
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
 from src.tasks.map_trade.home_house import HOUSE_POINT, find_house
@@ -514,7 +514,11 @@ def in_game_page(task) -> bool:
     # Pages without a title the tool reads: an English one, a shop keeper's
     # menu, a story, 格魯Talk (survey of all pictures, 2026-12-30).  The login
     # screens have no back arrow at the top left and no F1/F2/F3 row.
-    if back_arrow_shown(vision, frame) or story_skip.reading_of(frame) is not None:
+    if (
+        back_arrow_shown(vision, frame)
+        or story_skip.reading_of(frame) is not None
+        or story_answers.buttons(frame)
+    ):
         return True
     if fishing_screen(vision, frame):
         return True

@@ -40,8 +40,10 @@ from src.tasks.claim_page import (
     REWARD_DIALOG_TITLES,
 )
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
+from src.utils.frozen_screen import resting
 from src.utils.known_popups import CONFIRM_TEXT
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
+from src.utils.press_confirm import PATIENCE_SECONDS
 from src.utils.wait_limits import STUCK_SECONDS
 
 LABEL = "亲密度谈心"
@@ -198,9 +200,10 @@ class AffinityTalkTask(_ClaimTaskBase):
         self._other_names: dict[str, str] = {}  # costume pressed -> name on its panel
         opened = 0
         self._talks = 0
+        self._list_lost = False
         for card in work.finish:
             why = self._finish_costume(card)
-            if why == TALK_UNFINISHED:
+            if why == TALK_UNFINISHED and not self._list_lost:
                 self.log_info(f"{LABEL}：「{card.costume}」谈心没完成，再试一次。")
                 why = self._finish_costume(card)
             if why == NO_PANEL:
@@ -209,7 +212,7 @@ class AffinityTalkTask(_ClaimTaskBase):
                 problems.append(f"{card.costume}：{why}")
             else:
                 opened += 1
-            if self._probe and self._talks:
+            if self._list_lost or (self._probe and self._talks):
                 break
         left = talks_left
         # Below LV20, best talk first (plan.daily_order); a costume found
@@ -226,11 +229,15 @@ class AffinityTalkTask(_ClaimTaskBase):
         pending = list(work.daily)
         waited: set[str] = set()
         while pending:
+            if self._list_lost:
+                # Every further costume would be looked for on another screen.
+                self.log_info(f"{LABEL}：回不到服装列表，剩下的服装不再一个个找。")
+                break
             if left is not None and left <= 0:
                 break
             card = pending.pop(0)
             outcome = self._daily_talk(card, self._best_waiting(pending))
-            if outcome == TALK_UNFINISHED:
+            if outcome == TALK_UNFINISHED and not self._list_lost:
                 # Once more: the panel then tells whether today's talk went.
                 self.log_info(f"{LABEL}：「{card.costume}」谈心没完成，再试一次。")
                 outcome = self._daily_talk(card, self._best_waiting(pending))
@@ -263,8 +270,8 @@ class AffinityTalkTask(_ClaimTaskBase):
         self._report_keys()
         if not self._go_home():
             return self._claim_fail("亲密度返回主页")
-        if problems:
-            self._note_why("；".join(problems[:3]))
+        if problems or self._list_lost:
+            self._note_why("；".join(problems[:3]) or "从服装面板回不到亲密度列表")
             return self._claim_fail("谈心")
         return True
 
@@ -442,7 +449,9 @@ class AffinityTalkTask(_ClaimTaskBase):
         return None if left is None else (left,)
 
     def _back_to_list(self) -> bool:
-        """Esc, then the back arrow (3 tries), then 主页 and 亲密度 again."""
+        """Esc, then the back arrow (3 tries), then 主页 and 亲密度 again.
+        False: the list is nowhere (``_list_lost``), no costume can be opened."""
+        self._list_lost = False
         arrow_tries = 3
         if self._key(BACK_KEY, after_sleep=1.0):
             back = self._poll(lambda: self._list_visible(self.capture_frame()), 3.0)
@@ -471,6 +480,7 @@ class AffinityTalkTask(_ClaimTaskBase):
         if recover_to_home(self) and self._open_list():
             return self._list_visible(self.capture_frame()) or bool(self._grid_cards())
         self._note_why("从服装面板回不到亲密度列表")
+        self._list_lost = True
         return False
 
     def _open_card(self, card) -> screen.Detail | str | None:
@@ -485,6 +495,13 @@ class AffinityTalkTask(_ClaimTaskBase):
         target = next((c for c in seen if c.key == card.key), None)
         from_seen = target is not None
         if target is None:
+            target = next((c for c in self._grid_cards() if c.key == card.key), None)
+        if target is None and not self._list_visible(self.capture_frame()):
+            # Not on the list at all: looking for the card there would only
+            # scroll another screen (YES-BD2 #208: 33 s for each of 16).
+            self.log_info(f"{LABEL}：现在不在服装列表，先回列表再找「{card.costume}」。")
+            if not self._back_to_list():
+                return None
             target = next((c for c in self._grid_cards() if c.key == card.key), None)
         if target is None and self._scrolled:
             self.scroll_client(GRID_SCROLL_POINT, 1, count=5 * self._scrolled, interval=0.05)
@@ -953,34 +970,59 @@ class AffinityTalkTask(_ClaimTaskBase):
                 return self._press_talk(card)
             self._key_result(CONFIRM_KEY, False)
             self.log_info(f"{LABEL}：Enter 没按掉确认框，改点确认。")
-        for attempt in range(3):
+
+        def dialog_up() -> bool:
+            return self._talk_dialog() is not None
+
+        def talk_open() -> bool:
+            return not dialog_up() and self._read_detail() is None
+
+        presses = 0
+
+        def press() -> None:
+            nonlocal presses
+            presses += 1
             confirm = self._talk_dialog()
-            if confirm is None:
-                if self._read_detail() is None:
-                    return True  # no dialog (or already confirmed): talk running
-                if attempt:
-                    break
-                self.sleep(0.6)
-                continue
+            if confirm is None and presses > 1:
+                return  # gone since it was looked at: the talk is on its way
             self.info_set("当前阶段", f"{card.costume}：确认谈心")
-            if attempt < 2:
-                self._click_reference(  # 不用确认：下一轮看确认框
-                    round(confirm.x + confirm.width / 2),
-                    round(confirm.y + confirm.height / 2),
-                    after_sleep=1.0,
-                )
-            else:
+            point = screen.TALK_DIALOG_CONFIRM_POINT
+            if confirm is not None and presses < 3:
+                point = (round(confirm.x + confirm.width / 2), round(confirm.y + confirm.height / 2))
+            elif presses >= 3:
                 self.log_info(f"{LABEL}：确认没按到，改点确认的固定位置。")
-                self._click_reference(
-                    *screen.TALK_DIALOG_CONFIRM_POINT, after_sleep=1.0
-                )  # 不用确认：之后看确认框
-        if self._talk_dialog() is None and self._read_detail() is None:
+            self._click_reference(*point, after_sleep=1.0)  # 不用确认：press_and_confirm 内
+
+        self._poll(lambda: dialog_up() or self._read_detail() is None, 2.0)
+        if dialog_up():
+            self.press_and_confirm(
+                f"{card.costume}确认谈心", press, talk_open, still_before=dialog_up, retries=2
+            )
+        if talk_open() or (not dialog_up() and self._wait_talk_open(card, talk_open)):
             return True
-        self.log_info(f"{LABEL}：「{card.costume}」谈心确认框没按掉。")
-        self._save_flow_diagnostic("affinity_talk_confirm_failed")
-        if self._talk_dialog() is not None:
+        if dialog_up():
+            self._talk_why = "谈心的确认框按了确认也没关掉"
+            self.log_info(f"{LABEL}：「{card.costume}」谈心确认框没按掉。")
+            self._save_flow_diagnostic("affinity_talk_confirm_failed")
             self.tap_escape(after_sleep=1.0)
+        else:
+            self._talk_why = f"确认谈心后等了 {PATIENCE_SECONDS:.0f} 秒以上，谈心画面还没打开"
+            self.log_info(f"{LABEL}：「{card.costume}」{self._talk_why}。")
+            self._save_flow_diagnostic("affinity_talk_not_open")
         return False
+
+    def _wait_talk_open(self, card, talk_open) -> bool:
+        """确认 was taken (its dialog is gone) and the panel still shows: the
+        game is getting the talk.  YES-BD2 #208: it came more than 2 s later,
+        two evenings in a row, and was left for 「没有反应」 with the talk
+        opening behind it.  Its server ring's time does not count (the clock)."""
+        self.log_info(f"{LABEL}：「{card.costume}」确认框关了，谈心画面还没出来，等它打开。")
+        since = monotonic()
+        with resting(self):
+            opened = self._poll(talk_open, PATIENCE_SECONDS)
+        if opened:
+            self.log_info(f"{LABEL}：「{card.costume}」又等了 {monotonic() - since:.0f} 秒，谈心打开了。")
+        return opened
 
     def _poll(self, check, seconds: float) -> bool:
         end_at = monotonic() + seconds
@@ -993,8 +1035,9 @@ class AffinityTalkTask(_ClaimTaskBase):
 
     def _talk_once(self, card, first_answer: bool) -> bool:
         """Press 谈心, tap through the lines, answer, and settle back on the panel."""
+        self._talk_why = "按了谈心没有反应"
         if not self._press_talk(card):
-            self._note_why(f"「{card.costume}」按了谈心没有反应")
+            self._note_why(f"「{card.costume}」{self._talk_why}")
             return False
         talked = answers.find_costume(card.costume, card.character)
         bank_costume = None if first_answer else talked

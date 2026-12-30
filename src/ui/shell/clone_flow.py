@@ -159,6 +159,12 @@ def tool_not_up_text() -> str:
 def launch_failure_text(result: str) -> str:
     """What the player sees when the viewer reports ``failed ...``."""
     kind, code = clone_desktop.launch_failure(result)
+    if kind == "nolistener":
+        # Tried off and on already (CloneDesktop.cs WakeListener).
+        return tf(
+            "连不上桌面分身（Windows 代码 {code}）：这台电脑的 Windows 没有启动分身要用的功能，不是密码的问题。请依序试：重新开机再试 → 在「开始」按钮上点右键选「终端（管理员）」，输入 sfc /scannow 按 Enter，跑完重新开机再试 → 还不行就是这个 Windows 少了这个功能（常见于精简版），请用「这台桌面」跑",
+            code=str(code),
+        )
     if kind == "noconnect":
         # Windows' own text for 516 talks about remote access and a PC that is
         # off, which told the player nothing (B站 report 2026-10-14).

@@ -157,10 +157,11 @@ CONNECT_FAILURES = frozenset({260, 264, 516, 520, 772, 1028, 1288, 2308})
 
 def launch_failure(result: str) -> tuple[str, int | None]:
     """Split the viewer's "failed ..." line: ("noconnect", 516) when it could
-    not reach the clone, otherwise ("other", None)."""
+    not reach the clone, ("nolistener", 516) when Windows' own part for the
+    clone is not running either (YES-BD2 #207), otherwise ("other", None)."""
     words = result.split()
     if len(words) >= 3 and words[1] == "noconnect" and words[2].isdigit():
-        return "noconnect", int(words[2])
+        return "nolistener" if "nolistener" in words[3:] else "noconnect", int(words[2])
     return "other", None
 
 

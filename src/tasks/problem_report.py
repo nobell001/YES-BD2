@@ -105,6 +105,8 @@ STOPPED = "stopped"
 ERROR = "error"
 # The 开跑前检查 stopped the run before anything was pressed (setup_check).
 SETUP = "setup"
+# Why a run ended by hand without a Stop: the tool was closed meanwhile.
+TOOL_CLOSED_NOTE = "跑到一半关掉了工具"
 PROBLEM_ENDS = (FAILED, ABORTED, STOPPED, ERROR)
 
 ENDED_TEXT = {
@@ -1093,6 +1095,11 @@ class run_scope:
             return False
         if kind is not None and issubclass(kind, TaskDisabledException):
             end(self.task, STOPPED)
+        elif kind is not None and issubclass(kind, SystemExit):
+            # ok-script leaves the run by sys.exit(0) when the tool closes: the
+            # player closed it, nothing broke (YES-BD2 #209: a paused 推剧情,
+            # the tool closed, told as 「出错停了 · 0」 with the report button).
+            end(self.task, STOPPED, TOOL_CLOSED_NOTE)
         elif kind is not None:
             end(self.task, ERROR, str(error or ""))
         else:
