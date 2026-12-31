@@ -59,7 +59,8 @@ TOLERANCE = 2
 NOTIFY_GAP_SECONDS = 600.0
 
 _last_notified = {"at": 0.0}
-# A resize that failed is not tried again for each child of the same batch.
+# A resize that failed is not tried again for each child of the same batch,
+# while the window stays the size it failed at (``_failed_lately``).
 _last_failed_fix = {"at": 0.0}
 # The same for a window only a pixel or two off (``_square_up``).
 _last_failed_square = {"at": 0.0}
@@ -289,7 +290,12 @@ def message(size: tuple[int, int], reason: str = "") -> str:
     head = (
         f"游戏画面是 {size[0]}×{size[1]}，不是 1920×1080、2560×1440、3840×2160，"
         "很容易认不准、卡住，任务很可能失败。"
-    ) + stream_hint(size)
+    )
+    if "16 : 9" in reason:  # in every language of the tool
+        # The game's own 4 : 3 option: 「调整」 fails the same way, and it is
+        # no stream's doing.  The reason says what to choose.
+        return f"{head}没能自动调成 1920×1080：{reason}这次照常执行。"
+    head += stream_hint(size)
     if "窗口模式" in reason:
         # The game's own 全屏 keeps it at the screen's size (a 16:10 screen,
         # 2026-10-12): the reason already says what to change in the game,
@@ -427,6 +433,17 @@ def should_notify(now: float | None = None) -> bool:
     return True
 
 
+def _failed_lately(failed: dict, size, now: float) -> bool:
+    """This very window size could not be changed a moment ago.
+
+    Another size is another try: a player who did what the notice says (16 : 9
+    chosen in the game, 1445x885 -> 1550x871) and started again was told the
+    old failure for ten minutes (2K live 2026-12-31)."""
+    return bool(
+        failed["at"] and now - failed["at"] < NOTIFY_GAP_SECONDS and failed.get("size") in (None, size)
+    )
+
+
 NOTICE_KEY = "画面大小提醒"
 
 
@@ -463,7 +480,8 @@ def fix_or_warn(
         return True
     full = fills_screen(executor)
     now = monotonic()
-    if _last_failed_fix["at"] and now - _last_failed_fix["at"] < NOTIFY_GAP_SECONDS:
+    failed_lately = _failed_lately(_last_failed_fix, size, now)
+    if failed_lately:
         reason = _last_failed_fix.get("reason", "")
     else:
         reason = (resize or resize_to_fix)(executor)
@@ -477,8 +495,8 @@ def fix_or_warn(
             return False
         after = current_size(executor)
         reason = f"调整后画面是 {after[0]}×{after[1]}" if after else "调整后读不到画面大小"
-    if not _last_failed_fix["at"] or now - _last_failed_fix["at"] >= NOTIFY_GAP_SECONDS:
-        _last_failed_fix.update(at=now, reason=reason)
+    if not failed_lately:
+        _last_failed_fix.update(at=now, reason=reason, size=size)
     _tell(task, screen_message(size) if full else player_fix.mark(message(size, reason)))
     return True
 
@@ -502,14 +520,14 @@ def _square_up(task, resize, sleep, monotonic) -> None:
     if target is None or fills_screen(executor):
         return
     now = monotonic()
-    if _last_failed_square["at"] and now - _last_failed_square["at"] < NOTIFY_GAP_SECONDS:
+    if _failed_lately(_last_failed_square, size, now):
         return
     why = resize(executor, target)
     if not why and not _wait_for_supported(executor, sleep, monotonic, exact=target):
         after = current_size(executor)
         why = f"调整后画面是 {after[0]}×{after[1]}" if after else "调整后读不到画面大小"
     if why:
-        _last_failed_square["at"] = now
+        _last_failed_square.update(at=now, size=size)
         task.log_info(
             f"游戏画面是 {size[0]}×{size[1]}，没能调成 {target[0]}×{target[1]}：{why}。照常执行。"
         )
@@ -599,7 +617,7 @@ def keep_fixed(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic)
             _tell(task, screen_message(size, jumped_back=True))
         return False
     full = fills_screen(executor)
-    if _last_failed_fix["at"] and now - _last_failed_fix["at"] < NOTIFY_GAP_SECONDS:
+    if _failed_lately(_last_failed_fix, size, now):
         return False
     _last_refix["at"] = now
     before_run = dict(_to_restore)
@@ -617,7 +635,7 @@ def keep_fixed(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic)
     if not reason:
         after = current_size(executor)
         reason = f"调整后画面是 {after[0]}×{after[1]}" if after else "调整后读不到画面大小"
-    _last_failed_fix.update(at=now, reason=reason)
+    _last_failed_fix.update(at=now, reason=reason, size=size)
     if full:
         _tell(task, screen_message(size))
         return False

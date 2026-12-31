@@ -199,6 +199,33 @@ class GameSizeTest(unittest.TestCase):
         self.assertIn(reason, text)
         self.assertNotIn("建议把游戏改成全屏", text)
 
+    def test_the_games_own_ratio_is_named_not_the_button_that_fails_too(self):
+        # 2K live 2026-12-31, 4 : 3 chosen in the game: 「按「调整」」 failed the
+        # same way, and the text spoke of iPad streams (YES-BD2 #214).
+        from src.ui.manual_resolution import GAME_ASPECT_MESSAGE
+
+        reason = GAME_ASPECT_MESSAGE.format(size="1445 × 885")
+        text = game_size.message((1445, 885), reason)
+        self.assertIn("「16 : 9」", text)
+        self.assertNotIn("调整」", text)
+        self.assertNotIn("串流", text)
+        self.assertNotIn("建议把游戏改成全屏", text)
+
+    def test_another_window_size_is_tried_again_at_once(self):
+        # The player chose 16 : 9 in the game as told and started again.
+        found = executor(1445, 885)
+        clock = Clock()
+        task = Recorder(found)
+        no = resizes_to(found, size=(1445, 885), reason="游戏守住了")
+        for _ in range(2):  # the batch's next child: not tried again
+            self.assertTrue(game_size.fix_or_warn(task, resize=no, sleep=clock.sleep, monotonic=clock))
+        self.assertEqual(1, len(no.calls))
+        found = executor(1550, 871)
+        task = Recorder(found)
+        yes = resizes_to(found)
+        self.assertFalse(game_size.fix_or_warn(task, resize=yes, sleep=clock.sleep, monotonic=clock))
+        self.assertEqual(1, len(yes.calls))
+
     def test_resize_that_does_not_take_warns(self):
         found = executor(1467, 824)
         resize = resizes_to(found, size=(1467, 824))

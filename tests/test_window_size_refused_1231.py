@@ -113,7 +113,8 @@ class WindowSizeRefusedTest(unittest.TestCase):
             never=True, monitor_area=(0, 0, 1920, 1040), monitor_bounds=(0, 0, 1920, 1080),
         )
         rect, style = backend.rect, backend.style
-        with self.assertRaisesRegex(ManualResolutionError, "1445 × 885"):
+        # The game's 4 : 3 option: only its own setting helps.
+        with self.assertRaisesRegex(ManualResolutionError, "1445 × 885.*「16 : 9」"):
             self._resize(backend)
         self.assertEqual(1, backend.unasked)
         self.assertEqual((rect, style), (backend.rect, backend.style))

@@ -47,6 +47,14 @@ GAME_FULLSCREEN_MESSAGE = (
     "游戏现在是全屏，会自己撑满整个屏幕（{size}），工具改不了它的大小。"
     "请在游戏里打开 设置 → 图像 → 画面模式，改成「窗口模式」，再按「调整」。"
 )
+# 设置 → 图像 has three boxes 4 : 3 / 16 : 9 / 21 : 9 under 画面模式, with no
+# title of their own (seen live on the 2K, 2026-12-31).  With 4 : 3 ticked no
+# resize takes at all, so 「再按调整」 does not help: only the game's own option
+# does (YES-BD2 #214).
+GAME_ASPECT_MESSAGE = (
+    "游戏守住了自己的窗口大小（{size}），工具改不了。"
+    "请在游戏里打开 设置 → 图像，在「画面模式」下面勾选「16 : 9」，再试一次。"
+)
 
 
 def covers_monitor(hwnd: int, backend: "Win32WindowBackend | None" = None) -> bool:
@@ -572,6 +580,8 @@ def resize_game_window(
         ):
             return resized()
         actual = backend.get_client_size(hwnd)
+        if actual[1] and abs(actual[0] / actual[1] - 16 / 9) > 0.02:
+            raise ManualResolutionError(_text(GAME_ASPECT_MESSAGE, actual))
         raise ManualResolutionError(
             _text("窗口没有稳定到目标分辨率，当前客户区为 {size}。", actual)
         )
