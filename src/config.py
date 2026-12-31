@@ -221,6 +221,7 @@ config = {
         ["src.tasks.FreeGachaTask", "FreeGachaTask"],
         ["src.tasks.InfiniteGachaTask", "InfiniteGachaTask"],
         ["src.tasks.FishingTask", "FishingTask"],
+        ["src.tasks.GatherTask", "GatherTask"],
         ["src.tasks.PowderTask", "PowderTask"],
         ["src.tasks.PVPTask", "PVPTask"],
         ["src.tasks.EventBattleTask", "EventBattleTask"],

@@ -2,12 +2,16 @@
 
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from src.tasks.RewardClaimTasks import (
     VOTE_CLAIM_BUTTON,
+    VOTE_ENDED_NOTE,
     VOTE_ENTRY_ROI,
+    VOTE_MISSED_KEY,
     VOTE_PAGE_BUTTONS_ROI,
     VoteRewardTask,
+    vote_entry_ended,
     vote_entry_point,
 )
 from src.utils import game_text
@@ -57,6 +61,35 @@ class EntryTest(unittest.TestCase):
         self.assertFalse(x <= 840 <= x + w)
 
 
+# The real OCR of a player's 简中 home frame after the 2026-12-31 update
+# (YES-BD2 #211): the vote is over, its icon still there.
+HOME_ENDED = [
+    ("D-13", 1533, 264, 56, 24),
+    ("战术教材", 1520, 291, 83, 26),
+    ("通行证", 1627, 293, 66, 23),
+    ("快速狩猎", 1715, 291, 84, 26),
+    ("已结束", 1522, 330, 74, 29),
+    ("人气投票", 1518, 415, 87, 31),
+]
+HOME_ENDED_TW = [(text.replace("已结束", "已結束").replace("人气投票", "人氣投票"), *at) for text, *at in HOME_ENDED]
+
+
+class EndedTest(unittest.TestCase):
+    def test_the_tag_over_the_icon_says_it_is_over(self):
+        self.assertTrue(vote_entry_ended(boxes(HOME_ENDED, False)))
+        self.assertTrue(vote_entry_ended(boxes(HOME_ENDED_TW)))
+        self.assertTrue(vote_entry_ended(boxes(HOME_ENDED_TW, False)))
+
+    def test_a_running_vote_or_another_icons_tag_does_not(self):
+        self.assertFalse(vote_entry_ended(boxes(HOME_RIGHT)))
+        running = [row if row[0] != "已结束" else ("D-3", *row[1:]) for row in HOME_ENDED]
+        self.assertFalse(vote_entry_ended(boxes(running, False)))
+        # 战术教材's event over, the vote still on.
+        other = [("已结束", 1522, 264, 74, 24), *running[1:]]
+        self.assertFalse(vote_entry_ended(boxes(other, False)))
+        self.assertFalse(vote_entry_ended(boxes(HOME_ENDED[:5], False)))
+
+
 class FlowTest(unittest.TestCase):
     def task(self, home_boxes):
         task = object.__new__(VoteRewardTask)
@@ -103,6 +136,39 @@ class FlowTest(unittest.TestCase):
         # One more look after closing a popup that may cover it; no press.
         self.assertEqual([("clear popup", "人气投票")], task.calls)
         self.assertTrue(notes)
+
+    def notes(self):
+        import src.tasks.RewardClaimTasks as module
+
+        notes = []
+        patcher = mock.patch.object(module.run_report, "add_current_note", notes.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return notes
+
+    def test_an_ended_vote_is_skipped_without_a_press(self):
+        for rows, traditional in ((HOME_ENDED, False), (HOME_ENDED_TW, True)):
+            with self.subTest(traditional=traditional):
+                notes = self.notes()
+                task, _popup = self.task(boxes(rows, traditional))
+                self.assertTrue(task.run_claim())
+                self.assertEqual([], task.calls)
+                self.assertEqual([VOTE_ENDED_NOTE], notes)
+                # Two such game days hide the item, as with no icon at all.
+                self.assertTrue(task.config[VOTE_MISSED_KEY])
+
+    def test_the_final_ranking_page_is_an_ended_vote_too(self):
+        # Its tag did not read: the page it opened says so.
+        for words, over in (("投票排名 最终排名", True), ("公告", False)):
+            with self.subTest(words=words):
+                notes = self.notes()
+                task, _popup = self.task(boxes(HOME_RIGHT))
+                task._open_page_from_home = lambda *_args: False
+                task._roi_boxes = lambda *_args: boxes([(words, 0, 0, 10, 10)], False)
+                task.log_warning = lambda *_args: None
+                self.assertEqual(over, task.run_claim())
+                self.assertEqual([("click", 130, 72)] if over else [], task.calls)
+                self.assertEqual([VOTE_ENDED_NOTE] if over else [], notes)
 
     def test_unread_missions_word_presses_the_measured_point(self):
         task, _popup = self.task(boxes(HOME_RIGHT))

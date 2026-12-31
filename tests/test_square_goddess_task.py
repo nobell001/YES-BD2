@@ -554,7 +554,36 @@ class SquareGoddessEntryTest(unittest.TestCase):
         task._walk_by_key = lambda: stages.append("E") or False
         task._press_row_where_it_usually_is = lambda: stages.append("spot") or False
         task._square_still_shown = lambda: square_shown
+        task.close_known_popup = lambda *_args, **_kwargs: False
         return task, stages
+
+    def test_a_reward_page_over_the_square_is_closed_and_the_row_looked_for_again(self):
+        # 2K 2026-12-31, first visit of a new season: 赛季奖励 hid the row.
+        task, stages = self._row_gone_task(None, True)
+        looks = iter([GODDESS_NAVIGATION_ABSENT, GODDESS_NAVIGATION_CLICKED])
+        task._click_goddess_daily_navigation_until = lambda **_kwargs: next(looks)
+        closed = []
+        task.close_known_popup = lambda *_args, **kwargs: closed.append(kwargs) or True
+        self.assertTrue(SquareGoddessTask._pray_at_goddess(task))
+        self.assertEqual([{"info_only": True}], closed)
+        self.assertEqual(["pray"], stages)
+        self.assertEqual("", task.done_already_note)
+
+    def test_a_row_that_shows_after_the_blind_press_is_not_wished_today(self):
+        # The same run: the press on the row's usual spot closed the page.
+        task, stages = self._row_gone_task(None, True)
+        looks = iter([GODDESS_NAVIGATION_ABSENT, GODDESS_NAVIGATION_CLICKED])
+        task._click_goddess_daily_navigation_until = lambda **_kwargs: next(looks)
+        self.assertTrue(SquareGoddessTask._pray_at_goddess(task))
+        self.assertEqual(["E", "spot", "pray"], stages)
+        self.assertEqual("", task.done_already_note)
+
+    def test_a_row_half_read_on_the_last_look_is_a_failure_not_wished(self):
+        task, _stages = self._row_gone_task(None, True)
+        looks = iter([GODDESS_NAVIGATION_ABSENT, None])
+        task._click_goddess_daily_navigation_until = lambda **_kwargs: next(looks)
+        self.assertFalse(SquareGoddessTask._pray_at_goddess(task))
+        self.assertEqual("", task.done_already_note)
 
     def test_no_wish_row_in_a_clear_square_means_wished_today(self):
         # 4K 2026-10-28 00:37 (game day 10-28): Leo had wished; every look read

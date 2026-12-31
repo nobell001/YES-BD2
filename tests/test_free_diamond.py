@@ -11,6 +11,7 @@ from src.tasks.FreeDiamondTask import (
     GRID_ROI,
     PAY_SHOP_LABEL_ROI,
     PAY_SHOP_POINT,
+    SHOP_TITLE_KEYWORDS,
     FreeDiamondTask,
     costs_something,
     dialog_choice,
@@ -19,10 +20,13 @@ from src.tasks.FreeDiamondTask import (
     is_free_button,
     is_pack_section_title,
     pay_shop_point,
+    section_icon_ys,
 )
 from src.utils import game_text
 
 FIXTURE = Path(__file__).parent / "fixtures" / "free_diamond" / "shop_regular_cn_1220.jpg"
+# After the 2026-12-31 update: a new first section (YES-BD2 #211).
+NEW_SECTION = FIXTURE.with_name("shop_paid_dia_cn_1231.jpg")
 
 
 def boxes(rows, traditional=False):
@@ -242,6 +246,43 @@ class EntryTest(unittest.TestCase):
         self.assertEqual(1097, PAY_SHOP_POINT[0])
 
 
+class SectionTest(unittest.TestCase):
+    def test_icons_of_both_layouts(self):
+        import cv2
+
+        for picture, wanted in ((FIXTURE, [152, 247, 346, 440, 535]), (NEW_SECTION, [131, 240, 348, 462, 570, 678])):
+            frame = cv2.imread(str(picture))
+            for size in ((1920, 1080), (1280, 720), (2560, 1440), (3840, 2160)):
+                with self.subTest(picture=picture.name, size=size):
+                    found = section_icon_ys(cv2.resize(frame, size, interpolation=cv2.INTER_AREA))
+                    self.assertEqual(len(wanted), len(found))
+                    self.assertTrue(all(abs(a - b) <= 5 for a, b in zip(wanted, found)), found)
+        self.assertEqual([], section_icon_ys(None))
+
+    def page(self, title):
+        """The shop's title as read, on the new section's picture."""
+        import cv2
+
+        task = object.__new__(FreeDiamondTask)
+        task.info_set = lambda *_a: None
+        task._roi_boxes = lambda *_a, **_k: [title]
+        task._boxes_text = lambda found: found[0]
+        return task, cv2.imread(str(NEW_SECTION))
+
+    def test_every_section_says_the_shop_opened(self):
+        # An unknown title too: the next event, or the English client's words.
+        for title in ("付费钻石商店", "付費鑽石商店", "特别礼包", "Paid Dia Shop", ""):
+            with self.subTest(title=title):
+                task, frame = self.page(title)
+                self.assertTrue(task._title_visible(frame, SHOP_TITLE_KEYWORDS, "付费商店"))
+                self.assertFalse(is_pack_section_title(task._page_title_text(frame, "付费商店")))
+
+    def test_an_unknown_title_without_the_icons_is_no_shop(self):
+        task, frame = self.page("商店")
+        frame[:] = 0
+        self.assertFalse(task._title_visible(frame, SHOP_TITLE_KEYWORDS, "付费商店"))
+
+
 class FlowTest(unittest.TestCase):
     def task(self, grid_rows, after_rows=None, dialog=None, scrolled_rows=None, stages=None, traditional=False, tabs=None):
         task = object.__new__(FreeDiamondTask)
@@ -346,21 +387,55 @@ class FlowTest(unittest.TestCase):
         self.assertIn(("diag", "free_diamond_button_unread"), task.calls)
         self.assertNotIn(("click", "免费"), task.calls)
 
-    def test_special_packs_page_switches_to_the_pack_section(self):
+    def sections(self, task, ys, titles, picture, swallowed=()):
+        """The shop's far-left icons: pressing one shows its section's title."""
+        shown = {"title": titles[0]}
+        presses = []
+
+        def press(x, y, after_sleep=0.0):
+            presses.append(y)
+            task.calls.append(("point", x, y))
+            if len(presses) in swallowed:
+                return
+            near = min(range(len(ys)), key=lambda i: abs(ys[i] - y))
+            if abs(ys[near] - y) <= 30:
+                shown["title"] = titles[near]
+
+        task._click_reference = press
+        task._page_title_text = lambda _frame, _name: shown["title"]
+        task.capture_frame = lambda: picture
+        return presses
+
+    def test_pack_section_is_found_wherever_events_push_it(self):
+        import cv2
+
+        claimed = [row if row[0] != "免费" else ("已购买",) + row[1:] for row in GRID_CN]
+        old = ([152, 247, 346, 440, 535], ["特别礼包", "礼包", "券", "月卡", "钻石"], FIXTURE, 1)
+        new = ([131, 240, 348, 462, 570, 678], ["付费钻石商店", "特别礼包", "礼包", "券", "月卡", "钻石"], NEW_SECTION, 2)
+        for ys, titles, picture, needed in (old, new):
+            for swallowed in ((), (1,)):
+                with self.subTest(picture=picture.name, swallowed=swallowed):
+                    task = self.task(GRID_CN, after_rows=claimed)
+                    presses = self.sections(task, ys, titles, cv2.imread(str(picture)), swallowed)
+                    self.assertTrue(task._claim_on_shop_page())
+                    self.assertEqual(needed + len(swallowed), len(presses))
+                    self.assertEqual([("click", "免费")], [c for c in task.calls if c[0] == "click"])
+
+    def test_icons_not_found_uses_both_known_places(self):
         claimed = [row if row[0] != "免费" else ("已购买",) + row[1:] for row in GRID_CN]
         task = self.task(GRID_CN, after_rows=claimed)
-        titles = iter(["特别礼包", "特别礼包", "礼包"])
-        task._page_title_text = lambda _frame, _name: next(titles, "礼包")
-        task._click_reference = lambda x, y, after_sleep=0.0: task.calls.append(("point", x, y))
+        presses = self.sections(
+            task, [131, 240, 348, 462], ["付费钻石商店", "特别礼包", "礼包", "券"], None
+        )
         self.assertTrue(task._claim_on_shop_page())
-        self.assertEqual(("point", 175, 247), task.calls[0])
+        self.assertEqual([247, 348], presses)
 
     def test_section_never_opens_presses_nothing_in_the_grid(self):
         task = self.task(GRID_CN)
         task._page_title_text = lambda _frame, _name: "特别礼包"
         task._click_reference = lambda x, y, after_sleep=0.0: task.calls.append(("point", x, y))
         self.assertIsNone(task._claim_on_shop_page())
-        self.assertEqual(3, sum(1 for c in task.calls if c[0] == "point"))
+        self.assertEqual({175}, {c[1] for c in task.calls if c[0] == "point"})
         self.assertFalse([c for c in task.calls if c[0] == "click"])
 
     def test_claimed_card_further_down_is_already_claimed(self):

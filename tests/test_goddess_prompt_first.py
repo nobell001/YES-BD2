@@ -35,6 +35,7 @@ def make_task(prompts, *, navigation=None, wished=False):
     task._ocr_pattern_click_point = lambda frame, *_a, **_k: (frame.point, "")
     task._press_row_where_it_usually_is = lambda: False
     task._walk_by_key = lambda: False
+    task.close_known_popup = lambda *_a, **_k: False
     return task
 
 

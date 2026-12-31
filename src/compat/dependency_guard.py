@@ -136,6 +136,12 @@ def force_reinstall(package: str, version: str) -> bool:
 
 
 def _notify(text: str, *, error: bool = False) -> None:
+    from src.utils import unattended
+
+    if unattended.active():
+        # Nobody there to close the message: the result says it instead.
+        unattended.report(unattended.FAILED, text)
+        return
     flags = 0x10 if error else 0x40  # MB_ICONERROR / MB_ICONINFORMATION
     ctypes.windll.user32.MessageBoxW(
         0, text, "YES-BD2 依赖自检", flags | 0x1000  # MB_TOPMOST

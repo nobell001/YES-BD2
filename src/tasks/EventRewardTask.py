@@ -19,6 +19,7 @@ Unknown pages are skipped, with a diagnostic picture.
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 from types import SimpleNamespace
 
 import cv2
@@ -67,6 +68,20 @@ LIST_SETTLE_SECONDS = 1.5
 LIST_MAX_STEPS = 12
 
 PANEL_ROI = (545, 250, 1100, 585)
+# Several cards carry the same caption: three 「Pickup 活动任务」 at once (a
+# player 2026-12-29, YES-BD2 #202; four or more after the 2026-12-31 update,
+# #212), four 「活动任务」 (2K 2026-12-29).  Counted by caption, the third one
+# was "handled twice" and never opened, and one 付费 page skipped its
+# namesakes too.  So a card is its caption and its picture: beside the 「D-13」
+# timer and left of the badge, from 8 px above the badge's middle.  On 30
+# cards of 7 real pages the same card gives 0.96 or more, two cards 0.47 or less.
+CARD_ART_X = (385, 492)
+CARD_ART_Y = (-8, 36)
+CARD_ART_SIZE = (36, 15)
+CARD_ART_MIN_ROWS = 6
+CARD_ART_SAME = 0.8
+CARD_ART_FLAT = 2.0
+CARD_CAPTION_ALIKE = 0.5
 CURRENCY_ROI = (1440, 20, 460, 80)
 TOKEN_ROI = (1700, 35, 110, 45)
 
@@ -294,6 +309,40 @@ def list_view(frame):
     return cv2.resize(grey, (48, 128), interpolation=cv2.INTER_AREA).astype(np.int16)
 
 
+def card_art(frame, badge_y: float):
+    """A small grey picture of the badged card (1920x1080 reference): fewer
+    rows when the list's lower edge cuts it, None when nothing can be told."""
+    if frame is None or getattr(frame, "ndim", 0) != 3:
+        return None
+    scale_x, scale_y = frame.shape[1] / 1920, frame.shape[0] / 1080
+    top, bottom = badge_y + CARD_ART_Y[0], badge_y + CARD_ART_Y[1]
+    shown = min(bottom, BADGE_STRIP[1] + BADGE_STRIP[3])
+    rows = int(CARD_ART_SIZE[1] * (shown - top) / (bottom - top))
+    if top < 0 or rows < CARD_ART_MIN_ROWS:
+        return None
+    left, right = (int(x * scale_x) for x in CARD_ART_X)
+    crop = frame[int(top * scale_y) : int(bottom * scale_y), left:right, :3]
+    if crop.size == 0:
+        return None
+    grey = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    art = cv2.resize(grey, CARD_ART_SIZE, interpolation=cv2.INTER_AREA).astype(np.float32)[:rows]
+    return art if float(art.std()) >= CARD_ART_FLAT else None
+
+
+def art_likeness(first, second) -> float:
+    """1.0 = the same picture, whatever its brightness; a badge read a few
+    pixels higher or lower does not matter."""
+    best = -1.0
+    for shift in range(-2, 3):
+        above, below = first[max(0, shift) :], second[max(0, -shift) :]
+        rows = min(len(above), len(below))
+        above, below = above[:rows] - above[:rows].mean(), below[:rows] - below[:rows].mean()
+        size = float(np.sqrt((above**2).sum() * (below**2).sum()))
+        if size > 0:
+            best = max(best, float((above * below).sum()) / size)
+    return best
+
+
 def panel_view(frame):
     """A small grey picture of the event panel (to see the wheel stop)."""
     if frame is None:
@@ -394,6 +443,7 @@ class EventRewardTask(_ClaimTaskBase):
         skipped: dict[str, str] = {}  # card -> why its badge was left
         claimed = 0
         self._house_asked_by, self._house_tried = "", False
+        self._cards_seen = []
         # Leo 10-04: a second pass from the top, since a claim can badge
         # another card; skipped pages (付费, unknown) do not count.  A third
         # one only after a 我的小屋 visit: its reward (拼图用触控笔) is claimed
@@ -560,10 +610,36 @@ class EventRewardTask(_ClaimTaskBase):
             return None
         boxes = self._reference_boxes(frame, LIST_CAPTION_ROI, "活动列表")
         for badge_y in badges:
-            caption = self._card_caption(boxes, badge_y)
-            if (caption or f"y{badge_y}") not in skipped:
-                return badge_y, caption
+            key = self._card_key(self._card_caption(boxes, badge_y), card_art(frame, badge_y), badge_y)
+            if key not in skipped:
+                return badge_y, key
         return None
+
+    def _card_key(self, caption: str, art, badge_y: int) -> str:
+        """This card's own name for the run: its caption, with 「（第2张）」
+        when another card with that caption was seen before."""
+        cards = self.__dict__.setdefault("_cards_seen", [])
+        if art is not None:
+            alike = [
+                (art_likeness(art, seen_art), key)
+                for key, seen_caption, seen_art in cards
+                if not caption
+                or not seen_caption
+                or SequenceMatcher(None, caption, seen_caption).ratio() >= CARD_CAPTION_ALIKE
+            ]
+            score, key = max(alike, default=(0.0, ""))
+            if score >= CARD_ART_SAME:
+                return key
+        name = caption or f"y{badge_y}"
+        if art is None:
+            return name  # no picture to tell namesakes by
+        taken = {key for key, _caption, _art in cards}
+        key, number = name, 1
+        while key in taken:
+            number += 1
+            key = f"{name}（第{number}张）"
+        cards.append((key, caption, art))
+        return key
 
     @staticmethod
     def _card_caption(boxes: list, badge_y: int) -> str:

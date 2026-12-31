@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - CI without OCR
     ONNXPaddleOcr = None
 
 from src.tasks import recovery, story_answers, story_skip
+from src.tasks.FreeDiamondTask import section_icon_ys
 from src.tasks.glu_talk import screen as glu_talk
 from src.tasks.map_trade.models import ScreenState
 from src.tasks.map_trade.navigator import Navigator
@@ -125,6 +126,9 @@ CHECKS = {
     "特殊玩法：魂之盘大厅": (lambda nav, frame: _special(nav, frame) == special_pages.SOUL_LOBBY, {"soul_wager_lobby"}),
     "特殊玩法：魂之盘战斗": (lambda nav, frame: _special(nav, frame) == special_pages.SOUL_FIGHT, {"soul_wager_fight"}),
     "特殊玩法：黄金竞技场": (lambda nav, frame: _special(nav, frame) == special_pages.ARENA_LOBBY, {"arena_lobby"}),
+    # The paid shop by its column of section icons, whatever the title says
+    # (YES-BD2 #211: a new event section with a new title).
+    "付费商店的分区图示": (lambda nav, frame: bool(section_icon_ys(frame)), {"paid_shop", "paid_shop_event"}),
     # Its 确认 leaves the fight; the menu's 「离开」 opens it.
     "特殊玩法：离开战斗的确认": (
         lambda nav, frame: special_pages.leave_question(nav.task.ocr(frame=frame)) is not None,
@@ -168,7 +172,8 @@ CHECKS = {
     "≡菜单": (
         lambda nav, frame: nav._nav_menu_shown(frame),
         # The 立即前往 dialog opens over the still-listed menu.
-        {"field_nav_menu", "travel_dialog_nav_menu", "travel_dialog_square"},
+        # 「付费钻石特别商店」 reads as its 「商店」 row: only asked on the map.
+        {"field_nav_menu", "travel_dialog_nav_menu", "travel_dialog_square", "paid_shop_event"},
     ),
     # 确认 is pressed again only while it reads (player v0.5.39 2026-12-13:
     # left up over the field, the field wait ran out after 45 s).
@@ -188,9 +193,9 @@ CHECKS = {
     ),
     # 跑商 presses the 价目表's ✕ again, then Esc, only while its title reads,
     # and the sale dialog's ✕ only while 拥有/可购买 read (no picture of the
-    # dialog yet: it may say yes on none of these).
+    # dialog yet).  The paid shop's cards say 可购买 too: only asked at a merchant's.
     "价目表": (lambda nav, frame: _trader(nav)._price_list_open(frame), {"price_list"}),
-    "出售弹窗": (lambda nav, frame: _trader(nav)._sale_dialog_shown(frame), set()),
+    "出售弹窗": (lambda nav, frame: _trader(nav)._sale_dialog_shown(frame), {"paid_shop", "paid_shop_event"}),
     # Only 「点击继续」 is pressed on it, never its 「关闭」 setting (Leo's 4K
     # 2026-10-28 16:02).
     "战斗暂停菜单": (
@@ -245,7 +250,9 @@ CHECKS = {
     ),
     "抽卡结果页": (
         lambda nav, frame: _gacha_result(nav, frame),
-        {"gacha_result"},
+        # 「付费 0」/「免费」 with counts: only asked after a draw, and only its
+        # back arrow is pressed.
+        {"gacha_result", "paid_shop", "paid_shop_event"},
     ),
     # The login's title, also with TOUCH TO START hidden (YES-BD2 #75): its
     # blank upper middle is tapped only there; recovery hands it to the login.

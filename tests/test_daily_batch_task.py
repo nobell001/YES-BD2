@@ -165,6 +165,8 @@ class DailyBatchTaskTest(unittest.TestCase):
             # Leo 2026-12-03: the 人气投票 tickets (about 28 days), after
             # the daily items, before the long map run.
             "领取人气投票",
+            # Leo 2026-12-30: one round in the 领地, off until it is ticked.
+            "自动采集",
             "每周跑图",
             # Leo 2026-12-07 「偷竊應該也做成小卡片排在跑圖後面」.
             "偷窃",
@@ -172,7 +174,7 @@ class DailyBatchTaskTest(unittest.TestCase):
         from src.tasks.DailyBatchTask import DAILY_BATCH_CHILDREN
 
         self.assertEqual(expected, [c.config_key for c in DAILY_BATCH_CHILDREN])
-        self.assertTrue(all(task.default_config[key] for key in expected))
+        self.assertEqual(["自动采集"], [key for key in expected if not task.default_config[key]])
 
     def test_weekly_map_collection_card_is_shown_in_the_daily_group(self):
         executor = SimpleNamespace(scene=None)
@@ -2052,6 +2054,32 @@ class CrashRestartTest(unittest.TestCase):
                 self.assertTrue(DailyBatchTask.run(task))
                 self.open_game.assert_not_called()
                 self.assertEqual(3, len(calls))
+
+
+class GatherOneRoundTest(unittest.TestCase):
+    """Leo 2026-12-30: 一键日常 gathers one round, whatever 停止方式 the
+    page has for its own start button, and leaves that setting alone."""
+
+    def test_one_round_then_home(self):
+        from src.tasks import GatherTask as gather
+
+        seen = []
+        saved = {gather.STOP_KEY: gather.STOP_NEVER, gather.HOME_KEY: False, gather.NOTIFY_KEY: True}
+
+        class Child(_ChildTask):
+            def run(self):
+                seen.append([self.config.get(key) for key in (gather.STOP_KEY, gather.HOME_KEY, gather.NOTIFY_KEY)])
+                return True
+
+        child = Child("自动采集", [])
+        child.config = saved
+        task, _resets = DailyBatchTaskTest().make_task(
+            {gather.GatherTask: child}, (DailyBatchChild("自动采集", gather.GatherTask, on=False),), {"启用": True, "自动采集": True}
+        )
+        self.assertTrue(DailyBatchTask.run(task))
+        self.assertEqual([[gather.STOP_ONCE, True, False]], seen)
+        self.assertEqual(gather.STOP_NEVER, saved[gather.STOP_KEY])
+        self.assertIs(saved, child.config)
 
 
 class JunkAfterGachaFlagTest(unittest.TestCase):

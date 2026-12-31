@@ -17,9 +17,10 @@ PATCH_MARKER = "_ok_bd2_quiet_scheduled_open"
 
 
 def scheduled() -> bool:
-    from src.utils import scheduled_start
+    from src.utils import scheduled_start, unattended
 
-    return bool(scheduled_start.launched_by_schedule)
+    # 无人值守 (another program's queue opened it) is the same: nobody there.
+    return bool(scheduled_start.launched_by_schedule) or unattended.active()
 
 
 def install() -> None:

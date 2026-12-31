@@ -94,6 +94,14 @@ class LakeHero(Hero):
         super().set_number(value, of)
         self._fit_figure()
 
+    def picture(self) -> QPixmap:
+        return QPixmap(str(ART_DIR / f"lake-{self.spot}.jpg")) if self.spot else QPixmap()
+
+    def part(self, picture: QPixmap, area: QRectF) -> QRectF:
+        """What of the picture shows: around the horizon, where the shores are."""
+        tall = picture.width() * area.height() / area.width()
+        return QRectF(0, (picture.height() - tall) * 0.45, picture.width(), tall)
+
     def paint_ground(self, painter: QPainter, box: QRectF) -> None:
         painter.fillRect(box, theme.color("hero"))
         reach = self._reach()
@@ -111,7 +119,7 @@ class LakeHero(Hero):
         top.addRect(QRectF(box.left(), 0, box.width(), high))
         painter.setClipPath(circle.intersected(top))
         area = QRectF(box.right() - reach, 0, reach, high)
-        picture = QPixmap(str(ART_DIR / f"lake-{self.spot}.jpg")) if self.spot else QPixmap()
+        picture = self.picture()
         if picture.isNull():
             painter.fillRect(area, mix(theme.color("hero"), theme.color("primary"), 0.12))
             free = reach - 22 - self._start_width()  # what the start button leaves
@@ -119,11 +127,7 @@ class LakeHero(Hero):
                 pin = QRectF(box.right() - reach + free / 2 - 28, high / 2 - 28, 56, 56)
                 icons.paint(painter, pin, "map-pin", theme.color("tag_ink"), 1.3)
             return
-        # The part around the horizon, where the shores are.
-        share = area.height() / area.width()
-        tall = picture.width() * share
-        start = (picture.height() - tall) * 0.45
-        painter.drawPixmap(area, picture, QRectF(0, start, picture.width(), tall))
+        painter.drawPixmap(area, picture, self.part(picture, area))
 
 
 def card_width(card: Card) -> float:

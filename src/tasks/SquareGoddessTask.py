@@ -96,6 +96,9 @@ GODDESS_NAVIGATION_ABSENT = "navigation_absent"
 # start no walk, and the square still on screen = wished today.
 GODDESS_WISHED_NOTE = "今天已经许愿过"
 GODDESS_NAVIGATION_RETRIES = 2
+# The last look for the row before the day counts as wished: a page that
+# covered it may have gone meanwhile (_look_for_row_once_more).
+GODDESS_ROW_LAST_LOOK_SECONDS = 5.0
 # The key shown beside the daily row; it starts the walk to the goddess.
 GODDESS_ROW_KEY = "E"
 # The game's talk key: wishes when standing at the statue.
@@ -679,6 +682,12 @@ class SquareGoddessTask(BaseBD2Task):
         navigation_result = self._click_goddess_daily_navigation_until(  # 不用确认：下面许愿等待里提示不出来会重点导航、按 E
             timeout=float(self.config.get("女神像导航入口等待秒数", 8.0))
         )
+        if navigation_result != GODDESS_NAVIGATION_CLICKED and self.close_known_popup(
+            "广场女神像", info_only=True
+        ):
+            # 赛季奖励 opens over the square on the first visit of a new season
+            # and hides the row (live 2K 2026-12-31): closed, look again.
+            navigation_result = self._look_for_row_once_more()
         if navigation_result != GODDESS_NAVIGATION_CLICKED and self._prayer_prompt_steady():
             # A player's 1080p frame (2026-10-11): standing at the goddess with
             # 「向女神像许愿」 up, the daily row over the pink food truck unread.
@@ -698,6 +707,12 @@ class SquareGoddessTask(BaseBD2Task):
             self._press_row_where_it_usually_is()  # 不用确认：本身就是补救（按平常位置）
         ):
             navigation_result = GODDESS_NAVIGATION_CLICKED
+        if navigation_result != GODDESS_NAVIGATION_CLICKED and row_absent:
+            # Live 2K 2026-12-31: the press on the row's usual spot closed the
+            # 赛季奖励 page that had hidden the row, and the day was written
+            # down as wished with the row in plain sight.
+            navigation_result = self._look_for_row_once_more()
+            row_absent = navigation_result == GODDESS_NAVIGATION_ABSENT
         if navigation_result != GODDESS_NAVIGATION_CLICKED and row_absent and (
             self._square_still_shown()
         ):
@@ -728,6 +743,14 @@ class SquareGoddessTask(BaseBD2Task):
         self.info_set("当前阶段", "祈祷完成后检查广场感叹号")
         self._click_square_notice_if_present()
         return True
+
+    def _look_for_row_once_more(self) -> str | None:
+        """The daily row looked for (and pressed) on fresh frames, after
+        something that covered it was closed."""
+        self.log_info("广场女神像：再看一次右边有没有女神像那一行。")
+        return self._click_goddess_daily_navigation_until(  # 不用确认：调用处接着等许愿提示，不出来会重点
+            timeout=GODDESS_ROW_LAST_LOOK_SECONDS
+        )
 
     def _square_still_shown(self) -> bool:
         """The square's picture on two fresh frames: nothing covers the field,

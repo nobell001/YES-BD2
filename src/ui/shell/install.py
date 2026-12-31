@@ -185,7 +185,7 @@ class Shell(QObject):
 
         # The player's 「打开工具就自动跑」 on 首页 (Leo 2026-10-09), or 定时启动
         # opened the tool (Leo 2026-10-22).
-        QTimer.singleShot(1500, autorun.schedule_on_open)
+        QTimer.singleShot(1500, self._start_on_open(autorun.schedule_on_open))
         from src.ui.shell import schedule_ui
 
         # 定时启动 while the tool is open: the Windows task's copy exits then.
@@ -197,6 +197,21 @@ class Shell(QObject):
         self._start_keep_awake()
         self._make_later_pages()
 
+    def _start_on_open(self, usual: Callable[[], object]) -> Callable[[], object]:
+        """What starts by itself once the tool is open: another program's one
+        task (无人值守, ok-manager #162) instead of the player's own."""
+        from src.utils import unattended
+
+        if not unattended.active():
+            return usual
+
+        def begin():
+            from src.ui.shell import unattended_run
+
+            self._unattended_run = unattended_run.begin(self)
+
+        return begin
+
     # ------------------------------------------------------------ the pages
 
     def _make_pages(self, let_go: Callable[[], None] | None = None):
@@ -204,6 +219,7 @@ class Shell(QObject):
         设置 is made: it takes ok's update card over from the page before."""
         from src.ui.shell.fishing_page import FishingPage
         from src.ui.shell.gacha_page import GachaPage
+        from src.ui.shell.gather_page import GatherPage
         from src.ui.shell.guide_page import GuidePage
         from src.ui.shell.home import HomePage
         from src.ui.shell.map_page import MapPage
@@ -236,6 +252,7 @@ class Shell(QObject):
         pages.later("talos", TalosPage)
         pages.later("gacha", GachaPage)
         pages.later("fishing", FishingPage)
+        pages.later("gather", GatherPage)
         pages.later("powder", PowderPage)
         pages.later("soul_wager", SoulWagerPage)
         pages["guide"] = GuidePage(self.navigate, sidebar)

@@ -146,11 +146,19 @@ def quiet_pyside_source_scan() -> bool:
 STARTUP_ERROR_LOG = "startup-error.log"
 
 
+def _nobody_there() -> bool:
+    """别的程序无人值守地开工具（-t N -e）：没有人会按掉提示。"""
+    import sys
+
+    unattended = sys.modules.get("src.utils.unattended")
+    return bool(unattended is not None and unattended.active())
+
+
 def _show_startup_error(path: str | None) -> None:
     """One Windows message box; nothing on other systems or on the 桌面分身."""
     import sys
 
-    if sys.platform != "win32":
+    if sys.platform != "win32" or _nobody_there():
         return
     try:
         from src.utils.clone_desktop import in_clone
@@ -211,6 +219,7 @@ if __name__ == "__main__":
     # 打开失败（更新只装了一半、文件被锁住……）时留下记录和提示，不再什么都
     # 没出现（2026-10-09 检查）。窗口出来以后的错误由 ok-script 自己记。
     _opening = True
+    _unattended = None
     try:
         use_ascii_paths()
 
@@ -219,10 +228,19 @@ if __name__ == "__main__":
 
         # 以管理员身份启动：Windows 确认一次，取代 ok-script 的「需要管理员权限」
         # 对话框（Leo, 2026-10-03）。桌面分身里不问。
-        from src.compat.elevate import relaunch_as_admin, take_clone_flag
+        from src.compat.elevate import needs_admin, relaunch_as_admin, take_clone_flag
+        from src.utils import unattended as _unattended
 
         # 桌面分身的视窗打开工具时带着「在分身里」的标记（YES-BD2 #110），先拿掉。
         take_clone_flag()
+
+        import sys
+
+        # 别的程序无人值守地开工具（ok-manager、AUTO-MAS 的 -t N -e）：先拿掉，
+        # 由工具自己跑到真正结束，再用退出码说结果（ok-manager issue #162）。
+        # 没有人会按 Windows 的管理员确认，所以那时不问，直接说原因。
+        if _unattended.take_flags(sys.argv) and needs_admin():
+            raise SystemExit(_unattended.report(_unattended.NEEDS_PERSON, _unattended.NOT_ADMIN))
         if relaunch_as_admin():
             raise SystemExit(0)
 
@@ -233,8 +251,6 @@ if __name__ == "__main__":
         from src.compat.taskbar_icon import set_process_app_id
 
         set_process_app_id()
-
-        import sys
 
         from src.compat import single_instance
         from src.utils import scheduled_start
@@ -251,6 +267,10 @@ if __name__ == "__main__":
         scheduled_retry = scheduled_update.take_retry_flag(sys.argv)
 
         if not single_instance.acquire():
+            if _unattended.active():
+                raise SystemExit(
+                    _unattended.report(_unattended.ALREADY_OPEN, _unattended.OPEN_ALREADY)
+                )
             # From 定时启动: the open tool starts the run itself, no message.
             if not (scheduled_start.launched_by_schedule or scheduled_retry):
                 single_instance.show_existing()
@@ -283,7 +303,9 @@ if __name__ == "__main__":
                 raise SystemExit(0)
         elif scheduled_update.take_pending():
             scheduled_start.launched_by_schedule = True
-        elif scheduled_update.update_on_open(_script_dir, _by_launcher):
+        elif not _unattended.active() and scheduled_update.update_on_open(
+            _script_dir, _by_launcher
+        ):
             # 首页「打开工具时自动开始」 also updates first (player report
             # 2026-10-25); the launcher opens the new version, which runs.
             raise SystemExit(0)
@@ -291,8 +313,8 @@ if __name__ == "__main__":
         # 更新内容每个版本只跳一次，不是每次打开都跳到「关于」（Leo, 2026-10-09）。
         from src.compat.launcher_env import show_update_notice_once
 
-        # 定时启动 opened it: nobody reads them now, the next open shows them.
-        if not scheduled_start.launched_by_schedule:
+        # Nobody there (定时启动, 无人值守): the next open shows them.
+        if not (scheduled_start.launched_by_schedule or _unattended.active()):
             show_update_notice_once(os.path.dirname(os.path.abspath(sys.argv[0])))
 
         # 旧启动器一打开工具就在背景换成新版，关掉工具也会换完，玩家不用重装
@@ -364,7 +386,13 @@ if __name__ == "__main__":
             install_launcher_tray_fix(script_dir=os.path.dirname(os.path.abspath(sys.argv[0])))
             _opening = False
             ok_instance.start()
+    except SystemExit as _exit:
+        if _unattended is not None and _unattended.active():
+            raise SystemExit(_unattended.exit_code(_exit.code)) from None
+        raise
     except Exception:
         if _opening:
             report_startup_error()
+        if _unattended is not None and _unattended.active():
+            _unattended.report(_unattended.FAILED, _unattended.START_FAILED)
         raise

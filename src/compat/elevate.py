@@ -55,9 +55,16 @@ def take_clone_flag() -> bool:
         return False
 
 
+def needs_admin() -> bool:
+    """This copy would ask Windows for Administrator."""
+    return not (
+        sys.platform != "win32" or os.environ.get(NO_ELEVATE_ENV) or _is_admin() or _in_clone()
+    )
+
+
 def relaunch_as_admin() -> bool:
     """True when an elevated copy was started and this one should exit."""
-    if sys.platform != "win32" or os.environ.get(NO_ELEVATE_ENV) or _is_admin() or _in_clone():
+    if not needs_admin():
         return False
     arguments = [*PYTHON_FLAGS, os.path.abspath(sys.argv[0]), *sys.argv[1:]]
     if getattr(sys, "frozen", False):

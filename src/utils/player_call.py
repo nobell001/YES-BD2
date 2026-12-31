@@ -29,6 +29,8 @@ from pathlib import Path
 
 from ok.util.logger import Logger
 
+from src.utils import unattended
+
 logger = Logger.get_logger(__name__)
 
 CALL_TITLE = "需要你操作"
@@ -143,6 +145,7 @@ def call(task, message: str) -> None:
     """The run waits for the player: log it and call them."""
     task.log_warning(message)
     task.notification(message, title=CALL_TITLE, tray=True)
+    unattended.need_person(message)
 
 
 def play_sound(level: int | None = None) -> bool:

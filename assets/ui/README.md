@@ -29,3 +29,7 @@ Pictures used only by the new main window (`src/ui/shell`).
   page tints them to the game's six colours, and
   `src/tasks/main_story/preset_icons.py` matches their outlines against a
   preset row.  Game art belongs to the game's publisher.
+- `gather/`: the 自动采集 page's things and tools (石头 ... 坚硬木材, 石镐, 石斧),
+  the game's own item art as BD2DB hosts it, resized (2026-12-30).
+  `hero/gather.jpg` is cut from Leo's 2K screenshot of his 领地.
+  Game art belongs to the game's publisher.

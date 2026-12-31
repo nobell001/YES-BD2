@@ -16,6 +16,7 @@ from src.tasks.DailyTask import DailyTask
 from src.tasks.DoomBookTask import DoomBookTask
 from src.tasks.EventBattleTask import EventBattleTask
 from src.tasks.EventRewardTask import EventRewardTask
+from src.tasks import GatherTask as gather
 from src.tasks.GearTasks import DailyRefineTask
 from src.tasks.JunkGearTask import AFTER_GACHA_KEY, JunkGearTask
 from src.tasks.map_trade.phase_ledger import ONLY_INCOMPLETE_KEY
@@ -144,6 +145,7 @@ class DailyBatchChild:
     task_class: type[BaseTask]
     # 周常 in 一键日常 (Leo 2026-10-09): skipped once done this game week.
     weekly: bool = False
+    on: bool = True  # ticked for a player who never touched it
 
 
 # Leo 2026-12-12 (優化 3): an 一键日常 item that runs past this many minutes
@@ -169,6 +171,8 @@ GACHA_CHILD_KEY = "快速狩猎"
 GUILD_CHILD_KEY = "公会、小屋、酒馆"
 # DailyTask's 每日结算 steps, never run by the 公会签到 card (一键进行 does them).
 GUILD_SETTLE_STEPS = ("执行一键收菜", "执行游戏内容奖励")
+
+GATHER_CHILD_KEY = "自动采集"
 
 # 偷窃 rides right behind 每周跑图 (ordered_children).
 STEAL_CHILD_KEY = "偷窃"
@@ -234,6 +238,9 @@ DAILY_BATCH_CHILDREN = (
     # the daily items; before the long map run, which it does not need.  It
     # ends at once when the home screen has no 人气投票 icon any more.
     DailyBatchChild("领取人气投票", VoteRewardTask),
+    # One round of the 领地's ores and trees (Leo 2026-12-30, the picture he
+    # said 「介面可以」 to): off by default, no mission needs it.
+    DailyBatchChild(GATHER_CHILD_KEY, gather.GatherTask, on=False),
     DailyBatchChild("每周跑图", MapCollectionTask),
     # Leo 2026-11-24: steal gold from the story NPCs, every steal character
     # once per NPC a week.  Right after the map run, wherever it goes (Leo
@@ -325,7 +332,7 @@ class ChildBatchTask(BaseTask):
                 # Ticked on 首页 (src/ui/shell/autorun.py, Leo 2026-10-09).
                 "打开工具时自动开始": False,
                 AUTO_WHERE_KEY: AUTO_WHERE_HERE,
-                **{key: True for key in child_keys},
+                **{child.config_key: child.on for child in self.child_tasks},
             }
         )
         self.config_description.update(
@@ -877,6 +884,9 @@ class ChildBatchTask(BaseTask):
                 if child.task_class is StealTask:
                     # 每周跑图 steals on its way (跑图时顺便偷窃): not on top.
                     overlay[with_map_run.MAP_RUN_STEALS_KEY] = self._map_run_steals()
+                if child.config_key == GATHER_CHILD_KEY:
+                    # The page's 停止方式 is for its own start button.
+                    overlay.update({gather.STOP_KEY: gather.STOP_ONCE, gather.HOME_KEY: True, gather.NOTIFY_KEY: False})
                 if child.config_key == GUILD_CHILD_KEY:
                     # 公会签到 and 我的小屋, nothing on 每日结算 (Leo
                     # 2026-12-03 「不要跑在每日結算裡面 因為他們是不同東西」).

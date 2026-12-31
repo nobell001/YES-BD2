@@ -1220,7 +1220,7 @@ class ReturnHomeTask(BaseBD2Task):
         self.visible = True
 
     def run(self):
-        if recover_to_home(self):
+        if self._way_home():
             self.info_set("状态", "已回到主页。")
             return True
         if self.wait_for_login():

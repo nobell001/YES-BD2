@@ -194,6 +194,15 @@ class OtherPagesTest(EnglishPages):
         )
         self.assertIn("秒内确认隐藏物品的位置", text)
 
+    def test_nothing_to_absorb_toast(self):
+        # 2K 2026-12-31, 活动卡3 海岸椰林: unread, it was warned about as a
+        # press that did nothing.
+        text = self.vision.ocr_text(
+            page("nothing_to_absorb_toast"), "x",
+            relative_roi=collector_constants.action_feedback_relative_roi(),
+        )
+        self.assertIn(collector_constants.ACTION_FAILURE_FEEDBACK["吸收"][0], text)
+
     def test_target_level_under_a_two_line_label(self):
         """「Indiv. Target」 「Upgrade Level」 「5」: read 1 with the 简中 rows."""
         read = self.navigator.task.ocr
@@ -289,6 +298,16 @@ class OtherPagesTest(EnglishPages):
         run = field_battle.flee_confirm_button(self.read(page("battle_leave")))
         self.assertGreater(run.x, 960)
         self.assertLess(run.y, 720)  # the dialog's, not the menu's under it
+
+    def test_fiend_hunt_season_reward_over_the_square(self):
+        # 2K 2026-12-31: it hid the wish row, and the day was called wished.
+        boxes = self.navigator.task.ocr(frame=page("season_reward"))
+        press = known_popups.pick(boxes)
+        self.assertEqual("点击画面返回", press.label)
+        self.assertGreater(press.box.y, 800)
+        _text, action, target = PVPTask.PVPTask._pvp_special_page_action(boxes)
+        self.assertEqual("魔兽追踪者赛季奖励", action)
+        self.assertGreater(target.y, 800)
 
     def test_exit_game_and_stray_settings(self):
         boxes = self.read(page("exit_dialog"))

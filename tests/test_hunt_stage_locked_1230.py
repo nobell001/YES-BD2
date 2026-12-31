@@ -45,7 +45,7 @@ PLAIN_NOTES = {
     "JunkGearTask.py": 1,  # what was kept and why
     "PVPTask.py": 2,  # the movement setting; the count fought
     "RedemptionTowerTask.py": 1,  # swept
-    "RewardClaimTasks.py": 3,  # nothing to claim; no vote now
+    "RewardClaimTasks.py": 5,  # nothing to claim; no vote now, or it is over
     "trader_buy.py": 1,  # bought already
     "trader_sell.py": 5,  # the player's own sale settings, no sale today
 }

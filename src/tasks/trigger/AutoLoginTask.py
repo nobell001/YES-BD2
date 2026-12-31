@@ -168,6 +168,10 @@ TITLE_WAKE_FAILED_MESSAGE = (
 # Two looks at the 公告事项 saying 维护 before the game is closed.
 MAINTENANCE_HITS_NEEDED = 2
 CONFIRM_WORDS = ("确认", "確認", "확인", "ok")
+# 繁中 writes 「下載中 3.61%」: a 4.2 GB update passed for an unknown screen, the
+# way home was tried on it, and in time the run would have been given up (2K
+# clone 2026-12-31).  The English word is a guess, not seen yet.
+DOWNLOADING_WORDS = ("正在下载", "下载中", "downloading")
 DOWNLOAD_PROGRESS_PATTERN = re.compile(
     r"(?<!\d)(?:100(?:[.,]0+)?|\d{1,2}(?:[.,]\d+)?)\s*[%％]"
 )
@@ -1307,7 +1311,7 @@ class AutoLoginTask(BaseBD2Task):
         combined = self._normalize_ocr_text(
             " ".join(str(getattr(box, "name", "")) for box in boxes)
         )
-        if "正在下载" not in combined:
+        if not any(word in combined.lower() for word in DOWNLOADING_WORDS):
             return ""
         match = DOWNLOAD_PROGRESS_PATTERN.search(combined)
         return match.group(0) if match else ""

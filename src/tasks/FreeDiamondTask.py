@@ -1,8 +1,8 @@
 """领取免费钻石: the daily 免费钻石礼包 in the paid shop (Leo 2026-12-20
 「現在每天可以領一次免費鑽石 但是要進付費商店 屬於有點風險操作 但還是要做」).
 
-主页 → 付费商店 (bottom bar) → 礼包 → 常规礼包 (繁中 「常態禮包」) → every
-「免费钻石礼包N」 card whose button reads 「免费」: 简中 frame 12-20 showed
+主页 → 付费商店 (bottom bar) → section 「礼包」 (icons on the far left) →
+常规礼包 (繁中 「常態禮包」) → every 「免费钻石礼包N」 card whose button reads 「免费」: 简中 frame 12-20 showed
 「免费钻石礼包1」 「每日可购买0/1次」; the 繁中 client (2K clone 2026-12-21)
 has three, 1 每日, 2 每週, 3 每月, all claimed in one run.
 
@@ -36,9 +36,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+import cv2
+import numpy as np
 from qfluentwidgets import FluentIcon
 
 from src.tasks import run_report
+from src.tasks.BaseBD2Task import _ring_stuck_lately
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.utils.chinese import to_simplified
 from src.utils.ocr_count import parse_count
@@ -58,13 +61,31 @@ PAY_SHOP_ICON_Y = 985
 PAY_SHOP_POINT = (1097, PAY_SHOP_ICON_Y)
 
 # Top-left page title: any shop section (特别礼包, 礼包 ...) says the shop opened.
-SHOP_TITLE_KEYWORDS = ("礼包",)
-# The shop opens on its first section, 「特别礼包」 (4K clone 2026-12-21, banner
-# cards); the free card is in the second section, whose title is exactly
-# 「礼包」.  Section icons in the far-left column (1080p centres): 特别礼包
-# (175, 152), 礼包 (175, 247, red badge), then (175, 347), (175, 441), (175, 536).
+# 「付费钻石商店」 = the 27-day section of the 2026-12-31 update, now the first
+# one the shop opens on (YES-BD2 #211).
+SHOP_TITLE_KEYWORDS = ("礼包", "付费钻石商店")
+# The free card is in the section whose title is exactly 「礼包」.  Sections come
+# and go with events, and every icon below a new one moves down: 礼包 was the
+# 2nd icon (y 247) on 2026-12-20 and the 3rd (y 348) on 2026-12-31.  So the
+# icons are found in the picture and tried from the top; the title decides.
 PACK_SECTION_TITLE = "礼包"
-PACK_SECTION_POINT = (175, 247)
+SECTION_ICON_X = 175
+# Used only when the column can't be found: 礼包 in both layouts seen.
+PACK_SECTION_YS = (247, 348)
+# The far-left column (x, y, w, h).  Icons are near-white (the one shown glows)
+# on a dark strip, 28-40 px high, one every 94-112 px.
+SECTION_COLUMN_ROI = (150, 100, 50, 900)
+SECTION_ICON_LEVEL = 120
+SECTION_ICON_ROW_PIXELS = 3
+SECTION_ICON_GAP = 8
+SECTION_ICON_HEIGHT = (18, 60)
+SECTION_ICON_PITCH = (75, 135)
+SECTION_ICON_PITCH_SPREAD = 30
+# 5 (12-20) or 6 seen.  The same column has 4 icons in the token shops, the
+# tower and 魔兽追踪者, and 9 portraits on the 亲密度 page.
+SECTION_ICONS = (5, 8)
+# 礼包 has never been lower than the 3rd; two more for the next event.
+SECTIONS_TRIED = 5
 SECTION_CLICK_ATTEMPTS = 3
 # Left column: 限时礼包 (y 142) and 常规礼包 (y 216); the 繁中 client calls the
 # second tab 「常態禮包」 (2K clone 2026-12-21), simplified 常态礼包.
@@ -182,6 +203,43 @@ def _is_title(box) -> bool:
 def _is_done_mark(box) -> bool:
     text = _text(box)
     return len(text) <= DONE_MAX_CHARS and any(word in text for word in DONE_WORDS)
+
+
+def section_icon_ys(frame) -> list[int]:
+    """Centres (reference y) of the shop's section icons, top to bottom; []
+    unless the far-left column holds an even row of icons and nothing else."""
+    if frame is None:
+        return []
+    height, width = frame.shape[:2]
+    x, y, w, h = SECTION_COLUMN_ROI
+    crop = frame[
+        round(y / 1080 * height) : round((y + h) / 1080 * height),
+        round(x / 1920 * width) : round((x + w) / 1920 * width),
+    ]
+    if crop.size == 0:
+        return []
+    crop = cv2.resize(crop, (w, h), interpolation=cv2.INTER_AREA)
+    # The darkest channel: a coloured badge or picture is no white icon.
+    white = crop if crop.ndim == 2 else crop[:, :, :3].min(axis=2)
+    lit = np.flatnonzero((white >= SECTION_ICON_LEVEL).sum(axis=1) >= SECTION_ICON_ROW_PIXELS)
+    bands: list[list[int]] = []
+    for row in lit.tolist():
+        if bands and row - bands[-1][1] <= SECTION_ICON_GAP:
+            bands[-1][1] = row
+        else:
+            bands.append([row, row])
+    if not SECTION_ICONS[0] <= len(bands) <= SECTION_ICONS[1]:
+        return []
+    low, high = SECTION_ICON_HEIGHT
+    if any(not low <= bottom - top + 1 <= high for top, bottom in bands):
+        return []
+    centres = [y + (top + bottom) / 2 for top, bottom in bands]
+    steps = [below - above for above, below in zip(centres, centres[1:])]
+    if not all(SECTION_ICON_PITCH[0] <= step <= SECTION_ICON_PITCH[1] for step in steps):
+        return []
+    if max(steps) - min(steps) > SECTION_ICON_PITCH_SPREAD:
+        return []
+    return [round(centre) for centre in centres]
 
 
 def is_pack_section_title(text: str) -> bool:
@@ -314,6 +372,13 @@ class FreeDiamondTask(_ClaimTaskBase):
     # The shop's title has a gift icon before it; 繁中 禮包 reads as 礼包 here.
     def _page_title_text(self, frame, name: str) -> str:
         text = to_simplified(super()._page_title_text(frame, name))
+        if not self._title_matches(text, SHOP_TITLE_KEYWORDS) and section_icon_ys(frame):
+            # A section with a name not known yet, or another language's words
+            # for it: only asked after 主页's 付费商店 was pressed, the column
+            # of section icons says a shop opened, and what is pressed there
+            # still goes by the words read.
+            self.info_set("付费商店新分区", text or "没读到字")
+            text = f"{text} {SHOP_TITLE_KEYWORDS[-1]}".strip()
         return text
 
     def _entry_point(self):
@@ -363,24 +428,38 @@ class FreeDiamondTask(_ClaimTaskBase):
         return is_pack_section_title(self._page_title_text(self.capture_frame(), SHOP_LABEL))
 
     def _open_pack_section(self) -> bool:
-        """The shop's 「礼包」 section (the second icon on the far left): a
-        section icon is a tab, pressing it again is harmless."""
+        """The shop's 「礼包」 section, tried icon by icon from the top: a
+        section icon is a tab, pressing it is harmless."""
         if self._in_pack_section():
             return True
-        for attempt in range(1, SECTION_CLICK_ATTEMPTS + 1):
-            self.info_set("当前阶段", f"领取免费钻石：切到「礼包」（第{attempt}次）")
-            self._click_reference(*PACK_SECTION_POINT, after_sleep=1.0)  # 不用确认：下面看标题，没变再点（分区图示，重按无害）
-            for _look in range(4):
-                if self._in_pack_section():
-                    return True
-                self.sleep(0.5)
-            self.log_info("领取免费钻石：点了左边第二个图示，标题还不是「礼包」，再点一次。")
+        found = section_icon_ys(self.capture_frame())[:SECTIONS_TRIED]
+        self.info_set("付费商店分区图示", "、".join(map(str, found)) or "没找到，按量到的位置")
+        # The shop opens on its first section: that icon comes last.
+        for number, y in enumerate(found[1:] + found[:1] or PACK_SECTION_YS, 1):
+            before = self._page_title_text(self.capture_frame(), SHOP_LABEL)
+            for _attempt in range(SECTION_CLICK_ATTEMPTS):
+                self.info_set("当前阶段", f"领取免费钻石：找「礼包」分区（第{number}次）")
+                self._click_reference(SECTION_ICON_X, y, after_sleep=1.0)  # 不用确认：下面看标题，没变再点（分区图示，重按无害）
+                other = 0  # looks in a row with another section's title
+                for _look in range(4):
+                    if self._in_pack_section():
+                        return True
+                    title = self._page_title_text(self.capture_frame(), SHOP_LABEL)
+                    other = other + 1 if title not in ("", before) else 0
+                    if other >= 2:  # not one half-drawn title
+                        break
+                    self.sleep(0.5)
+                if other:
+                    break
+                if _ring_stuck_lately(self):
+                    return False  # the server never answered: other icons won't either (YES-BD2 #175)
+            self.log_info(f"领取免费钻石：左边 y={y} 的图示不是「礼包」分区，看下一个。")
         return False
 
     def _claim_on_shop_page(self) -> bool | None:
         """True claimed (every free card) or already claimed today; None gave up (why noted)."""
-        if not self._open_pack_section():  # 有备案：分区图示点三次，每次看四眼标题
-            self._note_why("付费商店里切不到「礼包」分区（左边第二个图示），标题一直不是「礼包」")
+        if not self._open_pack_section():  # 有备案：左边图示从上往下一个个找，看标题
+            self._note_why("付费商店里找不到「礼包」分区（左边的图示都看过了，标题没有一个是「礼包」）")
             self._save_flow_diagnostic("free_diamond_section_not_opened")
             return None
         self._grid_scrolled = False
@@ -565,4 +644,5 @@ __all__ = [
     "is_free_button",
     "is_pack_section_title",
     "pay_shop_point",
+    "section_icon_ys",
 ]

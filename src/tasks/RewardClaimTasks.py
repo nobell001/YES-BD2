@@ -21,7 +21,7 @@ from src.tasks.claim_page import (
 )
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT
 from src.utils.chinese import to_simplified
-from src.utils.ocr_utils import keyword_match_count
+from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 
 # Shared left-hand tab positions on the mail and mission pages.
 FIRST_TAB_POINT = (285, 151)
@@ -498,9 +498,38 @@ def vote_entry_point(boxes: list) -> tuple[int, int] | None:
     return None
 
 
+# Over, the icon stays a while: the tag above it (a 「D-13」 while it runs) says
+# 「已结束」 and it opens the final ranking, a page with none of the buttons
+# above (game update 2026-12-31, YES-BD2 #211's home picture and the 2K clone:
+# 50 s of waiting, twice, then a failure).  Tag 85 px above the label.
+VOTE_ENDED_TAG_ABOVE = (40, 130)
+VOTE_ENDED_TAG_DX = 60
+VOTE_ENDED_WORDS = ("已结束", "己结束", "巳结束", "ended")
+# The page an ended vote opens, for a tag that did not read.
+VOTE_FINAL_PAGE_WORDS = ("最终排名", "投票排名")
+VOTE_ENDED_NOTE = "人气投票活动已经结束，没有可领的"
+WHOLE_PAGE_ROI = (0, 0, 1920, 1080)
+
+
+def vote_entry_ended(boxes: list) -> bool:
+    """The tag over the 人气投票 icon says 「已结束」 (reference boxes)."""
+    point = vote_entry_point(boxes)
+    if point is None:
+        return False
+    label_y = point[1] + VOTE_ICON_ABOVE_LABEL
+    for box in boxes:
+        text = normalize_ocr_text(to_simplified(str(getattr(box, "name", "")))).lower()
+        if not any(word in text for word in VOTE_ENDED_WORDS):
+            continue
+        beside = abs(float(box.x) + float(box.width) / 2 - point[0]) <= VOTE_ENDED_TAG_DX
+        if beside and VOTE_ENDED_TAG_ABOVE[0] <= label_y - float(box.y) <= VOTE_ENDED_TAG_ABOVE[1]:
+            return True
+    return False
+
+
 # The event runs about 28 days from 2026-12-03 (Leo).  Its card goes away by
 # itself once it is over (Leo 12-03 「123可以做」): when the home screen had
-# no 人气投票 icon on two game days from VOTE_SURELY_ON_UNTIL on, or at the
+# no 人气投票 icon (or an ended one) on two game days from VOTE_SURELY_ON_UNTIL on, or at the
 # latest on VOTE_HIDE_BY.  Before that a missed icon (a popup over it) never
 # hides it.
 VOTE_MISSED_KEY = "_人气投票没入口的日子"
@@ -579,6 +608,10 @@ class VoteRewardTask(_ClaimTaskBase):
                 return True
         return False
 
+    def _on_final_ranking(self) -> bool:
+        text = to_simplified(self._boxes_text(self._roi_boxes(self.capture_frame(), WHOLE_PAGE_ROI, "人气投票排名页")))
+        return any(word in text for word in VOTE_FINAL_PAGE_WORDS)
+
     def _close_vote_popup(self) -> None:
         """The 投票券任务 popup's 取消, while the popup is open."""
         if not self._popup_open():
@@ -633,22 +666,33 @@ class VoteRewardTask(_ClaimTaskBase):
             # A login popup may cover the icon while home still reads as home
             # (the 公告 / 礼包 banners): close it and look once more.
             self._clear_home_popup("人气投票")
-            point = vote_entry_point(
-                self._wait_boxes(
-                    VOTE_ENTRY_ROI,
-                    "人气投票入口",
-                    lambda found: vote_entry_point(found) is not None,
-                    timeout=2.0,
-                    reference=True,
-                )
+            boxes = self._wait_boxes(
+                VOTE_ENTRY_ROI,
+                "人气投票入口",
+                lambda found: vote_entry_point(found) is not None,
+                timeout=2.0,
+                reference=True,
             )
-        note_vote_entry(self.config, point is not None)
+            point = vote_entry_point(boxes)
+        ended = vote_entry_ended(boxes)
+        note_vote_entry(self.config, point is not None and not ended)
+        if ended:
+            self.info_set("人气投票", "已结束")
+            self.log_info("人气投票：图示上写着「已结束」，不打开，跳过。")
+            run_report.add_current_note(VOTE_ENDED_NOTE)
+            return True
         if point is None:
             self.info_set("人气投票", "主页没有入口")
             self.log_info("人气投票：主页右边没有「人气投票」入口（活动已结束或还没开），跳过。")
             run_report.add_current_note("主页没有人气投票入口，活动已结束或还没开")
             return True
         if not self._open_page_from_home("人气投票", point, VOTE_PAGE_KEYWORDS):
+            if self._on_final_ranking():
+                note_vote_entry(self.config, False)
+                self._why = ""
+                self.log_info("人气投票：打开的是最终排名，投票已经结束，跳过。")
+                run_report.add_current_note(VOTE_ENDED_NOTE)
+                return self._leave_vote_page()
             return self._claim_fail("打开人气投票")
         page = self._wait_boxes(
             VOTE_PAGE_BUTTONS_ROI,

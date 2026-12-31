@@ -6417,6 +6417,126 @@ msgstr "Press to mute the game now"
 msgid "已静音，点一下恢复声音"
 msgstr "Muted. Press to turn the sound back on"
 
+msgid "自动采集"
+msgstr "Gathering"
+
+msgid "领地采集"
+msgstr "Territory Gathering"
+
+msgid "采到你按停止"
+msgstr "Until you press Stop"
+
+msgid "一直采"
+msgstr "Keep going"
+
+msgid "采几小时"
+msgstr "Hours"
+
+msgid "小时后停"
+msgstr "hours, then stop"
+
+msgid "正在采集"
+msgstr "Gathering"
+
+msgid "开始采集"
+msgstr "Start"
+
+msgid "{n} 停"
+msgstr "Stops {n}"
+
+msgid "第 {n} 轮"
+msgstr "Round {n}"
+
+msgid "下一轮 {n}"
+msgstr "Next round {n}"
+
+msgid "要采什么"
+msgstr "What to gather"
+
+msgid "采矿"
+msgstr "Mining"
+
+msgid "砍树"
+msgstr "Logging"
+
+msgid "点一下就勾选或取消；没盖的地方不用勾"
+msgstr "Click to tick or untick. Leave out a place you have not built."
+
+msgid "这次采到"
+msgstr "Gathered this time"
+
+msgid "小树等长大再砍"
+msgstr "Let small trees grow first"
+
+msgid "小树只给树枝，留到下一轮长大再砍，才拿得到坚硬木材"
+msgstr "Small trees only give Wooden Branch. Left for the next round they grow up and give Sturdy Lumber."
+
+msgid "小树只给树枝，留到下一轮长大再砍，才拿得到坚硬木材。"
+msgstr "Small trees only give Wooden Branch. Left for the next round they grow up and give Sturdy Lumber."
+
+msgid "一键日常也采一轮"
+msgstr "One round in Run All Dailies"
+
+msgid "一键日常会进领地采一轮再回主页；和「今天」页的「领地采集」是同一个开关"
+msgstr "Run All Dailies goes to the Territory for one round and back Home. The same switch as \"Territory Gathering\" on the Today page."
+
+msgid "停下后从领地回主页"
+msgstr "Goes Home from the Territory when it stops"
+
+msgid "自己停下来时（时间到、卡住）发一个通知"
+msgstr "Sends a notification when it stops by itself (time is up, or it got stuck)"
+
+msgid "从主页或领地都能开始，会自己找到采石场和伐木场"
+msgstr "Start it from Home or in the Territory; it finds the quarry and the lumberyard by itself"
+
+msgid "一轮采完等长回来再采，两轮大约隔 10 分钟"
+msgstr "After a round it waits for everything to grow back, about 10 minutes from round to round"
+
+msgid "采的时候也能改设置，马上就照新的"
+msgstr "Settings can be changed while it runs and count at once"
+
+msgid "不花任何东西，也不会盖、卖或搬动领地里的东西"
+msgstr "Costs nothing, and never builds, sells or moves anything in the Territory"
+
+msgid "卡住或找不到地方会停下来告诉你原因"
+msgstr "If it gets stuck or cannot find a place it stops and tells you why"
+
+msgid "采集设置"
+msgstr "Gathering settings"
+
+msgid "领地的矿和树采一轮就回主页，不花任何东西"
+msgstr "One round of the Territory's ores and trees, then Home. Costs nothing."
+
+msgid "进领地，把采石场和伐木场采光，等长回来再采。"
+msgstr "Goes to the Territory, clears the quarry and the lumberyard, and goes again once they have grown back."
+
+msgid "去采石场采矿。"
+msgstr "Mines the ores in the quarry."
+
+msgid "去伐木场砍树。"
+msgstr "Fells the trees in the lumberyard."
+
+msgid "石头"
+msgstr "Rock"
+
+msgid "铁矿石"
+msgstr "Iron Ore"
+
+msgid "银矿石"
+msgstr "Silver Ore"
+
+msgid "金矿石"
+msgstr "Gold Ore"
+
+msgid "树枝"
+msgstr "Wooden Branch"
+
+msgid "普通木材"
+msgstr "Lumber"
+
+msgid "坚硬木材"
+msgstr "Sturdy Lumber"
+
 msgid "连不上桌面分身（Windows 代码 {code}）：这台电脑的 Windows 没有启动分身要用的功能，不是密码的问题。请依序试：重新开机再试 → 在「开始」按钮上点右键选「终端（管理员）」，输入 sfc /scannow 按 Enter，跑完重新开机再试 → 还不行就是这个 Windows 少了这个功能（常见于精简版），请用「这台桌面」跑"
 msgstr "Couldn't reach the Clone Desktop (Windows code {code}): Windows on this PC did not start the feature it needs. It's not a password problem. Try in order: restart the PC and try again → right-click the Start button, choose Terminal (Admin), type sfc /scannow, press Enter, and restart when it finishes → if it still fails, this Windows lacks the feature (common in trimmed versions); run on This desktop instead"
 

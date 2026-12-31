@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from src.tasks import recovery
-from src.tasks.BaseBD2Task import LOGIN_WAITS_MAX, BaseBD2Task
+from src.tasks.BaseBD2Task import GAME_BACK_SECONDS, LOGIN_WAITS_MAX, BaseBD2Task
 from src.tasks.DailyBatchTask import DailyBatchTask, WeeklyBatchTask
 from src.tasks.FishingTask import FishingTask
 from src.tasks.recovery import ReturnHomeTask
@@ -83,6 +83,61 @@ class SingleTaskTest(unittest.TestCase):
         self.at_title(False)
         self.assertTrue(task.run())
         self.assertEqual([1], self.ran)
+
+    def restarting(self, task, gone_at=0, back=True):
+        """The game that was just opened closes itself, then comes back:
+        there is no window from look ``gone_at`` on, for a while."""
+        window = SimpleNamespace(exists=gone_at > 0)
+        task._executor.device_manager = SimpleNamespace(hwnd_window=window)
+        self.now, self.looks = 0.0, 0
+
+        def recover(one, *_a, **_k):
+            self.looks += 1
+            if self.looks == gone_at:
+                window.exists = False
+            if not window.exists:
+                raise RuntimeError("未能从 BD2 截取画面：游戏窗口不见了")
+            one._recovery_saw_title = True
+            return False
+
+        def sleep(seconds):
+            self.now += seconds
+            window.exists = back and self.now >= 24
+
+        task.sleep = sleep
+        for each in (
+            mock.patch.object(recovery, "recover_to_home", recover),
+            mock.patch("src.tasks.BaseBD2Task.time.monotonic", lambda: self.now),
+        ):
+            each.start()
+            self.addCleanup(each.stop)
+
+    def test_a_game_that_restarts_itself_is_waited_for(self):
+        # 2K live 2026-12-31 12:01: no window for 17 s as the task began; it
+        # ran on the title screen instead of waiting for the login.
+        for cls in (TalosTask, ReturnHomeTask):
+            for gone_at in (0, 1):  # gone before the first look, or at it
+                with self.subTest(cls=cls.__name__, gone_at=gone_at):
+                    task, _login = self.make(cls)
+                    self.restarting(task, gone_at)
+                    self.assertTrue(task.run())
+                    self.assertTrue(task._start_after_login)
+                    self.assertEqual([], self.ran)
+                    self.assertEqual(24, self.now)
+
+    def test_a_game_that_does_not_come_back_is_not_waited_for_forever(self):
+        task, _login = self.make()
+        self.restarting(task, back=False)
+        task.run()
+        self.assertFalse(task._start_after_login)
+        self.assertLessEqual(self.now, 2 * GAME_BACK_SECONDS)
+
+    def test_an_item_of_the_batch_does_not_wait_for_the_window(self):
+        task, _login = self.make()
+        self.restarting(task)
+        task._executor.current_task = object()
+        task.run()
+        self.assertEqual(0, self.now)
 
     def test_return_home_waits_too(self):
         task, login = self.make(ReturnHomeTask)

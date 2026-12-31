@@ -119,6 +119,9 @@ class _Shop:
     def _title_visible(self, *_args):
         return True
 
+    def _page_title_text(self, *_args):
+        return self.section
+
     def _in_pack_section(self):
         return self.section == "礼包"
 

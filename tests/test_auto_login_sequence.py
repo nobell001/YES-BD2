@@ -15,7 +15,7 @@ from src.tasks.trigger.AutoLoginTask import (
     AutoLoginTask,
     MatchResult,
 )
-from src.utils import task_vision
+from src.utils import game_text, task_vision
 
 
 class AutoLoginSequenceTest(unittest.TestCase):
@@ -393,6 +393,17 @@ class AutoLoginSequenceTest(unittest.TestCase):
         )
 
         self.assertEqual("downloading", task._state)
+
+    def test_download_progress_in_every_language(self):
+        # 繁中 as read on the 2K clone, 2026-12-31.
+        for words in (("下載中", "3.61%"), ("下載中 3.61%",), ("Downloading", "3.61%")):
+            with self.subTest(words):
+                boxes = [
+                    self._ocr_box(game_text.to_tool_text(word), 100 + 800 * index, 960, 90, 30)
+                    for index, word in enumerate(words)
+                ]
+                progress = AutoLoginTask._download_progress_text(self._task(), boxes)
+                self.assertEqual("3.61%", progress)
 
     def test_download_progress_requires_percentage(self):
         task = self._task()
