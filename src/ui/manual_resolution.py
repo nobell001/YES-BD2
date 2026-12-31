@@ -29,7 +29,17 @@ MANUAL_RESOLUTIONS: tuple[tuple[int, int], ...] = (
 DEFAULT_MANUAL_RESOLUTION = (1920, 1080)
 RESIZE_TIMEOUT_SECONDS = 3.0
 RESIZE_POLL_INTERVAL_SECONDS = 0.05
-RESIZE_UI_TIMEOUT_MS = 6000
+# The game keeps to the window size saved in its own settings when that size is
+# not 16:9 (YES-BD2 #214, 2026-12-31: 1445x885 stayed through every resize; the
+# same PC's resizes had worked the day before the game update).  It does so by
+# answering Windows' "the window is about to change" message; a change that
+# skips the message (SWP_NOSENDCHANGING) and takes the frame off in the same go
+# is kept (2K PC, 37 of 37; with the frame on, or already off, it is not).
+UNASKED_TIMEOUT_SECONDS = 1.5
+UNASKED_HOLD_SECONDS = 0.6
+SWP_NOSENDCHANGING = 0x0400
+# Longer than both ways together.
+RESIZE_UI_TIMEOUT_MS = 12000
 # The game's own 全屏 mode puts the window back over the whole screen right
 # after any resize (a player's 2560x1600 laptop, 2026-10-12).  Only the game's
 # own setting can change that, so the message says where it is.
@@ -223,11 +233,14 @@ class Win32WindowBackend:
         rect: tuple[int, int, int, int],
         *,
         frame_changed: bool,
+        ask_game: bool = True,
     ) -> None:
         left, top, right, bottom = rect
         flags = win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW
         if frame_changed:
             flags |= win32con.SWP_FRAMECHANGED
+        if not ask_game:
+            flags |= SWP_NOSENDCHANGING
         win32gui.SetWindowPos(
             hwnd,
             0,
@@ -237,6 +250,9 @@ class Win32WindowBackend:
             bottom - top,
             flags,
         )
+
+
+_STATE_BITS = win32con.WS_MAXIMIZE | win32con.WS_MINIMIZE
 
 
 def format_resolution(resolution: tuple[int, int]) -> str:
@@ -290,18 +306,8 @@ def _plan_resize(
     original_style: int,
     anchor: tuple[int, int] | None = None,
 ) -> tuple[int, tuple[int, int, int, int]]:
-    state_bits = win32con.WS_MAXIMIZE | win32con.WS_MINIMIZE
-    windowed_style = (
-        (original_style | win32con.WS_CAPTION)
-        & ~win32con.WS_POPUP
-        & ~state_bits
-    )
-    borderless_style = (
-        (original_style | win32con.WS_POPUP)
-        & ~win32con.WS_CAPTION
-        & ~win32con.WS_THICKFRAME
-        & ~state_bits
-    )
+    windowed_style = _windowed_style(original_style)
+    borderless_style = _borderless_style(original_style)
     work_area = backend.get_monitor_area(hwnd)
     monitor_bounds = backend.get_monitor_bounds(hwnd)
     attempts = (
@@ -346,6 +352,88 @@ def _restore_window(
         logger.error(f"restore game window failed: {exc}", exception=exc)
         return False
     return True
+
+
+def _windowed_style(style: int) -> int:
+    return (style | win32con.WS_CAPTION) & ~win32con.WS_POPUP & ~_STATE_BITS
+
+
+def _borderless_style(style: int) -> int:
+    return (
+        (style | win32con.WS_POPUP)
+        & ~win32con.WS_CAPTION
+        & ~win32con.WS_THICKFRAME
+        & ~_STATE_BITS
+    )
+
+
+def _stays(
+    backend: Win32WindowBackend,
+    hwnd: int,
+    target: tuple[int, int],
+    monotonic: Callable[[], float],
+    sleep: Callable[[float], None],
+    cancel_event: threading.Event | None,
+) -> bool:
+    """The window has the target size, and still has it a moment later."""
+    deadline = monotonic() + UNASKED_TIMEOUT_SECONDS
+    since: float | None = None
+    # As many looks as fit in the time at the poll interval, and no more.
+    for _ in range(int(UNASKED_TIMEOUT_SECONDS / RESIZE_POLL_INTERVAL_SECONDS) + 2):
+        _check_cancelled(cancel_event)
+        now = monotonic()
+        if backend.get_client_size(hwnd) != target:
+            since = None
+        elif since is None:
+            since = now
+        elif now - since >= UNASKED_HOLD_SECONDS:
+            return True
+        if now >= deadline:
+            break
+        sleep(RESIZE_POLL_INTERVAL_SECONDS)
+    return False
+
+
+def _resize_unasked(
+    backend: Win32WindowBackend,
+    hwnd: int,
+    target: tuple[int, int],
+    target_style: int,
+    target_rect: tuple[int, int, int, int],
+    original_style: int,
+    original_rect: tuple[int, int, int, int],
+    monotonic: Callable[[], float],
+    sleep: Callable[[float], None],
+    cancel_event: threading.Event | None,
+) -> bool:
+    """The game refused the size: set it without letting the game answer.
+
+    The frame has to come off in the same change, so it is put on first (the
+    refused try may already have taken it off).  Once the window is 16:9 the
+    game takes a normal resize again, so a screen with room for the frame gets
+    the framed window after all.
+    """
+    bare_rect = (
+        target_rect[0], target_rect[1],
+        target_rect[0] + target[0], target_rect[1] + target[1],
+    )
+
+    def without_frame() -> bool:
+        backend.set_style(hwnd, _windowed_style(original_style))
+        backend.set_window_pos(hwnd, original_rect, frame_changed=True)
+        sleep(RESIZE_POLL_INTERVAL_SECONDS)
+        _check_cancelled(cancel_event)
+        backend.set_style(hwnd, _borderless_style(original_style))
+        backend.set_window_pos(hwnd, bare_rect, frame_changed=True, ask_game=False)
+        return _stays(backend, hwnd, target, monotonic, sleep, cancel_event)
+
+    if not without_frame():
+        return False
+    if not target_style & win32con.WS_CAPTION:
+        return True
+    backend.set_style(hwnd, target_style)
+    backend.set_window_pos(hwnd, target_rect, frame_changed=True)
+    return _stays(backend, hwnd, target, monotonic, sleep, cancel_event) or without_frame()
 
 
 def _framed_off_screen(
@@ -449,23 +537,26 @@ def resize_game_window(
         backend.set_window_pos(hwnd, target_rect, frame_changed=True)
         _check_cancelled(cancel_event)
 
+        def resized() -> WindowResizeResult:
+            hwnd_window.do_update_window_size()
+            logger.info(f"manual game resolution changed to {target[0]}x{target[1]}")
+            return WindowResizeResult(
+                *target,
+                changed=True,
+                hwnd=hwnd,
+                original_style=original_style,
+                original_rect=original_rect,
+                original_placement=original_placement,
+                set_rect=tuple(backend.get_window_rect(hwnd)),
+                borderless=not backend.get_style(hwnd) & win32con.WS_CAPTION,
+            )
+
         deadline = monotonic() + max(0.0, timeout)
         while True:
             _check_cancelled(cancel_event)
             actual = backend.get_client_size(hwnd)
             if actual == target:
-                hwnd_window.do_update_window_size()
-                logger.info(f"manual game resolution changed to {target[0]}x{target[1]}")
-                return WindowResizeResult(
-                    *actual,
-                    changed=True,
-                    hwnd=hwnd,
-                    original_style=original_style,
-                    original_rect=original_rect,
-                    original_placement=original_placement,
-                    set_rect=tuple(backend.get_window_rect(hwnd)),
-                    borderless=not target_style & win32con.WS_CAPTION,
-                )
+                return resized()
             if monotonic() >= deadline:
                 break
             sleep(RESIZE_POLL_INTERVAL_SECONDS)
@@ -473,6 +564,14 @@ def resize_game_window(
         left, top, right, bottom = backend.get_monitor_bounds(hwnd)
         if actual == (right - left, bottom - top):
             raise ManualResolutionError(_text(GAME_FULLSCREEN_MESSAGE, actual))
+        logger.info(f"the game kept its window at {actual[0]}x{actual[1]}; setting it unasked")
+        normal_rect = original_placement[4] if original_placement is not None else original_rect
+        if _resize_unasked(
+            backend, hwnd, target, target_style, target_rect,
+            original_style, tuple(normal_rect), monotonic, sleep, cancel_event,
+        ):
+            return resized()
+        actual = backend.get_client_size(hwnd)
         raise ManualResolutionError(
             _text("窗口没有稳定到目标分辨率，当前客户区为 {size}。", actual)
         )

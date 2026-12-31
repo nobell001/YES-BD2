@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src.utils import game_language, game_text
+from src.utils import game_language, game_text, game_text_en
 
 
 class ShippedNamesTest(unittest.TestCase):
@@ -48,6 +48,25 @@ class ShippedNamesTest(unittest.TestCase):
         # 泳池派對 is the costume 泳池派对 (and the map 泳池派对场).
         self.assertEqual("泳池派对", game_text.to_tool_text("泳池派對", True))
         self.assertEqual("梦幻广场", game_text.to_tool_text("夢幻廣場", True))
+
+
+class EnglishCostumeNamesTest(unittest.TestCase):
+    """Here, not in test_game_text_en: 角色名单更新 runs this module without
+    ok-script, so a new costume with no English name stops there and not in
+    the players' Build (2026-12-31, Rafina's 巡逻战甲)."""
+
+    def test_every_costume_reads_as_its_cn_name(self):
+        root = Path(__file__).resolve().parents[1]
+        data = json.loads((root / "src" / "tasks" / "fiend_hunt" / "data" / "characters.json").read_text(encoding="utf-8"))
+        missing = [
+            costume["name_en"]
+            for character in data["characters"]
+            for costume in character["costumes"]
+            if costume.get("name_en") and costume.get("name_zh_cn")
+            and game_text_en.to_cn(costume["name_en"]) != costume["name_zh_cn"]
+            and costume["name_en"] != "Pool Party"  # also a map; 亲密度 has both names
+        ]
+        self.assertEqual([], missing)
 
 
 if __name__ == "__main__":

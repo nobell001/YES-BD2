@@ -991,6 +991,7 @@ class Collector(SkillExecutionMixin):
         every later card.  It is skipped from the home screen, nothing is
         recorded for it and it stays in 跑图章节.
         None = go on; a result = stop, home was not reached."""
+        reason = self._connection_lost() or reason
         self._skipped_cards.append(card)
         self._skip_reasons.setdefault(card.card_id, reason)
         self.task.log_warning(f"地图采集：{card.label}{reason}，先跳过，继续下一张。")
@@ -1101,6 +1102,17 @@ class Collector(SkillExecutionMixin):
             self.task.log_warning(f"地图采集：通用退出失败：{exc}")
             return False
 
+    def _connection_lost(self) -> str:
+        """The game's connection dropped under this step: that is the reason,
+        not the page or the skill the step was looking for (YES-BD2 #219)."""
+        vision = getattr(getattr(self, "navigator", None), "vision", None)
+        capture = getattr(vision, "capture", None)
+        if capture is None:
+            return ""
+        from src.tasks.recovery import connection_lost
+
+        return connection_lost(vision, capture())
+
     def _skip_after_skill_failure(
         self,
         card,
@@ -1122,6 +1134,7 @@ class Collector(SkillExecutionMixin):
             # once): not a skill that failed, the bar is not there yet.
             return self._skip_card(card, STORY_ONLY_STARTED, completed_this_run)
         problem = f"{stage}技能操作失败" + (f"：{result.message}" if result.message else "")
+        problem = self._connection_lost() or problem
         self._skill_skips.setdefault(card.card_id, problem)
         if self._press_probably_taken(result):
             self._unconfirmed_cards.add(card.card_id)

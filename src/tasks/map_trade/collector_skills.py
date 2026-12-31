@@ -1295,8 +1295,12 @@ class SkillExecutionMixin:
         summary v0.4.19 2026-11-27 21:00, 第14章战斗区域2): no Esc (in a
         battle it opens the 暂停 menu, which no later look knew, and the run
         sat on it until the still-screen guard), the slot stays allowed;
-        the caller hands the map to the run-away and its redo.  "" when
-        the bar is still there."""
+        the caller hands the map to the run-away and its redo.
+
+        "lost" when the game's connection dropped (YES-BD2 #219: its notice
+        covered the bar, Esc closed it and the game restarted): no Esc, the
+        slot stays allowed, ``_lost_why`` says it; the way home presses the
+        notice's 确认.  "" when the bar is still there."""
         for look in range(2):
             if self._skill_bar_on_screen():
                 return ""
@@ -1309,6 +1313,12 @@ class SkillExecutionMixin:
                 "不按 Esc，先逃跑再重做这张图。"
             )
             return "battle"
+        from src.tasks.recovery import connection_lost
+
+        self._lost_why = connection_lost(self.vision, self.vision.capture())
+        if self._lost_why:
+            self.task.log_warning(f"地图采集：按{action.name}后技能栏不见了：{self._lost_why}。")
+            return "lost"
         bad = getattr(self, "_bad_slots", None)
         if bad is None:
             bad = self._bad_slots = set()
@@ -1896,6 +1906,8 @@ class SkillExecutionMixin:
         )
         if left == "battle":
             return SkillExecutionResult(False, message=BATTLE_AFTER_PRESS_MESSAGE)
+        if left == "lost":
+            return SkillExecutionResult(False, message=self._lost_why)
         if left:
             return SkillExecutionResult(
                 False,
@@ -2462,6 +2474,9 @@ class SkillExecutionMixin:
             self._note_click_point(action, detection.match.center, frame)
             feedback = self._read_action_feedback(action)
             left = self._left_field_after_blind_press(action) if detection.reason == SLOT_REASON else ""
+            if left == "lost":
+                self.progress.mark_action_void(card_id, map_role, action.name, self._lost_why)
+                return results + [SkillExecutionResult(False, message=self._lost_why)]
             if left == "battle":
                 # Nothing more is pressed on a battle screen; every press of
                 # this map is done again after the run-away (the collector's

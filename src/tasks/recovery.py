@@ -561,6 +561,26 @@ FISHING_LEAVE_STEPS = 6  # boat → dialog → 码头 → 主页 is 3; once more
 FISHING_DOCK_SECONDS = 20.0
 
 
+def connection_lost(vision, frame) -> str:
+    """Why the game left the page a step was on, in the player's words: its
+    server notice is up (「与服务器断开连接。重新开始游戏 (-6)」) or it is back on
+    the title screen; "" when neither.
+
+    For a step that failed, before it blames the page or the player's setup:
+    YES-BD2 #219 read the notice as 「打开了别的页面」 and told the player to
+    put the four 跑图 skills in one group, which they were."""
+    try:
+        boxes = vision.ocr_boxes(frame, "服务器提示")
+    except (TaskDisabledException, FinishedException):
+        raise
+    except Exception:  # no OCR here: the step keeps its own reason
+        return ""
+    error = known_popups.server_error(boxes)
+    if error is not None:
+        return known_popups.server_error_note(error)
+    return TITLE_WHY if title_screen.shown(boxes, frame.shape) else ""
+
+
 def _words(vision, frame, name: str, roi) -> list:
     """OCR boxes in ``roi`` (1920x1080 reference px), as 简中 text."""
     # Vision's relative_roi is left, top, right, bottom (live 2K round 5:

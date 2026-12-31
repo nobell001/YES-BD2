@@ -1,4 +1,5 @@
 import os
+import itertools
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -128,7 +129,7 @@ class _FakeBackend:
             self.on_get_frame_size()
         return (16, 39) if style & win32con.WS_CAPTION else (0, 0)
 
-    def set_window_pos(self, _hwnd, rect, *, frame_changed):
+    def set_window_pos(self, _hwnd, rect, *, frame_changed, ask_game=True):
         self.calls.append(("position", rect, frame_changed))
         if self.position_failures > 0:
             self.position_failures -= 1
@@ -350,12 +351,12 @@ class ManualResolutionTest(unittest.TestCase):
         manager = _FakeDeviceManager()
         backend = _FakeBackend(monitor_area=(0, 0, 2560, 1440))
 
-        def stuck(_hwnd, rect, *, frame_changed):
+        def stuck(_hwnd, rect, *, frame_changed, ask_game=True):
             backend.calls.append(("position", rect, frame_changed))
             backend.client_size = (1500, 844)
 
         backend.set_window_pos = stuck
-        clock = iter([0.0, 0.0, 10.0])
+        clock = itertools.count(0.0, 10.0)
 
         with self.assertRaisesRegex(ManualResolutionError, "没有稳定到目标分辨率"):
             resize_game_window(

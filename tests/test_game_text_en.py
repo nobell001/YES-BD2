@@ -192,20 +192,6 @@ class ShippedTableTest(unittest.TestCase):
         for english, cn_word in (("Lugo Inn", "卢戈旅馆"), ("Pool Party", "泳池派对场"), ("Herb Tracker", "草药猎人")):
             self.assertEqual(cn_word, game_text_en.to_cn(english))
 
-    def test_every_costume_reads_as_its_cn_name(self):
-        data = json.loads(
-            (Path(answers.__file__).parents[1] / "fiend_hunt" / "data" / "characters.json").read_text(encoding="utf-8")
-        )
-        missing = [
-            costume["name_en"]
-            for character in data["characters"]
-            for costume in character["costumes"]
-            if costume.get("name_en") and costume.get("name_zh_cn")
-            and game_text_en.to_cn(costume["name_en"]) != costume["name_zh_cn"]
-            and costume["name_en"] != "Pool Party"  # also a map; 亲密度 has both names
-        ]
-        self.assertEqual([], missing)
-
 
 class AffinityBankTest(unittest.TestCase):
     def test_every_english_answer_is_picked_right(self):

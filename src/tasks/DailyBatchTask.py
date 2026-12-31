@@ -1268,10 +1268,16 @@ class ChildBatchTask(BaseTask):
 
     def _continue_after_failure(self, task, child: DailyBatchChild) -> bool:
         """Return True when the batch may go on after ``child`` failed."""
-        if not bool(self.config.get("失败后继续", True)):
+        go_on = bool(self.config.get("失败后继续", True))
+        # The game back on its title screen (disconnected, 08:00) is not the
+        # child's fault: 失败后继续 off does not end the run there, as a 闪退
+        # does not.  YES-BD2 #219: the login was home 10 s after the run had
+        # stopped, and nothing went on.  The child's own way home saw it.
+        lost = getattr(task, "_recovery_saw_title", False) and self._auto_login_pending()
+        if not go_on and not lost:
             self.log_warning(f"{self.batch_label}：{child.config_key} 失败，停止后续子任务。")
             return False
-        if self._recover_home(task):
+        if go_on and self._recover_home(task):
             self.log_warning(
                 f"{self.batch_label}：{child.config_key} 失败，已回到主页，继续后续子任务。"
             )
