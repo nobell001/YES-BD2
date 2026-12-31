@@ -634,6 +634,16 @@ class WaitPressesNothingTest(unittest.TestCase):
             self.assertEqual(expected, min(1, auto.call_count), first)
             self.assertEqual(expected, preset.call_count, first)
 
+    def test_a_story_or_the_field_before_the_retry_changes_nothing(self):
+        # Until won (RESULT) the retry stays the player's, whatever comes first.
+        for between, expected in ((Kind.SKIP, 0), (Kind.DIALOG, 0), (Kind.GUIDE, 0), (Kind.RESULT, 1)):
+            with mock.patch.object(screen, "turn_one", return_value=True), \
+                    mock.patch.object(screen, "sp_text", return_value=""), \
+                    mock.patch.object(story.MainStoryTask, "_battle_preset", return_value=False), \
+                    mock.patch.object(story.MainStoryTask, "_press_auto") as auto:
+                self.run_on([Kind.DEFEAT, between] + [Kind.BATTLE] * 60, looks=60, first=Kind.DEFEAT)
+            self.assertEqual(expected, min(1, auto.call_count), between)
+
     def test_every_lost_battle_calls_the_player(self):
         # Leo 2026-12-30 「但打輸要提醒」: at once, and again when the retry is lost too.
         calls = []

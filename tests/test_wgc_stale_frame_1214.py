@@ -224,11 +224,15 @@ def make_capture(last_size=(1500, 844), fail_map=None):
         D3D11_MAP_READ=1,
         DXGI_ERROR_DEVICE_REMOVED=DEVICE_REMOVED,
         DXGI_ERROR_DEVICE_RESET=0x887A0007,
+        ID3D11Device=lambda: Device(log),
+        ID3D11DeviceContext=lambda: Context(log),
     )
     cap.IDirect3DDxgiInterfaceAccess = object
     cap.dxdevice = Device(log)
     cap.immediatedc = Context(log, fail_map)
-    cap.rtdevice = object()
+    cap.rtdevice = None
+    for part in (cap.dxdevice, cap.immediatedc):
+        part.Release = lambda: log.append("old part released")
     cap.frame_pool = Pool(log)
     cap.last_size = Size(*last_size)
     cap.create_device = lambda: log.append("new device")
@@ -342,6 +346,7 @@ class NoRebuildUnderOpenFrameTest(unittest.TestCase):
         close_at = log.index("close")
         self.assertIn("new device", log)
         self.assertGreater(log.index("new device"), close_at)
+        self.assertEqual(2, log[close_at:log.index("new device")].count("old part released"))
         self.assertEqual(("recreate", 1280, 720), log[-1])
         self.assertIsNone(cap._ok_bd2_pending_reset)
 

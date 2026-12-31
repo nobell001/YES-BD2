@@ -23,6 +23,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from src.utils import clone_log, gpu_facts
+
 ISSUE_URL = "https://github.com/nobell001/YES-BD2/issues/new"
 # GitHub takes attachments up to 25 MB; the summary picture, then the small
 # frames, are left out when a zip would be bigger.
@@ -135,6 +137,15 @@ def recent_logs(logs: Path, now: float | None = None) -> list[tuple[str, str]]:
     return found
 
 
+def _facts_text(facts) -> str:
+    """Graphics card and driver resets, and when the 桌面分身 opened and
+    closed (#210); never a reason for a report not to go out."""
+    try:
+        return facts.text()
+    except Exception:
+        return ""
+
+
 def _logs_folder() -> Path:
     from src.tasks import run_alive
 
@@ -158,6 +169,10 @@ def pack(record: dict | None, picture=None, logs: Path | None = None, now: float
             extra.append((f"logs/{name}", problem_report.scrub(text)))
     taken = {Path(name).name for name, _ in extra}
     extra += [(name, text) for name, text in recent_logs(logs, now) if Path(name).name not in taken]
+    for facts in (gpu_facts, clone_log):
+        text = _facts_text(facts)
+        if text:
+            extra.append((facts.FILE_NAME, problem_report.scrub(text)))
     if not record:
         names = report_upload._account_names()
         info = f"YES-BD2 {_version_text()}\n没有选运行记录，只附了日志。\n"

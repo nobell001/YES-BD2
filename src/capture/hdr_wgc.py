@@ -172,13 +172,33 @@ class HdrAwareWindowsGraphicsCapture(WindowsGraphicsCaptureMethod):
             self.cputex = None
             self._cputex_key = None
         if reset_device:
-            self.create_device()
+            self._new_device()
         pixel_format = (
             DirectXPixelFormat.R16G16B16A16Float
             if self._pixel_format == FORMAT_FLOAT
             else DirectXPixelFormat.B8G8R8A8UIntNormalized
         )
         self.frame_pool.Recreate(self.rtdevice, pixel_format, 2, size)
+
+    def _new_device(self) -> None:
+        """A device for the one the driver reset took.  ok-script's
+        create_device writes the new pointers over the old ones, which then
+        are never released: the dead device stayed for the rest of the run."""
+
+        for name in ("immediatedc", "rtdevice", "dxdevice"):
+            old = getattr(self, name, None)
+            setattr(self, name, None)
+            if old:
+                old.Release()
+        self.dxdevice = self.d3d11.ID3D11Device()
+        self.immediatedc = self.d3d11.ID3D11DeviceContext()
+        try:
+            self.create_device()
+        except Exception:
+            # No half-made device for convert_dx_frame: it gives no picture,
+            # and the capture is started again after 10 s without one.
+            self.dxdevice = self.immediatedc = self.rtdevice = None
+            raise
 
     def convert_dx_frame(self, frame):
         """The base conversion, reading 16-bit float frames too.

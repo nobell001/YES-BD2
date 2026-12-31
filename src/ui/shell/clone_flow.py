@@ -599,6 +599,9 @@ def run_pending_job_soon() -> None:
     _publish_timer = QTimer()
     _publish_timer.timeout.connect(guarded("clone publish", _publish))
     _publish_timer.start(1000)
+    threading.Thread(
+        target=clone_desktop.watch_closing, name="clone-closing", daemon=True
+    ).start()
     clone_frozen_game.start(_note_run, _note_frozen_game, _frozen_game_ended, logger.warning)
     # Windows starts the user's startup programs (browser, Steam...) in the
     # clone too; close those there for the first few minutes (Leo, 2026-10-03).

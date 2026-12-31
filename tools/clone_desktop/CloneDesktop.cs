@@ -488,6 +488,11 @@ static class Program
     // (Leo 2026-11-08): end the clone as 「直接關掉」 or 「搬回桌面」 does.
     // Same name as END_REQUEST in clone_desktop.py.
     static readonly string endRequestPath = Path.Combine(dataDir, "end-request.txt");
+    // Left just before the clone is signed out: the tool in it stops taking
+    // pictures and takes the file away (YES-BD2 #210; clone_desktop.py
+    // CLOSING_FILE).  The status file is written every second by that tool.
+    static readonly string closingPath = Path.Combine(dataDir, "clone-closing.txt");
+    static readonly string statusPath = Path.Combine(dataDir, "clone-status.json");
 
     internal static void Log(string message)
     {
@@ -506,14 +511,17 @@ static class Program
         return string.IsNullOrEmpty(text) ? text : Email.Replace(text, "$1***@$2");
     }
 
-    // The lines older versions wrote are hidden too.
+    // The lines older versions wrote are hidden too.  And the log never fills
+    // the player's disk (Leo 2026-12-31): past 1 MB only its end stays.
     static void HideAccountInOldLog()
     {
         try
         {
             if (!File.Exists(logPath)) return;
             string text = File.ReadAllText(logPath);
-            string hidden = HideAccount(text);
+            string hidden = text;
+            if (hidden.Length > 1000000) hidden = hidden.Substring(hidden.IndexOf('\n', hidden.Length - 200000) + 1);
+            hidden = HideAccount(hidden);
             if (hidden != text) File.WriteAllText(logPath, hidden);
         }
         catch { }
@@ -1097,6 +1105,23 @@ static class Program
         }
     }
 
+    // Windows takes the clone's screen away first and ends the tool ~5 s later:
+    // let it give the graphics card back before that.  At most 3 s.
+    static void StopCaptureInClone()
+    {
+        try
+        {
+            if (!File.Exists(statusPath)) return;
+            if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(statusPath)).TotalSeconds > 5) return;
+            File.WriteAllText(closingPath, "closing");
+            for (int i = 0; i < 30 && File.Exists(closingPath); i++) System.Threading.Thread.Sleep(100);
+            bool taken = !File.Exists(closingPath);
+            if (!taken) File.Delete(closingPath);
+            Log("capture in the clone stopped before the sign-out: " + taken);
+        }
+        catch (Exception ex) { Log("capture stop failed: " + ex.Message); }
+    }
+
     static void SignOutChild(bool wait = false)
     {
         uint id;
@@ -1105,6 +1130,7 @@ static class Program
             Log("sign out: no child session");
             return;
         }
+        StopCaptureInClone();
         Log("signing out child session " + id);
         var info = new System.Diagnostics.ProcessStartInfo("logoff", id.ToString()) { UseShellExecute = false, CreateNoWindow = true };
         using (var logoff = System.Diagnostics.Process.Start(info))

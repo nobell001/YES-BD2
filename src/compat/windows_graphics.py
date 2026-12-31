@@ -176,6 +176,57 @@ def apply_pending_reset(capture) -> bool:
     return True
 
 
+# Until when no capture may start: the 桌面分身 is being closed (YES-BD2 #210).
+SESSION_END_SECONDS = 60.0
+_session_ends_until = 0.0
+
+
+def session_ending() -> bool:
+    return time.monotonic() < _session_ends_until
+
+
+def stop_for_session_end(capture) -> None:
+    """The desktop this runs on is about to go away: let go of the graphics
+    card now.  Measured on the 2K PC (2026-12-31): the clone's screen went
+    first and the tool kept its capture on it for ~5 s, until Windows ended
+    the process.  A close that did not happen leaves capture off for
+    SESSION_END_SECONDS only."""
+
+    global _session_ends_until
+    _session_ends_until = time.monotonic() + SESSION_END_SECONDS
+    close = getattr(capture, "close", None)
+    if callable(close):
+        logger.info("the desktop is closing: capture stopped first")
+        close()
+
+
+def let_go_in_order(capture) -> None:
+    """ok-script's close() ends the frame pool before the session that still
+    fills it, and the device before the texture made on it.  Microsoft's
+    sample ends the session first.  What is let go here is None afterwards,
+    so ok-script's own close() skips it."""
+
+    session = getattr(capture, "session", None)
+    if session is not None:
+        capture.session = None
+        try:
+            session.Close()
+        except Exception as exc:
+            logger.warning(f"WGC session close failed: {exc}")
+    pool = getattr(capture, "frame_pool", None)
+    if pool is not None:
+        capture.frame_pool = None
+        try:
+            pool.Close()
+        except Exception as exc:
+            logger.warning(f"WGC frame pool close failed: {exc}")
+    for name in ("cputex", "immediatedc", "rtdevice", "dxdevice"):
+        part = getattr(capture, name, None)
+        if part:
+            setattr(capture, name, None)
+            part.Release()
+
+
 def _real_frame(frame):
     """ok's TryGetNextFrame always returns a wrapper; with no frame waiting it
     wraps a NULL pointer (2K clone live test 12-14: every pull then failed
@@ -304,6 +355,10 @@ def start_or_stop_pull(self, capture_cursor=False):
     add_FrameArrived / add_Closed (no Windows callbacks into Python)."""
 
     with self.lock:
+        if session_ending():
+            if self.frame_pool is not None:
+                self.close()
+            return False  # asked for a picture again and again: closed once
         if self.exit_event.is_set():
             self.close()
             return False
@@ -520,6 +575,7 @@ def patch_windows_graphics_capture_class(capture_class: type) -> None:
     def stable_close(self):
         with self.lock:
             _resize_gate(self).clear()
+            let_go_in_order(self)
             return original_close(self)
 
     capture_class.__init__ = stable_init

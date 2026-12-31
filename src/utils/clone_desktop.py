@@ -51,6 +51,13 @@ JOB_FILE = DATA_DIR / "pending-run.json"
 STATUS_FILE = DATA_DIR / "clone-status.json"
 # "pause", "resume" or "stop" from the tool outside, done once by the tool inside.
 CONTROL_FILE = DATA_DIR / "clone-control.txt"
+# Left by whoever closes the 桌面分身 just before it does: the tool in it lets
+# go of the graphics card and takes the file away (YES-BD2 #210; the viewer
+# does the same, CloneDesktop.cs closingPath).
+CLOSING_FILE = DATA_DIR / "clone-closing.txt"
+CLOSING_WAIT_SECONDS = 3.0
+# The tool in the clone writes STATUS_FILE every second; older = no tool there.
+CLOSING_STATUS_SECONDS = 5.0
 MODES = ("normal", "clone")
 
 
@@ -476,6 +483,60 @@ def _remove_tray_icons(pid) -> int:
         return 0
 
 
+def ask_capture_to_stop(wait: float = CLOSING_WAIT_SECONDS) -> bool:
+    """From outside, before the clone is closed: the tool in it stops taking
+    pictures first.  True when it did; never keeps the clone from closing."""
+    try:
+        if time.time() - STATUS_FILE.stat().st_mtime > CLOSING_STATUS_SECONDS:
+            return False
+        CLOSING_FILE.write_text("closing", encoding="utf-8")
+    except OSError:
+        return False
+    for _ in range(max(1, round(wait / 0.1))):
+        if not CLOSING_FILE.exists():
+            return True
+        time.sleep(0.1)
+    try:
+        CLOSING_FILE.unlink()
+    except OSError:
+        pass
+    return False
+
+
+def stop_own_capture() -> None:
+    """In the clone: let go of the graphics card, this desktop is closing."""
+    try:
+        from ok import og
+
+        from src.compat.windows_graphics import stop_for_session_end
+
+        manager = getattr(og, "device_manager", None)
+        stop_for_session_end(getattr(manager, "capture_method", None))
+    except Exception as exc:
+        from ok import Logger
+
+        Logger.get_logger(__name__).warning(f"clone: capture not stopped before closing: {exc}")
+
+
+def watch_closing(stop=None, look: float = 0.2) -> None:
+    """In the clone, on its own thread: wait for CLOSING_FILE."""
+    import threading
+
+    stop = threading.Event() if stop is None else stop
+    try:
+        CLOSING_FILE.unlink()  # left from a clone before this one
+    except OSError:
+        pass
+    while not stop.wait(look):
+        if not CLOSING_FILE.exists():
+            continue
+        stop_own_capture()
+        try:
+            CLOSING_FILE.unlink()
+        except OSError:
+            pass
+
+
 def end_clone(timeout: float = LOGOFF_WAIT_SECONDS) -> bool:
     """From outside: close the viewer and sign out the 桌面分身, as its X does.
 
@@ -490,6 +551,7 @@ def end_clone(timeout: float = LOGOFF_WAIT_SECONDS) -> bool:
         import psutil
     except ImportError:
         return False
+    ask_capture_to_stop()
     for process in psutil.process_iter(["name"]):
         if (process.info.get("name") or "").lower() != "clonedesktop.exe":
             continue
@@ -548,6 +610,7 @@ def end_from_inside(how: str = END_JUST_CLOSE, wait: float = END_REQUEST_WAIT_SE
     """
     if not in_clone():
         return False
+    stop_own_capture()
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         END_REQUEST.write_text(how, encoding="utf-8")

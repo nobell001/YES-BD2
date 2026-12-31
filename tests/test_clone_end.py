@@ -67,6 +67,9 @@ class EndCloneTest(unittest.TestCase):
             mock.patch.object(clone_desktop, "clone_open", side_effect=clone_open),
             mock.patch.object(clone_desktop.subprocess, "run", side_effect=run),
             mock.patch.object(clone_desktop, "time", clock),
+            mock.patch.object(
+                clone_desktop, "ask_capture_to_stop", side_effect=lambda: steps.append("capture stopped")
+            ),
         ):
             ended = clone_desktop.end_clone()
         return ended, clock.now, steps
@@ -79,7 +82,7 @@ class EndCloneTest(unittest.TestCase):
 
     def test_the_viewer_closes_before_the_clone_is_signed_out(self):
         _ended, _waited, steps = self._end(1.0)
-        self.assertEqual(steps, ["viewer closed", ["logoff", str(CHILD)]])
+        self.assertEqual(steps, ["capture stopped", "viewer closed", ["logoff", str(CHILD)]])
 
     def test_the_viewer_tray_icon_is_removed_before_it_is_closed(self):
         """Terminated without this, its 「桌面分身」 icon stayed as a ghost (2K 2026-12-09)."""
@@ -90,7 +93,7 @@ class EndCloneTest(unittest.TestCase):
         ):
             _ended, _waited, steps = self._end(1.0)
         self.assertEqual(order, [("icons", 4321)])
-        self.assertEqual(steps[0], "viewer closed")
+        self.assertEqual(steps[1], "viewer closed")
 
     def test_a_clone_that_never_signs_out_is_given_up_at_the_cap(self):
         ended, waited, _steps = self._end(None)

@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 
+from src.compat import mica_off
 from src.ui.shell import actions, data, theme
 from src.ui.shell.motion import PageCover
 
@@ -607,6 +608,7 @@ def _use_flat_background(window) -> None:
     """Plain ground colour instead of Windows 11 Mica, in both themes."""
     try:
         window.setMicaEffectEnabled(False)
+        mica_off.finish(window)
     except Exception as exc:
         logger.warning(f"shell: mica off failed: {exc}")
     window.setCustomBackgroundColor(QColor(theme.LIGHT["bg"]), QColor(theme.DARK["bg"]))

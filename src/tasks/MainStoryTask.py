@@ -597,6 +597,8 @@ class MainStoryTask(_ClaimTaskBase):
         player_new = ""  # the last other quest read during it
         lost = False  # on the DEFEAT screen, or what follows until a known screen
         by_hand = False  # a lost battle being fought again: the player's own
+        quest_seen = ""  # the quest line as last read outside a battle
+        lost_quest = ""  # and before the lost battle
         arrived_watch = ArrivedWatch()
         presses = 0  # on this kind of screen; a moving picture does not reset it
         esc_at: float | None = None  # the last-remedy Esc on this screen
@@ -694,7 +696,14 @@ class MainStoryTask(_ClaimTaskBase):
                         self._press_auto(battle_wait.presses)  # 不用确认：BattleWait 再看 TURN 和 SP，没开始才按第二次
                 elif kind not in (Kind.OTHER, Kind.LOADING):
                     battle_wait = None
-                    by_hand = kind == Kind.DEFEAT
+                    # Until it is won or the story is at another quest: a line of
+                    # story or the field may come before the retry.
+                    quest = screen.quest_text(boxes) if kind in (Kind.GUIDE, Kind.FIELD, Kind.PROMPT) else ""
+                    if kind == Kind.DEFEAT:
+                        by_hand, lost_quest = True, lost_quest if by_hand else quest_seen
+                    elif by_hand and (kind == Kind.RESULT or (quest == quest_seen and new_quest(quest, lost_quest))):
+                        by_hand = False
+                    quest_seen = quest or quest_seen
                 arrived_watch.look(kind, screen.arrived(boxes))
                 if kind == Kind.MANUAL and player_step is None:
                     player_step = screen.quest_text(boxes)
