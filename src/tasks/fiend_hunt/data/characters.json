@@ -1,6 +1,6 @@
 {
  "source": "https://browndust2-db.souseha.com",
- "fetched": "2026-12-18",
+ "fetched": "2026-12-31",
  "note": "names, skills and SP; portraits in costumes/; refresh with tools/fetch_souseha_characters.py",
  "characters": [
   {
@@ -1350,6 +1350,29 @@
       3
      ],
      "burst_sp": []
+    },
+    {
+     "id": "Rafina_4",
+     "name_zh_tw": "巡邏裝甲",
+     "name_zh_cn": "巡逻战甲",
+     "name_en": "Geared Patroller",
+     "name_ja": "パトロール・ギア",
+     "name_ko": "패트롤 기어",
+     "skill_zh_tw": "系統鎖定",
+     "skill_zh_cn": "系统封锁",
+     "skill_en": "System Lockdown",
+     "skill_ja": "システム・ロックダウン",
+     "skill_ko": "시스템 락다운",
+     "sp": [
+      4,
+      3
+     ],
+     "burst_sp": [
+      1,
+      1,
+      1
+     ],
+     "added": "2026-12-31"
     }
    ]
   },
@@ -2672,7 +2695,7 @@
      "name_ja": "オーバーヒート",
      "name_ko": "오버히트",
      "skill_zh_tw": "野獸超速",
-     "skill_zh_cn": "野兽超速",
+     "skill_zh_cn": "野兽超限驱动",
      "skill_en": "Beast Overdrive",
      "skill_ja": "ビースト・オーバードライブ",
      "skill_ko": "비스트 오버드라이브",
@@ -3665,7 +3688,11 @@
       4,
       3
      ],
-     "burst_sp": []
+     "burst_sp": [
+      1,
+      1,
+      1
+     ]
     }
    ]
   },
@@ -4189,7 +4216,7 @@
      "name_zh_tw": "創造的鐵砧",
      "name_zh_cn": "创造铁砧",
      "name_en": "Anvil of Creation",
-     "name_ja": "想像の金床",
+     "name_ja": "創造の金床",
      "name_ko": "창조의 모루",
      "skill_zh_tw": "破壞之鐵砧",
      "skill_zh_cn": "毁灭铁砧",

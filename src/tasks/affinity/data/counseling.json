@@ -1,6 +1,6 @@
 {
  "source": "https://browndust2-db.souseha.com/cn/affinity?section=counseling",
- "fetched": "2026-12-22",
+ "fetched": "2026-12-31",
  "note": "亲密度谈心 answers; refresh with tools/fetch_souseha_counseling.py",
  "costumes": [
   {
@@ -8375,6 +8375,405 @@
         "cn": "说实话，我没太看懂。",
         "tw": "老實說我看不太懂",
         "en": "Honestly, it doesn't do anything for me."
+       },
+       "exp": 80
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Rafina_4",
+   "character_zh_cn": "拉菲娜",
+   "character_zh_tw": "拉菲娜",
+   "costume_zh_cn": "巡逻战甲",
+   "costume_zh_tw": "巡邏裝甲",
+   "questions": [
+    {
+     "id": 1,
+     "prompt": {
+      "cn": "那么问题来了，这块表的动力究竟来自哪里呢？",
+      "tw": "那麼，能讓這個時鐘運作的動力到底是從哪裡～出來的呢？",
+      "en": "Now for your question. Where does this watch get the energy it needs to run?"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "发条里储存的能量。",
+        "tw": "儲存在發條裡的動力",
+        "en": "From the energy stored in the mainspring."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "藏在表里的电池。",
+        "tw": "藏在內部的電池",
+        "en": "From a hidden battery inside."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "prompt": {
+      "cn": "嘿嘿嘿！我当然是一口回绝啦！",
+      "tw": "呵呵呵！不過我當然是一口回絕他啦！",
+      "en": "Hehehe! Of course, I turned him down on the spot!"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "做得好。",
+        "tw": "妳的決定是對的",
+        "en": "Good call."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "挺可惜的。",
+        "tw": "很可惜的決定",
+        "en": "Seems like a missed opportunity."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 3,
+     "prompt": {
+      "cn": "资料上只说这是个「把东西钩住后撬开的工具」，除此之外就没别的说明了…店长，这玩意儿到底是干什么用的呀？",
+      "tw": "資料上只寫著「用來勾住某樣東西並向後扳開的工具」…店長，這個東西…到底是用來做什麼的啊？",
+      "en": "The records just say it's a tool for hooking onto something and prying it open... Master, do you have any idea what this thing is actually used for?"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "是开瓶盖的工具。",
+        "tw": "是開瓶蓋的工具",
+        "en": "It's for opening bottles."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "就是个小扳手。",
+        "tw": "是小扳手沒錯",
+        "en": "It's definitely a small wrench."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 4,
+     "prompt": {
+      "cn": "竟敢当着我这个天才工程师的面发出故障警报！这是在向我下战书吗？",
+      "tw": "竟敢在天才工程師面前明目張膽地發出故障訊號！簡直就是在挑戰我！",
+      "en": "Acting up right in front of a genius engineer like me? You've got some nerve!"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "安全起见，得先让冰箱停止运转。",
+        "tw": "先讓它安全地停止運作吧",
+        "en": "I'd better turn it off first, just to be safe."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "拍一下说不定就没那么响了。",
+        "tw": "也許打它一下聲音就會變小了",
+        "en": "Maybe a good whack will quiet it down."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 5,
+     "prompt": {
+      "cn": "嘿嘿…说不定这还是某项划时代发明的零件呢！",
+      "tw": "呵呵…說不定是某項歷史性發明的一部分呢！",
+      "en": "Hehe... For all we know, it could be part of some groundbreaking invention!"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "真想知道它原来是用在什么机器上的。",
+        "tw": "真好奇它原本是用在哪種機械上",
+        "en": "I wonder what kind of machine it came from."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "看着就是块生锈的废铁。",
+        "tw": "看起來就只是個生鏽的廢鐵而已",
+        "en": "Looks like a rusty piece of scrap metal to me."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 6,
+     "prompt": {
+      "cn": "就算断了电，只要摇几下手柄就能用～啧啧，这设计可真够巧妙的！",
+      "tw": "就算外部電源中斷，只要轉動把手就能發電～哇啊，這傢伙真的很厲害呢！",
+      "en": "Even if the power goes out, you can just give this a few cranks and you're good to go! Man, isn't this little thing amazing?"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "我想亲手摇一摇试试。",
+        "tw": "我想轉轉看把手",
+        "en": "Can I give it a few cranks?"
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "非得用手摇吗？",
+        "tw": "一定要用手轉動它嗎？",
+        "en": "Do I really have to crank it by hand?"
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 7,
+     "prompt": {
+      "cn": "想再添个箱子吧，又没地方放！唔…店长，你说该怎么办呢？",
+      "tw": "我想放一個新的保管箱，卻發現竟然沒地方放！嗯…如果是店長的話會怎麼做呢？",
+      "en": "I'd get another one, but I've got nowhere to put it! Hmm... What would you do if you were me, Master?"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "重新整理一下。",
+        "tw": "重新整理物品",
+        "en": "Try reorganizing your cabinet."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "该扔的都扔掉。",
+        "tw": "把該丟掉的東西丟掉",
+        "en": "Throw out what you don't need."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 8,
+     "prompt": {
+      "cn": "嘿嘿，不过多按了几次，我算是明白了。这种老式按钮，按起来还真让人上瘾呢！",
+      "tw": "但是呢，呵呵，越按就越覺得，這個舊式按鈕比想像中的還讓人上癮呢！",
+      "en": "Hehe, but now that I've pressed it a few times, I get the appeal. This button is surprisingly addicting to press!"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "按下去一下就能感觉出来。这点倒是挺不错的。",
+        "tw": "能明確感覺到有按下去，應該還不錯",
+        "en": "I like that you can actually feel the click when you've pressed it."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "还是触屏操作方便些。",
+        "tw": "觸碰畫面還是比較方便",
+        "en": "I still think touchscreens are more convenient."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 9,
+     "prompt": {
+      "cn": "输出功率上去了，身体可不一定吃得消啊…该不会真有人看了这句广告词，就头脑一热跑去做植入手术吧？",
+      "tw": "又不是提高輸出功率，身體就會跟著變強壯…應該也有人光看了這句廣告詞，就貿然跑去植入吧？",
+      "en": "Sure, you'll hit harder, but your body won't magically keep up. And with a slogan like that... people are gonna eat it up without thinking."
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "感觉挺危险的。",
+        "tw": "感覺很危險",
+        "en": "Sounds dangerous."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "说不定没想象中那么危险。",
+        "tw": "它也可能很安全",
+        "en": "It might be safer than you'd think."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 10,
+     "prompt": {
+      "cn": "听说这可是小朋友最心爱的宝贝呢。嘿嘿，怎么样？跟我的工具箱很搭吧？",
+      "tw": "那孩子還說，這是自己最珍惜的東西呢。呵呵，怎麼樣？很適合我的工具箱吧？",
+      "en": "Apparently, it's his most prized possession. Hehe, what do you think? Looks pretty good on my toolbox, doesn't it?"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "很搭。",
+        "tw": "很適合",
+        "en": "Looks great."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "感觉不太搭。",
+        "tw": "不適合",
+        "en": "Not really."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 11,
+     "prompt": {
+      "cn": "可人家说什么也要修好它，压根儿没考虑过换台新的。",
+      "tw": "即便如此，委託人還是堅持要我修好它，看起來完全沒有汰舊換新的想法。",
+      "en": "But the owner insisted that I fix it anyway. She didn't seem the least bit interested in getting a new one."
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "估计是用了这么多年，早就有感情了吧。",
+        "tw": "看來是個陪伴許久的機器人",
+        "en": "Must've been something she'd had for a long time."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "有这钱都能买台新的了，不觉得浪费吗？",
+        "tw": "這樣花維修費不會太浪費嗎？",
+        "en": "Isn't that a waste of money?"
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 12,
+     "prompt": {
+      "cn": "店长要不要一起来呀？我还可以传授你几招独门寻宝秘诀哦！",
+      "tw": "店長要不要和我一起去呢？我還可以特別告訴你尋找寶物的訣竅哦！",
+      "en": "Wanna come along, Master? I'll even teach you a few of my treasure-hunting tricks!"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "那我提前准备好便当吧。",
+        "tw": "那我來準備便當",
+        "en": "I'll pack us some lunch."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "难得放个假，我还是想好好休息一下。",
+        "tw": "我假日時想休息",
+        "en": "I'd rather take it easy on my day off."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 13,
+     "prompt": {
+      "cn": "嘿嘿，看到这里，应该能猜到故障原因了吧？",
+      "tw": "呵呵，這樣你知道原因是什麼了嗎？",
+      "en": "Hehe, think you can guess why?"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "是过载触发了保护装置。",
+        "tw": "是因為過載才觸發了保護裝置",
+        "en": "The motor's being overloaded, triggering the safety mechanism."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "应该是电量不足，才会突然停机吧？",
+        "tw": "因為電池沒電才停止運作的",
+        "en": "It's running out of battery power."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 14,
+     "prompt": {
+      "cn": "店长也会这样吗？要是琢磨一道新菜，忙到半夜十二点多还没研究出来，你会怎么办呀？",
+      "tw": "店長在開發新食譜時，如果也不知不覺到了深夜，會怎麼做呢？比如明明還沒完成，卻已經過了午夜！",
+      "en": "So what do you do when you're working on a new recipe and it's getting late? Like, what if it's already past midnight and you still haven't gotten the recipe quite right?"
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "为了不打断思路，就算熬通宵也要一鼓作气做完。",
+        "tw": "為了不打斷思路，就算通宵也要把它完成",
+        "en": "I'd stay up all night to finish it while I was on a roll."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "先下班回家休息。",
+        "tw": "會先下班休息",
+        "en": "I'd go home and get some rest first."
+       },
+       "exp": 80
+      }
+     ]
+    },
+    {
+     "id": 15,
+     "prompt": {
+      "cn": "每次翻看这些记录，往日的种种就仿佛还历历在目。",
+      "tw": "只要看著這個紀錄，我還是能清楚想起當時的事情呢。",
+      "en": "Looking through these brings it all back like it was yesterday."
+     },
+     "answers": [
+      {
+       "text": {
+        "cn": "看来那位搭档对你很重要啊。",
+        "tw": "看來是很珍貴的夥伴吧",
+        "en": "She must've meant a lot to you."
+       },
+       "exp": 100
+      },
+      {
+       "text": {
+        "cn": "总有人在耳边念叨，应该也挺烦的吧。",
+        "tw": "因為碎碎念所以很辛苦吧",
+        "en": "Must've been a pain, with her always keeping tabs on your mistakes."
        },
        "exp": 80
       }
