@@ -28,6 +28,7 @@ IN_GAME = {
         "steal/hud_covered_1208/cn_4k_c5_love_panel.jpg",
         "glu_talk/contacts_all_max_cn.jpg",
         "soul_wager/token_bought_cn.png",
+        "gather/quarry_cn.jpg",
     ),
     "繁中": (
         "event_reward/exchange_page_tw_2k_as_1080.jpg",
@@ -39,6 +40,12 @@ IN_GAME = {
         "glu_talk/regulars_none_full_tw.jpg",
         "soul_wager/token_bought_tw.png",
         "map_trade/trade_shop/sell_list_merged_tw_2k_clone_s12.jpg",
+        # The 领地 (2K clone 2027-01-01: 6 min 19 s of waiting for a login).
+        "gather/quarry_tw.jpg",
+        "gather/forest_tw.jpg",
+        "gather/no_site.jpg",
+        "gather/gain_lines_over_tree.jpg",
+        "gather/menu_tw.jpg",
     ),
     "English": (
         "english_client/gacha_page.jpg",

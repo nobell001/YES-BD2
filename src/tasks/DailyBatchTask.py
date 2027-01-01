@@ -913,7 +913,7 @@ class ChildBatchTask(BaseTask):
                             self._week_done_already[child.config_key] = str(already)
                         publish_outcome()
                         run_report.row_ended(child.config_key, run_report.SKIP, already)
-                        self.log_info(f"{self.batch_label}：{child.config_key} {already}，跳过。")
+                        self.log_info(f"{self.batch_label}：{child.config_key} {str(already).rstrip('。')}，跳过。")
                     elif child_ok:
                         completed.append(child.config_key)
                         publish_outcome()
@@ -1011,6 +1011,9 @@ class ChildBatchTask(BaseTask):
         """Name the items this run did not do because they were not picked."""
         from src.tasks.run_history import default_store
 
+        if VOTE_CHILD_KEY in keys and self._vote_over():
+            # Its card is gone: nothing the player left out or could tick.
+            keys = [key for key in keys if key != VOTE_CHILD_KEY]
         weekly = {child.config_key: child for child in self.child_tasks if child.weekly}
         done = []
         for key in keys:

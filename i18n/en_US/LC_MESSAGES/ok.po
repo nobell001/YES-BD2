@@ -6548,3 +6548,9 @@ msgstr "The tool was closed partway through"
 
 msgid "游戏守住了自己的窗口大小（{size}），工具改不了。请在游戏里打开 设置 → 图像，在「画面模式」下面勾选「16 : 9」，再试一次。"
 msgstr "The game keeps its own window size ({size}), so the tool can't resize it. In the game, open Settings → Graphics, tick 16 : 9 below Screen Mode, then try again."
+
+msgid "救赎之塔这一期还没通过任何一关，游戏不给用快速战斗，钥匙没有用掉。请先在游戏里自己打过一关，工具之后才能每天扫荡。"
+msgstr "No Tower of Redemption level is cleared this season, so the game does not allow Quick Battle and no keys were used. Clear one level yourself in the game first; the tool can then sweep it every day."
+
+msgid "救赎之塔的钥匙已经用完，今天不用打了"
+msgstr "The Tower of Redemption keys are used up: nothing left to fight today"

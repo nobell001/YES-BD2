@@ -27,7 +27,7 @@ from src.tasks.map_trade.vision import Vision
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
 from src.tasks.fishing import scene as fishing_scene
 from src.utils.vision_models import TemplateSpec
-from src.utils import field_battle, home_confirmation, known_popups, special_pages, terms_dialog, title_screen
+from src.utils import field_battle, home_confirmation, known_popups, special_pages, terms_dialog, territory_page, title_screen
 from src.utils.game_text import to_tool_text
 from src.utils.press_confirm import wait_for
 from src.utils.home_confirmation import HOME_LEFT_COLUMN_REQUIRED_HITS
@@ -529,7 +529,9 @@ def in_game_page(task) -> bool:
 def _page_words(boxes, shape) -> bool:
     """A page by its words in the whole-frame read: its title dimmed under a
     box (the crop alone reads nothing then), or the 格魯Talk window's name,
-    the same in every language."""
+    the same in every language, or the 领地's name at the top left."""
+    if territory_page.named(boxes, shape):
+        return True
     left, top, right, bottom = PAGE_TITLE_RELATIVE_ROI
     height, width = shape[:2]
     for box in boxes or ():

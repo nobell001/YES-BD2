@@ -5,7 +5,7 @@ import re
 from ok.task.exceptions import FinishedException, TaskDisabledException
 
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
-from src.utils import player_fix
+from src.utils import player_fix, territory_page
 from src.tasks.BaseBD2Task import (
     CARTRIDGE_RECENT_ENTRY_POINT,
     QUICK_SWITCH_HOME_LOOK_SECONDS,
@@ -1666,6 +1666,15 @@ class TradeNavigationMixin:
         # The shared classify reads the merchant's 对话/商店 menu as SHOP.
         return self.classify_trade() == ScreenState.MERCHANT_DIALOG
 
+    def _in_territory(self) -> bool:
+        """The 领地: no field by its marks, but the same way home."""
+        frame = self.vision.capture()
+        if frame is None:
+            return False
+        # Box by box: what is read beside the name (「6 领地」) does not hide it.
+        boxes = self.vision.ocr_boxes(frame, "领地标题", relative_roi=territory_page.TITLE_RELATIVE_ROI)
+        return any(territory_page.titled(getattr(box, "name", "")) for box in boxes or ())
+
     def _closed_npc_panel_left_open(self) -> bool:
         """An NPC's 天赋技能 panel over the field: Esc closes it (with a look
         after each press), then the field's own way home works.
@@ -1731,13 +1740,18 @@ class TradeNavigationMixin:
                 return NavigationResult(False, state, f"离开{left.value}后尚未回到箱庭")
         if state == ScreenState.SHOP:
             return self._return_home_from_discount_shop()
+        territory = False
         if state == ScreenState.CARD_MENU:
             # The quick bar left open after reading the last card's badges
             # (live 2K 2026-09-30: three passes found no path, then generic
             # recovery pressed this same back arrow ~13 s later).
             self.task.operate_click(*QUICK_SWITCH_BACK_RELATIVE_POINT, after_sleep=0.8)
-            state = self.wait_state(
-                {ScreenState.HOME, ScreenState.SANDBOX}, RETURN_HOME_STEP_TIMEOUT
+            # Opened from the 领地 (the last cartridge after 自动采集): back there.
+            territory = self._in_territory()
+            state = (
+                ScreenState.UNKNOWN
+                if territory
+                else self.wait_state({ScreenState.HOME, ScreenState.SANDBOX}, RETURN_HOME_STEP_TIMEOUT)
             )
             if state == ScreenState.HOME:
                 return NavigationResult(True, state)
@@ -1769,6 +1783,9 @@ class TradeNavigationMixin:
             )
             if state == ScreenState.HOME:
                 return NavigationResult(True, state)
+        if state == ScreenState.UNKNOWN and (territory or self._in_territory()):
+            self.task.log_info(f"{self._who()}：在领地，按右上角主页按钮回主页。")
+            state = ScreenState.SANDBOX  # the same house and H as a field
         if state != ScreenState.SANDBOX and self._closed_npc_panel_left_open():
             state = ScreenState.SANDBOX
         if state != ScreenState.SANDBOX:

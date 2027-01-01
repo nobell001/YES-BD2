@@ -58,6 +58,8 @@ def zip_name(record: dict | None) -> str:
 # and at midnight renames it ok-script.YYYY-MM-DD.log; the end of each is
 # enough.  ok-bd2*.log is taken too, should it ever be written.
 LOG_PATTERNS = ("ok-script*.log", "ok-bd2*.log")
+# Why a start failed, and which blank files were put back (YES-BD2 #210).
+START_LOGS = ("startup-error.log", "file-repair.log")
 LOG_FILES_KEPT = 3
 LOG_TAIL_BYTES = 4 * 1024 * 1024
 # Crash logs of the last days, newest first (a crash in a run the 问题摘要
@@ -121,6 +123,15 @@ def recent_logs(logs: Path, now: float | None = None) -> list[tuple[str, str]]:
         text = _tail(path, LOG_TAIL_BYTES)
         if text.strip():
             found.append((f"logs/{path.name}", problem_report.scrub(text)))
+    for name in START_LOGS:
+        path = logs / name
+        try:
+            recent = now - path.stat().st_mtime <= CRASH_DAYS * 86400
+        except OSError:
+            continue
+        text = _tail(path, CRASH_CHARS) if recent else ""
+        if text.strip():
+            found.append((f"logs/{name}", problem_report.scrub(text)))
     crashes = []
     for path in logs.glob("crash-*.log"):
         try:

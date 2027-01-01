@@ -21,6 +21,7 @@ tried once more.
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -39,10 +40,10 @@ from src.tasks.DoomBookTask import (
 )
 from src.tasks import problem_report, run_report
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
-from src.utils import game_language, image_io
+from src.utils import game_language, image_io, player_fix
 from src.utils.image_utils import template_match_response
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
-from src.utils.stage_walk import MARKER_TARGET, NUDGE_SEQUENCE, plan_step
+from src.utils.stage_walk import MARKER_TARGET, NUDGE_SEQUENCE, ground_point, plan_step
 from src.utils.wait_limits import STUCK_SECONDS, HeldFor, StillTimer
 
 LABEL = "救赎之塔"
@@ -119,6 +120,10 @@ CLICK_SETTLE_SECONDS = 1.2
 # This many clicks in a row that left the screen as it was: standing on the
 # circle, or the game does not walk by clicks (YES-BD2 #190).  Not all twelve.
 CLICK_STILL_TRIES = 3
+# The marker clicked and still at the same place (pixels) this many times: the
+# clicks do not walk there.  One step down, then the keyboard, take over.
+MARKER_SAME_PIXELS = 12
+MARKER_SAME_TRIES = 2
 # Standing on the altar circle (left there by the last run) the page does not
 # open again and W is blocked by the wall behind (2K clone 10-21, runs 2-3):
 # one step down off the circle, then up onto it again.
@@ -146,6 +151,11 @@ QUICK_BATTLE_POINT = (1445, 985)
 SETTLING_ROI = (1080, 440, 420, 110)
 SETTLING_KEYWORDS = ("赛季结算中", "結算中", "结算中")
 SETTLING_NOTE = "救赎之塔赛季结算中，这期结束了，新一期开始前打不了"
+# Not one level cleared this season: the game greys 快速战斗, so nothing is
+# fought.  Said on the row (2K daily 2027-01-01: 10 keys left, 「完成」), not a
+# failure (Leo 2026-10-21).
+NOT_PLAYED_WHAT = "救赎之塔这一期还没通过任何一关，游戏不给用快速战斗，钥匙没有用掉"
+NO_KEYS_NOTE = "救赎之塔的钥匙已经用完，今天不用打了"
 # Keys at the top right: 「10/10」.
 KEYS_ROI = (1690, 25, 200, 60)
 # The 快速战斗 dialog.
@@ -580,7 +590,8 @@ class RedemptionTowerTask(CartridgeFieldTask):
         from src.tasks.PVPTask import clicks_moved_nothing
 
         self.info_set("当前阶段", "鼠标往上走到祭坛")
-        still = 0
+        still = same = 0
+        clicked = None
         for click in range(1, CLICK_UP_MAX + 1):
             frame = self.capture_frame()
             if self._castle_page_visible(frame):
@@ -593,7 +604,15 @@ class RedemptionTowerTask(CartridgeFieldTask):
                     return True
                 continue
             marker = find_castle_marker(self._reference(frame))
-            point = marker or CLICK_UP_POINT
+            if marker is not None:
+                stayed = clicked is not None and math.dist(marker, clicked) <= MARKER_SAME_PIXELS
+                same = same + 1 if stayed else 0
+                if same >= MARKER_SAME_TRIES:
+                    self.log_info(f"{LABEL}：点了{same}次标记都没有走过去，不再点它。")
+                    return False
+                clicked = marker
+            # A marker under the coins at the top: the ground just below it.
+            point = ground_point(marker) if marker else CLICK_UP_POINT
             self.info_set("战斗标记位置", f"第{click}次点击 {'标记' if marker else '往上'} {point}")
             self._click_reference(*point, after_sleep=0.3)  # 不用确认：下面等恶魔城页
             if self._wait_for(
@@ -729,9 +748,12 @@ class RedemptionTowerTask(CartridgeFieldTask):
             return True
         if not self.look_again(lambda: level_ticks(self._reference(self.capture_frame()))):
             self.log_info(f"{LABEL}：左边关卡一个勾都没有，这一期还没打过，不能快速战斗，退出。")
+            line = player_fix.say(self, NOT_PLAYED_WHAT, "请先在游戏里自己打过一关，工具之后才能每天扫荡")
+            self.done_already(player_fix.strip(line))
             return True
         if not self._fallback_test() and self._no_keys_left():
             self.log_info(f"{LABEL}：钥匙 0/10，今天不用打了。")
+            self.done_already(NO_KEYS_NOTE)
             return True
 
         picked = self._pick_level()

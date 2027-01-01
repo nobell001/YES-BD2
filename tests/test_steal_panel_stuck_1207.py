@@ -135,7 +135,7 @@ class ReturnHomeClosesNpcPanelTest(unittest.TestCase):
         )
         if closer is not None:
             task.close_open_npc_panel = closer
-        vision = SimpleNamespace(capture=lambda: np.zeros((1080, 1920, 3), np.uint8))
+        vision = SimpleNamespace(capture=lambda: np.zeros((1080, 1920, 3), np.uint8), ocr_boxes=lambda *_a, **_k: [])
         navigator = Navigator(task, vision)
         navigator._discount_close_dialog_shown = lambda: False
         navigator._shop_state_at_once = lambda: None

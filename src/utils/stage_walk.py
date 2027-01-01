@@ -12,6 +12,7 @@ on the stage centre, which is then about (-35, +25) px from the sprite at
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import NamedTuple
 from pathlib import Path
@@ -281,6 +282,46 @@ MARKER_AREA = (250, 900)
 MARKER_SIDE = (18, 48)
 # The character's feet: the marker sits here when the character stands on it.
 MARKER_TARGET = (955, 545)
+
+
+# Buttons and text lying over a cartridge field (x0, y0, x1, y1 at 1080): the
+# ground under them cannot be clicked.  YES-BD2 #221: the 魔王城 marker stood
+# at (963, 82), its click opened the gold's own window, the next one closed
+# it, six times over (70 s).
+FIELD_HUD_BOXES = (
+    (0, 0, 330, 270),  # buffs, minimap, quick hunt
+    (630, 0, 1290, 110),  # diamonds, gold and the other two counts
+    (1530, 0, 1920, 115),  # top-right icons
+    (1350, 680, 1920, 1080),  # skill wheel
+    (180, 770, 400, 990),  # on-screen arrow pad
+    (800, 950, 1130, 1080),  # bottom buttons
+)
+FIELD_HUD_MARGIN = 20
+FIELD_CLICK_STEP = 10.0
+
+
+def ground_point(target: tuple[int, int]) -> tuple[int, int]:
+    """Where to click to walk to ``target``: the spot itself, or when a button
+    lies over it the nearest free ground on the way there.  That walk brings
+    the spot out from under the button, for the next look to find."""
+
+    def covered(x: float, y: float) -> bool:
+        margin = FIELD_HUD_MARGIN
+        return any(
+            x0 - margin <= x < x1 + margin and y0 - margin <= y < y1 + margin
+            for x0, y0, x1, y1 in FIELD_HUD_BOXES
+        )
+
+    x, y = target
+    if not covered(x, y):
+        return target
+    dx, dy = MARKER_TARGET[0] - x, MARKER_TARGET[1] - y
+    steps = max(1, int(math.hypot(dx, dy) / FIELD_CLICK_STEP))
+    for step in range(1, steps + 1):
+        spot = x + dx * step / steps, y + dy * step / steps
+        if not covered(*spot):
+            return round(spot[0]), round(spot[1])
+    return target
 
 
 # The crossed swords' shape (cut from the 魔王城 altar marker, the same icon

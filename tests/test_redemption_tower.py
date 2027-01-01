@@ -26,6 +26,7 @@ from src.tasks.RedemptionTowerTask import (
     FALLBACK_TEST_KEY,
     MAX_POINT,
     MINUS_POINT,
+    NO_KEYS_NOTE,
     SETTLING_NOTE,
     RedemptionTowerTask,
     find_castle_marker,
@@ -40,6 +41,7 @@ from src.tasks.RedemptionTowerTask import (
     row_below,
     swept_note,
 )
+from src.utils import player_fix
 from tests.helpers import quick_bar_1203
 
 try:
@@ -679,6 +681,33 @@ class SeasonSettlingTest(unittest.TestCase):
         self.assertTrue(task._quick_battle())
         self.assertEqual(SETTLING_NOTE, task.done_already_note)
         self.assertEqual(1, task.press_and_confirm.call_count)  # the card only
+
+    def quick_battle(self, ticks, no_keys):
+        task = self.task("")
+        task._open_tower = lambda: True
+        task.look_again = lambda look: ticks
+        task._fallback_test = lambda: False
+        task._no_keys_left = lambda: no_keys
+        task._pick_level = mock.Mock(return_value=None)
+        task.log_warning = mock.Mock()
+        task.done_already_note = ""
+        done = task._quick_battle()
+        task._pick_level.assert_not_called()
+        return task, done
+
+    def test_season_not_played_yet_says_so_on_the_row(self):
+        # 2K daily 2027-01-01: 10 keys left and the row said 完成.
+        with mock.patch(f"{MODULE}.player_fix.say", wraps=player_fix.say) as say:
+            task, done = self.quick_battle(ticks=0, no_keys=False)
+        self.assertTrue(done)
+        say.assert_called_once()  # keeps the screen too
+        self.assertIn("请先在游戏里自己打过一关", task.done_already_note)
+        self.assertNotIn(player_fix.PREFIX, task.done_already_note)
+
+    def test_no_keys_left_says_so_on_the_row(self):
+        task, done = self.quick_battle(ticks=3, no_keys=True)
+        self.assertTrue(done)
+        self.assertEqual(NO_KEYS_NOTE, task.done_already_note)
 
     def test_other_page_still_fails(self):
         task = self.task("排名")

@@ -235,13 +235,35 @@ class VoteEventOverTest(unittest.TestCase):
         self.assertFalse(vote_event_over(config, _ts("2026-12-12")))  # a popup, early on
         note_vote_entry(config, True, _ts("2026-12-26"))
         self.assertEqual("", config["_人气投票没入口的日子"])
+        note_vote_entry(config, False, _ts("2026-12-30"))
+        self.assertFalse(vote_event_over(config, _ts("2026-12-30")))
+        note_vote_entry(config, False, _ts("2026-12-30"))  # same day twice: one day
+        self.assertFalse(vote_event_over(config, _ts("2026-12-30")))
         note_vote_entry(config, False, _ts("2026-12-31"))
-        self.assertFalse(vote_event_over(config, _ts("2026-12-31")))
-        note_vote_entry(config, False, _ts("2026-12-31"))  # same day twice: one day
-        self.assertFalse(vote_event_over(config, _ts("2026-12-31")))
-        note_vote_entry(config, False, _ts("2027-01-01"))
-        self.assertTrue(vote_event_over(config, _ts("2027-01-01")))
-        self.assertTrue(vote_event_over({}, _ts("2027-01-10")))
+        self.assertTrue(vote_event_over(config, _ts("2026-12-31")))
+
+    def test_gone_for_everybody_from_2027_01_01(self):
+        # Leo 2027-01-01 「今天人氣投票沒了 可以關掉了」.
+        from src.tasks.RewardClaimTasks import vote_event_over
+
+        self.assertFalse(vote_event_over({}, _ts("2026-12-31")))
+        self.assertTrue(vote_event_over({}, _ts("2027-01-01")))
+
+    def test_an_ended_vote_is_not_named_as_left_out(self):
+        from src.tasks.DailyBatchTask import DailyBatchTask
+
+        for slot in (None, {"领取邮件"}):
+            for over in (True, False):
+                with self.subTest(slot=slot, over=over):
+                    task = DailyBatchTask.__new__(DailyBatchTask)
+                    task.config = {"领取人气投票": True}
+                    task._slot_ticks = slot
+                    lines = []
+                    task.log_info = lines.append
+                    with mock.patch.object(DailyBatchTask, "_vote_over", return_value=over):
+                        task._log_left_out(["领取人气投票", "领取活动奖励"])
+                    self.assertIn("领取活动奖励", "".join(lines))
+                    self.assertEqual(not over, "人气投票" in "".join(lines))
 
     def test_ended_event_is_not_shown_nor_run(self):
         from src.tasks.DailyBatchTask import DailyBatchTask

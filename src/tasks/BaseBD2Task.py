@@ -1381,8 +1381,10 @@ class BaseBD2Task(BaseTask):
     def done_already(self, note: str) -> None:
         """The screen showed this chore was already done today (by hand, on
         another PC or in another tool): 一键日常 lists it as 跳过 with ``note``
-        instead of 完成 (Leo 2026-10-28 「應該判定已跳過 已完成就好」)."""
+        instead of 完成 (Leo 2026-10-28 「應該判定已跳過 已完成就好」), and so
+        does 今日报表 for a run started on its own (run_history)."""
         self.done_already_note = note
+        self.done_already_at = time.time()
 
     def home_after_done(self, name: str) -> bool:
         """The task's work is done but its way home did not show home: home

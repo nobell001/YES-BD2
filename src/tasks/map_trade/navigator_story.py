@@ -2876,20 +2876,17 @@ class StoryCardNavigationMixin:
                 navigation,
             )
 
-        located = self._locate_story_card(card_id)
+        completion = None
+        try:
+            located, completion = self._locate_and_read_badges(card_id)
+        except (RuntimeError, ValueError, cv2.error) as error:
+            self.task.log_warning(f"地图采集：{card_id}完成度识别异常，按未知继续进入：{error}。")
+            located = self._locate_story_card(card_id)
         if isinstance(located, NavigationResult):
             return CollectionCardSelectionResult(
                 CollectionCardSelectionOutcome.FAILED,
                 located,
             )
-        completion = None
-        try:
-            completion = self.card_status.detect(
-                located.frame,
-                located.badge.best.result.center,
-            )
-        except (RuntimeError, ValueError, cv2.error) as error:
-            self.task.log_warning(f"地图采集：{card_id}完成度识别异常，按未知继续进入：{error}。")
 
         if completion is not None:
             self._status(
@@ -2984,6 +2981,29 @@ class StoryCardNavigationMixin:
         digits = re.sub(r"\D", "", str(text))
         return int(digits) if digits and len(digits) <= 2 else None
 
+    def _locate_and_read_badges(self, card_id: str):
+        """(the card on the bar, its badges), wheeled toward the middle while
+        its badges are cut off at the bar's edge; (why, None) when not found.
+
+        Live 2K 2026-09-29: 第11章's check after the run failed there.  Live
+        2K 2027-01-01: Q_ep7, done this week, was about to be entered again,
+        because only the check after the run wheeled it in.
+        """
+        for attempt in range(CARD_EDGE_SCROLL_ATTEMPTS + 1):
+            located = self._locate_story_card(card_id)
+            if isinstance(located, NavigationResult):
+                return located, None
+            center = located.badge.best.result.center
+            completion = self.card_status.detect(located.frame, center)
+            if completion.complete_region or attempt >= CARD_EDGE_SCROLL_ATTEMPTS:
+                break
+            at_right = center[0] > located.frame.shape[1] / 2
+            self._status("卡带滚轮", "卡带在快速栏边缘，滚到中间再复核")
+            # Cards at the right edge move inward toward larger numbers.
+            if not self._wheel_story_bar(at_right, STORY_BAR_WHEEL_NOTCHES):
+                break  # that end is reached: the same picture again
+        return located, completion
+
     def inspect_collection_card_completion(
         self,
         card_id: str,
@@ -3002,26 +3022,12 @@ class StoryCardNavigationMixin:
                 navigation,
             )
         try:
-            for attempt in range(CARD_EDGE_SCROLL_ATTEMPTS + 1):
-                located = self._locate_story_card(card_id)
-                if isinstance(located, NavigationResult):
-                    return CollectionCardSelectionResult(
-                        CollectionCardSelectionOutcome.FAILED,
-                        located,
-                    )
-                completion = self.card_status.detect(
-                    located.frame,
-                    located.badge.best.result.center,
+            located, completion = self._locate_and_read_badges(card_id)
+            if isinstance(located, NavigationResult):
+                return CollectionCardSelectionResult(
+                    CollectionCardSelectionOutcome.FAILED,
+                    located,
                 )
-                if completion.complete_region or attempt >= CARD_EDGE_SCROLL_ATTEMPTS:
-                    break
-                # The card sits at the bar's edge and its badges are cut off
-                # (live 2K 2026-09-29, 第11章 verification failed): wheel it
-                # toward the middle and read again.
-                at_right = located.badge.best.result.center[0] > located.frame.shape[1] / 2
-                self._status("卡带滚轮", "卡带在快速栏边缘，滚到中间再复核")
-                # Cards at the right edge move inward toward larger numbers.
-                self._wheel_story_bar(at_right, STORY_BAR_WHEEL_NOTCHES)
         except (RuntimeError, ValueError, cv2.error) as error:
             navigation = NavigationResult(
                 False,

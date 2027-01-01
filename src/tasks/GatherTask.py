@@ -40,6 +40,7 @@ from src.utils import player_fix
 from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出画面的时间不算
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.stop_exc import reraise_if_stopping
+from src.utils.territory_page import TITLE_ROI, TITLE_WORDS
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
 LABEL = "自动采集"
@@ -56,8 +57,6 @@ NOTIFY_KEY = "停下来通知我"
 SITE_NAMES = {scene.QUARRY: "采石场", scene.FOREST: "伐木场"}
 SITE_KEYS = {scene.QUARRY: MINE_KEY, scene.FOREST: CHOP_KEY}
 
-TITLE_ROI = (120, 20, 200, 65)
-TITLE_WORDS = ("领地", "territory")
 CARD_COLUMN = 3  # 生活游戏卡带: diner, square, fishing, territory
 CARD_WORD = "TERRITORY"
 SHELF_SCROLLS = 6

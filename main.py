@@ -96,6 +96,36 @@ def use_own_packages() -> None:
     module["use_own_packages"](here)
 
 
+def _file_repair() -> dict:
+    """src/compat/file_repair.py, run as a file: ``import src`` would load
+    other modules first, and those may be the blank ones (YES-BD2 #210)."""
+    import os
+    import runpy
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    return runpy.run_path(os.path.join(here, "src", "compat", "file_repair.py"))
+
+
+def repair_blank_files() -> None:
+    """更新后第一次打开：程序文件确实写进硬盘；上次没写完电脑就重开的先补好。"""
+    import os
+
+    try:
+        _file_repair()["before_start"](os.path.dirname(os.path.abspath(__file__)))
+    except Exception:
+        pass
+
+
+def _blank_files_words() -> str | None:
+    """打开失败是因为文件变成空白：补好，回给玩家看的话。"""
+    import os
+
+    try:
+        return _file_repair()["after_failure"](os.path.dirname(os.path.abspath(__file__)))
+    except Exception:
+        return None
+
+
 def _uses_pyside(module) -> bool:
     """PySide6's question "does this module use PySide6?", answered from what
     the module already holds instead of reading its .py file."""
@@ -154,7 +184,7 @@ def _nobody_there() -> bool:
     return bool(unattended is not None and unattended.active())
 
 
-def _show_startup_error(path: str | None) -> None:
+def _show_startup_error(path: str | None, words: str | None = None) -> None:
     """One Windows message box; nothing on other systems or on the 桌面分身."""
     import sys
 
@@ -167,7 +197,9 @@ def _show_startup_error(path: str | None) -> None:
             return  # nobody would answer it there
     except Exception:
         pass
-    if path:
+    if words:
+        text = words
+    elif path:
         text = f"YES-BD2 没能打开。原因记在这个文件里，回报问题时请附上：\n{path}"
     else:
         text = "YES-BD2 没能打开，原因也没能写进记录（硬盘满了或文件夹被锁住？）。"
@@ -211,7 +243,7 @@ def report_startup_error() -> str | None:
             continue
         path = candidate
         break
-    _show_startup_error(path)
+    _show_startup_error(path, _blank_files_words())
     return path
 
 
@@ -224,6 +256,7 @@ if __name__ == "__main__":
         use_ascii_paths()
 
         use_own_packages()
+        repair_blank_files()
         quiet_pyside_source_scan()
 
         # 以管理员身份启动：Windows 确认一次，取代 ok-script 的「需要管理员权限」

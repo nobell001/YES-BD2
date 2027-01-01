@@ -9,6 +9,8 @@
 - 卡住的工作是哪个程序送出的：应用程序日志的 LiveKernelEvent（141 = 显示卡的
   一个引擎没回应，117 = 整张卡没回应），第 4 个参数是程序编号。
   同一次当机 Windows 会记好几次（马上、补上传时），只留第一次。
+- 整台电脑蓝屏或直接断掉：系统日志的 Kernel-Power 41，带蓝屏代码（玩家
+  2027-01-01：一开桌面分身就黑屏重开）。
 
 有了时间，就能和 ok-script.log 里「开工具、开分身、退分身」的时间对起来。
 只读、不改任何东西；读不到就少写一段。
@@ -198,10 +200,25 @@ def resets(driver_xml: str, hang_xml: str, screen_xml: str = "") -> list[tuple[f
     return sorted(set(found), reverse=True)[:EVENTS_KEPT]
 
 
+def bad_shutdowns(xml_text: str) -> list[tuple[float, str]]:
+    """(time, words) of every time the PC went down without shutting down.
+    The time is that of its next start."""
+    from src.tasks.run_alive import _shutdown_words, windows_crashes
+
+    return [
+        (event["at"], _shutdown_words(event))
+        for event in windows_crashes(xml_text) if event.get("at") is not None
+    ]
+
+
 def text(registry=None, read=None) -> str:
     """The file's text, "" when Windows gave nothing at all."""
+    from src.tasks.run_alive import (
+        SHUTDOWN_EVENT_COUNT, SHUTDOWN_EVENT_QUERY, _read_windows_events,
+    )
+
     if read is None:
-        from src.tasks.run_alive import _read_windows_events as read
+        read = _read_windows_events
     lines = []
     for item in adapters(registry):
         lines.append(f"显示卡：{item['name']}，驱动 {item['driver']}（{item['date']}）")
@@ -210,6 +227,10 @@ def text(registry=None, read=None) -> str:
         read("Application", HANG_QUERY, EVENTS_KEPT),
         read("System", VIRTUAL_SCREEN_QUERY, EVENTS_KEPT),
     )
+    found = sorted(
+        found + bad_shutdowns(read("System", SHUTDOWN_EVENT_QUERY, SHUTDOWN_EVENT_COUNT)),
+        reverse=True,
+    )
     if not lines and not found:
         return ""
     lines += settings(registry)
@@ -217,7 +238,7 @@ def text(registry=None, read=None) -> str:
 
     lines.append(f"这次开着的工具程序编号：{os.getpid()}")
     lines.append("")
-    lines.append("Windows 记录的显示卡错误（新的在前）：" if found else "Windows 没有显示卡错误的记录。")
+    lines.append("Windows 记录的显示卡错误和电脑突然断掉（新的在前）：" if found else "Windows 没有显示卡错误的记录。")
     for at, words in found:
         lines.append(f"{datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M:%S}  {words}")
     return "\n".join(lines) + "\n"

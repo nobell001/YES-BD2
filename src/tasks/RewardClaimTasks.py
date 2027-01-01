@@ -529,12 +529,13 @@ def vote_entry_ended(boxes: list) -> bool:
 
 # The event runs about 28 days from 2026-12-03 (Leo).  Its card goes away by
 # itself once it is over (Leo 12-03 「123可以做」): when the home screen had
-# no 人气投票 icon (or an ended one) on two game days from VOTE_SURELY_ON_UNTIL on, or at the
-# latest on VOTE_HIDE_BY.  Before that a missed icon (a popup over it) never
-# hides it.
+# no 人气投票 icon (or an ended one) on two game days from VOTE_SURELY_ON_UNTIL
+# on, or at the latest on VOTE_HIDE_BY (Leo 2027-01-01 「今天人氣投票沒了 可以
+# 關掉了」: for everybody from that game day on; a next vote needs new dates
+# here).  Before that a missed icon (a popup over it) never hides it.
 VOTE_MISSED_KEY = "_人气投票没入口的日子"
 VOTE_SURELY_ON_UNTIL = "2026-12-25"
-VOTE_HIDE_BY = "2027-01-10"
+VOTE_HIDE_BY = "2027-01-01"
 VOTE_MISSED_DAYS = 2
 
 

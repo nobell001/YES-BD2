@@ -44,6 +44,7 @@ from src.utils.stage_walk import (
     MARKER_TARGET,
     NUDGE_SEQUENCE,
     find_marker,
+    ground_point,
     MARKER_SHAPE_SCORE,
     VIEW_MOVED_PIXELS,
     follows_character,
@@ -497,7 +498,7 @@ class CartridgeFieldTask(_ClaimTaskBase):
             missing = 0
             clicks += 1
             self.info_set("战斗标记位置", f"第{clicks}次点击 {marker}")
-            self._click_reference(*marker, after_sleep=0.5)
+            self._click_reference(*ground_point(marker), after_sleep=0.5)
             if self._wait_for(self._doom_page_visible, timeout=CLICK_ARRIVE_SECONDS):
                 return True
             still = still + 1 if clicks_moved_nothing(self) else 0

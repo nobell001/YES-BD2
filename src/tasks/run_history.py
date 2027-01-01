@@ -313,15 +313,29 @@ class RunHistoryStore:
         return names
 
 
+def _skip_note(task, started) -> str:
+    """Why a run started on its own had nothing to do (``done_already``); ""
+    for a note left from an earlier run."""
+    note = getattr(task, "done_already_note", "")
+    at = getattr(task, "done_already_at", 0) or 0
+    return str(note) if note and started and at >= started else ""
+
+
 def _log_single_run(task, info: dict, ok: bool, started, finished: float, folder: str) -> None:
     try:
         from src.tasks import run_log, run_report
 
+        # 跳过 with its reason, as 一键日常 shows it; a plain ✓ said the tower
+        # was fought when it could not be (2K live 2027-01-01).
+        skipped = _skip_note(task, started) if ok else ""
         # The task's own notes first, then why it failed (as on a batch row).
-        notes = (run_report.loose_note(started, finished), "" if ok else str(info.get("状态", "")))
+        notes = (
+            run_report.loose_note(started, finished),
+            skipped if ok else str(info.get("状态", "")),
+        )
         run_log.add(
             str(task.name),
-            run_log.DONE if ok else run_log.FAIL,
+            run_log.SKIP if skipped else run_log.DONE if ok else run_log.FAIL,
             started=started,
             finished=finished,
             note="，".join(part for part in notes if part),

@@ -25,6 +25,9 @@ LISTING_CALLS = {"iterdir", "glob", "rglob", "iglob", "scandir", "listdir", "wal
 
 # file::function → why the folder it lists can't hold a file an update left.
 ALLOWED = {
+    # Lists the launcher's git copy (git takes removed files out of it), to
+    # compare with and repair working/; nothing is loaded from the list.
+    "src/compat/file_repair.py::shipped_files": "the launcher's own git copy",
     "src/compat/launcher_shortcut.py::extra_launcher_shortcuts": "the player's desktop shortcuts",
     "src/compat/launcher_shortcut.py::shortcuts_signature": "the player's shortcut folders",
     "src/compat/launcher_swap.py::clean_leftovers": "removes the launcher's own .old/.new copies",
