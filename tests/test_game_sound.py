@@ -773,12 +773,16 @@ class SoundButtonTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    @staticmethod
-    def banner():
+    def banner(self):
+        import shiboken6
+
         from src.ui.shell.hero import Hero, StartBox
 
         banner = Hero("page")
         banner.set_start(StartBox("开始", lambda: None))
+        # Held until the test ends, then deleted here: a page nobody holds goes
+        # at any clean-up of memory, and takes its button along between two presses.
+        self.addCleanup(shiboken6.delete, banner)
         return banner
 
     def game(self, pid=7):
