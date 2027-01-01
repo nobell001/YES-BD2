@@ -31,7 +31,7 @@
 - **Screen and mouse only**: it never reads or changes game memory or game files.
 - **Your own risk**: automation tools may break the game's or platform's terms of service. Restrictions, bans or reward rollbacks are on the user.
 - **Unofficial**: not related to the developers, publishers or platforms of Brown Dust 2.
-- **No profit use**: boosting, selling scripts, paid hosting or any other for-profit use is not allowed.
+- **No paid services**: the author does not offer boosting, sell scripts or run the tool for you for a fee.
 
 <p align="center"><img src="docs/images/en/home.jpg" alt="Today" width="820"></p>
 
@@ -212,7 +212,10 @@ The tool's About page lists every credit; third-party dependencies and assets ar
 
 ## License
 
-The code is released under [GPL-3.0](LICENSE), the same as ok-bd2. Game names, screenshots, icons and UI assets belong to their respective owners.
+- The code is released under [GPL-3.0](LICENSE), the same as ok-bd2. If you share it or publish a modified version, you must keep the author and license notices and provide the complete source code; modified versions must say they were modified. Please also link to this project.
+- The YES-BD2 name, icon and mascot identify this project and are not covered by GPL-3.0. Without permission, do not use them to pose as the official project, to speak for the author, or to suggest that a paid version is connected to this project.
+- The author offers no paid version and has not appointed anyone to sell it, act as an agent or provide paid activation.
+- Game names, screenshots, icons and UI assets belong to their respective owners.
 
 ## ☕ Buy me a coffee
 
