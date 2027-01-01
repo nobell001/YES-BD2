@@ -3,7 +3,7 @@
     # The version our patched launcher reports. Installed launchers replace
     # themselves only with a higher one (ok's update_pyappify), so bump this
     # whenever the launcher patches below change.
-    [string]$LauncherVersion = "1.2.15",
+    [string]$LauncherVersion = "1.2.16",
     [string]$BuildDir = "pyappify_build",
     [ValidateSet("zlib", "lzma")]
     [string]$NsisCompression = "lzma",
@@ -516,6 +516,7 @@ $appServicePath = Join-Path $buildPath "src-tauri\src\app_service.rs"
 $libRsPath = Join-Path $buildPath "src-tauri\src\lib.rs"
 $gitRsPath = Join-Path $buildPath "src-tauri\src\git.rs"
 $loggerRsPath = Join-Path $buildPath "src-tauri\src\utils\logger.rs"
+$windowRsPath = Join-Path $buildPath "src-tauri\src\utils\window.rs"
 $pythonEnvRsPath = Join-Path $buildPath "src-tauri\src\python_env.rs"
 $i18nPath = Join-Path $buildPath "src\i18n.ts"
 
@@ -547,9 +548,22 @@ $appService = (Get-Content -LiteralPath $appServicePath -Raw -Encoding UTF8) -re
 $libRs = (Get-Content -LiteralPath $libRsPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
 $gitRs = (Get-Content -LiteralPath $gitRsPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
 $loggerRs = (Get-Content -LiteralPath $loggerRsPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
+$windowRs = (Get-Content -LiteralPath $windowRsPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
 $pythonEnvRs = (Get-Content -LiteralPath $pythonEnvRsPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
 $appTsx = (Get-Content -LiteralPath $appTsxPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
 $i18n = (Get-Content -LiteralPath $i18nPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
+
+# Setup owns the desktop shortcut. PyAppify v1.2.3 rewrites it to Python
+# and creates a second launcher link on every start. YES-BD2 then undoes
+# both writes, briefly flashing a duplicate icon. Keep the Start menu writes.
+$desktopStart = '    let desktop_dir = match app_handle.path().desktop_dir() {'
+$desktopEnd = "    info!(`n        `"Finished updating Windows shortcuts for app"
+$windowRs = Replace-Between $windowRs $desktopStart $desktopEnd '' 'leave desktop shortcuts to setup'
+if ($windowRs.Contains('desktop_shortcut') -or $windowRs.Contains('desktop_launcher_shortcut') -or
+    !$windowRs.Contains('let shortcut_path = shortcut_dir.join(') -or
+    !$windowRs.Contains('let launcher_shortcut_path = shortcut_dir.join(')) {
+    throw 'Expected only the two Start menu shortcuts in window.rs.'
+}
 
 # Start the installed version when GitHub can't be reached (player report
 # 2026-10-10: 「启动应用」 stayed grey). Every open fetched the tags first and
@@ -2005,6 +2019,7 @@ Set-Content -LiteralPath $pythonEnvRsPath -Value $pythonEnvRs -Encoding UTF8
 Set-Content -LiteralPath $libRsPath -Value $libRs -Encoding UTF8
 Set-Content -LiteralPath $gitRsPath -Value $gitRs -Encoding UTF8
 Set-Content -LiteralPath $loggerRsPath -Value $loggerRs -Encoding UTF8
+Set-Content -LiteralPath $windowRsPath -Value $windowRs -Encoding UTF8
 Set-Content -LiteralPath $appTsxPath -Value $appTsx -Encoding UTF8
 Set-Content -LiteralPath $i18nPath -Value $i18n -Encoding UTF8
 
