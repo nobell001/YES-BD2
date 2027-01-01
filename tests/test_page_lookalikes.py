@@ -113,8 +113,25 @@ def _regulars_book(nav, frame):
     )
 
 
+def _event_story_list(nav, frame):
+    """The event's 剧情 page as 活动每日战斗 knows it, by its title."""
+    from src.tasks.claim_page import PAGE_TITLE_ROI
+    from src.tasks.event_story import is_list_title
+
+    x, y, w, h = PAGE_TITLE_ROI
+    sx, sy = 1920 / frame.shape[1], 1080 / frame.shape[0]
+    return is_list_title(
+        [
+            SimpleNamespace(name=to_tool_text(box.name, True))
+            for box in nav.task.ocr(frame=frame)
+            if x <= (box.x + box.width / 2) * sx <= x + w and y <= (box.y + box.height / 2) * sy <= y + h
+        ]
+    )
+
+
 # name -> (check, the pages it says yes on)
 CHECKS = {
+    "活动剧情页": (_event_story_list, {"event_story_list"}),
     # One of its pictures has no readable title (YES-BD2 #188): its buttons.
     "钓鱼码头": (lambda nav, frame: recovery.fishing_screen(nav.vision, frame) == "dock", {"fishing_dock"}),
     "魂之盘大厅": (

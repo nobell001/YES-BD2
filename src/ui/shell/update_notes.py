@@ -15,6 +15,12 @@ import re
 from pathlib import Path
 
 NOTES_FILE = Path(__file__).resolve().parents[3] / "assets" / "update_notes.json"
+# A note with these words shows a game picture under it, the place circled
+# (Leo 2027-01-01 「能夠用個遊戲中的截圖指出來 比較好看」): words of the note ->
+# the picture in assets/ui/guide, for a 简中 and for a 繁中 window.
+PICTURES = (
+    ("活动剧情", "update_event_story_cn.jpg", "update_event_story_tw.jpg"),
+)
 _VERSION = re.compile(r"^v?(\d+(?:\.\d+)*)$")
 _TITLED = re.compile(r"^([^：:，,。；！？]{2,20})：\s*(.+)$")
 _BULLET = re.compile(r"^\s*[•·\-*]\s*")
@@ -73,6 +79,14 @@ def title_and_change(line: str) -> tuple[str, str]:
     sentence (Leo 2026-12-22 「你只是寫出動了甚麼東西，但沒有寫具體變化」)."""
     match = _TITLED.match(line)
     return (match.group(1), match.group(2)) if match else ("", line)
+
+
+def picture_for(line: str, traditional: bool = False) -> str | None:
+    """The guide picture that shows what ``line`` is about; None for most."""
+    for words, simplified, traditional_one in PICTURES:
+        if words in line:
+            return traditional_one if traditional else simplified
+    return None
 
 
 def split_lines(text: str) -> list[str]:

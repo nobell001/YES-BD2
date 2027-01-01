@@ -34,6 +34,7 @@ from src.utils.mouse_guard import clock as monotonic  # 等鼠标、等游戏出
 from src.tasks import run_report
 from src.tasks.claim_page import BACK_BUTTON_POINT
 from src.tasks.event_battle_preset import PRESET_DEFAULTS, PRESET_ON_KEY, EventPresetMixin
+from src.tasks.event_story import STORY_ON_KEY, STORY_ON_TEXT, EventStoryMixin
 from src.tasks.recovery import recover_to_home
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
@@ -348,7 +349,7 @@ def parse_stage_number(text: str, mode: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
+class EventBattleTask(EventPresetMixin, EventStoryMixin, _ClaimTaskBase):
     claim_log_name = "event_battle"
 
     def __init__(self, *args, **kwargs):
@@ -363,6 +364,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
             {
                 "仅使用免费活动AP": True,
                 "每次最多战斗场数": 5,
+                STORY_ON_KEY: True,
                 NORMAL_ONLY_KEY: False,
                 CHALLENGE_CAP_KEY: str(LAST_STAGE),
                 **PRESET_DEFAULTS,
@@ -375,6 +377,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
             {
                 "仅使用免费活动AP": "只用每日免费活动AP（顶部 a/5），不动用额外的 +AP。",
                 "每次最多战斗场数": "一次运行最多进行的战斗场数（0 表示用完可用AP）。",
+                STORY_ON_KEY: STORY_ON_TEXT,
                 NORMAL_ONLY_KEY: "完全不打挑战战斗；普通战斗通关后，剩下的AP用快速战斗刷普通战斗15。",
                 CHALLENGE_CAP_KEY: "挑战战斗只推到这一关（快速战斗只有第5、10、15关）；到了之后剩下的AP用快速战斗刷这一关。",
                 PRESET_ON_KEY: (
@@ -538,6 +541,7 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
         self._battles_done = 0
         self._why = ""
         self._reset_preset()
+        self._reset_story()
         self._resume_guard()
         try:
             # _StuckOnEventPage goes on up: the run goes home and tries again
@@ -672,6 +676,9 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
 
     def _finish(self, message: str) -> bool:
         self._pause_guard()
+        seen = getattr(self, "_stories_seen", 0)
+        if seen:
+            message = f"看了活动剧情 {seen} 集，{message}"
         self.info_set("活动战斗结果", f"{message}，本次战斗 {self._battles_done} 场")
         self.log_info(f"活动每日战斗：{message}，本次战斗 {self._battles_done} 场。")
         if not (self._back_home_by_route() or recover_to_home(self)):
@@ -889,6 +896,10 @@ class EventBattleTask(EventPresetMixin, _ClaimTaskBase):
         entered = self._enter_hub()
         if entered != "ok":
             return entered
+        if not self._hub_unsure and not self._watch_event_stories():
+            entered = self._enter_hub()
+            if entered != "ok":
+                return entered
         opened = self._open_mode_from_hub(mode)
         if opened == "failed" and self._hub_unsure:
             self._why = f"点了活动横幅后没认出活动页，照样试了：{self._why}"

@@ -153,6 +153,30 @@ def reset_confirm(boxes) -> tuple[int, int] | None:
     return next((_centre(box) for box, name in zip(boxes, names) if name == RESET_YES), None)
 
 
+# -- PVE or PVP --------------------------------------------------------------------
+
+# Game v2.42.10 (2027-01-01): the cartridge opens on two cards, 「PVE模式」 with the
+# boards and 「PVP模式」, under 「请选择要进入的内容。」; the lobby comes after a press on
+# the first.  The PVE card says 「棋盘列表」 too, so that word alone is no lobby.
+MODE_ROI = (600, 530, 720, 90)
+_PVE, _PVP = re.compile(r"p.?ve", re.I), re.compile(r"p.?vp", re.I)
+
+
+def pve_point(mode_boxes) -> tuple[int, int] | None:
+    """Where to press for the boards on the page that asks PVE or PVP; None
+    when it is another page.  Both names have to be read, PVE on the left:
+    a press is never made on a guess, it could open the PVP."""
+    pve = [box for box in mode_boxes if _PVE.search(_english(box) or box.name)]
+    pvp = [box for box in mode_boxes if _PVP.search(_english(box) or box.name)]
+    pve = [box for box in pve if not any(box is other for other in pvp)]
+    if len(pve) != 1 or len(pvp) != 1:
+        return None
+    (x, y), (other_x, other_y) = _centre(pve[0]), _centre(pvp[0])
+    if other_x - x < 150 or abs(other_y - y) > 30:
+        return None
+    return x, y
+
+
 def is_lobby(list_boxes) -> bool:
     return any(LIST_WORD in normalize_ocr_text(box.name) for box in list_boxes)
 
@@ -483,9 +507,7 @@ def read_card(boxes) -> Card | None:
     if item_id is None:
         return None
     buttons = [
-        box
-        for box in boxes
-        if _upgrade_words(box).startswith(UPGRADE_WORD) and _middle(box) > 560
+        box for box in boxes if _upgrade_words(box).startswith(UPGRADE_WORD) and _middle(box) > 560
     ]
     button = max(buttons, key=_middle, default=None)
     if button is not None and DONE_WORD in _upgrade_words(button):

@@ -6554,3 +6554,9 @@ msgstr "No Tower of Redemption level is cleared this season, so the game does no
 
 msgid "救赎之塔的钥匙已经用完，今天不用打了"
 msgstr "The Tower of Redemption keys are used up: nothing left to fight today"
+
+msgid "自动过剧情"
+msgstr "Skip event stories"
+
+msgid "活动页的「剧情」有红色惊叹号时，先把能看的剧情一集一集跳过看完（拿首次奖励），再去战斗。"
+msgstr "When “Story” on the event page shows a red “!”, every episode you can watch is played and skipped first (for its first-view reward), then the battles start."

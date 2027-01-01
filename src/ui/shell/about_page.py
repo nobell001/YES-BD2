@@ -573,6 +573,7 @@ class NotesDialog(_InfoDialog):
         self.column.addWidget(self.scroll)
         self.heads: list[Text] = []
         self.rows: list[Text] = []
+        self.pictures: list[QWidget] = []
         for line in lines or ["这个版本没有留下更新内容"]:
             row = hbox(None, (0, 0, 0, 0), 9)
             row.addWidget(Text("•", "accent"), 0, Qt.AlignTop)
@@ -583,11 +584,25 @@ class NotesDialog(_InfoDialog):
                 told.addWidget(self.heads[-1])
             text = Text(change, "sub" if title else "", wrap=True)
             told.addWidget(text)
+            self._add_picture(told, line)
             row.addLayout(told, 1)
             self.lines.addLayout(row)
             self.rows.append(text)
         self.lines.addStretch(1)
         self._fit()
+
+    def _add_picture(self, column, line: str) -> None:
+        """The game screenshot of a note that has one; a click shows it large."""
+        from src.ui.shell.guide_page import GuidePicture, picture_path
+        from src.ui.traditional import is_traditional
+
+        name = update_notes.picture_for(line, is_traditional(_locale()))
+        if name is None or not Path(picture_path(name)).is_file():
+            return
+        picture = GuidePicture(name, self.PANEL_WIDTH)
+        self.pictures.append(picture)
+        column.addSpacing(6)
+        column.addWidget(picture)
 
     def _fit(self) -> None:
         """As tall as the lines, up to MAX_LIST_HEIGHT; past that it scrolls."""

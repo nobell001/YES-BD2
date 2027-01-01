@@ -43,7 +43,8 @@ WECHAT_NOTE = "免费版每天 5 则，一天跑一次只用 1 则。只发完�
 
 
 def picture_path(name: str) -> str:
-    return str(GUIDE_DIR / f"{name}.png")
+    """A picture of the guide folder; a PNG unless ``name`` says otherwise."""
+    return str(GUIDE_DIR / (name if Path(name).suffix else f"{name}.png"))
 
 
 def seen(key: str = "seen") -> bool:

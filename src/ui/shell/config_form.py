@@ -41,7 +41,7 @@ HINTS_KEPT = {
     "QuickHuntTask": (),
     "JunkGearTask": (),
     "PVPTask": ("舞台移动方式",),
-    "EventBattleTask": ("只刷普通难度", "挑战战斗最高关卡"),
+    "EventBattleTask": ("自动过剧情", "只刷普通难度", "挑战战斗最高关卡"),
     "MissionRewardTask": (),
     "MailRewardTask": (),
 }

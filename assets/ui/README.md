@@ -33,3 +33,7 @@ Pictures used only by the new main window (`src/ui/shell`).
   the game's own item art as BD2DB hosts it, resized (2026-12-30).
   `hero/gather.jpg` is cut from Leo's 2K screenshot of his 领地.
   Game art belongs to the game's publisher.
+- `guide/update_event_story_{cn,tw}.jpg`: the event page's 剧情 / 故事 button,
+  circled, for the 更新内容 window (`PICTURES` in `src/ui/shell/update_notes.py`);
+  cut from Leo's 4K screenshot and the 2K 桌面分身 (2027-01-01).
+  Game art belongs to the game's publisher.

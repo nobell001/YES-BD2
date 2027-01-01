@@ -990,6 +990,38 @@ class RunTest(unittest.TestCase):
         self.assertEqual((run.coins, len(run.pieces)), (game.run.coins, 3))
         self.assertEqual(run.coins, 22)
 
+    def test_buying_stops_when_everything_ends_in_the_storage(self):
+        """A player's run, 2027-01-01: stage 4, the first unit alone on the
+        board, five units and four tiles bought into the storage."""
+        game = Game()
+        task = self.task(game)
+        run = task._start(task._choose_board(0))
+        game.beside = 99
+        # No light is seen under what is held, whatever the cause.
+        with patch.object(task, "_turned_right", lambda *_a, **_k: False):
+            done = task._shop(run, NAMES[0], STAGES[0])
+        self.assertFalse(done)
+        self.assertEqual(task._beside, module.BESIDE_MAX)
+        self.assertIn("仓库", task._why)
+        self.assertIn("soul_wager_beside_board", task.logged)
+        self.assertEqual(task._no_redo_why, task._why)  # from 主页 again it would only buy more
+
+    def test_one_piece_beside_the_board_stops_nothing(self):
+        game, task, run, done = self.bought(1, beside=1, missed=set(range(1, 99)))
+        self.assertEqual((done, task._beside), (False, 1))
+        game.missed = set()
+        game.offers[1] = SimpleNamespace(id=10036, price=3, sold=False, locked=False)
+        board = Board(run.pieces)
+        piece = next(
+            piece
+            for x in range(SIZE)
+            for y in range(SIZE)
+            if cells_at(10036, (x, y), 0)
+            and board.allows(piece := Piece(0, 10036, at=(x, y), turns=0))
+        )
+        self.assertTrue(task._buy(run, planner.Offer(1, 10036, 3), piece))
+        self.assertEqual(task._beside, 0)
+
     def test_a_piece_is_sold_off_the_board(self):
         game = Game()
         task = self.task(game)

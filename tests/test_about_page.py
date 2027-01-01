@@ -184,6 +184,39 @@ class AboutPageTest(unittest.TestCase):
         self.assertEqual("报表直接标出结果", box.heads[0].text())
         self.assertEqual(["以前要读文字。", "修正卡住的问题。"], [row.text() for row in box.rows])
 
+    def test_a_note_about_a_place_in_the_game_shows_it(self):
+        # Leo 2027-01-01: 「能夠用個遊戲中的截圖指出來 比較好看」
+        line = "活动剧情自动看完：跑活动战斗时，有新剧情会先看完并领奖励。默认打开，可在活动战斗的设置里关掉「自动过剧情」。"
+        for locale, name in (
+            ("zh_CN", "update_event_story_cn.jpg"),
+            ("en_US", "update_event_story_cn.jpg"),
+            ("zh_TW", "update_event_story_tw.jpg"),
+        ):
+            with mock.patch("src.ui.shell.about_page._locale", return_value=locale):
+                plain = NotesDialog("v0.6.30", ["修正卡住的问题。"])
+                box = NotesDialog("v0.6.30", ["修正卡住的问题。", line])
+            self.addCleanup(plain.close)
+            self.addCleanup(box.close)
+            self.assertEqual([], plain.pictures)
+            self.assertEqual([name], [Path(one._path).name for one in box.pictures])
+            self.assertGreater(box.scroll.height(), plain.scroll.height() + 200)
+
+    def test_a_note_whose_picture_is_missing_still_shows(self):
+        with mock.patch.object(
+            update_notes, "PICTURES", (("自动过剧情", "no.jpg", "no.jpg"),)
+        ):
+            box = NotesDialog("v0.6.30", ["自动过剧情"])
+        self.addCleanup(box.close)
+        self.assertEqual([], box.pictures)
+        self.assertEqual(1, len(box.rows))
+
+    def test_every_note_picture_is_shipped(self):
+        from src.ui.shell.guide_page import picture_path
+
+        for _words, *names in update_notes.PICTURES:
+            for name in names:
+                self.assertTrue(Path(picture_path(name)).is_file(), name)
+
     def test_a_measure_queued_before_closing_does_nothing(self):
         import shiboken6
 

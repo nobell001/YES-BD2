@@ -40,6 +40,7 @@ from src.tasks.claim_page import (
     REWARD_DIALOG_TITLES,
 )
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
+from src.tasks.story_reward import StoryRewardMixin
 from src.utils.frozen_screen import resting
 from src.utils.known_popups import CONFIRM_TEXT
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
@@ -144,7 +145,8 @@ def unowned_note(costumes: list[str]) -> str:
 UNLOCKED_SAY = "已经解锁（觉醒或潜力释放完成），以后按一般服装谈心。"
 
 
-class AffinityTalkTask(_ClaimTaskBase):
+class AffinityTalkTask(StoryRewardMixin, _ClaimTaskBase):
+    story_label = LABEL
     claim_log_name = "affinity"
 
     def __init__(self, *args, **kwargs):
@@ -679,36 +681,6 @@ class AffinityTalkTask(_ClaimTaskBase):
             asked_at = monotonic()
         self._save_flow_diagnostic("affinity_story_skip")
         return False
-
-    def _close_story_reward(self, frame=None) -> bool:
-        """The first-watch 「REWARD」 banner over the 故事 popup (钻石 80, 4K
-        clone 2026-12-04): Esc closes it (live), a tap on its line when Esc
-        did nothing.  True when one was up."""
-        frame = self.capture_frame() if frame is None else frame
-        line = self._story_reward(frame)
-        if line is None:
-            return False
-        self._save_reward_picture(frame)
-        self.log_info(f"{LABEL}：关闭看故事的奖励弹窗。")
-        self.tap_escape(after_sleep=1.0)
-        if self._poll(lambda: self._story_reward(self.capture_frame()) is None, 2.0):
-            return True
-        word = self._box_with(line, story.REWARD_LINE_WORDS)
-        point = story.REWARD_LINE_POINT
-        if word is not None:
-            point = (round(word.x + word.width / 2), round(word.y + word.height / 2))
-        self._click_reference(*point, after_sleep=1.0)  # 不用确认：调用处循环，还在下一轮再关
-        return True
-
-    def _story_reward(self, frame) -> list | None:
-        """The reward banner's bottom-line boxes when it is up, else None."""
-        if frame is None:
-            return None
-        title = self._reference_boxes(frame, story.REWARD_ROI, "故事奖励")
-        line = self._reference_boxes(frame, story.REWARD_LINE_ROI, "故事奖励说明")
-        if not story.is_reward(self._boxes_text(title), self._boxes_text(line)):
-            return None
-        return line
 
     def _story_popup_open(self, frame=None) -> bool:
         frame = self.capture_frame() if frame is None else frame

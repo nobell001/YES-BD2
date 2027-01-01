@@ -18,6 +18,11 @@ except Exception:  # pragma: no cover - the real OCR is optional here
     ONNXPaddleOcr = None
 
 FIXTURES = Path(__file__).parent / "fixtures" / "soul_wager"
+OTHER_PAGES = sorted(
+    path.name
+    for path in FIXTURES.glob("*.jpg")
+    if path.name.startswith(("lobby", "shop", "result", "token", "missions", "opening"))
+)
 
 
 @unittest.skipIf(ONNXPaddleOcr is None, "onnxocr not installed")
@@ -51,6 +56,21 @@ class PagesTest(unittest.TestCase):
         picture = self.picture(name)
         rois = (screen.LIST_ROI, screen.PANE_ROI, screen.BUTTON_ROI)
         return screen.read_lobby(*(self.boxes(picture, roi) for roi in rois))
+
+    def test_the_page_that_asks_pve_or_pvp_is_known(self):
+        """Game v2.42.10, 2K clone 2027-01-01 (繁中; 「PVE模式」 is written the
+        same in 简中): the tool waited on it for the lobby, four entries."""
+        picture = self.picture("mode_page_tw")
+        x, y = screen.pve_point(self.boxes(picture, screen.MODE_ROI))
+        self.assertLess(abs(x - 777) + abs(y - 571), 30)
+        # Its 「棋盤列表」 is not the lobby's.
+        self.assertIsNone(self.read("mode_page_tw"))
+
+    def test_no_other_page_asks_pve_or_pvp(self):
+        for name in OTHER_PAGES:
+            with self.subTest(name=name):
+                picture = cv2.imread(str(FIXTURES / name))
+                self.assertIsNone(screen.pve_point(self.boxes(picture, screen.MODE_ROI)))
 
     def test_an_open_board_can_be_started(self):
         lobby = self.read("lobby_board1_open")
@@ -328,3 +348,33 @@ class NamesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModePageTest(unittest.TestCase):
+    """Which of the two cards is pressed, from the words alone."""
+
+    @staticmethod
+    def box(name, x, y, raw=""):
+        return SimpleNamespace(name=name, x=x - 60, y=y - 15, width=120, height=30, game_raw=raw)
+
+    def test_pve_is_pressed_in_every_language(self):
+        for pve, pvp, raw in (
+            ("PVE模式", "PVP模式", False),
+            ("PvE模式", "PvP模式", False),
+            ("PVE Mode", "PVP Mode", True),
+        ):
+            with self.subTest(pve=pve):
+                boxes = [
+                    self.box(pve, 777, 571, pve if raw else ""),
+                    self.box(pvp, 1140, 569, pvp if raw else ""),
+                ]
+                self.assertEqual(screen.pve_point(boxes), (777, 571))
+
+    def test_nothing_is_pressed_on_a_guess(self):
+        pve, pvp = self.box("PVE模式", 777, 571), self.box("PVP模式", 1140, 569)
+        self.assertIsNone(screen.pve_point([pvp]))
+        self.assertIsNone(screen.pve_point([pve]))
+        self.assertIsNone(screen.pve_point([self.box("PVP模式", 777, 571), pvp]))
+        # Not side by side, PVE on the left.
+        self.assertIsNone(screen.pve_point([self.box("PVE模式", 1140, 700), pvp]))
+        self.assertIsNone(screen.pve_point([self.box("PVE模式", 1400, 569), pvp]))
