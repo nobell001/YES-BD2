@@ -75,7 +75,11 @@ function Write-State($state) {
     $state | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding UTF8
 }
 
-Add-Type -Namespace Bd2Auto -Name ChildSessions -MemberDefinition @'
+# -IgnoreWarnings: Windows PowerShell takes the compiler's warnings for errors,
+# and a folder that is gone in the LIB variable (an old Visual Studio or SDK)
+# is one: the window closed at once with nothing said (YES-BD2 PR #120, KADGang).
+try {
+    Add-Type -IgnoreWarnings -Namespace Bd2Auto -Name ChildSessions -MemberDefinition @'
 [DllImport("wtsapi32.dll")]
 public static extern bool WTSEnableChildSessions(bool enable);
 [DllImport("wtsapi32.dll")]
@@ -83,6 +87,11 @@ public static extern bool WTSIsChildSessionsEnabled(out bool enabled);
 [DllImport("wtsapi32.dll")]
 public static extern bool WTSGetChildSessionId(out uint sessionId);
 '@
+} catch {
+    Say ('出錯：' + $_.Exception.Message)
+    if (-not $NoPause -and -not $AdminPart) { Read-Host '按 Enter 關閉' | Out-Null }
+    exit 1
+}
 
 function Test-ChildSessions {
     $on = $false

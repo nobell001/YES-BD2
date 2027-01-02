@@ -127,7 +127,7 @@ from src.tasks.map_trade.navigator_sandbox import SandboxNavigationMixin
 from src.tasks.map_trade.navigator_story import StoryCardNavigationMixin
 from src.tasks.map_trade.navigator_trade import TradeNavigationMixin
 from src.tasks.map_trade.vision import Vision, is_cooking_title, normalize_text
-from src.utils import near_miss
+from src.utils import known_popups, near_miss, server_notice
 from src.utils.frozen_screen import LOADING_RING_ROI, ring_percent
 from src.utils.home_confirmation import (
     HOME_ANNOUNCEMENT_CLEAR_RELATIVE_POINT,
@@ -492,9 +492,24 @@ class Navigator(StoryCardNavigationMixin, SandboxNavigationMixin, TradeNavigatio
         with _vision_scope(self.vision, "presence_reads"):
             return self._classify_read(frame)
 
+    def _server_notice_shown(self, frame) -> bool:
+        if not server_notice.box_shown(frame):
+            return False
+        boxes = self.vision.ocr_boxes(
+            frame, "界面分类服务器提示", relative_roi=server_notice.BOX_RELATIVE_ROI
+        )
+        error = known_popups.server_error(boxes)
+        if error is None:
+            return False
+        self._status("服务器提示", known_popups.server_error_note(error))
+        return True
+
     def _classify_read(self, frame) -> ScreenState:
         if self._home_confirmation_signals(frame)[0]:
             return ScreenState.HOME
+        if self._server_notice_shown(frame):
+            # Before every loading sign: the ring may still say 「0%」 beside it.
+            return ScreenState.UNKNOWN
         if self.vision.match(frame, LOADING_TEMPLATE).score >= self.vision.threshold_for(
             LOADING_TEMPLATE
         ):

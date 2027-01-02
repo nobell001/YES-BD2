@@ -329,6 +329,7 @@ def dialogs(shell):
         ("fps-notice", lambda: fps_notice.FpsNotice(["RivaTuner (RTSS)", "Bandicam"], window).exec()),
         ("account-mismatch", lambda: accounts_ui.MismatchDialog(window).exec()),
         ("clone-ask", lambda: clone_flow.ask_and_start(window, batch)),
+        ("clone-game-on-desktop", lambda: clone_flow._open_beside_desktop_game(window)),
         ("language-relaunch", lambda: shell.pages["settings"]._offer_relaunch()),
         ("clone-undo", lambda: shell.pages["settings"]._clone_undo()),
         ("bargain", lambda: shell.pages["trade"]._bargain_dialog(data.task_by_class_name("BargainLoopTask"))[0].exec()),

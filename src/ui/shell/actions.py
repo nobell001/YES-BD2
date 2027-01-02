@@ -7,6 +7,7 @@ from collections.abc import Callable
 from ok import Logger
 
 from src.ui.shell import data
+from src.utils import relogin_guard
 
 logger = Logger.get_logger(__name__)
 
@@ -73,6 +74,7 @@ def start(
 
     # A press is the 「按开始」 an idle auto-login waits for to look again.
     wake_login()
+    relogin_guard.guard.start_over()
     if clone_flow.busy_in_clone():
         # The game is on the 桌面分身; starting here would open a second one.
         logger.info("start refused: a run is going in the 桌面分身")

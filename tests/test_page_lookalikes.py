@@ -182,7 +182,9 @@ CHECKS = {
     "商人互动按钮": (
         lambda nav, frame: nav._merchant_prompt_box(frame) is not None,
         # Beside 洛兹, his prompt reads through the dimmed 立即前往 dialog.
-        {"merchant_field", "merchant_menu", "travel_dialog_square"},
+        # Behind the network's notice too: there capture_frame ends the step
+        # before any such check is asked (ConnectionLost).
+        {"merchant_field", "merchant_menu", "travel_dialog_square", "server_error_merchant"},
     ),
     # 跑图 presses ≡ once more only while no menu row reads, and a tab once
     # more only while the bar's tab names show.
@@ -231,7 +233,7 @@ CHECKS = {
     # 镜中之战 battle, player report v0.2.26 2026-11-01 23:00).
     "服务器提示": (
         lambda nav, frame: known_popups.server_error(nav.task.ocr(frame=frame)) is not None,
-        {"server_error"},
+        {"server_error", "server_error_merchant"},
     ),
     # 白嫖抽抽乐 presses back once more, then Esc, then the arrow, only while
     # the draw result reads (player 2026-11-02: one back press did nothing).
@@ -451,6 +453,7 @@ SPECIAL_GAMEPLAY_PAGES = {
     "battle_leave_question", "battle_pause_menu", "battle_result", "battle_result_win",
     "fiend_hunt", "doom", "doom_fight", "doom_result", "gacha_result", "gacha_redraw_dialog", "field_battle",
     "server_error",  # its picture is a notice over a fight
+    "server_error_merchant",  # the same over 洛兹
 }
 
 

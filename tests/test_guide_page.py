@@ -132,15 +132,16 @@ class GuidePageTest(unittest.TestCase):
 
     def test_map_topic_asks_for_a_cleared_story_and_open_circles(self):
         # Leo 2026-12-24 「跑圖的使用說明多一條:使用本功能建議須通關，且手動開啟
-        # 所有傳送陣，否則高機率報錯」, his words in every interface language.
+        # 所有傳送陣，否則高機率報錯」, in every interface language.  Put more
+        # plainly with his go on 2027-01-02.
         from src.ui.traditional import to_traditional
 
-        line = "使用本功能建议须通关，且手动开启所有传送阵，否则高概率报错"
+        line = "用这个功能前，建议先通关，并手动开启所有传送阵，否则很容易出错"
         self.assertIn(f'"{line}"', SOURCE)
         self.assertLess(SOURCE.index("def _build_map"), SOURCE.index(line))
         self.assertLess(SOURCE.index(line), SOURCE.index("四个技能放同一组"))
         self.assertEqual(
-            "使用本功能建議須通關，且手動開啟所有傳送陣，否則高機率報錯", to_traditional(line)
+            "用這個功能前，建議先通關，並手動開啟所有傳送陣，否則很容易出錯", to_traditional(line)
         )
         for lang in ("en_US", "ja_JP", "ko_KR"):
             with self.subTest(lang=lang):

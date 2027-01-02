@@ -38,6 +38,7 @@ from src.tasks.soul_wager.judge import Judge
 from src.tasks.soul_wager.run_state import Run
 from src.tasks.soul_wager.teams import closest_board, known_board, season
 from src.utils import cartridge_collection as collection
+from src.utils import player_fix
 from src.utils.press_confirm import wait_for
 from src.utils.wait_limits import CHANGED_LOAD_SECONDS, MOVING_MAX_SECONDS, STUCK_SECONDS, loads_on
 
@@ -54,6 +55,8 @@ SHOP_HINT = (
     "打完后进魂之盘商店，用通关拿到的筹码换选中的道具，照图上的数字顺序换到筹码用完。"
     "只用魂之盘的筹码，不花钻石。"
 )
+# The lobby's two buttons, bottom right, when a run is under way.
+OWN_RUN_TODO = "请先进魂之盘，点右下角的「挑战」自己打完，或者点「放弃」，再重新开始"
 NEXT_BOARD = "还没通关的"
 BOARD_CHOICES = [NEXT_BOARD, *(f"第 {n} 盘" for n in range(1, len(season()["boards"]) + 1))]
 # A run of the three hardest boards is cleared 4 to 9 times in 10, says the model;
@@ -184,6 +187,9 @@ class SoulWagerTask(_ClaimTaskBase):
         self.info_set("状态", f"{LABEL}：{message}。")
         self.log_info(f"{LABEL}：{message}。")
         return True
+
+    def _wait_login_to_go_on(self) -> bool:
+        return self._wait_for_login()
 
     @classmethod
     def release_after_login(cls, executor) -> bool:
@@ -766,9 +772,13 @@ class SoulWagerTask(_ClaimTaskBase):
             # Given up by the player and begun anew since we noted it down.
             return self._taken_over(Run(lobby.board), lobby, coins)
         if ours is None or not lobby.under_way and coins not in (None, run.coins):
-            self._note_why(
-                f"魂币是 {coins}，和记下的 {run.coins} 不一样，棋盘可能被动过，没有接着打"
+            # Looked at once more from 主页: the coins may have been misread.
+            line = player_fix.say(
+                self,
+                f"魂币是 {coins}，和记下的 {run.coins} 不一样，棋盘可能被动过，没有接着打",
+                OWN_RUN_TODO,
             )
+            self._note_why(player_fix.strip(line))
             self._save_flow_diagnostic("soul_wager_board_changed")
             return None
         run = ours
@@ -780,9 +790,13 @@ class SoulWagerTask(_ClaimTaskBase):
         return run
 
     def _note_not_ours(self, lobby) -> None:
-        self._note_why(
-            f"「{lobby.selected}」有一局打到第 {lobby.stage} 关，不是工具打的，没有动它。"
-            "请先自己打完或放弃，再开始"
+        """YES-BD2 #224: 「请先自己打完或放弃」 did not say where, and the run was
+        done again from 主页 only to meet the same board."""
+        player_fix.say(
+            self,
+            f"「{lobby.selected}」有一局打到第 {lobby.stage} 关，不是工具打的，没有动它",
+            OWN_RUN_TODO,
+            no_redo=True,
         )
 
     def _taken_over(self, run: Run, lobby, coins: int | None) -> Run | None:
@@ -881,14 +895,18 @@ class SoulWagerTask(_ClaimTaskBase):
                 break
         if not there:
             if talked:
-                why = "游戏的教学对话一直没点完，没有买东西，请自己把它点完再开始"
+                self._note_why("游戏的教学对话一直没点完，没有买东西，请自己把它点完再开始")
             elif all(found):
-                why = (
-                    "开局的单位已经升过级，这一局不是工具打的，没有动它。请先自己打完或放弃，再开始"
+                player_fix.say(
+                    self,
+                    "开局的单位已经升过级，这一局不是工具打的，没有动它",
+                    OWN_RUN_TODO,
+                    no_redo=True,
                 )
             else:
-                why = "开局的单位和这一版的资料不一样，可能换季了，没有买东西，请更新工具后再试"
-            self._note_why(why)
+                self._note_why(
+                    "开局的单位和这一版的资料不一样，可能换季了，没有买东西，请更新工具后再试"
+                )
             self._save_flow_diagnostic("soul_wager_start_changed")
         return there
 

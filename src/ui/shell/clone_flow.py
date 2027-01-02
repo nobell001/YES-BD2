@@ -27,7 +27,7 @@ from PySide6.QtCore import QObject, QTimer
 from src.ui.shell import ask_box, data
 from src.ui.shell.safe import guarded
 from src.ui.shell.widgets import t, tf
-from src.utils import clone_desktop, clone_frozen_game, login_waiters, player_call
+from src.utils import clone_desktop, clone_frozen_game, login_waiters, player_call, relogin_guard
 
 logger = Logger.get_logger(__name__)
 
@@ -325,6 +325,7 @@ def busy_in_clone() -> bool:
 AUTO_NOT_SET_UP = "桌面分身还没设置好"
 AUTO_NO_SAVED_SIGN_IN = "桌面分身没有记住登录，没人在电脑前打不了密码"
 AUTO_NOT_ADMIN = "工具没有以管理员身份打开，打开分身要按 Windows 确认"
+AUTO_GAME_ON_DESKTOP = "游戏已经在桌面开着"
 
 
 def auto_problem(scheduled: bool) -> str | None:
@@ -340,7 +341,34 @@ def auto_problem(scheduled: bool) -> str | None:
         return AUTO_NO_SAVED_SIGN_IN
     if scheduled and not clone_desktop.is_admin():
         return AUTO_NOT_ADMIN
+    if game_on_desktop():
+        return AUTO_GAME_ON_DESKTOP
     return None
+
+
+def game_on_desktop() -> bool:
+    """The game is open on this desktop and the 桌面分身 would open a second
+    one: one account in two games, each login throws the other out (YES-BD2
+    PR #126, 954708775).  False when Windows would not say, and when the tool
+    is already up in the clone (the run is only handed over)."""
+    if clone_desktop.in_clone() or clone_desktop.tool_running_in_clone():
+        return False
+    from src.utils import game_process
+
+    return game_process.game_running() is True
+
+
+def _open_beside_desktop_game(window) -> bool:
+    """A press with the game open on the desktop: say what happens first."""
+    return ask_box.ask(
+        window,
+        "桌面上的游戏还开着",
+        "同一个账号不能同时开两个游戏：分身里的游戏登录后，桌面这个会断线，两边还可能一直互相挤下线。\n"
+        "建议先关掉桌面的游戏，再开桌面分身。",
+        "还是要开",
+        "先不开",
+        icon_name="monitor",
+    )
 
 
 def auto_start(window, task, run_mode: str | None, scheduled: dict | None = None) -> bool:
@@ -496,7 +524,7 @@ def open_clone(
     ``items``: the only items 一键日常 does there (每日结算's 只跑这项)."""
     global _launch
     if not clone_desktop.ready():
-        message(window, "桌面分身还没设置好，请先到「设置」按「第一次设置」", error=True)
+        message(window, "桌面分身还没设置好，请先到「使用说明」的「桌面分身」按「第一次设置」", error=True)
         return False
     if clone_outdated() and not busy_in_clone() and not _end_outdated_clone(window):
         return False
@@ -508,6 +536,9 @@ def open_clone(
         # Already open with the tool in it: opening the viewer again only
         # showed 「桌面分身已經開著了」 (Leo 2026-10-07).
         return True
+    if auto is None and game_on_desktop() and not _open_beside_desktop_game(window):
+        logger.info("clone: not opened, the game is open on the desktop")
+        return False
     if task is not None:
         _request_job(window, task, run_mode, auto, stages, items)
     else:
@@ -536,7 +567,7 @@ def open_clone(
             message(
                 window,
                 tf(
-                    "分身程序打不开，可能被防毒软件挡住了：请把 {folder} 设为信任，再到「设置」按「第一次设置」",
+                    "分身程序打不开，可能被防毒软件挡住了：请在防毒软件把 {folder} 设为信任，再按一次「开始」",
                     folder=str(clone_desktop.DATA_DIR),
                 ),
                 error=True,
@@ -839,8 +870,16 @@ def _login_task():
 def _login_waits_on_terms() -> bool:
     """The auto-login stands on the game's 使用条款 dialog, waiting for the
     player to agree (it never presses there)."""
-    login = _login_task()
-    waits = getattr(login, "waiting_on_terms", None)
+    return _login_waits("waiting_on_terms")
+
+
+def _login_waits_on_sign_in() -> bool:
+    """The same on the page that asks for the game account."""
+    return _login_waits("waiting_on_sign_in")
+
+
+def _login_waits(name: str) -> bool:
+    waits = getattr(_login_task(), name, None)
     try:
         return bool(callable(waits) and waits())
     except Exception:
@@ -858,12 +897,26 @@ def terms_job_text(task_name: str) -> str:
     )
 
 
+def sign_in_job_text(task_name: str) -> str:
+    """The clone job given up on the account sign-in page."""
+    return tf(
+        "「{task}」没有开始：游戏停在登录账号的画面，等了 {minutes} 分钟没人登录。"
+        "工具不会替你登录，也不会碰你的账号。请在桌面分身的游戏里自己登录，然后重新开始",
+        task=data.tr(task_name),
+        minutes=str(LOGIN_WAIT_SECONDS // 60),
+    )
+
+
 def _drop_job_on_terms(task) -> None:
-    """The job is not started on the terms dialog: say why (the tray notice
-    is shown outside too, clone notices) and end a 定时启动 run as failed."""
+    _drop_waiting_job(task, terms_job_text(str(getattr(task, "name", "") or "")))
+
+
+def _drop_waiting_job(task, why: str) -> None:
+    """The job is not started on a screen only the player can answer: say why
+    (the tray notice is shown outside too, clone notices) and end a 定时启动
+    run as failed."""
     name = str(getattr(task, "name", "") or "")
-    why = terms_job_text(name)
-    logger.warning(f"clone job: {name} not started, the game waits on its terms dialog")
+    logger.warning(f"clone job: not started, {why}")
     _started_job.clear()
     try:
         from src.utils import scheduled_start
@@ -876,7 +929,7 @@ def _drop_job_on_terms(task) -> None:
 
         communicate.notification.emit(why, data.tr(name) or None, True, True, "start", None, None)
     except Exception as error:
-        logger.warning(f"clone job: the terms notice was not sent ({error})")
+        logger.warning(f"clone job: the notice was not sent ({error})")
 
 
 def _run_pending_job() -> None:
@@ -895,6 +948,9 @@ def _run_pending_job() -> None:
         if waiting and time.time() < _waiting_job["until"]:
             return
         _waiting_job.clear()
+        if waiting and _login_waits_on_sign_in():
+            _drop_waiting_job(task, sign_in_job_text(str(getattr(task, "name", "") or "")))
+            return
         if waiting and _login_waits_on_terms():
             # Live 4K 桌面分身 2026-12-06: after the ten minutes 领取邮件
             # started anyway, its way home pressed Esc on this dialog and the
@@ -920,6 +976,7 @@ def _run_pending_job() -> None:
         log_in_this_run()
         actions.rearm_login_for_closed_game()
         actions.wake_login()
+        relogin_guard.guard.start_over()  # a start by the player, as in actions.start
         # A batch waits for the login itself; a single task would start on the
         # title screen (live 2026-10-04: 跑图路线测试 failed 进入卡带失败).
         single = task.name not in (data.DAILY_BATCH, data.WEEKLY_BATCH)

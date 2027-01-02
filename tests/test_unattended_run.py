@@ -193,9 +193,11 @@ class WatchTest(unittest.TestCase):
         self.ended = []
         self.current = None
         self.starting = False
-        self.terms = False
+        self.terms = self.sign_in = False
         self.login = SimpleNamespace(
-            waiting_on_terms=lambda: self.terms, info={"最后动作": "一键日常已取消：服务器维护。"}
+            waiting_on_terms=lambda: self.terms,
+            waiting_on_sign_in=lambda: self.sign_in,
+            info={"最后动作": "一键日常已取消：服务器维护。"}
         )
         self.started = mock.Mock(return_value=True)
         patches = [
@@ -284,6 +286,15 @@ class WatchTest(unittest.TestCase):
         run.look()
         self.assertEqual([(unattended.NEEDS_PERSON, False)], self.ended)
 
+    def test_the_account_sign_in_page_needs_a_person(self):
+        run, task = self._begin(_waits)
+        task.run()
+        self.sign_in = True
+        with mock.patch.object(unattended_run.logger, "info") as said:
+            run.look()
+        self.assertEqual([(unattended.NEEDS_PERSON, False)], self.ended)
+        self.assertIn("登录账号", said.call_args.args[0])
+
     def test_a_cancelled_login_wait_fails_and_says_why(self):
         run, task = self._begin(_waits)
         task.run()
@@ -339,7 +350,8 @@ class WithTheRealExecutorTest(unittest.TestCase):
         calls, ended = [], []
         child = batch_tests._ChildTask("first", calls, result=child_ok)
         login = SimpleNamespace(
-            _enabled=True, _finished=False, info={}, waiting_on_terms=lambda: False
+            _enabled=True, _finished=False, info={},
+            waiting_on_terms=lambda: False, waiting_on_sign_in=lambda: False,
         )
         maker = next(
             each for each in vars(batch_tests).values()

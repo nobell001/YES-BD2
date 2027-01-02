@@ -10,7 +10,7 @@ still asks for it.  2K 繁中 12-29: in and out in 9.5 s, counted at once.
 from __future__ import annotations
 
 from src.tasks.BaseBD2Task import stuck_reason
-from src.utils.frozen_screen import FrozenScreen, ItemTooLong
+from src.utils.frozen_screen import FrozenScreen, RunOver
 
 HOUSE_NAME = "我的小屋"
 HOUSE_ENTRY_POINT = (165, 160)  # 主页 left column, first icon (1920x1080)
@@ -29,7 +29,7 @@ def visit(task) -> tuple[bool, bool]:
             task.log_info("我的小屋：已经进去了，回主页。")
             task._sleep_after_recognition()
             return True, bool(task._leave_to_home(HOUSE_NAME, HOUSE_TITLE_KEYWORDS))
-    except ItemTooLong:
+    except RunOver:
         raise
     except FrozenScreen as exc:
         task.log_info(f"我的小屋：{stuck_reason(task, exc)}。")

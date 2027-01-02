@@ -36,8 +36,10 @@ from __future__ import annotations
 
 import random
 import subprocess
+import time
 from collections import deque
 from datetime import datetime, timedelta
+from itertools import count
 from time import monotonic, perf_counter
 
 from qfluentwidgets import FluentIcon
@@ -45,7 +47,7 @@ from qfluentwidgets import FluentIcon
 from src.utils import player_fix
 from src.tasks import daily_settle
 from src.tasks import problem_report
-from src.tasks.BaseBD2Task import BaseBD2Task
+from src.tasks.BaseBD2Task import BaseBD2Task, _set_foreground_attached
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
 from src.tasks.fishing import bar as fish_bar
 from src.tasks.fishing import dex
@@ -55,7 +57,7 @@ from src.tasks.fishing import scene
 from src.tasks.fishing import species
 from src.utils import cartridge_collection as collection
 from src.utils import game_language
-from src.utils import known_popups
+from src.utils import known_popups, relogin_guard
 from src.utils import mouse_guard
 from src.utils.ocr_utils import keyword_match_count, normalize_ocr_text
 from src.utils.stop_exc import reraise_if_stopping
@@ -147,6 +149,19 @@ CAST_HOLD_AGAIN_RANGE = (0.21, 0.23)
 CAST_HOLD_SECONDS = 0.2  # a stuck charge's first release
 CAST_HOLD_AGAIN_SECONDS = 0.45  # its second (CHARGE_RELEASE_HOLDS; not a cast hold)
 TAP_SECONDS = 0.03
+# The player's window in front: each Space takes the front from it for a
+# moment (BaseBD2Task._front_given_back).  The shared way sleeps 0.4 s after
+# asking for the front; the cursor of the bar runs 150-250 px in that.  The
+# game took keys this long after it got the front 24 of 24 times (推剧情,
+# main_story/borrow.py).
+FRONT_SETTLE_SECONDS = 0.03
+FRONT_COST_FIRST = 0.06  # s the change takes until this PC's own are known
+FRONT_COST_SAMPLES = 9
+# 2K 2027-01-02, 12 each: a plain SetForegroundWindow had the game in front in
+# 2-32 ms, the attached one in 95-167 ms.  Windows may refuse the plain one
+# while the player works in another program: then it is not asked any more.
+FRONT_PLAIN_SECONDS = 0.05
+FRONT_PLAIN_REFUSALS = 2
 MISS_RUN_MATCH_PX = 40.0  # px between where a MISS should have run to and where the cursor is
 LOOK_GAPS = 5  # looks whose longest length is the next look's
 GHOST_END_ROOM = 60.0  # px from an end where a cursor out of hiding is not given the ghost's way
@@ -187,16 +202,21 @@ CAST_PATIENCE_SECONDS = 40.0  # from the first press, before a cast is given up
 # longest wait at a turn was 12.3 s, and the place was right all along).
 CAST_LIT_SECONDS = 13.0
 CAST_DIM_SECONDS = 0.8  # no lit button this long before the first press: walk first
-# 「当前位置无法抛竿。请移至船边重新尝试。」 (YES-BD2 #174): walk one way a
-# step at a time.  Live 2K 2026-12-23 on the same turtle: a cast is taken only
-# at the rail and facing the water; the cast button is dim where it would be
-# refused and white where it would be taken (scene.cast_lit), so a step that
-# lights it is followed by a cast, and so is each way's last step.  Round the
-# boat twice, not A then D: D's steps only undo A's.
-EDGE_KEYS = ("w", "a", "s", "d")
-EDGE_STEP_SECONDS = 0.4
-EDGE_STEPS = 5  # per way
-EDGE_ROUNDS = 2
+# 「当前位置无法抛竿。请移至船边重新尝试。」 (YES-BD2 #174): a cast is taken
+# only at the rail and FACING the water; the cast button is white there and
+# grey everywhere else (scene.cast_lit), so it is watched while the key is
+# down.  Until 2027-01-02 each way was five steps of 0.4 s, twice round, D
+# undoing A: a player's turtle moved ~50 px a step (the 2K ~200) and after
+# 80 s she stood where she had begun (YES-BD2 #223); in a 2K caravel's stern
+# corner only S leads out, 2.2 s of it.  Now a short round, then one that reaches the
+# rail from anywhere, then that one the other way round.  A way along a rail
+# faces along it: a tap to each side looks at the water there.
+EDGE_ROUNDS = (("wasd", 1), ("wasd", 3), ("dsaw", 3))  # keys, stretches of each
+EDGE_STRETCH_SECONDS = 2.0
+EDGE_TAP_SECONDS = 0.15  # 0.05 s turns her on the 2K; #223's PC took 0.3 s to begin
+EDGE_SIDES = {"w": "ad", "s": "ad", "a": "ws", "d": "ws"}
+EDGE_KNOWN_MORE = 1.5  # the walk of last time, each way up to this many times as long
+EDGE_WAY_MAX_SECONDS = 12.0  # a longer one is not worth keeping
 EDGE_LIT_SECONDS = 0.3  # for the button to light after a step
 EDGE_TOAST_SECONDS = 4.0  # the old toast gone and the HUD back before the next cast
 IDLE_WAIT_SECONDS = 10.0  # for the scene to settle before a cast
@@ -253,6 +273,9 @@ CHARGE_GAP = 1.2  # s without the ring: it was not a stuck one
 CHARGE_GONE_SECONDS = 1.2  # this long with no ring after a release: let go
 # Presses to let it go: Space held this long (s); 0 = a click on the button.
 CHARGE_RELEASE_HOLDS = (CAST_HOLD_SECONDS, CAST_HOLD_AGAIN_SECONDS, 0)
+# ... from the second press on the game keeps the front this long after the
+# key-up: a slow game may still miss it after KEY_UP_TAKEN_SECONDS.
+CHARGE_KEY_UP_TAKEN = 0.4
 # Leo 12-14 「左上角使用時間如果到了 工具會處理嗎」「你進圖就是固定六小時一場，
 # 你為什麼不進圖後，釣個固定時間再退出」: a sail lasts 6 h (2K 12-14: 「剩下5小時
 # 59分鐘」 right after it).  The run keeps its own clock from the sail and,
@@ -322,34 +345,44 @@ def fish_hours(value) -> int:
 
 
 class _EdgeWalk:
-    """The steps to the boat's edge.  ``known``: the walk that got there last
-    time, ((key, steps), ...), taken first and whole.  ``next()``: (key,
-    steps, cast after it whether the button is lit or not), None at the end."""
+    """The ways to the boat's edge.  ``known``: the walk that got there last
+    time, ((key, seconds), ...), taken first.  ``next()``: (key, the longest
+    to hold it, cast after it whether the button is lit or not), None at the
+    end; ``went()``: how long it was really held."""
 
     def __init__(self, known=None):
         known = list(known or ())
-        self._todo = [(key, steps, index == len(known) - 1) for index, (key, steps) in enumerate(known)]
-        self._todo += [
-            (key, 1, step == EDGE_STEPS - 1)
-            for _round in range(EDGE_ROUNDS) for key in EDGE_KEYS for step in range(EDGE_STEPS)
-        ]
+        self._todo = []
+        for key, seconds in known:
+            # In stretches: a key the game dropped is pressed anew.
+            left = seconds * EDGE_KNOWN_MORE
+            while left > 0.01:
+                self._todo.append((key, min(left, EDGE_STRETCH_SECONDS), False))
+                left -= EDGE_STRETCH_SECONDS
+        if self._todo:
+            self._todo[-1] = (*self._todo[-1][:2], True)
+        for keys, stretches in EDGE_ROUNDS:
+            for key in keys:
+                for stretch in range(stretches):
+                    self._todo.append((key, EDGE_STRETCH_SECONDS, False))
+                    self._todo += [(side, EDGE_TAP_SECONDS, False) for side in EDGE_SIDES[key]]
+                # Facing its way again: the last look there is a cast.
+                self._todo.append((key, EDGE_TAP_SECONDS, True))
         self.walked = []
 
     def next(self):
-        if not self._todo:
-            return None
-        key, steps, last = self._todo.pop(0)
+        return self._todo.pop(0) if self._todo else None
+
+    def went(self, key, seconds):
         if self.walked and self.walked[-1][0] == key:
-            self.walked[-1] = (key, self.walked[-1][1] + steps)
-        else:
-            self.walked.append((key, steps))
-        return key, steps, last
+            seconds += self.walked.pop()[1]
+        self.walked.append((key, seconds))
 
     def way(self):
-        """The whole walk, to take again after the next sail (None: grown
-        longer than looking afresh)."""
-        whole = sum(steps for _key, steps in self.walked)
-        return tuple(self.walked) if 0 < whole <= len(EDGE_KEYS) * EDGE_STEPS * EDGE_ROUNDS else None
+        """The whole walk, to take again after the next sail (None: longer
+        than looking afresh)."""
+        whole = sum(seconds for _key, seconds in self.walked)
+        return tuple(self.walked) if 0 < whole <= EDGE_WAY_MAX_SECONDS else None
 
 
 class _LateBite:
@@ -476,12 +509,17 @@ class _HoldWatch:
 class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
     recover_home_on_failure = False
     start_from_home = False
+    goes_on_after_login = True
     rounds_limit: int | None = None  # a test run ends after so many fish
     login_wait_label = LABEL  # the auto-login's 「等…」 line while this run waits
     shutdown_left: int | None = None  # s to the shutdown while it counts down (the page, the card)
     _shutdown_cancelled = False
     _hours_ended = False  # this run stopped because its hours were up
-    _edge_way = None  # ((key, steps), ...) that led to this boat's edge, kept between runs
+    _edge_way = None  # ((key, seconds), ...) that led to this boat's edge, kept between runs
+    _front_took = 0.0  # s the last Space waited for the front (0: the game had it)
+    _front_costs: tuple = ()  # the last ones over 0
+    _front_back = 0.0  # s from the last Space's key-up until the front was given back
+    _front_plain_refused = 0  # times in a row the plain way gave no front
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -638,6 +676,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         notice = known_popups.server_error(self._boxes(frame, scene.DIALOG_ROI, "服务器提示"))
         if notice is None:
             return None
+        relogin_guard.note(notice)
         self.log_warning(f"{LABEL}：{known_popups.server_error_note(notice)}，按「确认」关掉。")
         for _attempt in range(2):
             self._click_reference_box(notice.confirm)  # 不用确认：下面看提示有没有消失
@@ -727,13 +766,90 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         """The cast / reel / hit button: Space, else a click on it.
         ``until``: looked at while Space is down, lets it up early (a green
         hold, _HoldWatch); ``seconds`` is then the longest hold."""
+        self._front_took = 0.0
+        self._key_down_at = self._key_up_at = None
         sent = self._send_game_key(SPACE, seconds, until=until) if until else self._send_game_key(SPACE, seconds)
+        self._front_back = monotonic() - self._key_up_at if self._key_up_at else 0.0
         if sent:
             return True
         x, y = scene.CAST_POINT
+        self._key_down_at = self._key_up_at = None
         self._last_press = None  # 看准时机的一下：不当成重按，不先花 0.5 秒看转圈
         self._click_reference(x, y)  # 不用确认：每一下之后都重看画面决定下一步
         return True
+
+    def _timed_button(self, seconds: float = TAP_SECONDS, until=None) -> None:
+        """_press_button for a press that is late after 0.1 s."""
+        self._timed_press = True
+        try:
+            self._press_button(seconds, until=until)  # 不用确认：每个调用处自己看画面
+        finally:
+            self._timed_press = False
+
+    def _wait_player_mouse(self) -> float:
+        """A bite and the bar do not wait for the player's mouse to stand
+        still (0.6 s: the fish is gone); a key leaves the cursor alone and
+        their window stays on top.  A button they hold is waited for as ever:
+        a drag must not be cut."""
+        if self._timed_press and not self._mouse_button_held_by_player():
+            return 0.0
+        return super()._wait_player_mouse()
+
+    def _player_dragging(self) -> bool:
+        """The player holds a mouse button right now (told by the takeover
+        hook; without it nothing waits for the mouse)."""
+        return mouse_guard.hooked() and self._mouse_button_held_by_player()
+
+    def _bring_game_to_foreground(self) -> bool:
+        """The front for a Space without the shared way's 0.4 s; that way
+        when this one is refused."""
+        if self._game_in_foreground():
+            return True
+        started = monotonic()
+        window = getattr(getattr(self.executor, "interaction", None), "hwnd_window", None)
+        target = getattr(window, "top_hwnd", None) or getattr(window, "hwnd", None)
+        if not target:
+            return False
+        try:
+            if not self._plain_front(target):
+                _set_foreground_attached(target)
+        except Exception as exc:
+            self.log_info(f"{LABEL}：把游戏换到前面出错：{exc!r}，再用一般的方法换。")
+        if self._game_in_foreground():
+            time.sleep(FRONT_SETTLE_SECONDS)
+        elif not super()._bring_game_to_foreground():
+            return False
+        self._front_took = monotonic() - started
+        self._front_costs = (self._front_costs + (self._front_took,))[-FRONT_COST_SAMPLES:]
+        return True
+
+    def _plain_front(self, target) -> bool:
+        if self._front_plain_refused >= FRONT_PLAIN_REFUSALS:
+            return False
+        import win32gui
+
+        try:
+            win32gui.SetForegroundWindow(target)
+        except Exception:
+            pass  # refused: counted below
+        end_at = monotonic() + FRONT_PLAIN_SECONDS  # 自己等：Windows 换前景只看 0.05 秒，不是等画面
+        while not self._game_in_foreground():
+            if monotonic() >= end_at:
+                self._front_plain_refused += 1
+                return False
+            time.sleep(0.003)
+        self._front_plain_refused = 0
+        return True
+
+    def _front_cost(self) -> float:
+        """s a Space will wait for the front: 0 while the game has it."""
+        try:
+            if self._game_in_foreground():
+                return 0.0
+        except Exception:
+            return 0.0
+        costs = sorted(self._front_costs)
+        return costs[len(costs) // 2] if costs else FRONT_COST_FIRST
 
     def _until(self, check, seconds: float, step: float = 0.15):
         """First truthy check() within ``seconds`` (always looks once).  Time
@@ -851,6 +967,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         frame = super().next_frame()
         if frame is None and self._game_gone():
             raise self._no_frame_error()
+        if frame is not None:
+            self._raise_if_connection_lost(frame)
         return frame
 
     def _game_gone(self) -> bool:
@@ -988,7 +1106,13 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             elif outcome == "not_idle":
                 why = f"等了 {IDLE_WAIT_SECONDS:.0f} 秒画面都没回到可以抛竿的样子（上方没看到银币栏）"
             elif outcome == "off_edge":
-                # Home and back in starts in the same place again.
+                # A new sail starts in the boat's middle, whatever corner the
+                # walk ended in: #223's player got to the edge from there 5
+                # times of 5.  Once; then it is the boat.
+                if not recovers and recover_or_stop("往船边走了几圈还是抛不了竿"):
+                    continue
+                if self._wait_for_login(keep_counts=True):
+                    return True
                 return self._stop(player_fix.text(
                     "站的位置不能抛竿，自动往船边走了几次还是不行",
                     "请在游戏里把人物走到船边，再重新开始自动钓鱼",
@@ -1470,6 +1594,9 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             and not bool(getattr(login, "_finished", False))
         )
 
+    def _wait_login_to_go_on(self) -> bool:
+        return self._wait_for_login(keep_counts=True)
+
     def _wait_for_login(self, keep_counts: bool) -> bool:
         """On the title screen with the auto-login taking over: end this run
         and let the login start it again when the game is home (True).
@@ -1633,7 +1760,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             self._walk_to_edge(edge)  # 不用确认：没走到的话下面抛竿时再走
         started = monotonic()
         # The walk ends by itself (_walk_to_edge says False).
-        while attempt < CAST_TRIES or edge.walked or monotonic() - started < CAST_PATIENCE_SECONDS:  # 自己等：游戏白天黑夜切换时不收抛竿，最多 CAST_PATIENCE_SECONDS；走船边最多 EDGE_ROUNDS 轮
+        while attempt < CAST_TRIES or edge.walked or monotonic() - started < CAST_PATIENCE_SECONDS:  # 自己等：游戏白天黑夜切换时不收抛竿，最多 CAST_PATIENCE_SECONDS；走船边走完 EDGE_ROUNDS 就停
             self.info_set("当前阶段", "抛竿" if not attempt + quick else f"抛竿（第{attempt + quick + 1}次）")
             hold = random.uniform(*(CAST_HOLD_RANGE if not attempt + quick else CAST_HOLD_AGAIN_RANGE))
             self.cast_holds.append(hold)
@@ -1727,17 +1854,26 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self.info_set("当前阶段", "走到船边")
         if not edge.walked:
             self.log_info(f"{LABEL}：站的位置抛不了竿，自己往船边走。")
-        while True:  # 自己等：最多 EDGE_ROUNDS 轮四个方向，每步 0.4 秒
-            step = edge.next()
-            if step is None:
-                self.log_warning(f"{LABEL}：四个方向都走过了，游戏还是抛不了竿。")
+        been_dim = not whole
+
+        def lights() -> bool:
+            nonlocal been_dim
+            lit = self.cast_lit(self.next_frame())
+            been_dim = been_dim or not lit
+            return lit and been_dim
+
+        for _ in count():  # 自己等：_EdgeWalk 走完就停，每段最多 EDGE_STRETCH_SECONDS
+            way = edge.next()
+            if way is None:
+                self.log_warning(f"{LABEL}：几个方向都来回走过了，游戏还是抛不了竿。")
                 return False
-            key, steps, last = step
-            if not self.hold_key(key, steps * EDGE_STEP_SECONDS):
+            key, seconds, last = way
+            began = monotonic()
+            if not self.hold_key(key, seconds, until=lights):
                 return False
-            lit = bool(self._until(lambda: self.cast_lit(self.next_frame()), EDGE_LIT_SECONDS, step=0.1))
-            whole = whole and lit
-            if last or (lit and not whole):
+            edge.went(key, min(seconds, monotonic() - began))
+            # Still white standing there: not one look at something passing by.
+            if self._until(lights, EDGE_LIT_SECONDS, step=0.1) or last:
                 break
 
         def ready():
@@ -1754,7 +1890,8 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         seen while the line flies is scenery.  A line found already out (or
         cast by a stuck charge let go) may have its real bite up at once."""
         self.info_set("当前阶段", "等鱼上钩")
-        started = monotonic()
+        # The line flies since the key-up, not since the front was given back.
+        started = monotonic() - (self._front_back if fresh_cast else 0.0)
         check_at = started + BITE_CHECK_SECONDS
         marks = 0
         scenery: list = []
@@ -1834,7 +1971,11 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         self.log_info(f"{LABEL}：右下角蓄力圈一直在转（抛竿卡在蓄力），放开它。")
         for attempt, hold in enumerate(CHARGE_RELEASE_HOLDS):
             if hold:
-                self._press_button(hold)  # 不用确认：下一行看蓄力圈有没有停
+                self.key_up_taken = CHARGE_KEY_UP_TAKEN if attempt else type(self).key_up_taken
+                try:
+                    self._press_button(hold)  # 不用确认：下一行看蓄力圈有没有停
+                finally:
+                    del self.key_up_taken
             else:
                 x, y = scene.CAST_POINT
                 self._click_reference(x, y)  # 不用确认：下一行看蓄力圈有没有停
@@ -1902,7 +2043,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 return state
         else:
             return "cast_lost"
-        self._press_button()  # 不用确认：play_minigame 等进度条出现，没出现就算这一竿没拉到
+        self._timed_button()  # 不用确认：play_minigame 等进度条出现，没出现就算这一竿没拉到
         self.info_set("当前阶段", "拉竿")
         for _back in range(3):
             played = self.play_minigame()
@@ -1921,15 +2062,17 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         hit_yet = False  # until this fish's first HIT the game takes presses later
         missed_first = 0  # presses before the first HIT that did not freeze the bar
 
+        front = 0.0  # s the next press will wait for the front (_front_cost)
+
         def delay() -> float:
             if hit_yet:
-                return timing.delay
+                return timing.delay + front
             extra = timing.first_extra
             if missed_first % 2:
                 # Missed with it: try the other way once (a PC whose first
                 # press is not late would otherwise never hit to learn that).
                 extra = 0.0 if extra >= planner.FIRST_HIT_EXTRA / 2 else planner.FIRST_HIT_EXTRA
-            return timing.delay + extra
+            return timing.delay + extra + front
 
         started = monotonic()
         self._last_press_at = self._ready_at = self._last_zone_press_at = None
@@ -1969,6 +2112,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         seen_reading = None  # the last reading with the cursor in it
         gaps = []  # the last few looks' lengths
         while monotonic() - started < MINIGAME_MAX_SECONDS:  # 自己等：拉竿小游戏逐帧看，最多 MINIGAME_MAX_SECONDS
+            front = self._front_cost()
             look_start = monotonic()
             frame = self.next_frame()
             got = monotonic()
@@ -2220,6 +2364,9 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                     # land past the zone, a MISS costs 3 s.  Look again.
                     self.late_skips += 1
                     continue
+            if self._player_dragging():
+                self.late_skips += 1  # after the drag the press would be too late: look again
+                continue
             if self._ready_at is not None:
                 self.run_waits.append(monotonic() - self._ready_at)
             # A green hold keeps the key down from the first square into the
@@ -2228,19 +2375,21 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 # Up when the cursor, watched while held, reaches the far
                 # square (planner.release_in); the planned time only when
                 # it cannot be seen.
-                watch = _HoldWatch(self, decision, delay())
-                self._press_button(planner.hold_cap(decision.hold), until=watch)  # 不用确认：拉竿是逐帧看进度条，下面等游标动了再判断
+                watch = _HoldWatch(self, decision, delay() - front)
+                self._timed_button(planner.hold_cap(decision.hold), until=watch)  # 不用确认：拉竿是逐帧看进度条，下面等游标动了再判断
                 self.log_info(
                     f"{LABEL}：绿区按住 {watch.held():.2f} 秒（算的 {decision.hold:.2f} 秒；{decision.why}；{watch.how}）。"
                 )
             else:
-                self._press_button(decision.hold or TAP_SECONDS)  # 不用确认：拉竿是逐帧看进度条，下面等游标动了再判断
+                self._timed_button(decision.hold or TAP_SECONDS)  # 不用确认：拉竿是逐帧看进度条，下面等游标动了再判断
                 if decision.hold:
                     self.log_info(f"{LABEL}：绿区按住 {decision.hold:.2f} 秒（{decision.why}）。")
             self.presses[decision.kind] = self.presses.get(decision.kind, 0) + 1
             self.info_set("拉竿", decision.why)
-            pressed_at = monotonic()
-            sent_at = pressed_at - (decision.hold or TAP_SECONDS)
+            # From behind the player's window the press comes back later than
+            # its key-up (the front is given back first).
+            pressed_at = self._key_up_at or monotonic()
+            sent_at = self._key_down_at or pressed_at - (decision.hold or TAP_SECONDS)
             if self._last_press_at is not None:
                 self.press_gaps.append(pressed_at - self._last_press_at)
             self._last_press_at = pressed_at
@@ -2255,6 +2404,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 # the cursor (not a hit).
                 self._last_zone_press_at = pressed_at
                 held.key(sent_at, None if decision.send_x is None else decision.send_x + (decision.speed or 0.0) * delay())
+            front = 0.0  # from here on counted from the key, not from the plan
             ghost.forget()
             kept = None
             hidden_before = seen_reading = None
@@ -2277,7 +2427,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
                 mouth=decision.kind == "mouth",
             )
             # Ready again: from here to the next press is the run to a zone.
-            prior = self._speed_after(decision, frozen_x, moved_to, last_seen - sent_at)
+            prior = self._speed_after(decision, frozen_x, moved_to, last_seen - sent_at + self._front_took)
             if prior is None and frozen_x is not None and (moved_to is None or moved_to < planner.CURSOR_LEFT + THROWN_BACK_PX):
                 # A hit throws it back to the left end at this fish's speed,
                 # also when the press itself carried none or the throw-back
@@ -2335,7 +2485,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
             if frozen_x is not None:
                 timing.learn_cycle(self._ready_at - pressed_at)
                 if not decision.hold:  # a hold freezes where it let go
-                    took = planner.measured_delay(decision, frozen_x)
+                    took = planner.measured_delay(decision, frozen_x, self._front_took)
                     if hit_yet:
                         timing.learn(took)
                     else:
@@ -2392,7 +2542,7 @@ class FishingTask(daily_settle.DailySettleMixin, BaseBD2Task):
         for tap in range(ICE_TAPS):
             if tap:
                 self.sleep(ICE_TAP_GAP)
-            self._press_button()  # 不用确认：破冰后 play_minigame 接着逐帧看冰还在不在
+            self._timed_button()  # 不用确认：破冰后 play_minigame 接着逐帧看冰还在不在
 
     def _log_cadence(self, gaps_before: int) -> None:
         """One line per minigame: how often it pressed (the gaps between

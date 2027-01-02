@@ -34,12 +34,15 @@ from src.utils import (
     keep_awake,
     known_popups,
     ocr_reread,
+    relogin_guard,
+    server_notice,
     server_wait,
     wait_tally,
 )
 from src.utils.frozen_screen import (
     FROZEN_SCREEN_SECONDS,
     INEFFECTIVE_PRESSES,
+    ConnectionLost,
     FrozenScreen,
     FrozenWatch,
     ItemClock,
@@ -142,6 +145,13 @@ CURSOR_CALLS = ("SetCursorPos", "GetCursorPos", "SendInput", "mouse_event", "Cli
 CURSOR_REFUSED_PAUSE_SECONDS = 2.0
 # A key whose press lost the front half way is pressed once more.
 KEY_FRONT_ROUNDS = 2
+# A key pressed from behind the player's window: the front goes back to that
+# window only this long after the key-up.  The game reads its keys once a
+# picture and only while it has the front; given back at once, it never saw
+# the key come up and took it as held for good (player 2027-01-02 自动钓鱼:
+# 「一直卡在蓄力条…只要切后台就会出现这个情况」).  2K 2027-01-02, casts held for
+# good, of 8 each: at once 8, after 0.03 s 1, 0.05 s 0, 0.1 s 1, 0.2 s 0.
+KEY_UP_TAKEN_SECONDS = 0.2
 # How a key press (WASD walk, shortcut tap) runs: it never moves the cursor,
 # so the player's mouse is not held (BlockInput / mouse_guard) and the cursor
 # not put back.  Player 2026-12-08 (v0.5.31 每周偷窃, walks of 0.3 s steps):
@@ -402,6 +412,11 @@ def _run_watched_tries(task, run, args, kwargs, stepped_in):
             task.log_info(f"{name}：已回主页，再做一次。")
             problem_report.forget_skip_frames()
             continue
+        except ConnectionLost as exc:
+            # No Esc and no second try here: the game goes back to its title,
+            # and the run goes on after the new login (guarded_run, 一键日常).
+            _leave_lost_connection(task, exc)
+            return False
         except FrozenScreen as exc:
             # Leo 2026-10-14 「那就按esc 而且要跟用戶說明是哪裡卡住觸發了這個」:
             # the step it stuck on goes in front of the reason, Esc goes first.
@@ -422,6 +437,25 @@ def _run_watched_tries(task, run, args, kwargs, stepped_in):
         task.log_info(f"{name}：已回主页，再试一次。")
         problem_report.forget_skip_frames()
     return False
+
+
+def _leave_lost_connection(task, exc) -> None:
+    """The game's notice that the connection is gone is up: say so with the
+    step it came on, press its 确认 and hand the title screen to the login."""
+    where = stuck_step(task)
+    why = f"做到「{where}」时，{exc}" if where else str(exc)
+    try:
+        problem_report.note_stuck(task, where)
+    except Exception:
+        pass  # the record must never break the run
+    task._why = why
+    task.log_warning(f"{getattr(task, 'name', '')}：{why}。")
+    try:
+        task._way_home()
+    except (TaskDisabledException, FinishedException):
+        raise
+    except Exception as home_exc:
+        task.log_info(f"断线后回标题画面时出错：{home_exc!r}")
 
 
 def _failure_text(task) -> str:
@@ -877,8 +911,9 @@ def _front_given_back(task, action: Callable, pin: bool) -> Callable:
     before, a key press left the game in front, and the player's next click
     or key landed on the game and stopped the run).  ``pin`` keeps the
     player's window on top meanwhile, so the game never shows (keys only: a
-    real mouse press would land on the pinned window).  The player's keys
-    meanwhile are kept off the game (takeover.py)."""
+    real mouse press would land on the pinned window), and for keys the
+    front stays ``task.key_up_taken`` s after the key-up, or the game misses
+    it.  The player's keys meanwhile are kept off the game (takeover.py)."""
 
     def run():
         import win32gui
@@ -898,6 +933,8 @@ def _front_given_back(task, action: Callable, pin: bool) -> Callable:
         try:
             return action()
         finally:
+            if pin:
+                time.sleep(getattr(task, "key_up_taken", KEY_UP_TAKEN_SECONDS))
             try:
                 # Only while the tool's press holds the front: a window the
                 # player switched to meanwhile stays.
@@ -1052,12 +1089,22 @@ class BaseBD2Task(BaseTask):
     # runs once more from home.  Only for tasks whose second run cannot spend
     # or dismantle twice.
     frozen_retry = False
+    # Dropped connection in the middle of a run the player started: once the
+    # login is home it is started again.  None: as frozen_retry (a run that is
+    # safe to do again from 主页).
+    goes_on_after_login: bool | None = None
     # A run that returned False runs once more from home too; None: as
     # ``frozen_retry``.  False for a task that already redoes its own parts.
     failure_retry: bool | None = None
     # This run ended on the title screen and the auto-login starts it again.
     _start_after_login = False
     _login_waits = 0
+    # s the game keeps the front after a key pressed from behind a window.
+    key_up_taken = KEY_UP_TAKEN_SECONDS
+    _key_down_at = None  # monotonic() of the last key's down and up
+    _key_up_at = None
+    # The next key is a matter of 0.1 s (自动钓鱼's bar): never pressed again.
+    _timed_press = False
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -1127,8 +1174,13 @@ class BaseBD2Task(BaseTask):
                         stepped_in = True  # on its way home: look again first
                 # Daily and weekly tasks are watched for a frozen screen.
                 watched = constructed and (wanted or getattr(type(self), "start_from_home", False))
+                if keep and constructed:
+                    self._notice_look = server_notice.NoticeLook()
                 try:
                     result = _run_tallied(self, run, args, run_kwargs, stepped_in, watched)
+                except ConnectionLost as exc:  # a run without the stuck watch
+                    _leave_lost_connection(self, exc)
+                    result = False
                 except TaskDisabledException:
                     problem_report.note_problem(self, "stop")
                     raise
@@ -1147,6 +1199,11 @@ class BaseBD2Task(BaseTask):
                         except Exception as home_exc:
                             logger.warning(f"{self.name}：失败后回主页也出错：{home_exc!r}")
                     raise
+                finally:
+                    self._notice_look = None
+                if result is False and top and self._goes_on_after_lost_login():
+                    scope.ended = problem_report.SETUP
+                    return True  # not a failure: it goes on by itself
                 if result is False:
                     reason = ""
                     if keep and not getattr(self, "child_tasks", None):
@@ -1297,6 +1354,19 @@ class BaseBD2Task(BaseTask):
         self.log_info(f"{self.name}：{message}")
         return True
 
+    def _goes_on_after_lost_login(self) -> bool:
+        """The run ended on the title screen (the connection dropped, Leo
+        2027-01-02 「這個要能處理」「按下後會回到登入畫面」): let the login start
+        it again, as 一键日常 already did for its own items."""
+        cls = type(self)
+        goes_on = cls.frozen_retry if cls.goes_on_after_login is None else cls.goes_on_after_login
+        if not goes_on or not getattr(self, "_recovery_saw_title", False):
+            return False
+        return bool(self._wait_login_to_go_on())
+
+    def _wait_login_to_go_on(self) -> bool:
+        return self.wait_for_login()
+
     @classmethod
     def release_after_login(cls, executor, task=None) -> bool:
         """The auto-login is home: start the run that waited for it."""
@@ -1304,6 +1374,7 @@ class BaseBD2Task(BaseTask):
         if task is None or not getattr(task, "_start_after_login", False):
             return False
         task._start_after_login = False
+        task._going_on = True  # what the run before it counted still counts
         task.info_clear()  # as a start by the player does
         task._enabled = True
         if not executor.enqueue_onetime_task(task):
@@ -1313,7 +1384,7 @@ class BaseBD2Task(BaseTask):
 
     def cancel_resume(self) -> None:
         """A start by the player, or 停止 while it waits."""
-        self._start_after_login = False
+        self._start_after_login = self._going_on = False
         self._login_waits = 0
 
     def _leave_home_after_failed_run(self) -> None:
@@ -1563,6 +1634,7 @@ class BaseBD2Task(BaseTask):
             frame = self._next_picture()
 
         self._note_server_ring(frame)
+        self._raise_if_connection_lost(frame)
 
         # Every wait asks the task looking at the game whether a still screen
         # shows the loading ring or a loading word before calling it stuck.
@@ -1594,6 +1666,30 @@ class BaseBD2Task(BaseTask):
             self.save_frame(screenshot_name, frame)
         return frame
 
+    def _raise_if_connection_lost(self, frame) -> None:
+        """ConnectionLost once the game's notice (「(-6)」) is on ``frame``: no
+        page a step waits for comes any more.  By the box's picture first, so
+        a frame without one costs next to nothing (server_notice.py)."""
+        look = getattr(self, "_notice_look", None)
+        if look is None or getattr(self, "_notice_looks_off", 0):
+            return
+        error = look.look(frame, self._read_notice_box, time.monotonic())
+        if error is not None:
+            relogin_guard.note(error)
+            raise ConnectionLost(known_popups.server_error_note(error))
+
+    def _read_notice_box(self, frame) -> list:
+        height, width = frame.shape[:2]
+        left, top, right, bottom = server_notice.BOX_RELATIVE_ROI
+        box = frame[int(top * height) : int(bottom * height), int(left * width) : int(right * width)]
+        try:
+            return list(self.ocr(frame=box, name="断线提示", reread=False) or [])
+        except (TaskDisabledException, FinishedException):
+            raise
+        except Exception as exc:
+            self.log_info(f"看断线提示时出错：{exc!r}")
+            return []
+
     def diagnostic_frame(self):
         """The game picture for a failure screenshot.
 
@@ -1603,13 +1699,16 @@ class BaseBD2Task(BaseTask):
         保存失败」 with no reason, right after 「画面 10 秒没有变化」).
         """
         watch = getattr(self, "_frozen_watch", None)
-        if watch is None:
-            return self.capture_frame()
-        watch.paused += 1
+        looks_off = getattr(self, "_notice_looks_off", 0)
+        self._notice_looks_off = looks_off + 1
+        if watch is not None:
+            watch.paused += 1
         try:
             return self.capture_frame()
         finally:
-            watch.paused -= 1
+            self._notice_looks_off = looks_off
+            if watch is not None:
+                watch.paused -= 1
 
     def save_frame(self, name: str, frame) -> Path:
         PROBE_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -2354,6 +2453,14 @@ class BaseBD2Task(BaseTask):
             raise
         except Exception:
             return ""
+        error = known_popups.server_error(boxes)
+        if error is not None:
+            # A notice over a loading screen waits for a press, whatever the
+            # ring beside it says (Leo's 4K 2027-01-02: 「0%」 for 95 s).
+            if error.disconnected and getattr(self, "_notice_look", None) and not getattr(self, "_notice_looks_off", 0):
+                relogin_guard.note(error)
+                raise ConnectionLost(known_popups.server_error_note(error))
+            return ""
         height, width = frame.shape[:2]
         sign = loading_sign(boxes, width, height)
         if sign:
@@ -2396,7 +2503,7 @@ class BaseBD2Task(BaseTask):
             if frame is None:
                 return False
             boxes = list(self.ocr(frame=frame, name="共用弹窗", reread=False) or [])
-        except (TaskDisabledException, FinishedException):
+        except (TaskDisabledException, FinishedException, ConnectionLost):
             raise
         except Exception as exc:  # a popup look must never break the step
             self.log_info(f"{label}：查看弹窗失败：{exc}")
@@ -3028,8 +3135,11 @@ class BaseBD2Task(BaseTask):
         self._foreground_why = _what_is_in_front()
         return False
 
-    def hold_key(self, key: str, seconds: float, after_sleep: float = 0.0) -> bool:
+    def hold_key(
+        self, key: str, seconds: float, after_sleep: float = 0.0, until: Callable[[], object] | None = None
+    ) -> bool:
         """Hold one movement key (w/a/s/d) with the game in the foreground.
+        ``until``: looked at while walking, a truthy answer stops at once.
 
         Exception to the project's mouse-only rule, approved by the user for
         WASD movement (click-to-move off): the PC client read these reliably
@@ -3038,7 +3148,8 @@ class BaseBD2Task(BaseTask):
         a key can never land in another program.
         """
         codes = {"w": 0x57, "a": 0x41, "s": 0x53, "d": 0x44}
-        if not self._send_game_key(codes[key], seconds):
+        sent = self._send_game_key(codes[key], seconds, until=until) if until else self._send_game_key(codes[key], seconds)
+        if not sent:
             self.info_set("按键移动", f"{key} 未发送：游戏窗口不在最前面")
             self.log_warning(
                 "游戏窗口不在最前面，已停止键盘移动，避免按键打到其他窗口。"
@@ -3243,6 +3354,7 @@ class BaseBD2Task(BaseTask):
                     return
                 scan = win32api.MapVirtualKey(code, 0)
                 win32api.keybd_event(code, scan, 0, 0)
+                self._key_down_at = time.monotonic()
                 try:
                     if until is None:
                         time.sleep(max(0.0, float(seconds)))
@@ -3253,7 +3365,8 @@ class BaseBD2Task(BaseTask):
                     held = self._game_in_foreground()
                 finally:
                     win32api.keybd_event(code, scan, win32con.KEYEVENTF_KEYUP, 0)
-                if held:
+                    self._key_up_at = time.monotonic()
+                if held or getattr(self, "_timed_press", False):
                     sent.append(True)
                     return
                 self.log_info("按键途中游戏窗口被换到后面，这一下可能没收到，重新按一次。")

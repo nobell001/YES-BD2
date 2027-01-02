@@ -547,7 +547,7 @@ class MismatchDialog(Floating):
         self.column.addWidget(body)
         warn = Alert("warn")
         warn_box = vbox(warn, (14, 10, 14, 10), 2)
-        for line in ("跑图先停下了，没有按任何技能。", "请在右上角选对账号，再按开始。"):
+        for line in ("跑图先停下了，没有按任何技能。", "请在左上角选对账号，再按开始。"):
             label = Text(line, None, wrap=True)
             label.setStyleSheet(f"color: {theme.tokens()['warn']};")
             warn_box.addWidget(label)

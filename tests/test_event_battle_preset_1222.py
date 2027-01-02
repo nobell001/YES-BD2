@@ -183,6 +183,51 @@ class RealPagesTest(unittest.TestCase):
                 self.assertEqual(team, task._on_team_page())
 
 
+class SimplifiedListTest(unittest.TestCase):
+    """YES-BD2 #222 (v0.6.31, 简中 1080p): the list is called 「阵形预设」 there,
+    so every run said 「按了「预设」没看到「预设阵形」」 with the list open.  Its
+    dialog writes the name last (2K 桌面分身 2027-01-02)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from onnxocr.onnx_paddleocr import ONNXPaddleOcr
+
+        cls.reader = ONNXPaddleOcr(use_angle_cls=False, use_openvino=True)
+
+    def _picture(self, name):
+        folder = os.path.join(os.path.dirname(__file__), "fixtures", "event_preset_222")
+        return cv2.imread(os.path.join(folder, name))
+
+    def _read(self, frame, roi):
+        x, y, w, h = roi
+        return [
+            box(text, x + sum(p[0] for p in at) / 4, y + sum(p[1] for p in at) / 4)
+            for at, (text, _score) in self.reader.ocr(frame[y : y + h, x : x + w])[0] or []
+        ]
+
+    def test_the_open_list_and_its_rows_are_read(self):
+        frame = self._picture("preset_list_cn_1080.jpg")
+        rows = self._read(frame, preset.LIST_ROWS_ROI)
+        self.assertTrue(preset.list_up(self._read(frame, preset.LIST_TITLE_ROI)))
+        self.assertTrue(preset.rows_up(rows))
+        self.assertFalse(preset._recent_tab(rows))
+        self.assertEqual(
+            [("无名称", "59077"), ("无名称", "55977")],
+            [row.key for row in preset.read_icons(frame, preset.preset_rows(rows))],
+        )
+
+    def test_the_dialog_names_the_preset(self):
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        frame[690:850, 960:1640] = self._picture("use_dialog_cn_question.png")
+        boxes = self._read(frame, (0, 0, 1920, 1080))
+        self.assertTrue(preset.dialog_up(boxes))
+        self.assertTrue(preset.dialog_names(boxes, "ap推图"))
+        self.assertFalse(preset.dialog_names(boxes, "预设"))
+        buttons = [b for b in boxes if preset._in_roi(b, preset.DIALOG_BUTTONS_ROI)]
+        x, y = preset._centre(preset._find(buttons, preset.CONFIRM_WORDS))
+        self.assertLess(abs(x - preset.CONFIRM_POINT[0]) + abs(y - preset.CONFIRM_POINT[1]), 20)
+
+
 class RunModeTest(unittest.TestCase):
     def _run(self, on, ap=5, back=True):
         task = make_task(Game(CN, []), **{event_preset.PRESET_ON_KEY: on})

@@ -1835,12 +1835,13 @@ def kept_press(
     )
 
 
-def measured_delay(decision: Decision, frozen_x: float) -> float | None:
+def measured_delay(decision: Decision, frozen_x: float, front_took: float = 0.0) -> float | None:
     """From where a hit froze the cursor: how long the press really took
-    (s), or None when it does not fit (a throw-back, a slow cursor)."""
+    (s), or None when it does not fit (a throw-back, a slow cursor).
+    ``front_took``: s of it that went on getting the game in front."""
     if decision.send_x is None or abs(decision.speed) < 100:
         return None
-    took = (frozen_x - decision.send_x) / decision.speed
+    took = (frozen_x - decision.send_x) / decision.speed - front_took
     return took if 0.0 <= took <= 0.25 else None
 
 

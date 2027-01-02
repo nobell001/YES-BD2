@@ -246,12 +246,15 @@ class SkillMeter(QWidget):
         self.value.set_text(f"{used} / {limit}")
 
 
+CARDS_DONE = "张卡带这周跑完"  # after the big number, so only with one
+
+
 class MapPage(Page):
     interval = 5000
 
     def __init__(self):
         super().__init__("shellMap", "跑图")
-        self.banner = self.set_hero(Hero("张卡带这周跑完", "map", LOW))
+        self.banner = self.set_hero(Hero("这周的跑图进度", "map", LOW))
         self.steal_chip = self.banner.add_chip(ChipButton("顺便偷窃", "hand", checkable=True))
         self.steal_chip.toggled.connect(self._set_steal)
         # A player 2026-11-16: every card still showed last week's done;
@@ -322,7 +325,7 @@ class MapPage(Page):
     def _build_cards(self) -> None:
         card = Card()
         column = vbox(card, (18, 11, 18, 13), 7)
-        head = Heading("gamepad-2", "卡带", "点一下就不跑这张，再点一下跑回来")
+        head = Heading("gamepad-2", "卡带", "点一下就不跑这张，再点一下恢复")
         self.reset_range = Button("全部都跑", "secondary", size="sm", on_click=self._all_cards)
         head.row.insertWidget(3, self.reset_range)
         self.maps_done = head.add(Text("", "muted", elide=True))
@@ -525,8 +528,10 @@ class MapPage(Page):
         progress = self._progress
         if progress is None:
             self.banner.set_number(None)
+            self.banner.set_title("这周的跑图进度")
             return
         cards = len(progress.cards)
+        self.banner.set_title(CARDS_DONE)
         self.banner.set_number(progress.cards_done, f"/ {cards}")
         self.maps_done.set_text(
             tf("地图跑了 {done} / {total} 张", done=progress.maps_done, total=progress.maps_total)

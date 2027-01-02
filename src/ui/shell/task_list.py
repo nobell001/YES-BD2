@@ -74,7 +74,7 @@ class IconSwitch(QAbstractButton):
             self.setChecked(on)
             self.blockSignals(False)
             self._on.go(1.0 if on else 0.0)
-        hint = t("点一下就不跑这项") if on else t("点一下跑回来")
+        hint = t("点一下就不跑这项") if on else t("点一下恢复，照常跑")
         if hint != getattr(self, "_hint", None):
             self._hint = hint
             attach_hint(self, hint)

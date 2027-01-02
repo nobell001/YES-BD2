@@ -45,12 +45,12 @@ from src.ui.shell.widgets import (
 )
 from src.utils import accounts
 
+# Each but 没有开始跑 stands after the big number: 「8 项跑完了」.
 SUMMARY_TITLE = {
-    run_report.ENDED_DONE: "跑完了",
-    run_report.ENDED_FAILED: "跑完了，有项目失败",
-    run_report.ENDED_ABORTED: "中途停了",
-    run_report.ENDED_STOPPED: "手动停止了",
-    run_report.ENDED_ERROR: "出错停了",
+    run_report.ENDED_DONE: "项跑完了",
+    run_report.ENDED_ABORTED: "项完成，中途停了",
+    run_report.ENDED_STOPPED: "项完成，手动停止了",
+    run_report.ENDED_ERROR: "项完成，出错停了",
     run_report.ENDED_SETUP: "没有开始跑",
 }
 # 停止 with nothing to see here (桌面分身, login wait): how long the
@@ -685,9 +685,9 @@ class HomePage(Page):
         self.route.setVisible(not setup)
         self.banner.set_number(None if setup else done)
         if ended == run_report.ENDED_FAILED:
-            self.set_title(tf("完成 {done} 项，{failed} 项失败", done=done, failed=failed))
+            self.set_title(tf("项完成，{failed} 项失败", failed=failed))
         else:
-            self.set_title(SUMMARY_TITLE.get(ended, "跑完了"))
+            self.set_title(SUMMARY_TITLE.get(ended, "项跑完了"))
         when = f"{t(data.day_text(finished))} {data.clock_text(finished)}"
         self.time_chip.set_text(fmt_clock(finished - (report.get("started") or finished)))
         label = t(report.get("label") or "")

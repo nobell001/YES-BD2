@@ -29,7 +29,7 @@ from src.tasks.steal.targets import (
 )
 from src.utils import minimap_nav as nav
 from src.utils.calibration import FHD_1080, reference_rect_to_relative_roi
-from src.utils.frozen_screen import FrozenScreen, ItemTooLong, watch_over_again
+from src.utils.frozen_screen import FrozenScreen, RunOver, watch_over_again
 from src.utils.press_confirm import press_and_confirm, wait_for
 from src.utils.stage_walk import WalkStep
 from src.utils.stop_exc import reraise_if_stopping
@@ -270,8 +270,8 @@ class StealRunner:
                         continue
                     current = target.card_id
                 outcome = self.steal_and_record(target)
-            except ItemTooLong:
-                raise  # the whole item is over its time
+            except RunOver:
+                raise  # the whole run is over (its time, the connection)
             except FrozenScreen as exc:
                 # One still screen (a load past 45 s, YES-BD2 #180) costs this
                 # NPC, not the week's steal: 主页, the cartridge once more,
@@ -308,7 +308,7 @@ class StealRunner:
         """The cartridge's own way home; a screen still on the way is "no"."""
         try:
             return bool(getattr(self.nav.return_home(), "success", False))
-        except ItemTooLong:
+        except RunOver:
             raise
         except FrozenScreen as exc:
             from src.tasks.BaseBD2Task import stuck_reason
@@ -329,7 +329,7 @@ class StealRunner:
             opened = self.nav.open_story_quick_switcher_from_sandbox(
                 sandbox_already_confirmed=True
             )
-        except ItemTooLong:
+        except RunOver:
             raise
         except Exception as exc:
             reraise_if_stopping()

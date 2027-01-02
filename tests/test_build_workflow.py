@@ -306,6 +306,80 @@ class BuildWorkflowTest(unittest.TestCase):
         )
         self.assertIn('.filename_suffix(`"txt`")', script)
 
+    def _launcher_patch(self, window_rs: str) -> subprocess.CompletedProcess:
+        """The script's own shortcut patch, run on ``window_rs``."""
+        pwsh = shutil.which("pwsh")
+        if pwsh is None:
+            self.skipTest("PowerShell 7 (pwsh) is not installed")
+        script = (ROOT / "scripts" / "prepare_pyappify_launcher.ps1").read_text(
+            encoding="utf-8-sig"
+        )
+        helper = script[script.index("function Replace-Between(") :].split("\n}\n", 1)[0] + "\n}\n"
+        patch = script[script.index("$desktopStart = ") :].split("\n}\n", 1)[0] + "\n}\n"
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "window.rs"
+            source.write_text(window_rs, encoding="utf-8", newline="\n")
+            run = Path(temp) / "run.ps1"
+            run.write_text(
+                "param([string]$Path)\n$ErrorActionPreference = 'Stop'\n"
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n"
+                + helper
+                + "$windowRs = Get-Content -LiteralPath $Path -Raw -Encoding UTF8\n"
+                + patch
+                + "$windowRs\n",
+                encoding="utf-8-sig",
+            )
+            return subprocess.run(
+                [pwsh, "-NoProfile", "-File", str(run), str(source)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+            )
+
+    # The lines of PyAppify v1.2.3's window.rs the patch works on.
+    WINDOW_RS = (
+        "    let shortcut_path = shortcut_dir.join(&shortcut_filename);\n"
+        "    write_app_shortcut(&shortcut_path)?;\n"
+        "    let launcher_shortcut_path = shortcut_dir.join(launcher_name);\n"
+        "    write_app_shortcut(&launcher_shortcut_path)?;\n"
+        "\n"
+        "    let desktop_dir = match app_handle.path().desktop_dir() {\n"
+        "        Ok(path) => path,\n"
+        "    };\n"
+        "    let desktop_shortcut = desktop_dir.join(shortcut_filename);\n"
+        "    if desktop_shortcut.exists() {\n"
+        "        let desktop_launcher_shortcut = desktop_dir.join(launcher_name);\n"
+        "        write_app_shortcut(&desktop_launcher_shortcut)?;\n"
+        "    }\n"
+        "    info!(\n"
+        "        \"Finished updating Windows shortcuts for app '{}'.\",\n"
+        "        app_name\n"
+        "    );\n"
+    )
+
+    def test_launcher_leaves_the_desktop_shortcut_alone(self):
+        # YES-BD2 PR #220 (SaberElixis): every start of the launcher wrote the
+        # desktop shortcut again and a second one beside it.
+        result = self._launcher_patch(self.WINDOW_RS)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn("desktop", result.stdout)
+        self.assertIn("write_app_shortcut(&shortcut_path)?;", result.stdout)
+        self.assertIn("write_app_shortcut(&launcher_shortcut_path)?;", result.stdout)
+        self.assertIn("Finished updating Windows shortcuts", result.stdout)
+
+    def test_a_changed_launcher_source_stops_the_build(self):
+        for gone in ("    let desktop_dir = match", "let launcher_shortcut_path"):
+            with self.subTest(gone=gone):
+                result = self._launcher_patch(self.WINDOW_RS.replace(gone, "x"))
+                self.assertNotEqual(0, result.returncode)
+
+    def test_the_patched_shortcut_source_is_written_back(self):
+        script = (ROOT / "scripts" / "prepare_pyappify_launcher.ps1").read_text(
+            encoding="utf-8-sig"
+        )
+        self.assertLess(
+            script.index("$desktopStart = "),
+            script.index("Set-Content -LiteralPath $windowRsPath -Value $windowRs"),
+        )
+
     def test_workflows_validate_uv_lock_and_exports(self):
         action = "astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b"
         for workflow in (self.workflow, self.test_workflow):

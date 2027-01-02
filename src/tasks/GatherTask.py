@@ -199,6 +199,7 @@ def steady_lines(reads) -> Counter:
 class GatherTask(ClaimPageMixin, BaseBD2Task):
     recover_home_on_failure = False
     start_from_home = False  # it goes on from where it stands in the 领地
+    goes_on_after_login = True  # it walks in from 主页 too
     _looked_around = False  # for a second site: once for as long as the tool is open
 
     def __init__(self, *args, **kwargs):

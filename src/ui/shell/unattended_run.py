@@ -148,10 +148,9 @@ class UnattendedRun(QObject):
             self.finish(code, reason, close_game)
             return
         waiting = bool(getattr(self.task, "_start_after_login", False))
-        if waiting and self._on_terms():
-            from src.utils.terms_dialog import TERMS_MESSAGE
-
-            self.finish(unattended.NEEDS_PERSON, TERMS_MESSAGE, close_game=False)
+        asks = self._login_asks_player() if waiting else ""
+        if asks:
+            self.finish(unattended.NEEDS_PERSON, asks, close_game=False)
             return
         if waiting or self._going():
             self._idle = 0
@@ -175,9 +174,17 @@ class UnattendedRun(QObject):
 
         return actions._login_task()
 
-    def _on_terms(self) -> bool:
+    def _login_asks_player(self) -> str:
+        """What the login waits for the player to do, "" when nothing."""
+        from src.utils.sign_in_page import SIGN_IN_MESSAGE
+        from src.utils.terms_dialog import TERMS_MESSAGE
+
         login = self._login()
-        return bool(login is not None and login.waiting_on_terms())
+        if login is None:
+            return ""
+        if login.waiting_on_terms():
+            return TERMS_MESSAGE
+        return SIGN_IN_MESSAGE if login.waiting_on_sign_in() else ""
 
     def _why_never(self) -> str:
         """The start's own error, else what the login said last (it cancels a

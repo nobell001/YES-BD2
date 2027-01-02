@@ -106,6 +106,21 @@ def distance(dx: float, dy: float) -> float:
     return float(np.hypot(dx, dy / DEPTH))
 
 
+# Sites built close together: another one's fence and lamp post run through the
+# drawing round the board, and the whole of it fell to 0.47 (YES-BD2 #225, two of
+# each side by side: the second 采石场 was never seen, 2 minutes of looking for
+# it each time).  Then the sign alone is looked for, the same drawing on both
+# kinds, and what stands beside it says which: a 伐木场 has the stump with the axe
+# on its left and the logs on its right.  1151 pictures of a 领地, sign 0.60 and
+# more: stump or logs 0.58-0.98 beside a 伐木场's, 0.35 at most beside a 采石场's.
+SIGN = (72, 4, 132, 72)  # left, top, right, bottom in board_forest.png
+SIGN_BESIDE = ((18, 28, 98, 112), (112, 14, 198, 96))
+SIGN_ROOM = 6  # px it may be off, half size
+SIGN_TO_BOARD = {QUARRY: (41, 17), FOREST: (-2, 21)}  # from its middle to the whole drawing's
+SIGN_LEAST = {QUARRY: 0.70, FOREST: 0.60}  # 0.68 at most on other pages and in a cave
+SIGN_WOOD_LEAST, SIGN_WOOD_MOST = 0.55, 0.36
+
+
 @lru_cache(maxsize=None)
 def _board_picture(site: str, turned: bool = False) -> np.ndarray:
     return image_io.read(ASSETS / f"board_{site}{'_turned' * turned}.png")
@@ -136,6 +151,11 @@ def find_boards(frame: np.ndarray, site: str) -> list[Board]:
     small = frame if frame.shape[1] == 960 else cv2.resize(frame, (960, 540), interpolation=cv2.INTER_AREA)
     boards: list[Board] = []
     peaks = [(*peak, turned) for turned in (False, True) for peak in _peaks(small, site, turned)]
+    peaks += [
+        (*sign, False)
+        for sign in _signs(small, site)
+        if all(abs(sign[1] - x) > 120 or abs(sign[2] - y) > 90 for _, x, y, _ in peaks)
+    ]
     for score, x, y, mirrored in sorted(peaks, reverse=True):
         board = Board(site, *ground(x, y), (x, y), score, mirrored)
         if not boards:
@@ -143,6 +163,24 @@ def find_boards(frame: np.ndarray, site: str) -> list[Board]:
         elif board.mirrored != boards[0].mirrored or distance(board.x - boards[0].x, board.y - boards[0].y) >= APART:
             return [*boards, board]
     return boards
+
+
+def _best_near(
+    small: np.ndarray, cut: np.ndarray, x: int, y: int, room: int, in_open: bool = False
+) -> tuple[float, int, int]:
+    """(how alike, left, top) of ``cut`` within ``room`` px of that place; -1
+    where it is off the screen or, with ``in_open``, where buttons lie."""
+    high, wide = cut.shape[:2]
+    if in_open:
+        left, top, right, bottom = (edge / 2 for edge in SCENE_BOX)
+        if x < left or y < top or x + wide > right or y + high > bottom:
+            return -1.0, x, y
+    left, over = max(0, x - room), max(0, y - room)
+    part = small[over : max(0, y + high + room), left : max(0, x + wide + room)]
+    if part.shape[0] < high or part.shape[1] < wide:
+        return -1.0, x, y
+    _low, score, _at, (px, py) = cv2.minMaxLoc(zero_mean_response(part, cut))
+    return float(score), left + px, over + py
 
 
 def _peaks(small: np.ndarray, site: str, turned: bool) -> list[tuple[float, int, int]]:
@@ -171,6 +209,55 @@ def _peaks(small: np.ndarray, site: str, turned: bool) -> list[tuple[float, int,
             if score >= LEAST[site]:
                 peaks.append((float(score), round((left + px + cut.shape[1] / 2) * 2), round((over + py + cut.shape[0] / 2) * 2)))
     return peaks
+
+
+@lru_cache(maxsize=None)
+def _sign_at(step: int) -> tuple[float, np.ndarray, np.ndarray, tuple[np.ndarray, ...]]:
+    """Its size in that part of the screen; the sign in half and quarter size,
+    and what may stand beside it in half size."""
+    size = size_at(BANDS[step][0]) / size_at(BOARD_ROWS[FOREST]) / 2
+    whole = _board_picture(FOREST)
+
+    def cut(box, part=1):
+        left, top, right, bottom = box
+        return cv2.resize(whole[top:bottom, left:right], None, fx=size / part, fy=size / part, interpolation=cv2.INTER_AREA)
+
+    return size, cut(SIGN), cut(SIGN, 2), tuple(cut(box) for box in SIGN_BESIDE)
+
+
+def _signs(small: np.ndarray, site: str) -> list[tuple[float, int, int]]:
+    """As :func:`_peaks`, by the sign alone and what stands beside it."""
+    tiny = cv2.resize(small, (480, 270), interpolation=cv2.INTER_AREA)
+    found = []
+    for step, (_row, top, bottom) in enumerate(BANDS):
+        size, sign, rough, beside = _sign_at(step)
+        high, wide = rough.shape[:2]
+        first = max(0, round(top / 4 - high / 2))
+        strip = tiny[first : min(270, round(bottom / 4 + high / 2))]
+        if strip.shape[0] < high:
+            continue
+        match = zero_mean_response(strip, rough)
+        for _peak in range(4):
+            _low, score, _at, (x, y) = cv2.minMaxLoc(match)
+            if score < SIGN_LEAST[FOREST] - ROUGH_LESS:
+                break
+            match[max(0, y - high) : y + high, max(0, x - wide) : x + wide] = -1
+            score, x, y = _best_near(small, sign, 2 * x, 2 * (first + y), ROUGH_OFF)
+            if score < SIGN_LEAST[site]:
+                continue
+            wood = []
+            for (left, over, *_), part in zip(SIGN_BESIDE, beside):
+                at = round(x + (left - SIGN[0]) * size), round(y + (over - SIGN[1]) * size)
+                wood.append(_best_near(small, part, *at, SIGN_ROOM, in_open=site == QUARRY)[0])
+            if site == FOREST and max(wood) < SIGN_WOOD_LEAST:
+                continue
+            # No wood beside it, and both places in the open: a 采石场.
+            if site == QUARRY and not all(-1 < alike <= SIGN_WOOD_MOST for alike in wood):
+                continue
+            to_x, to_y = SIGN_TO_BOARD[site]
+            middle = x + sign.shape[1] / 2 + to_x * size, y + sign.shape[0] / 2 + to_y * size
+            found.append((score, round(2 * middle[0]), round(2 * middle[1])))
+    return found
 
 
 def find_board(frame: np.ndarray, site: str) -> Board | None:

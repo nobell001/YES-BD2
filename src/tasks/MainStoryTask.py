@@ -56,7 +56,7 @@ from src.tasks.BaseBD2Task import KEY_TAP_SECONDS, _set_foreground_attached
 from src.tasks.main_story import borrow, options, preset, screen
 from src.tasks.main_story.screen import Kind
 from src.tasks.RewardClaimTasks import _ClaimTaskBase
-from src.utils import card_insert, letterbox, player_call
+from src.utils import card_insert, letterbox, player_call, player_fix
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.press_confirm import wait_for
 from src.utils.wait_limits import HeldFor, is_loading_dark
@@ -401,6 +401,7 @@ class MainStoryTask(_ClaimTaskBase):
     start_from_home = False
     frozen_retry = False
     failure_retry = False
+    goes_on_after_login = True  # as after the clone's drop below
     # The game's status bar shows while this runs, even with it off in 设置.
     status_bar_always = True
     # Start leaves the player's window in front: it runs behind it.
@@ -597,6 +598,7 @@ class MainStoryTask(_ClaimTaskBase):
         player_new = ""  # the last other quest read during it
         lost = False  # on the DEFEAT screen, or what follows until a known screen
         by_hand = False  # a lost battle being fought again: the player's own
+        in_story = False  # a screen of the story was seen since the start or the last 继续
         quest_seen = ""  # the quest line as last read outside a battle
         lost_quest = ""  # and before the lost battle
         arrived_watch = ArrivedWatch()
@@ -664,6 +666,7 @@ class MainStoryTask(_ClaimTaskBase):
                     self.info_set("当前画面", reading.kind.value)
                     self._test_shot(small, reading)
                 kind = reading.kind
+                in_story = in_story or kind not in (Kind.OTHER, Kind.FIELD, Kind.LOADING)
                 if kind == Kind.BATTLE:
                     battle_at = now
                     if battle_wait is None:
@@ -839,8 +842,8 @@ class MainStoryTask(_ClaimTaskBase):
                         home_look_at = now
                         home = self._home_confirmation_ok(frame, LABEL)
                     if home:
-                        self._pause_on_home()
-                        last_small, step = None, 0
+                        self._pause_on_home(from_story=in_story)
+                        last_small, step, in_story = None, 0, False
                         continue
                 if kind not in (Kind.BATTLE, Kind.LOADING) and now - last_change >= STILL_PAUSE:
                     if esc_at is None:
@@ -1153,13 +1156,21 @@ class MainStoryTask(_ClaimTaskBase):
             self.log_info(f"{LABEL}：画面上有「{word}」，自动暂停。按继续接着推。")
         self.pause()
 
-    def _pause_on_home(self) -> None:
-        """「偵測回主頁 就自動暫停」: nothing is pressed on 主页; 继续 goes on."""
-        self.info_set("状态", "回到主页，已暂停")
-        if self._in_clone():
+    def _pause_on_home(self, from_story: bool = False) -> None:
+        """「偵測回主頁 就自動暫停」: nothing is pressed on 主页; 继续 goes on.
+        Started (or 继续 pressed) on 主页 itself: call the player and say that
+        the story comes first.  YES-BD2 #226: 开始 and 继续 eight times there in
+        12 minutes, 「按继续接着推」 was all it said."""
+        in_clone = self._in_clone()
+        self.info_set("状态", "回到主页，已暂停" if from_story else "还在主页，请先进到剧情，再按继续")
+        if from_story and not in_clone:
+            self.log_info(f"{LABEL}：看到主页，自动暂停。进到剧情后，按继续接着推。")
+        elif from_story:
             # The clone's game always opens on 主页 (player 2026-12-03: it sat
             # there unannounced); the player goes into the story there.
             self._call_player(f"{LABEL}：看到主页，自动暂停。请在桌面分身窗口里进到剧情，再按继续接着推。")
         else:
-            self.log_info(f"{LABEL}：看到主页，自动暂停。按继续接着推。")
+            player_fix.say(self, "还在主页，推剧情不会自己选卡带", "请先在游戏里进到要推的剧情，再按「继续」")
+            where = "在桌面分身窗口里" if in_clone else "在游戏里"
+            self._call_player(f"{LABEL}：还在主页，已暂停。请先{where}进到要推的剧情，再按「继续」。")
         self.pause()

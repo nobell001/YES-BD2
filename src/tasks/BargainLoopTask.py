@@ -25,7 +25,7 @@ from src.tasks.map_trade.navigator_trade import (
     NO_BARGAIN_TALENT_MESSAGE,
 )
 from src.tasks.map_trade.vision import Vision
-from src.utils.frozen_screen import FrozenScreen, FrozenWatch
+from src.utils.frozen_screen import ConnectionLost, FrozenScreen, FrozenWatch
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
 LOOP_COUNT_KEY = "循环次数"
@@ -54,6 +54,8 @@ class BargainLoopTask(MapAutomationTaskBase):
 
     recover_home_on_failure = True
     start_from_home = True
+    goes_on_after_login = True  # the rounds done are kept (run)
+    _done = 0
 
     vision_threshold_key = TRADE_VISION_THRESHOLD_KEY
     ocr_threshold_key = TRADE_OCR_THRESHOLD_KEY
@@ -124,12 +126,15 @@ class BargainLoopTask(MapAutomationTaskBase):
     def run(self):
         total = loop_count(self.config.get(LOOP_COUNT_KEY, DEFAULT_LOOPS))
         navigator = Navigator(self, Vision(self))
-        self._done = 0
-        self.info_set("已砍价次数", f"0/{total}")
+        # Back after a new login: the rounds before it count.
+        self._done = self._done if self.__dict__.pop("_going_on", False) else 0
+        self.info_set("已砍价次数", f"{self._done}/{total}")
         self.info_set("状态", f"循环砍价启动，共 {total} 次。")
         home = False
         try:
             ok, message = self._loop(navigator, total)
+        except ConnectionLost:
+            raise
         except FrozenScreen as exc:
             # Said here, before the trip home rewrites 当前阶段: the summary
             # of a v0.5.16 player run named 「返回章节主页」 and the start line
@@ -152,11 +157,10 @@ class BargainLoopTask(MapAutomationTaskBase):
         return False
 
     def _loop(self, navigator, total: int) -> tuple[bool, str]:
-        self._done = 0
         # Started in his menu: the first 砍价 is pressed right there.  Started
         # beside him: the buy flow presses his prompt first.
         in_menu = getattr(self, "_start_spot", "") == "menu"
-        round_no = 1
+        round_no = self._done + 1
         tries = 0
         while round_no <= total:
             tries += 1
@@ -227,6 +231,8 @@ class BargainLoopTask(MapAutomationTaskBase):
             return False
         try:
             return bool(back())
+        except ConnectionLost:
+            raise
         except FrozenScreen as exc:
             self._stuck_here(stuck_reason(self, exc))
             return False  # find the merchant again
@@ -241,6 +247,8 @@ class BargainLoopTask(MapAutomationTaskBase):
         """
         try:
             return step()
+        except ConnectionLost:
+            raise
         except FrozenScreen as exc:
             return NavigationResult(False, ScreenState.UNKNOWN, self._stuck_here(stuck_reason(self, exc)))
 
@@ -259,6 +267,8 @@ class BargainLoopTask(MapAutomationTaskBase):
             return False
         try:
             return classify() == ScreenState.SHOP
+        except ConnectionLost:
+            raise
         except FrozenScreen as exc:
             self._stuck_here(stuck_reason(self, exc))
             return True  # not read: the shop may still be up, stop and say so

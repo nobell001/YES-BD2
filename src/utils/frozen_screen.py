@@ -70,6 +70,8 @@ LOADING_WORDS = ("nowloading", "loading", "加载", "载入", "读取中", "连�
 def loading_words(text: object) -> str:
     """The loading word the text shows ("" when none)."""
     flat = "".join(str(text or "").split()).lower()
+    # 繁中 「與伺服器連接中斷」 (the connection is gone) holds 「连接中」.
+    flat = flat.replace("连接中断", "").replace("連接中斷", "")
     return next((word for word in LOADING_WORDS if word in flat), "")
 
 
@@ -139,8 +141,18 @@ class FrozenScreen(Exception):
     """
 
 
-class ItemTooLong(FrozenScreen):
+class RunOver(FrozenScreen):
+    """The whole run is over, not only this step: a step's own try for a
+    stuck screen (once more, the next card) lets it through."""
+
+
+class ItemTooLong(RunOver):
     """An 一键日常 item ran past its time limit (ItemClock)."""
+
+
+class ConnectionLost(RunOver):
+    """The game says its connection is gone (「(-6)」): its only button goes
+    back to the title, so the run goes on after a new login, not from here."""
 
 
 # Looks further apart than this (a pause, the player's own play) do not

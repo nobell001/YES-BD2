@@ -51,7 +51,8 @@ REMEDY = re.compile(
 # or the PC needs, a step the player takes at that moment, or a per-card
 # reason whose run note is marked.  (file, words in the line): why.
 ALLOWED = {
-    ("src/compat/dependency_guard.py", "仍失败请把 logs"): "the tool's own install failed: send logs",
+    ("src/compat/dependency_guard.py", "请把 logs 文件夹"): "the tool's own install failed: send logs",
+    ("src/compat/dependency_guard.py", "请把启动器日志发给作者"): "the tool's own install failed: send logs",
     ("src/compat/starter_guard.py", "请手动完成该向导"): "official Starter's install wizard, shown on its own dialog",
     ("src/compat/starter_guard.py", "请把问题摘要发给我们"): "official Starter error dialog text",
     ("src/tasks/map_trade/navigator_sandbox.py", "请先在游戏里走到那张图开启传送阵"): (
@@ -63,6 +64,8 @@ ALLOWED = {
     ("src/tasks/trigger/AutoLoginTask.py", "请把游戏切到主页再按开始"): (
         "the game sat on a page the tool could not name: a step at that moment, not setup"
     ),
+    ("src/utils/sign_in_page.py", "请在游戏里自己登录"): "the game asks for its account: a login now, not setup",
+    ("src/tasks/trigger/AutoLoginTask.py", "请在游戏里自己登录账号"): "the same page, after 10 minutes",
 }
 
 SCANNED = ("src/tasks", "src/utils", "src/compat")

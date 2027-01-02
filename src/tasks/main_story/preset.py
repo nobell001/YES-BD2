@@ -14,9 +14,9 @@ The game (2K 桌面分身 繁中, 2026-12-16, 1920x1080 reference points):
 - TURN 1 waits for the player; the bottom-left row is 更換 · 順序交換 ·
   查看使用順序 · 預設 · 推薦配置, 「預設」 at (424,975), its word at (424,1002);
 - 「預設」 opens 「預設陣形」 (title (959,277), X (1549,250)), two rows in
-  view (names at y 348 / 565), each with 刪除 · 使用 · 覆蓋 (x 1229 / 1355 /
-  1481, y name + ~102); 「全部刪除」 top left; tabs 預設 / 近期使用陣形 below
-  (the second one's rows say 使用 · 複製);
+  view (names at y 348 / 565), each with 刪除 · 編輯 · 使用 · 覆蓋 (x 1103 /
+  1229 / 1355 / 1481, y name + ~102; 2026-12 had no 編輯); 「全部刪除」 top
+  left; tabs 預設 / 近期使用陣形 below (the second one's rows say 使用 · 複製);
 - no row says which preset is in use;
 - 使用 → 「使用預設」: 「是否要使用{name}預設？使用預設時，裝備也將一併更換。」
   取消 (1178,812), 確認 (1388,812).
@@ -53,24 +53,31 @@ PRESET_BUTTON_POINT = (424, 975)
 PRESET_BUTTON_ROI = (350, 975, 150, 55)  # the word 「預設」 under the icon
 PRESET_WORDS = ("预设",)
 LIST_TITLE_ROI = (700, 245, 520, 65)
-LIST_TITLE_WORDS = ("预设阵形", "预设阵型", "预设阵")
+# 简中 writes it the other way round: 「阵形预设」 (YES-BD2 #222, 2027-01-02:
+# the list stood open and 「预设阵形」 was waited for).
+LIST_TITLE_WORDS = ("预设阵形", "预设阵型", "预设阵", "阵形预设", "阵型预设")
+# A row's other buttons: with its 使用 they show the list whatever its title says.
+ROW_BUTTON_WORDS = ("覆盖", "复制")
 LIST_CLOSE_POINT = (1549, 250)
 LIST_ROWS_ROI = (370, 320, 1190, 470)  # y 320-790: names, powers, row buttons
 LIST_TABS_ROI = (500, 785, 920, 55)
 PRESET_TAB_POINT = (659, 813)
 COPY_WORDS = ("复制",)  # 近期使用阵形's rows: that tab is open
 USE_WORD = "使用"
-EMPTY_SLOT_WORDS = ("未设定", "notset", "???", "？？？")  # as ``simple`` leaves them (English: 「Not set」)
-USE_X = (1290, 1420)  # 刪除 is at 1229, 覆蓋 at 1481
+EMPTY_SLOT_WORDS = ("未设定", "未设置", "notset", "???", "？？？")  # as ``simple`` leaves them (English: 「Not set」)
+USE_X = (1290, 1420)  # 編輯 is at 1229, 覆蓋 at 1481
 NAME_X = (380, 1060)
 ROW_NAME_ABOVE_USE = (55, 150)  # px from a row's name up to its 使用 (live ~102)
 ROW_NAME_USE_LIVE = 102
+SLOT_BUTTON_WORDS = ("删除", "编辑", "使用", "覆盖", "保存", "储存", "复制")
+NAME_LINE_ABOVE_BUTTONS = (90, 145)  # 102 in 2026-12, 128 since; the badges stand ~76 above
+SAME_HEIGHT = 5  # px: a row that did not move
 LIST_SCROLL_POINT = (960 / 1920, 560 / 1080)
 LIST_SCROLLS = 30  # 2 rows per -2 notches; stops early at the end (Leo's 2K: 13 rows took 10)
 DIALOG_TITLE_ROI = (320, 245, 300, 60)
 DIALOG_TITLE_WORDS = ("使用预设",)
 DIALOG_TEXT_ROI = (960, 600, 680, 200)
-DIALOG_ASK_WORDS = ("是否要使用",)
+DIALOG_ASK_WORDS = ("是否要使用", "是否使用")
 # The English client (2K 2026-12-22): 「Would you like to use the {name}
 # preset?」, read before game_text would turn a name in it into 简中.
 DIALOG_ASK_WORDS_EN = ("would you like to use the",)
@@ -300,7 +307,12 @@ def pick_row(rows: list[Row], wanted: str, icon: int = 0, color: str = "") -> Ro
     return next((row for row in rows if same_name(row.name, wanted)), None)
 
 
-ASK_NAME = re.compile(r"(?:是否要使用(.+?)预设|wouldyouliketousethe(.+?)preset)[?？]")
+# 简中 names it after the words (2K live 2027-01-02): 「是否使用预设方案：{name}？
+# 使用预设时，装备也将一同更换。」, 繁中 and English between them.
+ASK_NAMES = (
+    re.compile(r"是否要?使用预设方案[:：]?(.+?)[?？]"),
+    re.compile(r"(?:是否要?使用(.+?)预设|wouldyouliketousethe(.+?)preset)[?？]"),
+)
 
 
 def dialog_up(boxes) -> bool:
@@ -326,6 +338,18 @@ def list_up(boxes) -> bool:
     )
 
 
+def rows_up(boxes) -> bool:
+    """The list by its rows: a 使用 with 覆盖 / 复制 right of it on the same
+    line (no other page here has the pair)."""
+    words = {simple(word) for word in ROW_BUTTON_WORDS}
+    sides = [_centre(box) for box in boxes or () if _name(box) in words]
+    return any(
+        x > row.use_point[0] and abs(y - row.use_point[1]) <= 20
+        for row in preset_rows(boxes)
+        for x, y in sides
+    )
+
+
 def dialog_names(boxes, row_name: str) -> bool:
     """「是否要使用{name}預設？」 names the row pressed (any name when it was
     not read).  The name is cut out of the question: a preset called 「預設」
@@ -338,8 +362,13 @@ def dialog_names(boxes, row_name: str) -> bool:
         return False
     if not row_name.strip():
         return True
-    found = ASK_NAME.search(text)
-    return found is not None and same_name(found.group(1) or found.group(2), row_name)
+    asked_for = [name for ask in ASK_NAMES for found in ask.findall(text) for name in _names(found)]
+    return any(same_name(name, row_name) for name in asked_for)
+
+
+def _names(found) -> list[str]:
+    """findall gives a text for one group, a tuple for two."""
+    return [name for name in ((found,) if isinstance(found, str) else found) if name]
 
 
 # -- the team on the board ---------------------------------------------------
@@ -427,6 +456,37 @@ def _seen(row: Row) -> str:
     return text
 
 
+def _name_lines(boxes) -> list[tuple[str, int]]:
+    """What each slot's name line says and where (empty 「未設定」 ones too), by
+    any of the row's buttons.  Not the faces' 「Lv.100」 and badges under it:
+    they are read now and then only, and the list's end took 27 scrolls for
+    11 (2K 2027-01-02)."""
+    words = {simple(word) for word in SLOT_BUTTON_WORDS}
+    buttons = [
+        _centre(box)[1]
+        for box in boxes or ()
+        if _centre(box)[0] > NAME_X[1] - 40 and _name(box) in words
+    ]
+    low, high = NAME_LINE_ABOVE_BUTTONS
+    return [
+        (_name(box), _centre(box)[1])
+        for box in sorted(boxes or (), key=lambda b: (round(float(b.y) / 20), float(b.x)))
+        if NAME_X[0] <= _centre(box)[0] <= NAME_X[1]
+        and any(low <= y - _centre(box)[1] <= high for y in buttons)
+    ]
+
+
+def _same_view(before, now) -> bool:
+    """The scroll moved nothing: the same name lines at the same heights.  Empty
+    slots all read alike, but a scroll is some 15 px short of a row (2K live
+    2027-01-02), so theirs stand elsewhere until the list ends."""
+    return (
+        before is not None
+        and len(before) == len(now)
+        and all(a[0] == b[0] and abs(a[1] - b[1]) <= SAME_HEIGHT for a, b in zip(before, now))
+    )
+
+
 def _find_row(
     port: Port, wanted: str, icon: int = 0, color: str = ""
 ) -> tuple[Row | None, list[str]]:
@@ -451,13 +511,7 @@ def _find_row(
             read_icons(frame, rows)
         new = [row for row in rows if row.key not in keys]
         seen.extend(_seen(row) for row in new)
-        # Everything written down the name side (empty 「未設定」 slots too):
-        # the same after a scroll = the list's end.
-        view = tuple(
-            _name(box)
-            for box in sorted(boxes, key=lambda b: float(b.y))
-            if NAME_X[0] <= _centre(box)[0] <= NAME_X[1]
-        )
+        view = _name_lines(boxes)
         if number is not None:
             for row in rows:
                 if row.key not in keys:
@@ -469,7 +523,7 @@ def _find_row(
             row = pick_row(rows, wanted, icon, color)
             if row is not None:
                 return row, seen
-        if scroll and view == last_view:
+        if scroll and _same_view(last_view, view):
             break  # the list's end: the scroll moved nothing
         last_view = view
         port.scroll(-2)
@@ -505,7 +559,7 @@ def use_preset(
         return Outcome(False, "左下没有「预设」按钮（这场可能是固定/临时队伍），不换")
     port.click(*button_point)  # 不用确认：下一步等「预设阵形」标题，没出现就不换
     _frame, boxes = _wait(port, LIST_TITLE_ROI, "预设阵形", list_up, WAIT_LIST)
-    if not list_up(boxes):
+    if not list_up(boxes) and not rows_up(port.look(LIST_ROWS_ROI, "预设列表")[1]):
         return Outcome(False, "按了「预设」没看到「预设阵形」，不换")
 
     row, seen = _find_row(port, wanted, icon, color)

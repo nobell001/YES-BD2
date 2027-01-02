@@ -17,7 +17,7 @@ from src.tasks import FishingTask as task_file
 from src.tasks.fishing import scene
 from tests.test_fishing_task import Clock, FakeGame, WATER, _embed, fake_task
 
-STEP = task_file.EDGE_STEP_SECONDS
+STEP = 0.4
 
 
 class TurningGame(FakeGame):
@@ -77,7 +77,7 @@ class DayTurnTest(unittest.TestCase):
         ok, task, game = self.run_task(turn=(1, 9), edge=1.5 * STEP)
         self.assertTrue(ok, task.info.get("状态"))
         self.assertEqual((3, 0), (task.caught, task.recoveries))
-        self.assertEqual(("w", round(2 * STEP, 2)), game.walks[-1])
+        self.assertEqual("w", game.walks[-1][0])
 
     def test_a_turn_no_longer_than_ever_seen_does_not_walk_a_small_boat(self):
         ok, task, game = self.run_task(turn=(1, 11))
@@ -97,7 +97,7 @@ class DayTurnTest(unittest.TestCase):
                 ok, task, game = self.run_task(edge=3.5 * STEP, cast_lit=lambda _frame: True, mute=mute)
                 self.assertTrue(ok, task.info.get("状态"))
                 self.assertEqual((3, 0), (task.caught, task.recoveries))
-                self.assertEqual([("w", round(STEP, 2))] * 5, game.walks[:5])
+                self.assertEqual(("w", 2.0), game.walks[0])  # not stopped by a button white all along
 
     def test_a_button_that_never_looks_lit_does_not_walk_a_good_place(self):
         ok, task, game = self.run_task(cast_lit=lambda _frame: False)

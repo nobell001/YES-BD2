@@ -36,7 +36,8 @@ does it once for every task; this module is that one place (Leo 2026-10-12,
 - 「确认」 on a server notice that carries an error code and has no other
   button (「当前并非赛季。，error:100019」 over a 镜中之战 battle when the
   season settles, player report 2026-11-01 23:00; 「与伺服器连接中断。重新开始
-  游戏（-6）」 when the connection drops, live 2026-11-06);
+  游戏（-6）」 when the connection drops, live 2026-11-06), or that says the
+  network timed out (「網路請求超時請檢查網路連接狀態。」, no code);
 - 「确认」 on the 「是否前往大厅？」 dialog, on the way home only (allow_cancel):
   it leaves the 抽抽乐 result page for the 抽抽乐 大厅, one step nearer home
   (see LOBBY_WORDS).
@@ -149,6 +150,14 @@ DISCONNECT_WORDS = (
     "连接中断", "連接中斷", "断开连接", "斷開連接", "重新开始游戏", "重新開始遊戲",
 )
 DISCONNECT_CODE = re.compile(r"[（(]\s*(-\d+)\s*[)）]")
+# This PC's own network was gone for ~40 s: 「公告／網路請求超時請檢查網路連接狀態。
+# ／確認」, no code, and its 確認 leads to the title screen too (2K 桌面分身
+# 2027-01-02 20:21, 20:26, 20:30).  Not known, it stood for ~50 s each time
+# until some other press happened to close it.  Any one of these is enough:
+# 简中 has not been seen, and 網路 is read as 网路 after the 繁→简 step.
+TIMEOUT_WORDS = (
+    "请求超时", "請求超時", "检查网络连接", "检查网路连接", "檢查網路連接",
+)
 # 「是否前往大厅？」: back or Esc on the 特别无限抽抽乐 result page asks it
 # (「前往大厅／即使离开本界面，也可以购买当前的抽抽乐结果。／是否前往大厅?／取消／
 # 确认」, live 4K 桌面分身 2026-12-19, 简中).  Its 确认 goes to the 抽抽乐 大厅
@@ -176,16 +185,25 @@ class ServerError:
 
     @property
     def disconnected(self) -> bool:
-        """The (-6) style notice; an 「error:」 one keeps the game's own words."""
-        text = normalize_ocr_text(self.message)
-        return self.code.startswith("-") and any(
-            normalize_ocr_text(word) in text for word in DISCONNECT_WORDS
+        """The (-6) style notice or the network's timeout: its 确认 leads to
+        the title.  An 「error:」 one keeps the game's own words."""
+        return self.timed_out or (
+            self.code.startswith("-") and _any_in(DISCONNECT_WORDS, normalize_ocr_text(self.message))
         )
+
+    @property
+    def timed_out(self) -> bool:
+        """This PC's network was gone; no other login of the account."""
+        return not self.code
+
+
+def _any_in(words, text: str) -> bool:
+    return any(normalize_ocr_text(word) in text for word in words)
 
 
 def server_error(boxes) -> ServerError | None:
     """The server notice on screen (an 「error:<code>」 line and its lone
-    确认), or None.  Two cues: the code and the 确认; never with 取消 or a
+    确认), or None.  Two cues: the code (or TIMEOUT_WORDS) and the 确认; never with 取消 or a
     spend word on the same frame."""
     named = _named(boxes)
     # 確認: a 繁中 game read without the tool's 繁→简 step.
@@ -200,10 +218,11 @@ def server_error(boxes) -> ServerError | None:
         str(getattr(box, "name", "")) for box in boxes or () if box is not confirm
     ).replace(" ", "")
     found = SERVER_ERROR_CODE.search(raw)
-    if found is None and any(normalize_ocr_text(word) in text for word in DISCONNECT_WORDS):
+    if found is None and _any_in(DISCONNECT_WORDS, text):
         found = DISCONNECT_CODE.search(raw)
     if found is None:
-        return None
+        line = next((box for name, box in named if _any_in(TIMEOUT_WORDS, name)), None)
+        return None if line is None else ServerError(str(line.name).strip(), "", confirm)
     message = raw[: found.start()].strip("，,。.:：")
     return ServerError(message or raw, found.group(1), confirm)
 
@@ -212,6 +231,8 @@ def server_error_note(error: ServerError) -> str:
     """The notice in the player's words."""
     if error.season_over:
         return "镜中之战赛季结算中，无法进行镜中之战"
+    if error.timed_out:
+        return "网络断了一阵子（游戏提示「网络请求超时」），游戏要重新登录"
     if error.disconnected:
         return f"和游戏服务器的连接断了（{error.code}），游戏要重新登录，同一个账号在别处登录也会这样"
     return f"游戏提示「{error.message}」（error:{error.code}）"

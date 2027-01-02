@@ -23,6 +23,7 @@ from src.tasks.soul_wager.board import SIZE, Board, Piece, cells_at
 from src.tasks.soul_wager.items import all_items, item
 from src.tasks.SoulWagerTask import SoulWagerTask
 from src.tasks.trigger.AutoLoginTask import AutoLoginTask
+from src.utils import player_fix
 from src.utils.press_confirm import press_and_confirm, wait_for
 
 FIXTURES = Path(__file__).parent / "fixtures" / "soul_wager"
@@ -348,7 +349,7 @@ class RunTest(unittest.TestCase):
         task.logged = []
         task.sleep = lambda seconds=0: clock.__setitem__(0, clock[0] + seconds)
         task.info_set = lambda *_: None
-        task.log_info = task.logged.append
+        task.log_info = task.log_warning = task.logged.append
         task._save_flow_diagnostic = task.logged.append
 
         # The 「升级」 pill, pale or grey.
@@ -494,6 +495,11 @@ class RunTest(unittest.TestCase):
         task = self.task(game)
         self.assertFalse(task._play_boards([]))
         self.assertIn("不是工具打的", task._why)
+        # YES-BD2 #224: where to press, first in the 问题摘要; nothing is done
+        # again from 主页, the same board would be there.
+        self.assertIn("右下角的「挑战」自己打完，或者点「放弃」", task._why)
+        self.assertEqual(task._no_redo_why, task._why)
+        self.assertTrue([line for line in task.logged if player_fix.is_fix(line)], task.logged)
         self.assertEqual((game.page, sum(game.done.values())), ("lobby", 0))
 
     def test_the_tutorial_of_the_first_shop_is_clicked_through(self):
@@ -583,6 +589,7 @@ class RunTest(unittest.TestCase):
                 task = self.task(game)
                 self.assertFalse(task._play_boards([]))
                 self.assertIn("不是工具打的", task._why)
+                self.assertIn(module.OWN_RUN_TODO, task._why)
                 self.assertEqual((game.run.coins, game.run.pieces), before)
                 self.assertEqual(sum(game.done.values()), 0)
                 self.assertIsNone(run_state.load())

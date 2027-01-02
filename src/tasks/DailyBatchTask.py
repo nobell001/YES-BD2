@@ -359,7 +359,7 @@ class ChildBatchTask(BaseTask):
                     "跑完后 60 秒倒计时自动关机，什么时候关照上面的选择："
                     "全部成功才关是没有失败且全部已启用子任务今日均已完成"
                     "（含运行前就已完成的项目）；跑失败也关是有项目失败也关机。"
-                    "期间在系统命令行执行 shutdown /a 可取消。"
+                    "想取消就按 Win+R，输入 shutdown /a 再按确定。"
                 ),
                 "打开工具时自动开始": (
                     "打开工具几秒后自动开始，只跑今天还没做的（周常是本周）；"
@@ -1565,7 +1565,7 @@ class ChildBatchTask(BaseTask):
             return
         self.info_set("状态", status)
         self.log_info(
-            f"{self.batch_label}：{status.rstrip('。')}；取消请在命令行执行 shutdown /a。",
+            f"{self.batch_label}：{status.rstrip('。')}；想取消就按 Win+R，输入 shutdown /a 再按确定。",
             notify=True,
         )
 

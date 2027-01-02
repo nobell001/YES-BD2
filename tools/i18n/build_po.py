@@ -1,28 +1,46 @@
-"""Build i18n/<lang>/LC_MESSAGES/ok.po + ok.mo from the workbooks in this folder.
+"""Add what is missing to i18n/<lang>/LC_MESSAGES/ok.po from the workbooks here.
 
-Game words come from souseha BD2DB (names.json, terms.md).  Needs polib and
-opencc.
+The .po files are the truth: new sentences are written there by hand, then
+scripts/compile_translations.py makes the .mo.  The workbooks stopped growing
+at about 1,350 entries while the catalogs went on to about 2,000, and this
+script used to write ja, ko and zh_TW from the workbooks alone, which would
+have dropped some 600 translations (2027-01-02).  It now only ADDS: an entry
+already in a catalog is never changed or removed.
+
+    python tools/i18n/build_po.py           what would be added
+    python tools/i18n/build_po.py --write   add it and compile
+
+Game words come from souseha BD2DB (names.json, terms.md).  A workbook
+sentence the tool no longer shows is left out.
 """
 
 import json
 import os
 import re
+import subprocess
 import sys
-
-import polib
-from opencc import OpenCC
+from pathlib import Path
 
 SP = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(SP, "..", ".."))
-names = json.load(open(f"{SP}/names.json", encoding="utf-8"))
-ui_keys = json.load(open(f"{SP}/ui_keys.json", encoding="utf-8"))
-extra = json.load(open(f"{SP}/extra.json", encoding="utf-8"))  # {zh: {en,ja,ko}}
-TW_TERMS = json.load(open(f"{SP}/tw_terms.json", encoding="utf-8"))  # {cn: tw}
-cc = OpenCC("s2twp")
+sys.path.insert(0, REPO)
+from scripts.compile_translations import read_catalog  # noqa: E402
+from src.ui.traditional import to_traditional  # noqa: E402
+
+
+def read_json(name):
+    with open(f"{SP}/{name}.json", encoding="utf-8") as file:
+        return json.load(file)
+
+
+names = read_json("names")
+ui_keys = read_json("ui_keys")
+extra = read_json("extra")  # {zh: {en,ja,ko}}
+TW_TERMS = read_json("tw_terms")  # {cn: tw}
 
 
 def to_tw(text):
-    """OpenCC, but souseha's Traditional names for game terms."""
+    """The tool's own conversion, but souseha's Traditional names for game terms."""
     table = dict(TW_TERMS)
     for cn, d in names.items():
         if d.get("tw"):
@@ -33,7 +51,7 @@ def to_tw(text):
             mark = f"{i}"
             text = text.replace(cn, mark)
             marks[mark] = table[cn]
-    text = cc.convert(text)
+    text = to_traditional(text)
     for mark, tw in marks.items():
         text = text.replace(mark, tw)
     return text
@@ -43,55 +61,80 @@ def placeholders(s):
     return sorted(re.findall(r"\{[a-z]+\}", s))
 
 
-def write(lang, entries, merge_existing=False):
-    folder = f"{REPO}/i18n/{lang}/LC_MESSAGES"
-    os.makedirs(folder, exist_ok=True)
-    path = f"{folder}/ok.po"
-    if merge_existing and os.path.exists(path):
-        po = polib.pofile(path)
-    else:
-        po = polib.POFile()
-        po.metadata = {
-            "Project-Id-Version": "ok-bd2 1.0",
-            "Language": lang,
-            "MIME-Version": "1.0",
-            "Content-Type": "text/plain; charset=UTF-8",
-            "Content-Transfer-Encoding": "8bit",
-        }
-    existing = {e.msgid: e for e in po}
-    for msgid, msgstr in sorted(entries.items()):
-        if not msgstr:
-            continue
-        assert placeholders(msgid) == placeholders(msgstr), (lang, msgid, msgstr)
-        if msgid in existing:
-            existing[msgid].msgstr = msgstr
-        else:
-            po.append(polib.POEntry(msgid=msgid, msgstr=msgstr))
-    po.wrapwidth = 999999
-    po.save(path)
-    import subprocess
+def source_text():
+    """Every .py of the tool, to tell a sentence still in use."""
+    parts = []
+    for folder, _dirs, files in os.walk(f"{REPO}/src"):
+        for name in files:
+            if name.endswith(".py"):
+                with open(os.path.join(folder, name), encoding="utf-8") as file:
+                    parts.append(file.read())
+    return "\n".join(parts)
 
+
+def missing_entries(existing, entries):
+    """The entries a catalog lacks; what it has stays as it is."""
+    found = {}
+    for msgid, msgstr in sorted(entries.items()):
+        if msgstr and msgid not in existing:
+            assert placeholders(msgid) == placeholders(msgstr), (msgid, msgstr)
+            found[msgid] = msgstr
+    return found
+
+
+def po_quote(text):
+    return json.dumps(text, ensure_ascii=False)
+
+
+def add_missing(lang, entries, write=False):
+    path = f"{REPO}/i18n/{lang}/LC_MESSAGES/ok.po"
+    existing = [msgid for msgid in read_catalog(Path(path)) if msgid]
+    found = missing_entries(set(existing), entries)
+    print(f"{lang}: {len(existing)} entries, {len(found)} to add")
+    for msgid, msgstr in found.items():
+        print(f"  + {msgid!r} -> {msgstr!r}")
+    if not write or not found:
+        return found
+    with open(path, "a", encoding="utf-8", newline="\n") as file:
+        for msgid, msgstr in found.items():
+            file.write(f"\nmsgid {po_quote(msgid)}\nmsgstr {po_quote(msgstr)}\n")
     subprocess.run(
-        [sys.executable, f"{REPO}/scripts/compile_translations.py", path, f"{folder}/ok.mo"],
+        [sys.executable, f"{REPO}/scripts/compile_translations.py", path, path[:-3] + ".mo"],
         check=True,
     )
-    print(lang, len(po))
+    return found
 
 
-for lang, code in (("en", "en_US"), ("ja", "ja_JP"), ("ko", "ko_KR")):
-    book = json.load(open(f"{SP}/ui_{lang}.json", encoding="utf-8"))["translations"]
-    missing = [k for k in ui_keys if k not in book]
-    assert not missing, (lang, missing[:5])
-    entries = {k: book[k] for k in ui_keys}
-    for cn, d in names.items():
-        entries[cn] = d[lang]
-    for zh, d in extra.items():
-        entries[zh] = d[lang]
-    write(code, entries, merge_existing=(code == "en_US"))
+def workbook_entries():
+    """{catalog: {msgid: msgstr}} from the workbooks, without sentences the
+    tool no longer shows."""
+    source = source_text()
+    sentences = [k for k in ui_keys if k in source]
+    extras = {k: d for k, d in extra.items() if k in source}
+    result = {}
+    for lang, code in (("en", "en_US"), ("ja", "ja_JP"), ("ko", "ko_KR")):
+        book = read_json(f"ui_{lang}")["translations"]
+        entries = {k: book.get(k, "") for k in sentences}
+        entries.update({cn: d[lang] for cn, d in names.items()})
+        entries.update({zh: d[lang] for zh, d in extras.items()})
+        result[code] = entries
+    # 繁中 needs an entry only where the tool's own conversion gets it wrong.
+    tw = {}
+    for k in sentences + list(names) + list(extras):
+        converted = to_tw(k)
+        if converted != to_traditional(k):
+            tw[k] = converted
+    result["zh_TW"] = tw
+    return result
 
-tw = {}
-for k in list(ui_keys) + list(names) + list(extra):
-    converted = to_tw(k)
-    if converted != cc.convert(k):
-        tw[k] = converted
-write("zh_TW", tw)
+
+def main():
+    write = "--write" in sys.argv[1:]
+    for code, entries in workbook_entries().items():
+        add_missing(code, entries, write)
+    if not write:
+        print("nothing written; --write adds these")
+
+
+if __name__ == "__main__":
+    main()

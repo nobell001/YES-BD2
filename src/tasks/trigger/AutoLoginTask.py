@@ -20,6 +20,7 @@ from src.utils import (
     login_waiters,
     maintenance_notice,
     scheduled_start,
+    sign_in_page,
     task_vision,
     terms_dialog,
     title_screen,
@@ -47,7 +48,7 @@ from src.utils.image_utils import (
 )
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.wait_limits import HeldFor
-from src.utils import ocr_size
+from src.utils import ocr_size, relogin_guard
 from src.utils.stop_exc import reraise_if_stopping
 
 REFERENCE_WIDTH = FHD_1080.width
@@ -69,6 +70,16 @@ AGREE_WORDS = terms_dialog.AGREE_WORDS
 AGREE_ALL_WORDS = terms_dialog.AGREE_ALL_WORDS
 TERMS_HITS_NEEDED = 2
 TERMS_MESSAGE = terms_dialog.TERMS_MESSAGE
+# The account sign-in page (sign_in_page.py): said once it stood this long (a
+# page passing by says nothing), sent to the phone once nobody came, and a
+# run waiting for the login is called off after the last (YES-BD2 PR #142).
+SIGN_IN_TELL_SECONDS = 5.0
+SIGN_IN_PHONE_SECONDS = 60.0
+SIGN_IN_GIVE_UP_SECONDS = 600.0
+SIGN_IN_GIVE_UP_NOTE = (
+    "一键日常/周常已取消：游戏停在登录账号的画面，等了 {m} 分钟没人登录。"
+    "请在游戏里自己登录账号，再按开始。"
+)
 # A swallowed TOUCH TO START press sat in waiting_loading until the 5-min
 # budget ran out: the title still showing this long after the press, on 2
 # frames, is pressed again (at most this many presses per login).
@@ -113,6 +124,13 @@ SERVER_NOTICE_PRESS_GAP_SECONDS = 2.0
 SERVER_NOTICE_GIVE_UP_NOTE = (
     "一键日常/周常已取消：{note}，{m} 分钟内按了 {n} 次「确认」重新登录还是一样。"
     "如果这个账号在别的电脑或手机上登录着，先退出那边，再按开始。"
+)
+# Dropped again soon after the login that followed a drop: the account is
+# played somewhere else, and logging in once more throws that side out
+# (relogin_guard.py).
+ACCOUNT_ELSEWHERE_NOTE = (
+    "重新登录后 {m} 分钟内又和服务器断线，多半是同一个账号在别的电脑或手机上登录了。"
+    "工具不再抢登录，先停下来。请先退出那边的游戏，再按开始。"
 )
 # A player 2026-12-06 「全屏游戏打开工具会掉帧」: with nobody waiting for a
 # login, the look went on every ~1.2 s for as long as the game stayed off the
@@ -325,6 +343,7 @@ class AutoLoginTask(BaseBD2Task):
         self._match_pause_until = 0.0
         self._terms_hits = 0
         self._terms_warned = False
+        self._forget_sign_in()
         self._maintenance_hits = 0
         self._maintenance_warned = False
         self._no_picture = game_no_picture.NoPictureWatch()
@@ -383,9 +402,10 @@ class AutoLoginTask(BaseBD2Task):
             reason = "有任务在等登录，重新开始识别登录画面。"
         else:
             opened = game_process.game_opened()
-            if opened is not None and opened[0] == rest:
+            if (opened[0] if opened is not None else frozenset()) == rest:
                 return True
             reason = "游戏重新打开了，重新开始识别登录画面。"
+            relogin_guard.guard.start_over()
         self.wake_from_rest(reason)
         return False
 
@@ -535,7 +555,7 @@ class AutoLoginTask(BaseBD2Task):
                 self._set_stage("已完成")
                 self._set_action("主页三项信号已确认，跳过自动登录。")
                 self.log_info(
-                    "自动登录：主页按钮、亮度和抽抽乐 OCR 已同时命中，跳过登录流程。",
+                    "自动登录：已经在主页，不用再登录。",
                     notify=True,
                 )
                 return False
@@ -550,6 +570,8 @@ class AutoLoginTask(BaseBD2Task):
                     self._login_clicked_at = monotonic()
                 return False
             if self._server_notice_blocks(boxes):
+                return False
+            if self._sign_in_blocks(boxes):
                 return False
             if self._wordless_title_back(frame, boxes):
                 return False
@@ -568,8 +590,10 @@ class AutoLoginTask(BaseBD2Task):
         return self._wait_browndustx_then_login(frame)
 
     def mark_logged_in(self) -> None:
+        self._forget_sign_in()
         self._no_picture_reopens = 0
         self._server_notice_presses = []
+        relogin_guard.guard.logged_in()
         clicked = getattr(self, "_title_pressed_at", None)
         if clicked is not None:
             # In from the title screen, not found already on 主页: the game
@@ -670,6 +694,8 @@ class AutoLoginTask(BaseBD2Task):
             return False
         if self._server_notice_blocks(boxes):
             return False
+        if self._leave_account_to_other_side():
+            return False
         download_button = self._find_update_download_button(boxes)
         if download_button is not None:
             self._handle_update_download_prompt(download_button)
@@ -689,6 +715,9 @@ class AutoLoginTask(BaseBD2Task):
             self._set_stage("更新下载中")
             self._set_action(f"检测到游戏数据正在下载，当前进度 {progress}，继续等待。")
             self.log_info(f"自动登录：游戏数据正在下载，progress={progress}")
+            return False
+
+        if self._sign_in_blocks(boxes):
             return False
 
         browndustx = self._match(frame, BROWNDUSTX_TEMPLATE)
@@ -889,6 +918,70 @@ class AutoLoginTask(BaseBD2Task):
             return False
         return int(getattr(self, "_terms_hits", 0) or 0) >= TERMS_HITS_NEEDED
 
+    def _forget_sign_in(self) -> None:
+        self._sign_in_since: float | None = None
+        self._sign_in_run = self._sign_in_told = self._sign_in_phoned = self._sign_in_missed = False
+
+    def _sign_in_blocks(self, boxes: list) -> bool:
+        """The game asks for the account (sign_in_page.py): press nothing and
+        say so; the login goes on by itself once the player signed in.
+
+        Before, only the quiet checks spoke: a general line after 3 minutes,
+        back, H and Esc after 6, the run called off after 9."""
+        since = getattr(self, "_sign_in_since", None)
+        if not sign_in_page.shown(boxes):
+            if since is None:
+                return False
+            if not boxes and not self._sign_in_missed:
+                self._sign_in_missed = True  # one look that read nothing
+                return True
+            told = self._sign_in_told
+            self._forget_sign_in()
+            if told:
+                self.info_set("状态", "等待自动登录完成")
+                self._tell_waiting_batches("等待自动登录完成")
+                self.log_info("自动登录：登录账号的画面过去了，接着登录。")
+            return False
+        now = monotonic()
+        waits = self._run_waits_for_login()
+        if since is None or (waits and not self._sign_in_run):
+            # First look, or 开始 pressed on a page that stood here before:
+            # that run gets its own reminder and its own ten minutes.
+            self._forget_sign_in()
+            self._sign_in_since = since = now
+        self._sign_in_run, self._sign_in_missed = waits, False
+        # Waiting on the player is neither a quiet screen nor a slow loading.
+        self._no_login_signal_since = None
+        self._quiet_spans = 0
+        if self._login_clicked_at is not None:
+            self._login_clicked_at = now
+        held = now - since
+        if held < SIGN_IN_TELL_SECONDS:
+            return True
+        self.info_set("状态", "等你登录游戏账号")
+        self._set_stage("等你登录游戏账号")
+        self._set_action(sign_in_page.SIGN_IN_MESSAGE)
+        if not self._sign_in_told:
+            self._sign_in_told = True
+            self.log_warning(f"自动登录：{sign_in_page.SIGN_IN_MESSAGE}", notify=True)
+            self._tell_waiting_batches(sign_in_page.SIGN_IN_MESSAGE)
+        if waits and held >= SIGN_IN_PHONE_SECONDS and not self._sign_in_phoned:
+            # Nobody may be at the PC (定时启动).
+            self._sign_in_phoned = True
+            from src.utils import run_notify
+
+            run_notify.after_problem(run_notify.SIGN_IN_NEEDED)
+        if held >= SIGN_IN_GIVE_UP_SECONDS and self._gated_batch_waiting():
+            self._cancel_with_report(
+                "等你登录账号", SIGN_IN_GIVE_UP_NOTE.format(m=round(SIGN_IN_GIVE_UP_SECONDS / 60))
+            )
+        return True
+
+    def waiting_on_sign_in(self) -> bool:
+        """The sign-in page stands and the player was told: a run waiting for
+        this login must not start on it (its way home would press Esc)."""
+        return not getattr(self, "_finished", False) and bool(getattr(self, "_sign_in_told", False))
+
     def _tell_waiting_batches(self, status: str) -> None:
         for batch_class in login_gated_classes():
             batch = self.executor.get_task_by_class(batch_class)
@@ -1061,12 +1154,32 @@ class AutoLoginTask(BaseBD2Task):
         self._early_home_tries = 0
         self._no_login_signal_since = None
 
+    def _leave_account_to_other_side(self) -> bool:
+        """The second drop within minutes: no login any more (True), the run
+        waiting for it ends with the reason.  Looks again on 开始 or when the
+        game is opened anew."""
+        guard = relogin_guard.guard
+        if not guard.refused():
+            return False
+        note = ACCOUNT_ELSEWHERE_NOTE.format(m=round(relogin_guard.WINDOW_SECONDS / 60))
+        if self._gated_batch_waiting():
+            self._cancel_with_report("账号在别处登录", note)
+        elif not guard.told:
+            self.log_warning(f"自动登录：{note}", notify=True)
+        guard.told = True
+        self._set_stage("账号在别处登录")
+        self._set_action(note)
+        opened = game_process.game_opened()
+        self._rest_pids = opened[0] if opened is not None else frozenset()
+        return True
+
     def _server_notice_blocks(self, boxes: list) -> bool:
         """A server notice on screen: press its 确认 (True while it is
         handled here).  See SERVER_NOTICE_PRESSES_MAX."""
         error = known_popups.server_error(boxes)
         if error is None:
             return False
+        relogin_guard.note(error)
         now = monotonic()
         presses = [
             at
@@ -1458,6 +1571,7 @@ class AutoLoginTask(BaseBD2Task):
 
     def _enter_login_wait(self) -> None:
         """The login was pressed: wait for the loading and then home."""
+        relogin_guard.guard.login_pressed()
         self._title_held_for().reset()
         self._state = "waiting_loading"
         self._home_bright_since = None
@@ -1986,6 +2100,7 @@ class AutoLoginTask(BaseBD2Task):
         self._last_confirm_click_at = 0.0
         self._last_download_click_at = 0.0
         self._no_login_signal_since = None
+        self._forget_sign_in()
         self._quiet_spans = 0
         self._early_home_tries = 0
         self._in_game_seen = False

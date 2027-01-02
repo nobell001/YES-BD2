@@ -165,10 +165,10 @@ def ensure_core_dependencies() -> None:
     locked = read_locked_versions()
     if not locked:
         _notify(
-            "检测到核心依赖缺失（"
+            "YES-BD2 缺少必要的文件（"
             + ", ".join(missing_modules)
-            + "），但未能从 requirements.txt 读取到锁定版本，无法自动修复。\n"
-            "请重新安装 YES-BD2，或把启动器日志发给维护者。",
+            + "），没办法自动修好。\n"
+            "请重新安装 YES-BD2；还是不行，请把启动器日志发给作者。",
             error=True,
         )
         raise SystemExit(1)
@@ -187,19 +187,21 @@ def ensure_core_dependencies() -> None:
     if repaired and not still_missing:
         _log(f"repaired packages: {', '.join(repaired)}; restart required")
         _notify(
-            "检测到损坏的依赖（"
+            "YES-BD2 有文件损坏（"
             + ", ".join(missing_modules)
-            + "）并已自动修复。\n请重新启动 YES-BD2。"
+            + "），已经自动修好。\n请重新打开 YES-BD2。"
         )
         raise SystemExit(0)
 
     manual_lines = [
-        f"检测到无法自动修复的核心依赖缺失：{', '.join(still_missing or missing_modules)}。",
-        "可尝试手动执行：",
-        f'{sys.executable} -m pip install --force-reinstall --no-deps '
-        "包名==锁定版本（见 working\\requirements.txt）",
-        "或重新安装 YES-BD2；仍失败请把 logs 与启动器日志发给维护者。",
+        f"YES-BD2 缺少必要的文件（{', '.join(still_missing or missing_modules)}），自动修复没有成功。",
+        "请重新安装 YES-BD2；还是不行，请把 logs 文件夹和启动器日志发给作者。",
     ]
     _log(f"repair incomplete: results={results}, still_missing={still_missing}")
+    # For whoever reads the log; a player only needs the reinstall.
+    _log(
+        f"by hand: {sys.executable} -m pip install --force-reinstall --no-deps "
+        "<package>==<version in working\\requirements.txt>"
+    )
     _notify("\n".join(manual_lines), error=True)
     raise SystemExit(1)

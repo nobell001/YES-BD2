@@ -549,6 +549,9 @@ class FakeGame:
     # ---- input ---------------------------------------------------------
 
     def key(self, code, seconds, until=None):
+        if chr(code) in "WASD":
+            self.walk(chr(code).lower(), seconds, until)
+            return True
         if until is not None:
             # Held while the tool watches the screen: each look is a frame.
             down = self.clock()
@@ -557,13 +560,7 @@ class FakeGame:
             seconds = self.clock() - down
         else:
             self.tick(seconds)
-        if chr(code) in "WASD":
-            key = chr(code).lower()
-            self.walks.append((key, round(seconds, 2)))
-            if self.edge is not None and key not in self.edge_blocked and self.state == "idle":
-                axis, sign = {"w": (1, 1), "s": (1, -1), "a": (0, -1), "d": (0, 1)}[key]
-                self.place[axis] = max(-self.edge, min(self.edge, self.place[axis] + sign * seconds))
-        elif code == task_file.SPACE:
+        if code == task_file.SPACE:
             # The game takes the key as it goes down (a held one too).
             self.space(held=seconds)
         elif code == scene.BAG_KEY and self.state in ("idle", "bag_full"):
@@ -581,6 +578,21 @@ class FakeGame:
             self.game_auto = False
             self.state = "auto_result"
         return True
+
+    def walk(self, key, seconds, until=None):
+        """A step each look: the cast button is watched while the key is down."""
+        axis, sign = {"w": (1, 1), "s": (1, -1), "a": (0, -1), "d": (0, 1)}[key]
+        self.facing = key
+        gone = 0.0
+        while gone < seconds - 1e-9:
+            step = min(0.05, seconds - gone)
+            self.tick(step)
+            gone += step
+            if self.edge is not None and key not in self.edge_blocked and self.state == "idle":
+                self.place[axis] = max(-self.edge, min(self.edge, self.place[axis] + sign * step))
+            if until is not None and until():
+                break
+        self.walks.append((key, round(gone, 2)))
 
     def _buy(self):
         cost = self.buy_qty * scene.BAIT_PRICE

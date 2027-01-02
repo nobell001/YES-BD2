@@ -18,7 +18,7 @@ from src.tasks.BaseBD2Task import (
 )
 from src.tasks.map_trade.models import MatchResult, TemplateSpec
 from src.tasks import run_report
-from src.utils import game_language, known_popups, task_vision
+from src.utils import game_language, known_popups, relogin_guard, task_vision
 from src.utils.calibration import FHD_1080, HD_720, QHD_1440
 from src.utils.chinese import to_simplified
 from src.utils.cartridge_collection import (
@@ -3297,9 +3297,10 @@ class PVPTask(BaseBD2Task):
         error = known_popups.server_error(self._ocr_boxes(frame, "PVP 服务器提示"))
         if error is None:
             return None
+        relogin_guard.note(error)
         note = known_popups.server_error_note(error)
         self._server_error_note = note
-        self.info_set("PVP 服务器提示", f"{error.message} error:{error.code}")
+        self.info_set("PVP 服务器提示", f"{error.message} error:{error.code}" if error.code else error.message)
         self.log_warning(f"镜中之战：{note}，按「确认」关掉，退出镜中之战。", notify=True)
         run_report.add_skip_note(note)
         point = self._ocr_box_center(error.confirm)

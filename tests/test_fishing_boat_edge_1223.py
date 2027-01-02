@@ -16,7 +16,7 @@ from tests import test_fishing_task as fakes
 from tests.test_fishing_task import Clock, FakeGame, fake_task
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "fishing"
-STEP = task_file.EDGE_STEP_SECONDS
+STEP = 0.4
 
 
 class EdgeWalkTest(unittest.TestCase):
@@ -26,24 +26,43 @@ class EdgeWalkTest(unittest.TestCase):
             out.append(step)
         return out
 
-    def test_the_ways_go_round_twice(self):
-        # W A D S: the five D steps undo the five A ones, and S then ran out
-        # one step short of the rail (2K 2026-12-23, beside the cabin).
-        last = task_file.EDGE_STEPS - 1
-        one = [(k, 1, n == last) for k in "wasd" for n in range(task_file.EDGE_STEPS)]
-        self.assertEqual(one * task_file.EDGE_ROUNDS, self.ways(task_file._EdgeWalk()))
+    def reach(self, walk, ways=10**6):
+        """How far from the start each way ever gets."""
+        place, far = {"ws": 0.0, "ad": 0.0}, dict.fromkeys("wasd", 0.0)
+        for key, seconds, _last in self.ways(walk)[:ways]:
+            axis = "ws" if key in "ws" else "ad"
+            place[axis] += seconds if key in "wd" else -seconds
+            far[key] = max(far[key], place[axis] if key in "wd" else -place[axis])
+        return far
 
-    def test_the_walk_that_worked_is_first_and_whole(self):
-        walk = task_file._EdgeWalk((("w", 5), ("a", 2)))
-        self.assertEqual(("w", 5, False), walk.next())
-        self.assertEqual(("a", 2, True), walk.next())
-        self.assertEqual((("w", 5), ("a", 2)), walk.way())
-        self.assertEqual(("w", 1, False), walk.next())
-        self.assertEqual((("w", 5), ("a", 2), ("w", 1)), walk.way())
+    def test_each_round_goes_further(self):
+        # YES-BD2 #223: two rounds of five steps each way only went round the
+        # same spot, +-2 s from where they began.
+        self.assertLess(5.0, min(self.reach(task_file._EdgeWalk()).values()))
+
+    def test_each_side_is_looked_at_on_the_way(self):
+        """A way along a rail faces along it, the button stays grey there."""
+        ways = self.ways(task_file._EdgeWalk())
+        for (key, seconds, _last), *after in zip(ways, ways[1:], ways[2:]):
+            if seconds > 1:
+                self.assertEqual(list(task_file.EDGE_SIDES[key]), [side for side, _s, _l in after])
+        self.assertEqual(12, sum(last for _key, _seconds, last in ways))  # a cast at the end of each way
+
+    def test_the_walk_that_worked_is_first(self):
+        walk = task_file._EdgeWalk((("w", 2.0), ("a", 0.8)))
+        self.assertEqual([("w", 2.0, False), ("w", 1.0, False)], [walk.next(), walk.next()])
+        walk.went("w", 2.1)
+        key, seconds, last = walk.next()
+        self.assertEqual(("a", True), (key, last))
+        self.assertAlmostEqual(1.2, seconds)
+        walk.went("a", 0.5)
+        self.assertEqual((("w", 2.1), ("a", 0.5)), walk.way())
+        self.assertEqual("w", walk.next()[0])
 
     def test_a_walk_that_only_grew_is_not_kept(self):
-        walk = task_file._EdgeWalk((("w", 30),))
-        self.ways(walk)
+        walk = task_file._EdgeWalk()
+        for key, seconds, _last in self.ways(walk):
+            walk.went(key, seconds)
         self.assertIsNone(walk.way())
 
 
@@ -63,6 +82,24 @@ class CastButtonTest(unittest.TestCase):
                 self.assertFalse(scene.cast_lit(self.frame("cast_button_dim_cn.png", size)))
                 self.assertTrue(scene.cast_lit(self.frame("cast_button_lit_tw.png", size)))
 
+    def test_foam_behind_a_grey_hook_is_not_white(self):
+        """YES-BD2 #223: bright water went past behind the button, the tool
+        took it for the edge, cast, and was refused again."""
+        for name in ("cast_button_foam_cn.png", "cast_button_turtle_cn.png"):
+            with self.subTest(name):
+                self.assertFalse(scene.cast_lit(self.frame(name)))
+        foam = self.frame("cast_button_dim_cn.png")
+        x, y, w, h = scene.CAST_LIT_ROI
+        foam[y + 150 : y + h, x : x + w] = 250
+        self.assertFalse(scene.cast_lit(foam))
+
+    def test_a_darker_or_brighter_screen(self):
+        for name, lit in (("cast_button_dim_cn.png", False), ("cast_button_lit_tw.png", True)):
+            for gain in (0.6, 0.8, 1.3):
+                with self.subTest(name, gain=gain):
+                    frame = np.clip(self.frame(name) * gain, 0, 255).astype(np.uint8)
+                    self.assertEqual(lit, scene.cast_lit(frame))
+
     def test_no_picture(self):
         self.assertFalse(scene.cast_lit(None))
 
@@ -77,14 +114,14 @@ class BoatEdgeTest(unittest.TestCase):
                 ok, task, game = self.run_task(count=3, traditional=traditional, edge=2.5 * STEP, home=False)
                 self.assertTrue(ok, task.info.get("状态"))
                 self.assertEqual((3, 0), (task.caught, task.recoveries))
-                self.assertEqual([("w", round(STEP, 2))] * 3, game.walks)
+                self.assertEqual([("w", 1.0)], game.walks)  # let go as it lights
                 self.assertEqual(1, len(game.edge_toasts))  # no cast before the button lights
 
     def test_something_in_the_way_takes_the_next_way(self):
         ok, task, game = self.run_task(count=2, edge=1.5 * STEP, edge_blocked=("w",), home=False)
         self.assertTrue(ok, task.info.get("状态"))
         self.assertEqual((2, 0), (task.caught, task.recoveries))
-        self.assertEqual((("w", 5), ("a", 2)), task._edge_way)
+        self.assertEqual(["w", "a"], [key for key, _seconds in task._edge_way][:2])
 
     def test_a_button_never_seen_lit_still_gets_there(self):
         clock = Clock()
@@ -102,7 +139,7 @@ class BoatEdgeTest(unittest.TestCase):
         with mock.patch.object(task_file, "monotonic", clock):
             self.assertFalse(task.run())
         self.assertIn("背包满了", task.info["状态"])
-        self.assertEqual((("w", 2),), task._edge_way)
+        self.assertEqual(["w"], [key for key, _seconds in task._edge_way])
 
     def test_the_next_sail_walks_there_at_once(self):
         ok, task, game = self.run_task(count=2, edge=2.5 * STEP, home=False)
@@ -110,14 +147,49 @@ class BoatEdgeTest(unittest.TestCase):
         game.place, game.walks, game.edge_toasts, game.state = [0.0, 0.0], [], [], "idle"
         with mock.patch.object(task_file, "monotonic", game.clock):
             task.run()
-        self.assertEqual([("w", round(3 * STEP, 2))], game.walks)
+        self.assertEqual([("w", 1.0)], game.walks)
         self.assertEqual([], game.edge_toasts)  # the dim button is known: walks before any press
 
     def test_no_way_stops_and_says_what_to_do(self):
         ok, task, game = self.run_task(count=2, edge=1.0, edge_blocked=("w", "a", "s", "d"), home=False)
         self.assertFalse(ok)
-        self.assertEqual((0, 0), (task.recoveries, game.casts))
+        self.assertEqual((1, 0), (task.recoveries, game.casts))  # one new sail, then it is the boat
         self.assertIn("船边", task.info["状态"])
+
+    def test_the_rail_is_far_and_the_button_needs_facing_the_water(self):
+        """#223: 3.9 s from the rail, and white only while facing the water."""
+        for start in ((0.0, 0.0), (-3.9, 3.9)):
+            with self.subTest(start=start):
+                clock = Clock()
+                game = FakeGame(clock, edge=3.9)
+                game.place, game.facing = list(start), "s"
+                there = game.at_edge
+
+                def faces(game=game, there=there):
+                    side = {"w": game.place[0], "s": -game.place[0], "d": game.place[1], "a": -game.place[1]}
+                    return there() and side[game.facing] >= 3.89
+
+                game.at_edge = faces
+                task = fake_task(game, clock, count=2, home=False)
+                with mock.patch.object(task_file, "monotonic", clock):
+                    self.assertTrue(task.run(), task.info.get("状态"))
+                self.assertEqual((2, 0), (task.caught, task.recoveries))
+
+    def test_a_corner_with_no_way_out_is_left_by_a_new_sail(self):
+        """The walk ends where nothing lights; from the middle W is enough."""
+        clock = Clock()
+        game = FakeGame(clock, edge=1.0, edge_blocked=("w", "a", "s", "d"))
+        task = fake_task(game, clock, count=2, home=False)
+        recover = task._recover
+
+        def sail_again(why, attempt):
+            game.edge_blocked = ()
+            return recover(why, attempt)
+
+        task._recover = sail_again
+        with mock.patch.object(task_file, "monotonic", clock):
+            self.assertTrue(task.run(), task.info.get("状态"))
+        self.assertEqual((2, 1), (task.caught, task.recoveries))
 
     def test_the_key_did_not_go_out(self):
         clock = Clock()

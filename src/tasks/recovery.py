@@ -27,10 +27,21 @@ from src.tasks.map_trade.vision import Vision
 from src.tasks.task_vision_mixin import REFERENCE_HEIGHT, REFERENCE_WIDTH
 from src.tasks.fishing import scene as fishing_scene
 from src.utils.vision_models import TemplateSpec
-from src.utils import field_battle, home_confirmation, known_popups, special_pages, terms_dialog, territory_page, title_screen
+from src.utils import (
+    field_battle,
+    home_confirmation,
+    known_popups,
+    relogin_guard,
+    server_notice,
+    special_pages,
+    terms_dialog,
+    territory_page,
+    title_screen,
+)
 from src.utils.game_text import to_tool_text
 from src.utils.press_confirm import wait_for
 from src.utils.home_confirmation import HOME_LEFT_COLUMN_REQUIRED_HITS
+from src.utils import sign_in_page
 from src.utils.ocr_utils import normalize_ocr_text
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
@@ -159,11 +170,13 @@ TERMS_WHY = (
     "游戏停在「同意《棕色尘埃2》使用条款」的画面，这要你本人同意；"
     "工具不会替你按，也不会按 Esc（在这个画面按 Esc 游戏会直接关掉）"
 )
+SIGN_IN_WHY = "游戏停在登录账号的画面，要你自己登录；工具不会替你登录，也不会在这里按任何键"
 
 
 def _handle_dialog(task, vision: Vision) -> str:
     """Close one known dialog: "dismissed", "quit" (the game's quit dialog,
-    cancelled), "terms" (the 使用条款 dialog, nothing pressed), "title"
+    cancelled), "terms" (the 使用条款 dialog, nothing pressed), "sign_in"
+    (the account sign-in page, nothing pressed), "title"
     (title screen), "battle" (a field battle being fought) or "none"."""
 
     frame = task.capture_frame()
@@ -171,6 +184,8 @@ def _handle_dialog(task, vision: Vision) -> str:
     boxes = vision.ocr_boxes(frame, "恢复主页弹窗")
     if terms_dialog.shown(boxes):
         return "terms"
+    if sign_in_page.shown(boxes) and known_popups.server_error(boxes) is None:
+        return "sign_in"
     # A server notice (「与服务器断开连接。重新开始游戏(-6)」) over the title:
     # its 确认 first.  Handed to the auto-login as "title", nobody pressed it
     # and the run waited 36 minutes (Leo's 4K 桌面分身 log 2026-12-10 18:18).
@@ -208,6 +223,7 @@ def _handle_dialog(task, vision: Vision) -> str:
     if quit_dialog:
         task.log_info("恢复主页：游戏问要不要关闭游戏，点击「取消」，不再按 Esc。")
     elif error is not None:
+        relogin_guard.note(error)
         task.log_warning(
             f"恢复主页：{known_popups.server_error_note(error)}，点击「确认」关闭。",
             notify=True,
@@ -432,7 +448,8 @@ def _transition_frame(frame) -> bool:
     if frame is None or frame.size == 0:
         return False
     gray = frame[:, :, :3].mean(axis=2)
-    return float(np.percentile(gray, 99)) < TRANSITION_P99_MAX
+    # The game's notice over the black waits for a press, not for time.
+    return float(np.percentile(gray, 99)) < TRANSITION_P99_MAX and not server_notice.box_shown(frame)
 
 
 def _wait_transition(task, navigator) -> bool:
@@ -583,6 +600,16 @@ def connection_lost(vision, frame) -> str:
     return TITLE_WHY if title_screen.shown(boxes, frame.shape) else ""
 
 
+def _server_notice_up(vision) -> bool:
+    """A server notice is on the whole picture, wherever its box stands."""
+    try:
+        return known_popups.server_error(vision.ocr_boxes(vision.capture(), "服务器提示")) is not None
+    except (TaskDisabledException, FinishedException):
+        raise
+    except Exception:  # no OCR here: the screen's own name stands
+        return False
+
+
 def _words(vision, frame, name: str, roi) -> list:
     """OCR boxes in ``roi`` (1920x1080 reference px), as 简中 text."""
     # Vision's relative_roi is left, top, right, bottom (live 2K round 5:
@@ -662,7 +689,12 @@ def _leave_fishing(task, vision, keys: list | None = None) -> bool:
         center = task._ocr_box_center(error.confirm) if error is not None else None
         if center is None:
             return False
-        task.log_info(f"恢复主页：在钓鱼的船上，{known_popups.server_error_note(error)}，点「确认」关掉。")
+        relogin_guard.note(error)
+        note = f"{known_popups.server_error_note(error)}，点「确认」关掉。"
+        if error.disconnected:  # the same box over any page, not only the boat
+            task.log_warning(f"恢复主页：{note}", notify=True)
+        else:
+            task.log_info(f"恢复主页：在钓鱼的船上，{note}")
         height, width = frame.shape[:2]
         task.operate_click(center[0] / width, center[1] / height, after_sleep=1.0)  # 不用确认：回主页循环下一轮再看
         return True
@@ -704,6 +736,16 @@ def recover_to_home(task, attempts: int = RECOVERY_ATTEMPTS) -> bool:
     The stuck-screen watch (frozen_screen.py) rests meanwhile: waiting out a
     loading screen or a dialog here is the way out, not being stuck.
     """
+    # The notice that the connection is gone is pressed here, not raised again.
+    looks_off = getattr(task, "_notice_looks_off", 0)
+    task._notice_looks_off = looks_off + 1
+    try:
+        return _recover_to_home_rested(task, attempts)
+    finally:
+        task._notice_looks_off = looks_off
+
+
+def _recover_to_home_rested(task, attempts: int) -> bool:
     watch = getattr(task, "_frozen_watch", None)
     if watch is None:
         home = _recover_to_home(task, attempts)
@@ -899,6 +941,10 @@ def _recover_to_home(task, attempts: int) -> bool:
         ):
             fishing_steps += 1
             continue
+        if state == ScreenState.LOADING and _server_notice_up(getattr(navigator, "vision", vision)):
+            # 「0%」 beside the notice: no loading, nothing comes by waiting
+            # (Leo's 4K 2027-01-02 17:40, 95 s until he took the mouse).
+            state = ScreenState.UNKNOWN
         may_help = state in NAVIGATOR_STATES and _navigator_may_help(task, navigator)
         if state in NAVIGATOR_STATES and not may_help and not navigator_gave_up:
             # Pressed on this very screen already, and nothing changed.
@@ -927,15 +973,21 @@ def _recover_to_home(task, attempts: int) -> bool:
                 task.log_info("恢复主页：跑商自己的返回按了没反应，画面没变，改按 H 和 Esc。")
             continue
         outcome = _handle_dialog(task, vision)
-        if outcome == "terms":
+        if outcome in ("terms", "sign_in"):
             # Like the title screen: the login goes on once the player has
-            # agreed, and a waiting 一键日常 then carries on from here.
+            # agreed (or signed in), and a waiting 一键日常 then carries on
+            # from here.
             task._recovery_saw_title = True
             rearmed = _rearm_auto_login(task)
-            task._recovery_why = TERMS_WHY
+            if outcome == "terms":
+                why = TERMS_WHY
+                then = "同意后自动登录会接着登录。" if rearmed else "同意后请手动登录。"
+            else:
+                why = SIGN_IN_WHY
+                then = "登录账号后自动登录会接着进游戏。" if rearmed else ""
+            task._recovery_why = why
             task.log_warning(
-                f"恢复主页：{TERMS_WHY}。"
-                + ("同意后自动登录会接着登录。" if rearmed else "同意后请手动登录。"),
+                f"恢复主页：{why}。{then}",
                 notify=True,
             )
             _keep_failure_picture(task, navigator)

@@ -745,6 +745,7 @@ class CloneStartTest(unittest.TestCase):
             ),
             mock.patch.object(clone_flow, "_launch", None),
             mock.patch.object(clone_flow, "message"),
+            mock.patch.object(clone_flow, "game_on_desktop", return_value=False),
             mock.patch("src.ui.shell.ask_box.ask", box),
             mock.patch.object(data, "busy", return_value=False),
             mock.patch.object(data, "og", return_value=SimpleNamespace(app=app)),

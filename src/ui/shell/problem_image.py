@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QImage,
 
 from src.tasks import problem_report
 from src.ui.shell import theme
-from src.ui.traditional import _locale_name, is_traditional, to_traditional
+from src.ui.traditional import _locale_name, is_traditional, mainland_words, to_traditional
 from src.utils import game_language, player_fix
 
 ICON_FILE = Path(__file__).resolve().parents[3] / "icons" / "icon.png"
@@ -85,7 +85,7 @@ def tool_shows_traditional() -> bool:
 
 def in_language(record: dict, text: str) -> str:
     """The whole text in the player's script (Traditional or as written)."""
-    return to_traditional(text) if text and traditional(record) else text
+    return to_traditional(text) if text and traditional(record) else mainland_words(text)
 
 
 def tf(template: str, **values) -> str:
@@ -269,7 +269,7 @@ class _Pen:
 
     def say(self, text: str) -> str:
         """Every word drawn goes through here: Traditional for such a player."""
-        return to_traditional(text) if self.traditional and text else text
+        return to_traditional(text) if self.traditional and text else mainland_words(text)
 
     def font(self, size: float, bold: bool = False, mono: bool = False) -> QFont:
         font = QFont()

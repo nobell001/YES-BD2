@@ -43,7 +43,7 @@ from src.tasks.map_trade.trader import Trader
 from src.tasks.map_trade.trader_constants import split_items
 from src.tasks.map_trade.trader_cooking import MAIN_COOKING_RECIPES
 from src.tasks.map_trade.vision import Vision
-from src.utils.frozen_screen import FrozenScreen, FrozenWatch
+from src.utils.frozen_screen import ConnectionLost, FrozenScreen, FrozenWatch
 from src.utils.wait_limits import LOADING_MAX_SECONDS
 
 LEGACY_VISION_THRESHOLD_KEY = "跑图跑商识图阈值"
@@ -211,6 +211,8 @@ class MapAutomationTaskBase(BaseBD2Task):
                         self._save_diagnostic(f"{self.diagnostic_prefix}_{name}_failed")
                 except (TaskDisabledException, FinishedException):
                     raise
+                except ConnectionLost:
+                    raise  # the other phases meet the same notice
                 except FrozenScreen as exc:
                     # The stuck guard fired inside a phase.  Caught as a plain
                     # error it gave the 问题摘要 「买：」 with no reason, and the
@@ -285,7 +287,7 @@ class MapAutomationTaskBase(BaseBD2Task):
         self.info_set("当前阶段", "返回章节主页")
         try:
             returned = navigator.return_home()
-        except (TaskDisabledException, FinishedException):
+        except (TaskDisabledException, FinishedException, ConnectionLost):
             raise
         except FrozenScreen as exc:
             # The stuck guard, not a program error: say why in player words
@@ -550,6 +552,8 @@ class MapTradeTask(MapAutomationTaskBase):
         """
         try:
             result = run()
+        except ConnectionLost:
+            raise
         except FrozenScreen as exc:
             # str(exc): the exception itself is always true, so an empty
             # one logged 「买：。」 (player v0.2.13 2026-10-25).

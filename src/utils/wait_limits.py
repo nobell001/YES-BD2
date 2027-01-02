@@ -290,7 +290,11 @@ def is_loading_dark(frame) -> bool:
             return False
         import numpy as np
 
-        return float(np.percentile(frame[..., :3], 95)) < LOADING_DARK_P95
+        from src.utils.server_notice import box_shown  # it reads dialogs: not at import
+
+        if float(np.percentile(frame[..., :3], 95)) >= LOADING_DARK_P95:
+            return False
+        return not box_shown(frame)  # the game's notice over the black: it waits for a press
     except (AttributeError, TypeError, IndexError, ValueError):
         return False
 

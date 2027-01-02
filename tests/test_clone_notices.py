@@ -134,13 +134,25 @@ class StoryPauseInCloneTest(unittest.TestCase):
 
     def test_home_pause_in_the_clone_notifies(self):
         task = self._task(True)
-        task._pause_on_home()
+        task._pause_on_home(from_story=True)
         task.pause.assert_called_once()
         task.log_warning.assert_called_once()
         # A call now (player 2026-12-03): the toast carries the call title.
         self.assertEqual(task.notification.call_args.kwargs.get("title"), player_call.CALL_TITLE)
         self.assertTrue(task.notification.call_args.kwargs.get("tray"))
         self.assertIn("桌面分身", task.notification.call_args.args[0])
+
+    def test_started_on_home_says_to_go_into_the_story_first(self):
+        """YES-BD2 #226: 「按继续接着推」 alone, 继续 pressed on 主页 again and again."""
+        for in_clone in (False, True):
+            task = self._task(in_clone)
+            task._pause_on_home()
+            task.pause.assert_called_once()
+            told = task.notification.call_args
+            self.assertEqual(told.kwargs.get("title"), player_call.CALL_TITLE)
+            self.assertIn("进到要推的剧情", told.args[0])
+            self.assertEqual(in_clone, "桌面分身" in told.args[0])
+            self.assertTrue(any("【需要你处理】" in call.args[0] for call in task.log_warning.call_args_list))
 
     def test_spend_pause_in_the_clone_notifies(self):
         task = self._task(True)
@@ -151,7 +163,7 @@ class StoryPauseInCloneTest(unittest.TestCase):
     def test_on_the_desktop_the_pauses_stay_quiet(self):
         for pause in ("_pause_on_home", "_pause_on_spend"):
             task = self._task(False)
-            getattr(task, pause)(*(("购买",) if pause == "_pause_on_spend" else ()))
+            getattr(task, pause)(**({"word": "购买"} if pause == "_pause_on_spend" else {"from_story": True}))
             task.pause.assert_called_once()
             task.log_warning.assert_not_called()
             task.notification.assert_not_called()

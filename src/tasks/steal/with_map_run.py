@@ -22,7 +22,7 @@ from src.tasks import problem_report
 from src.tasks.steal import week_record
 from src.tasks.steal.runner import LOG, StealResult, StealRunner
 from src.tasks.steal.targets import known_targets
-from src.utils.frozen_screen import FrozenScreen, ItemTooLong, watch_over_again
+from src.utils.frozen_screen import FrozenScreen, RunOver, watch_over_again
 
 STEAL_IN_MAP_RUN_KEY = "跑图时顺便偷窃"
 STEAL_IN_MAP_RUN_DESCRIPTION = (
@@ -63,8 +63,8 @@ class StealAlongMapRun:
             self.runner.steal_card(card_id)
         except (TaskDisabledException, FinishedException):
             raise  # stopped, or the player took over (PlayerSteppedIn)
-        except ItemTooLong:
-            raise  # the whole item is over its time
+        except RunOver:
+            raise  # the whole run is over (its time, the connection)
         except FrozenScreen as exc:
             from src.tasks.BaseBD2Task import stuck_reason
 

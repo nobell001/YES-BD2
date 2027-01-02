@@ -128,6 +128,9 @@
   "pvp/server_error_season_over_report_1080.jpg": "server_error",
   "pvp/server_disconnect_6_over_home_1440.jpg": "server_error",
   "field/server_disconnect_6_over_town_issue219_1080.jpg": "server_error",
+  "server_wait/disconnect_6_over_loading_0_percent_leo_720.png": "server_error",
+  "server_wait/network_timeout_over_shop_tw_1080.jpg": "server_error_merchant",
+  "server_wait/network_timeout_over_fishing_tw_720.jpg": "server_error",
   "pvp/stage_curtain_player_1080.jpg": "field",
   "pvp/stage_offscreen_bar_2k_1080.jpg": "field",
   "pvp/stage_loading_issue189_1080.jpg": "loading",
@@ -186,6 +189,7 @@
   "soul_wager/result_lost_cn.jpg": "soul_wager_result",
   "soul_wager/fight_stage5_cn.jpg": "soul_wager_fight",
   "pvp/arena_lobby_cn_1080.jpg": "arena_lobby",
-  "talos/leave_confirm_tw_4k_720p_as_1080.jpg": "battle_leave_question"
+  "talos/leave_confirm_tw_4k_720p_as_1080.jpg": "battle_leave_question",
+  "event_preset_222/preset_list_cn_1080.jpg": "preset_team_list"
  }
 }

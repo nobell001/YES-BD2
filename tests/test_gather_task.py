@@ -80,6 +80,35 @@ class SceneTest(unittest.TestCase):
             for board, want in zip(sorted(boards, key=lambda b: b.screen), sorted([first.screen, at])):
                 self.assertLess(abs(board.screen[0] - want[0]) + abs(board.screen[1] - want[1]), 16, at)
 
+    def test_sites_built_close_together(self):
+        """YES-BD2 #225 (two of each side by side): another site's fence ran
+        through the 伐木场's board and it read 0.47, never seen."""
+        frame = picture("dense_cn")
+        for site, at in ((scene.QUARRY, (1622, 586)), (scene.FOREST, (264, 688))):
+            boards = scene.find_boards(frame, site)
+            # (The second 伐木场's board at the bottom lies under the buttons.)
+            self.assertEqual(1, len(boards), (site, boards))
+            self.assertLess(abs(boards[0].screen[0] - at[0]) + abs(boards[0].screen[1] - at[1]), 24, boards)
+
+    def test_a_board_half_hidden(self):
+        """The pet stands beside the 采石场's board: the sign alone tells it,
+        and the 伐木场 behind it stays the only one."""
+        frame = picture("quarry_cat_tw")
+        board = scene.find_board(frame, scene.QUARRY)
+        self.assertIsNotNone(board)
+        self.assertLess(abs(board.screen[0] - 1096) + abs(board.screen[1] - 688), 60, board)
+        forests = scene.find_boards(frame, scene.FOREST)
+        self.assertEqual(1, len(forests), forests)
+        self.assertLess(abs(forests[0].screen[0] - 1601) + abs(forests[0].screen[1] - 395), 24, forests)
+
+    def test_the_sign_says_which_site(self):
+        for name in ("quarry_tw", "quarry_cn", "forest_tw", "no_site", "dense_cn"):
+            small = cv2.resize(picture(name), (960, 540), interpolation=cv2.INTER_AREA)
+            found = {site: [sign[1:] for sign in scene._signs(small, site)] for site in scene.SITES}
+            self.assertFalse(set(found[scene.QUARRY]) & set(found[scene.FOREST]), (name, found))
+            if name == "no_site":
+                self.assertEqual([[], []], list(found.values()))
+
     def test_no_board_where_there_is_none(self):
         frame = picture("no_site")
         for site in scene.SITES:

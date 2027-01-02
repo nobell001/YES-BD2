@@ -1393,6 +1393,18 @@ class NextCartridgeLoopTest(unittest.TestCase):
 
     BOOK_DONE = screen.Reading(Kind.BOOK, (1648, 866), screen.ALL_DONE, (1649, 991))
 
+    def test_home_at_the_start_and_home_out_of_the_story(self):
+        """YES-BD2 #226: on 主页 from the start (and after 继续 there) the
+        player is called; on the way out of the story it only pauses."""
+        home = (BLACK, screen.Reading(Kind.OTHER), [box("我的小屋", 20, 170), box("街機遊戲", 20, 300)])
+        scene = (BLACK, screen.Reading(Kind.SKIP), [])
+        told = []
+        with mock.patch.object(
+            story.MainStoryTask, "_pause_on_home", lambda _task, from_story=False: told.append(from_story)
+        ):
+            self.run_on([home, home, scene, home, home])
+        self.assertEqual([False, False, True, False], told)
+
     def test_all_done_book_ends_without_the_choice(self):
         pressed, _logs, ended = self.run_on([(BLACK, self.BOOK_DONE, [])], next_on=False)
         self.assertTrue(ended)

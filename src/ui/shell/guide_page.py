@@ -333,7 +333,7 @@ class GuidePage(Page):
         need = hbox(None, (0, 0, 0, 0), 8)
         need.addWidget(IconLabel("info", 18, "tag_ink"), 0, Qt.AlignTop)
         need.addWidget(
-            Text("使用本功能建议须通关，且手动开启所有传送阵，否则高概率报错", "guide", wrap=True), 1
+            Text("用这个功能前，建议先通关，并手动开启所有传送阵，否则很容易出错", "guide", wrap=True), 1
         )
         panel.layout().addLayout(need)
         panel.layout().addSpacing(12)

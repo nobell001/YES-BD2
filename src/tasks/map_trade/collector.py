@@ -41,7 +41,7 @@ from src.tasks.map_trade.navigator_constants import (
 )
 from src.tasks.map_trade.navigator_sandbox import CIRCLES_NOT_OPEN, STORY_NOT_CLEARED
 from src.utils import player_fix
-from src.utils.frozen_screen import FrozenScreen, ItemTooLong, watch_over_again
+from src.utils.frozen_screen import FrozenScreen, RunOver, watch_over_again
 from src.tasks.map_trade.progress import ProgressStore
 from src.tasks.map_trade.skill_group_keeper import SkillGroupKeeper, stopping
 from src.tasks.map_trade.skill_layout import NoCollectionSkills, SkillLayoutWrong
@@ -207,8 +207,8 @@ class Collector(SkillExecutionMixin):
         while True:
             try:
                 return self._collect_cards(cards)
-            except ItemTooLong:
-                raise  # the whole item is over its time
+            except RunOver:
+                raise  # the whole run is over (its time, the connection)
             except FrozenScreen as exc:
                 if self._card_now is None:
                     raise
@@ -1024,8 +1024,8 @@ class Collector(SkillExecutionMixin):
         after 角色卡3 was lost, and that general way closed the box in 7 s."""
         try:
             returned = self.navigator.return_home()
-        except ItemTooLong:
-            raise  # the whole item is over its time: no way home here
+        except RunOver:
+            raise  # the whole run is over (its time, the connection): no way home here
         except FrozenScreen as exc:
             from src.tasks.BaseBD2Task import stuck_reason
 

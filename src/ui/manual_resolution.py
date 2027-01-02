@@ -486,18 +486,18 @@ def resize_game_window(
 
     preferred = device_manager.get_preferred_device()
     if preferred is None or preferred.get("device") != "windows":
-        raise ManualResolutionError("请先在首页选择并连接 PC 游戏窗口。")
+        raise ManualResolutionError("工具还没连上游戏窗口，请先打开游戏再试一次。")
 
     hwnd_window = getattr(device_manager, "hwnd_window", None)
     if hwnd_window is None:
-        raise ManualResolutionError("游戏窗口管理器尚未就绪，请先刷新窗口列表。")
+        raise ManualResolutionError("工具还没连上游戏窗口，请先打开游戏再试一次。")
 
     hwnd_window.do_update_window_size()
     _check_cancelled(cancel_event)
     hwnd = int(getattr(hwnd_window, "hwnd", 0) or 0)
     backend = backend or Win32WindowBackend()
     if not hwnd or not backend.is_window(hwnd):
-        raise ManualResolutionError("当前游戏窗口已失效，请刷新后重新选择。")
+        raise ManualResolutionError("游戏窗口已经关掉了，请重新打开游戏再试一次。")
     if backend.is_minimized(hwnd):
         raise ManualResolutionError("游戏窗口已最小化，请先恢复窗口。")
 

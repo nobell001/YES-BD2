@@ -292,6 +292,10 @@ def summary(report: dict) -> tuple[str, str]:
 
 
 LOGIN_STUCK = "登录卡住了，游戏一直没进到主页，一键日常没有开始跑。请看一下游戏画面"
+SIGN_IN_NEEDED = (
+    "游戏要你登录账号，一键日常还没有开始跑。请到电脑上在游戏里自己登录，"
+    "登录完工具会接着跑；10 分钟没人登录就会取消这次执行"
+)
 # Game day a problem before the run was already sent for (once a day is enough).
 _problem_day: str | None = None
 # The same, kept in the settings file: the tool in the 桌面分身 and the one on

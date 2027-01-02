@@ -988,9 +988,6 @@ msgstr "Screenshots folder"
 msgid "手动停止"
 msgstr "Manual stop"
 
-msgid "手动停止了"
-msgstr "Stopped manually"
-
 msgid "打开{page}页"
 msgstr "Open {page}"
 
@@ -1474,9 +1471,6 @@ msgstr "Farming chapters"
 
 msgid "跑完了"
 msgstr "Finished"
-
-msgid "跑完了，有项目失败"
-msgstr "Finished, some items failed"
 
 msgid "跑完会在这里看到结果"
 msgstr "Results show up here after a run"
@@ -2118,8 +2112,8 @@ msgstr "Couldn't start: {error}"
 msgid "当前显示器无法容纳 {size} 游戏客户区。"
 msgstr "This monitor can't fit a {size} game window."
 
-msgid "当前游戏窗口已失效，请刷新后重新选择。"
-msgstr "The game window is no longer valid. Refresh and choose it again."
+msgid "游戏窗口已经关掉了，请重新打开游戏再试一次。"
+msgstr "The game window has been closed. Open the game again, then try again."
 
 msgid "当前游戏窗口：{size}"
 msgstr "Game window: {size}"
@@ -2171,10 +2165,8 @@ msgstr "Clone Desktop"
 msgid "桌面分身还开着"
 msgstr "The Clone Desktop is still open"
 
-msgid "桌面分身还没设置好，请先到「设置」按「第一次设置」"
-msgstr ""
-"The Clone Desktop isn't set up yet. Go to Settings and press \"First-time "
-"setup\"."
+msgid "桌面分身还没设置好，请先到「使用说明」的「桌面分身」按「第一次设置」"
+msgstr "The Clone Desktop isn't set up yet. Open Clone Desktop in the Guide and press \"First-time setup\"."
 
 msgid "正在调整到 {size}…"
 msgstr "Resizing to {size}…"
@@ -2202,9 +2194,6 @@ msgstr "Game window resized to {size}."
 
 msgid "游戏窗口无法退出最大化状态，请先手动还原窗口。"
 msgstr "The game window won't leave maximized. Restore it by hand first."
-
-msgid "游戏窗口管理器尚未就绪，请先刷新窗口列表。"
-msgstr "The game window manager isn't ready. Refresh the window list first."
 
 msgid "看今日报表"
 msgstr "See today's report"
@@ -2247,8 +2236,8 @@ msgstr "Device manager not ready."
 msgid "设备管理未就绪"
 msgstr "Device manager not ready"
 
-msgid "请先在首页选择并连接 PC 游戏窗口。"
-msgstr "Choose and connect the PC game window on Home first."
+msgid "工具还没连上游戏窗口，请先打开游戏再试一次。"
+msgstr "The tool isn't connected to the game window yet. Open the game, then try again."
 
 msgid "调整失败：{error}"
 msgstr "Resize failed: {error}"
@@ -2618,10 +2607,8 @@ msgstr ""
 "• In your antivirus, mark this folder as trusted: {folder}\n"
 "• Then press \"First-time setup\" to build it again"
 
-msgid "分身程序打不开，可能被防毒软件挡住了：请把 {folder} 设为信任，再到「设置」按「第一次设置」"
-msgstr ""
-"The Clone Desktop program couldn't start; an antivirus may be blocking it. "
-"Mark {folder} as trusted, then press \"First-time setup\" in Settings."
+msgid "分身程序打不开，可能被防毒软件挡住了：请在防毒软件把 {folder} 设为信任，再按一次「开始」"
+msgstr "The Clone Desktop program couldn't start; an antivirus may be blocking it. Mark {folder} as trusted in the antivirus, then press Start again."
 
 msgid "{ended} · 停在「{task}」"
 msgstr "{ended} · stopped at {task}"
@@ -2857,8 +2844,8 @@ msgstr "This image can't be opened. Try a PNG or JPG."
 msgid "确定删除？"
 msgstr "Delete?"
 
-msgid "请在右上角选对账号，再按开始。"
-msgstr "Pick the right account at the top right, then press Start."
+msgid "请在左上角选对账号，再按开始。"
+msgstr "Pick the right account at the top left, then press Start."
 
 msgid "读不到这张图片"
 msgstr "Couldn't read this image"
@@ -2992,9 +2979,7 @@ msgid "会跑完设置的次数：砍价经验游戏会存起来，不用升星�
 msgstr "Runs the full count you set: the game keeps the haggling experience, so no star-up is needed and it does not stop at Legendary"
 
 msgid "最好先站在第一章商人（无聊收集狂大叔）面前再开始，会直接砍价"
-msgstr ""
-"Best to stand in front of the Chapter 1 merchant (无聊收集狂大叔) before starting; "
-"it then bargains right away"
+msgstr "Best to stand in front of the Chapter 1 merchant (Bored Hoarder) before starting; it then bargains right away"
 
 msgid "按 {stop} 可随时停止，按键在设置里改"
 msgstr "Press {stop} to stop at any time; the key is set in Settings"
@@ -4285,6 +4270,21 @@ msgstr "Clone Desktop did not save the sign-in, and nobody is at the PC to type 
 msgid "工具没有以管理员身份打开，打开分身要按 Windows 确认"
 msgstr "The tool is not running as administrator, so opening the clone needs a Windows confirmation"
 
+msgid "游戏已经在桌面开着"
+msgstr "The game is already open on the desktop"
+
+msgid "桌面上的游戏还开着"
+msgstr "The game is still open on the desktop"
+
+msgid "同一个账号不能同时开两个游戏：分身里的游戏登录后，桌面这个会断线，两边还可能一直互相挤下线。\n建议先关掉桌面的游戏，再开桌面分身。"
+msgstr "One account cannot be in two games at once: when the game on the Clone Desktop logs in, the one here is disconnected, and the two may keep throwing each other out.\nClose the game on the desktop first, then open the Clone Desktop."
+
+msgid "还是要开"
+msgstr "Open anyway"
+
+msgid "先不开"
+msgstr "Not now"
+
 msgid "桌面分身没有打开"
 msgstr "Clone Desktop did not open"
 
@@ -4808,6 +4808,12 @@ msgstr "Choose a range and a count first"
 
 msgid "「{task}」没有开始：游戏停在「同意《棕色尘埃2》使用条款」的画面，等了 {minutes} 分钟没人同意。这要你本人同意，工具不会替你按，也不会按 Esc（这个画面按 Esc 游戏会直接关掉）。请在桌面分身里勾「全部同意」再按「开始游戏」，然后重新开始"
 msgstr "\"{task}\" did not start: the game is on the \"Agree to the Brown Dust 2 Terms of Service\" screen and nobody agreed within {minutes} minutes. Only you can agree; the tool will not press it for you, and will not press Esc either (Esc on this screen closes the game). On the Clone Desktop tick \"Agree to All\", press \"Start Game\", then start again"
+
+msgid "「{task}」没有开始：游戏停在登录账号的画面，等了 {minutes} 分钟没人登录。工具不会替你登录，也不会碰你的账号。请在桌面分身的游戏里自己登录，然后重新开始"
+msgstr "\"{task}\" did not start: the game is on its account sign-in screen and nobody signed in within {minutes} minutes. The tool does not sign in for you and never touches your account. Sign in yourself in the game on the Clone Desktop, then start again"
+
+msgid "游戏要你登录账号，一键日常还没有开始跑。请到电脑上在游戏里自己登录，登录完工具会接着跑；10 分钟没人登录就会取消这次执行"
+msgstr "The game asks you to sign in to your account, so Run All Dailies has not started yet. Please sign in yourself in the game on the PC and the tool goes on; after 10 minutes without a sign-in this run is cancelled"
 
 msgid "跑图前，游戏里先设好这两样（{n}/2）"
 msgstr "Set these two in the game before farming ({n}/2)"
@@ -5448,8 +5454,20 @@ msgstr "Daily at {time}"
 msgid "预计还要 {time}"
 msgstr "About {time} left"
 
-msgid "完成 {done} 项，{failed} 项失败"
-msgstr "{done} done, {failed} failed"
+msgid "项跑完了"
+msgstr "done"
+
+msgid "项完成，中途停了"
+msgstr "done, stopped midway"
+
+msgid "项完成，手动停止了"
+msgstr "done, stopped by hand"
+
+msgid "项完成，出错停了"
+msgstr "done, stopped on an error"
+
+msgid "项完成，{failed} 项失败"
+msgstr "done, {failed} failed"
 
 msgid "双倍时米饭打哪里，现在可以自己选，也能打狩猎场。设置在「今天」里。"
 msgstr "You can now choose where rice goes on double days, Hunting Ground included. It's under \"Today\"."
@@ -5661,13 +5679,16 @@ msgstr "Retry failed"
 msgid "张卡带这周跑完"
 msgstr "Packs done this week"
 
+msgid "这周的跑图进度"
+msgstr "This week's packs"
+
 msgid "顺便偷窃"
 msgstr "Steal on the way"
 
 msgid "这周重新跑"
 msgstr "Redo this week"
 
-msgid "点一下就不跑这张，再点一下跑回来"
+msgid "点一下就不跑这张，再点一下恢复"
 msgstr "Click to skip one, click again to bring it back"
 
 msgid "故事"
@@ -5775,7 +5796,7 @@ msgstr "stages to run"
 msgid "点一下就不跑这项"
 msgstr "Click to skip this one"
 
-msgid "点一下跑回来"
+msgid "点一下恢复，照常跑"
 msgstr "Click to run it again"
 
 msgid "只跑这项"
@@ -6174,7 +6195,7 @@ msgstr "You can change the settings while it fishes; they count from the next fi
 msgid "{n} 小时"
 msgstr "{n} h"
 
-msgid "使用本功能建议须通关，且手动开启所有传送阵，否则高概率报错"
+msgid "用这个功能前，建议先通关，并手动开启所有传送阵，否则很容易出错"
 msgstr "Before using Farming, clear the story and open every teleport circle by hand; otherwise errors are very likely."
 
 msgid "桌面分身断线后，游戏卡住不动了。工具已经关掉它，正在重新打开"
@@ -6560,3 +6581,6 @@ msgstr "Skip event stories"
 
 msgid "活动页的「剧情」有红色惊叹号时，先把能看的剧情一集一集跳过看完（拿首次奖励），再去战斗。"
 msgstr "When “Story” on the event page shows a red “!”, every episode you can watch is played and skipped first (for its first-view reward), then the battles start."
+
+msgid "还在主页，请先进到剧情，再按继续"
+msgstr "Still on the home screen. Open the story first, then press Continue"

@@ -69,11 +69,16 @@ COIN_ICON_MIN = 0.85
 CAST_POINT = (1740, 894)
 
 # The hook on that button: grey where a cast would be refused, white where it
-# would be taken (at the boat's edge, facing the water).  Live 2K 2026-12-23:
-# 0-30 px over 235 against 2,072-2,283 px.
+# would be taken (at the boat's edge, FACING the water: turned away at the same
+# place it goes grey).  Its float is one plain patch and the ring round the
+# button is always white: 142 against 235 refused, 238 against 238 taken, by
+# day and night.  Until 2027-01-02 the white pixels of the whole button were
+# counted: foam passing behind it read as 「would be taken」 (YES-BD2 #223).
 CAST_LIT_ROI = (1640, 790, 200, 210)
-CAST_LIT_MIN = 0.02
-CAST_LIT_LEVEL = 235
+CAST_FLOAT = (120, 66, 12, 10)  # x, y, w, h in CAST_LIT_ROI
+CAST_RING = (99.0, 102.5, 104.0)  # middle and radius there; its right part is cut off
+CAST_LIT_SHARE = 0.82  # of the ring's white
+CAST_RING_MIN = 90.0  # no button there at all
 
 # The cast charge ring: a yellow-orange arc filling clockwise from the
 # button's lower left, up and down over and over while Space is held.
@@ -877,12 +882,38 @@ def ice_shown(frame) -> bool:
     return ice_at(frame) is not None
 
 
+@lru_cache(maxsize=1)
+def _cast_ring():
+    """Where the white ring round the cast button runs in CAST_LIT_ROI:
+    (rows, columns), one line an angle, a few radii each."""
+    x, y, radius = CAST_RING
+    turn = np.linspace(0.0, 2.0 * np.pi, 180, endpoint=False)[:, None]
+    out = radius + np.arange(-2, 3)[None, :]
+    columns = np.rint(x + out * np.cos(turn)).astype(int)
+    rows = np.rint(y + out * np.sin(turn)).astype(int)
+    _x, _y, width, height = CAST_LIT_ROI
+    inside = ((columns >= 0) & (columns < width) & (rows >= 0) & (rows < height)).all(axis=1)
+    return rows[inside], columns[inside]
+
+
 def cast_lit(frame) -> bool:
     """The hook on the cast button is white: a cast here would be taken."""
     if frame is None or getattr(frame, "size", 0) == 0 or getattr(frame, "ndim", 0) != 3:
         return False
     part, _sx, _sy = crop(frame, CAST_LIT_ROI)
-    return bool(part.size) and float((part[..., :3].max(axis=2) > CAST_LIT_LEVEL).mean()) >= CAST_LIT_MIN
+    if not part.size:
+        return False
+    import cv2
+
+    _x, _y, width, height = CAST_LIT_ROI
+    light = part[..., :3].max(axis=2)
+    if light.shape != (height, width):
+        light = cv2.resize(light, (width, height), interpolation=cv2.INTER_AREA)
+    x, y, w, h = CAST_FLOAT
+    rows, columns = _cast_ring()
+    ring = float(np.median(light[rows, columns].max(axis=1)))
+    # A dark screen has neither; 0.60 of the ring refused, 1.00 taken.
+    return ring >= CAST_RING_MIN and float(np.median(light[y : y + h, x : x + w])) >= CAST_LIT_SHARE * ring
 
 
 def black(frame) -> bool:

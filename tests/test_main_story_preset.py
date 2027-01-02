@@ -56,13 +56,13 @@ TW = {
 }
 CN = {
     "button": "预设",
-    "title": "预设阵形",
+    "title": "阵形预设",  # the other way round (YES-BD2 #222)
     "use": "使用",
     "delete": "删除",
     "over": "覆盖",
     "copy": "复制",
     "dialog_title": "使用预设",
-    "ask": "是否要使用{name}预设？使用预设时，装备也将一并更换。",
+    "ask": "是否使用预设方案：{name}？使用预设时，装备也将一同更换。",
     "confirm": "确认",
     "cancel": "取消",
 }
@@ -225,6 +225,65 @@ class UsePresetTest(unittest.TestCase):
         self.assertEqual(game.screen, "board")
         self.assertTrue(any(abs(x - 1355) <= 2 and abs(y - 666) <= 2 for x, y in game.clicks))
 
+    def test_empty_slots_in_a_row_are_not_the_end(self):
+        """2K live 2027-01-02: a scroll moves about 201 px, a row is 217, so
+        empty slots that read alike stand 15 px lower each time."""
+
+        class Scrolled(FakeGame):
+            offset = moved = reads = scrolls = 0
+
+            def click(self, x, y):
+                row = self.screen == "list" and abs(x - 1355) < 40
+                super().click(x, y + self.moved if row else y)
+
+            def scroll(self, notches):
+                self.scrolls += 1
+                end = (len(self.presets) - 2) * 217
+                self.offset = min(max(0, self.offset - notches * 100), end)
+
+            def _boxes(self):
+                self.top, moved = divmod(self.offset, 217)
+                if moved > 60:
+                    self.top, moved = self.top + 1, moved - 217
+                self.moved = moved
+                boxes = super()._boxes()
+                if self.screen == "list":  # the faces' levels, read now and then
+                    self.reads += 1
+                    boxes += [
+                        box("Lv.100", 440 + 124 * n, 493, 60, 26)
+                        for n in range(5)
+                        if (self.reads * 7 + n * 3) % 5 < 2
+                    ]
+                for one in boxes if self.screen == "list" else ():
+                    if 300 < one.y < 760:
+                        one.y -= moved
+                return boxes
+
+        for gap in range(7):
+            with self.subTest(gap):
+                game = Scrolled(CN, ["ap", "乙"] + [None] * gap + ["丁", None, None])
+                self.assertTrue(self._run(game, "丁").done)
+                self.assertEqual("丁", used_name(game))
+        for last in (None, "末"):
+            game = Scrolled(CN, ["ap"] + [None] * 8 + [last])
+            self.assertFalse(self._run(game, "丁").done)
+            self.assertLessEqual(game.scrolls, 11)  # the end is seen, not all LIST_SCROLLS
+
+    def test_the_names_the_dialogs_ask_for(self):
+        for client, text in (("cn", CN["ask"]), ("tw", TW["ask"])):
+            for name in ("T222", "预设", "方案1", "我的预设", "无名称"):
+                with self.subTest((client, name)):
+                    boxes = [box(text.format(name=name), 1283, 712, 560)]
+                    self.assertTrue(preset.dialog_up(boxes))
+                    self.assertTrue(preset.dialog_names(boxes, name))
+                    self.assertFalse(preset.dialog_names(boxes, "别的队"))
+
+    def test_a_title_written_another_way_is_known_by_the_rows(self):
+        for words in (CN, TW):
+            game = FakeGame({**words, "title": "队伍存档"}, ["主力", "副队"])
+            self.assertTrue(self._run(game, "副队").done)
+            self.assertEqual(used_name(game), "副队")
+
     def test_cn_named_first_row(self):
         game = FakeGame(CN, ["ap推图", "预设"])
         outcome = self._run(game, "ap推图")
@@ -277,7 +336,7 @@ class UsePresetTest(unittest.TestCase):
 
     def test_empty_slots_are_no_presets(self):
         """2K live 2026-12-23: 「未設定」 slots with a 使用 between saved ones."""
-        for words, empty in ((TW, "未設定"), (CN, "未设定")):
+        for words, empty in ((TW, "未設定"), (CN, "未设置")):
             rows = [(empty, ""), ("ap", "57877"), (empty + "×？？？", ""), ("乙", "63337"), ("丙", "68902")]
             for wanted, power in (("", "57877"), ("2", "63337"), ("3", "68902")):
                 with self.subTest((empty, wanted)):
