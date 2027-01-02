@@ -22,6 +22,7 @@ from src.compat.starter_guard import enable_starter_launch_guard
 from src.compat.starter_launch import enable_starter_launch_uri
 from src.compat.startup_speed import install as install_startup_speed
 from src.compat.update_card_ui import install_update_card_ui
+from src.compat.window_unmaximize import install as install_window_unmaximize
 from src.compat.windows_graphics import WGC_MIN_CAPTURE_SIZE, enable_windows_10_wgc
 from src.game_path import calculate_pc_exe_path
 from src.interaction.BD2Interaction import BD2Interaction
@@ -56,6 +57,9 @@ install_hdr_aware_capture()
 # A screen or window that is not 16:9: the game's black bars are cut off every
 # frame and added back to every press (player 2026-12-24, 16:10 screen).
 install_letterbox_capture()
+# A maximised game window is made a normal one before ok-script sizes it: its
+# frames came out 11 px too high otherwise (YES-BD2 #227).
+install_window_unmaximize()
 # OCR memory: cap OpenVINO's per-input-size kernel cache (grew to 9.6 GB).
 install_ocr_memory_cap()
 enable_starter_launch_uri()

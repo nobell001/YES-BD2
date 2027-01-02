@@ -64,7 +64,7 @@ class FpsNotice(Floating):
         column = self.column
 
         head = hbox(None, (0, 0, 0, 0), 12)
-        head.addWidget(WarnIcon(40), 0, Qt.AlignTop)
+        head.addWidget(WarnIcon(40), 0, Qt.AlignVCenter)
         titles = vbox(None, (0, 0, 0, 0), 4)
         titles.addWidget(Text(TITLE, "h2"))
         self.body = Text(tf(BODY, names=fps_tools.joined(labels)), "sub", wrap=True)

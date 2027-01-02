@@ -36,16 +36,17 @@ def text(what: str, todo: str) -> str:
     return f"{PREFIX}{what}。{todo}"
 
 
-def say(task, what: str, todo: str, *, no_redo: bool = False) -> str:
+def say(task, what: str, todo: str, *, no_redo: bool = False, frame=None) -> str:
     """Log it as a warning (the 问题摘要 picks it first) and show it in the
     run's info.  ``no_redo``: going home and doing it again meets the same
     setup, so the run's redo from 主页 is not made and this line is its
-    reason.  Returns the line, for a caller that also returns it."""
+    reason.  ``frame``: the picture to keep with it, when it is not the last
+    watched one.  Returns the line, for a caller that also returns it."""
     from src.tasks import problem_report
 
     line = text(what, todo)
     task.log_warning(line)
-    problem_report.keep_skip_frame(line, own=True)
+    problem_report.keep_skip_frame(line, frame, own=True)
     info_set = getattr(task, "info_set", None)
     if callable(info_set):
         info_set(INFO_KEY, strip(line))

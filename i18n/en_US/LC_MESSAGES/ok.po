@@ -4193,6 +4193,9 @@ msgstr "Potato Soup"
 msgid "三文鱼芥末寿司"
 msgstr "Salmon Wasabi Sushi"
 
+msgid "请用「砍价」进入商店，否则格子会对不上"
+msgstr "Enter the shop with “Bargain”, or the cells will not line up"
+
 msgid "斜线格是高价的蘑菇、虾、袋装鸡胸肉，做完料理还剩很多时可以取消收藏"
 msgstr "Striped cells are the high-price Mushroom, Shrimp and Chicken Breast Pack: unfavourite them if plenty is left after cooking"
 
@@ -4823,6 +4826,12 @@ msgstr "If you got this program (software) from anywhere other than GitHub, incl
 
 msgid "B站首页"
 msgstr "Bilibili home page"
+
+msgid "爱发电"
+msgstr "Afdian"
+
+msgid "相关链接"
+msgstr "Links"
 
 msgid "自动钓鱼"
 msgstr "Auto Fishing"
@@ -6441,9 +6450,6 @@ msgstr "Muted. Press to turn the sound back on"
 msgid "自动采集"
 msgstr "Gathering"
 
-msgid "领地采集"
-msgstr "Territory Gathering"
-
 msgid "采到你按停止"
 msgstr "Until you press Stop"
 
@@ -6495,12 +6501,6 @@ msgstr "Small trees only give Wooden Branch. Left for the next round they grow u
 msgid "小树只给树枝，留到下一轮长大再砍，才拿得到坚硬木材。"
 msgstr "Small trees only give Wooden Branch. Left for the next round they grow up and give Sturdy Lumber."
 
-msgid "一键日常也采一轮"
-msgstr "One round in Run All Dailies"
-
-msgid "一键日常会进领地采一轮再回主页；和「今天」页的「领地采集」是同一个开关"
-msgstr "Run All Dailies goes to the Territory for one round and back Home. The same switch as \"Territory Gathering\" on the Today page."
-
 msgid "停下后从领地回主页"
 msgstr "Goes Home from the Territory when it stops"
 
@@ -6521,12 +6521,6 @@ msgstr "Costs nothing, and never builds, sells or moves anything in the Territor
 
 msgid "卡住或找不到地方会停下来告诉你原因"
 msgstr "If it gets stuck or cannot find a place it stops and tells you why"
-
-msgid "采集设置"
-msgstr "Gathering settings"
-
-msgid "领地的矿和树采一轮就回主页，不花任何东西"
-msgstr "One round of the Territory's ores and trees, then Home. Costs nothing."
 
 msgid "进领地，把采石场和伐木场采光，等长回来再采。"
 msgstr "Goes to the Territory, clears the quarry and the lumberyard, and goes again once they have grown back."

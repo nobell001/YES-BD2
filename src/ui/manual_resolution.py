@@ -467,11 +467,35 @@ def window_off_screen(device_manager: object, *, backend: Win32WindowBackend | N
     return _framed_off_screen(backend, hwnd, backend.get_style(hwnd), backend.get_window_rect(hwnd))
 
 
+def _half_maximised(backend: Win32WindowBackend, hwnd: int) -> bool:
+    """Windows still calls the window maximised, but it was made smaller than
+    its screen's work area: its captured frames are shifted (YES-BD2 #227,
+    src/compat/window_unmaximize.py)."""
+    if not backend.is_maximized(hwnd):
+        return False
+    left, top, right, bottom = backend.get_monitor_area(hwnd)
+    rect = backend.get_window_rect(hwnd)
+    return rect[2] - rect[0] < right - left or rect[3] - rect[1] < bottom - top
+
+
+def window_half_maximised(
+    device_manager: object, *, backend: Win32WindowBackend | None = None
+) -> bool:
+    """``_half_maximised`` for the connected game window."""
+    hwnd_window = getattr(device_manager, "hwnd_window", None)
+    hwnd = int(getattr(hwnd_window, "hwnd", 0) or 0)
+    backend = backend or Win32WindowBackend()
+    if not hwnd or not backend.is_window(hwnd) or backend.is_minimized(hwnd):
+        return False
+    return _half_maximised(backend, hwnd)
+
+
 def resize_game_window(
     device_manager: object,
     target: tuple[int, int],
     *,
     fit_screen: bool = False,
+    again: bool = False,
     executor: object | None = None,
     backend: Win32WindowBackend | None = None,
     monotonic: Callable[[], float] = time.monotonic,
@@ -511,10 +535,17 @@ def resize_game_window(
     # ``fit_screen``: a window already this size that sticks out of the
     # screen is still placed (桌面分身, player 2026-12-05: the tool used to
     # press Alt+Enter there, which changed the game's own 画面模式).
-    if current_client_size == target and not (
-        fit_screen
-        and not original_maximized
-        and _framed_off_screen(backend, hwnd, original_style, original_rect)
+    # A half-maximised one of this size is made a normal window (#227);
+    # ``again``: set once more though it has this size (picture_check.py).
+    if (
+        not again
+        and current_client_size == target
+        and not (
+            fit_screen
+            and not original_maximized
+            and _framed_off_screen(backend, hwnd, original_style, original_rect)
+        )
+        and not _half_maximised(backend, hwnd)
     ):
         return WindowResizeResult(*target, changed=False)
 

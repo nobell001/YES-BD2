@@ -10,10 +10,11 @@ while the window is resized, maximized, restored or moved.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QObject, QRect, QTimer
-from PySide6.QtWidgets import QDialog, QWidget
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QDialog, QWidget
 
 _EVENTS = (QEvent.Resize, QEvent.Move, QEvent.WindowStateChange, QEvent.Show)
 
@@ -46,7 +47,8 @@ class _Follow(QObject):
         return True
 
     def eventFilter(self, watched, event):
-        if watched is self._window and event.type() in _EVENTS:
+        # Python can empty this object before Qt lets go of it.
+        if watched is getattr(self, "_window", None) and event.type() in _EVENTS:
             self.sync()
             if event.type() == QEvent.WindowStateChange:
                 # Windows gives the maximized size a moment after the change.
@@ -67,6 +69,65 @@ def delete_when_closed(dialog: QDialog) -> None:
     the answer right after ``exec()``.
     """
     dialog.finished.connect(dialog.deleteLater)
+
+
+class OutsideClick(QObject):
+    """A click on the dimmed part of ``overlay`` (outside ``inside()``) calls
+    ``on_click``: Leo 2027-01-02 「應該要我點主畫面 他就消失 而不是只能點x」.
+
+    Pressed and released outside, so a drag that starts on the panel (a
+    slider pulled too far) never closes it.  Three clicks are not meant for
+    it: the second half of a double click that opened the window, the click
+    that brings the tool back to the front (copying a SendKey from the
+    browser, the 收藏清单 into the game), and the click that closes a drop-down
+    of the window (Qt sends it on to what is below; the overlay gets Enter
+    first).
+    """
+
+    ACTIVATE_S = 0.25
+    ENTER_S = 0.15
+
+    def __init__(
+        self,
+        overlay: QWidget,
+        inside: Callable[[], QRect | None],
+        on_click: Callable[[], None],
+    ):
+        super().__init__(overlay)
+        self._inside = inside
+        self._on_click = on_click
+        self._pressed = False
+        self._quiet_until = 0.0
+        overlay.installEventFilter(self)
+
+    def _quiet(self, seconds: float) -> None:
+        self._quiet_until = max(self._quiet_until, time.monotonic() + seconds)
+
+    def _is_outside(self, event) -> bool:
+        if event.button() != Qt.LeftButton:
+            return False
+        inside = self._inside()
+        return inside is None or not inside.contains(event.position().toPoint())
+
+    def eventFilter(self, _watched, event):
+        if not hasattr(self, "_on_click"):  # emptied by Python, as in _Follow
+            return False
+        kind = event.type()
+        if kind == QEvent.Show and not event.spontaneous():
+            self._pressed = False
+            self._quiet(QApplication.doubleClickInterval() / 1000)
+        elif kind == QEvent.WindowActivate:
+            self._quiet(self.ACTIVATE_S)
+        elif kind == QEvent.Enter:
+            self._quiet(self.ENTER_S)
+        elif kind in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
+            self._pressed = time.monotonic() >= self._quiet_until and self._is_outside(event)
+        elif kind == QEvent.MouseButtonRelease:
+            pressed, self._pressed = self._pressed, False
+            if pressed and self._is_outside(event):
+                # After this event is done with: closing can delete the overlay.
+                QTimer.singleShot(0, self, self._on_click)
+        return False
 
 
 def follow(

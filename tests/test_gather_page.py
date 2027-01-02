@@ -10,7 +10,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from src.tasks import GatherTask as keys
-from src.tasks.DailyBatchTask import GATHER_CHILD_KEY
 from src.tasks.gather import scene
 from src.ui.shell import gather_page
 
@@ -22,13 +21,11 @@ class GatherPageTest(unittest.TestCase):
 
     def setUp(self):
         self.config = {keys.MINE_KEY: True, keys.CHOP_KEY: True, keys.GROW_KEY: True, keys.HOME_KEY: True}
-        self.daily = SimpleNamespace(config={GATHER_CHILD_KEY: False})
         self.task = SimpleNamespace(name="自动采集", enabled=False, config=self.config, info={})
         self.current = None
         self.remote = None
         for target, name, value in (
             (gather_page.data, "task_by_class_name", lambda _name: self.task),
-            (gather_page.data, "task_by_name", lambda _name: self.daily),
             (gather_page.data, "current_task", lambda: self.current),
             (gather_page.data, "busy", lambda: self.current is not None),
             (gather_page.actions, "can_start", lambda: True),
@@ -64,14 +61,6 @@ class GatherPageTest(unittest.TestCase):
                 before = bool(self.config.get(key, False))
                 row.toggle.click()
                 self.assertEqual(not before, self.config[key])
-
-    def test_the_daily_switch_is_the_tick_of_the_daily_run(self):
-        self.assertFalse(self.page.daily.toggle.isChecked())
-        self.page.daily.toggle.click()
-        self.assertTrue(self.daily.config[GATHER_CHILD_KEY])
-        self.daily.config[GATHER_CHILD_KEY] = False  # unticked on 今天
-        self.page.refresh()
-        self.assertFalse(self.page.daily.toggle.isChecked())
 
     def test_every_item_has_its_tile_and_picture(self):
         self.assertEqual(set(scene.ITEMS), set(self.page.items))

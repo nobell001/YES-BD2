@@ -23,7 +23,8 @@ This tool is a modified version of ok-bd2 by GodRaymond233
 | Lucian UX/UI Prompt #438 「Loading to done button」 (motion ported to Qt) | `src/ui/shell/progress_button.py` | MIT License (c) 2026 Seokwoooo, notice at the top of the file | https://lucianlabs.dev/uxui-prompt/#438 |
 | Item icons | `assets/ui/items/` | Game art hosted by BD2DB; rights stay with the game's publisher, see `assets/ui/items/SOURCE.md` | https://browndust2-db.souseha.com/ |
 | N gear icons | `assets/ui/n_gear/` | Game art hosted by BD2DB; rights stay with the game's publisher, see `assets/ui/n_gear/SOURCE.md` | https://browndust2-db.souseha.com/ |
-| 爱发电 (AFDIAN) logo | `docs/images/*/sponsor.svg` (README only) | Trademark of 爱发电; vector outline from Simple Icons (CC0-1.0) | https://github.com/simple-icons/simple-icons |
+| 爱发电 (AFDIAN) logo | `docs/images/*/sponsor.svg`, `assets/ui/icons/afdian.svg` | Trademark of 爱发电; vector outline from Simple Icons (CC0-1.0) | https://github.com/simple-icons/simple-icons |
+| GitHub, bilibili logos | `assets/ui/icons/github.svg`, `assets/ui/icons/bilibili.svg` | Trademarks of their owners; vector outlines from Simple Icons (CC0-1.0) | https://github.com/simple-icons/simple-icons |
 | Fish pictures | `assets/fishing/species/` | Game art hosted by BD2DB; rights stay with the game's publisher, see `assets/fishing/species/SOURCE.md` | https://browndust2-db.souseha.com/ |
 
 ## Data Sources

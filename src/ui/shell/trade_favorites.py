@@ -31,7 +31,9 @@ from src.tasks.map_trade.data import (
     SHOP_SPARE_FAVORITE_POINTS,
     SHOP_UNFAVORITED_POINTS,
 )
+from src.ui import text_fit
 from src.ui.shell import data, icons, motion, theme
+from src.ui.shell.floating import Shade
 from src.ui.shell.widgets import (
     Button,
     Card,
@@ -61,6 +63,8 @@ SHEET = (
 )
 
 
+# Leo 2027-01-02 「收藏清單多一個說明:請砍價進入商店，否則格子會對不上」.
+BARGAIN_FIRST_NOTE = "请用「砍价」进入商店，否则格子会对不上"
 SPARE_FAVORITES_NOTE = "斜线格是高价的蘑菇、虾、袋装鸡胸肉，做完料理还剩很多时可以取消收藏"
 # Leo's video on the 2026-11-19 跑商 changes (Leo 2026-11-19 「收藏清單 加個
 # 超連結連到我的新影片」).  Opens in the player's browser; nothing is fetched.
@@ -257,7 +261,7 @@ class CartridgeChart(QWidget):
         painter.setFont(self.label_font(self.font()))
         painter.setPen(theme.color("ink2"))
         words = QRectF(0, size.height() + 1, self._label_width, 16)
-        painter.drawText(words, Qt.AlignLeft | Qt.AlignVCenter, self._label)
+        text_fit.draw(painter, words, Qt.AlignLeft | Qt.AlignVCenter, self._label)
         left = self._label_width + self.GAP + 0.5
         for index, lit in enumerate(self._cells):
             x = left + (index % COLUMNS) * self.CELL
@@ -280,12 +284,15 @@ class LegendCell(QWidget):
 class FavoritesWindow(Card):
     """收藏清单 as a small window over the page: dragged by its top, it stays
     while the player copies the stars into the game (Leo 2026-12-22 「收藏清單
-    改成懸浮視窗」)."""
+    改成懸浮視窗」).  The tool behind it is dimmed, and a click there closes it
+    (Leo 2027-01-02)."""
 
     closed = Signal()
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
+        self.shade = Shade(parent, self.close_now)
+        self.destroyed.connect(self.shade.deleteLater)
         self.setStyleSheet(theme.style_sheet())
         theme.on_theme_changed(self, lambda: self.setStyleSheet(theme.style_sheet()))
         self._grab: QPoint | None = None
@@ -309,6 +316,7 @@ class FavoritesWindow(Card):
         self.head.setCursor(Qt.SizeAllCursor)
         self.head.installEventFilter(self)
         column.addWidget(self.head)
+        column.addLayout(self._note("circle-alert", BARGAIN_FIRST_NOTE))
         # Leo 2026-11-13: 「裡面也要提醒用戶把料理技能放在任一個格子上」.
         column.addLayout(self._note("chef-hat", "出发前请把料理技能放在任一个技能格上"))
         # Leo's trade sheet of 2026-11-19 (「高價的收藏可以取消掉 要列出來」):
@@ -353,6 +361,7 @@ class FavoritesWindow(Card):
 
     def open_now(self) -> None:
         self._fit()
+        self.shade.open_now()
         self.show()
         self.raise_()
         self.setFocus()
@@ -361,6 +370,7 @@ class FavoritesWindow(Card):
     def close_now(self) -> None:
         if self.isVisible():
             self.hide()
+            self.shade.close_now()
             self._shown.go(0.0, animate=False)
             self.closed.emit()
 

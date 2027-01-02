@@ -51,6 +51,9 @@ FIX_SIZE = (1920, 1080)
 # The picture the tool captures follows the new window size within a frame
 # or two; give it this long before the run starts.
 FIX_SETTLE_SECONDS = 3.0
+# A capture follows a window whose size stays the same but whose edges change
+# after 0.7-0.8 s (#227's log); looked at every 0.2 s.
+HALF_MAXIMISED_LOOKS = 6
 # A window sized by hand can be a pixel or two off.  Close enough not to warn,
 # not close enough to leave (``near_size``).
 TOLERANCE = 2
@@ -322,7 +325,26 @@ def restored_message() -> str:
     return "跑完了，游戏窗口已改回原来的大小。"
 
 
-def resize_to_fix(executor, target: tuple[int, int] = FIX_SIZE, fit_screen: bool = False) -> str:
+def set_again(executor) -> str:
+    """The window taken out of 「maximised」 and given its size and frame once
+    more, for a picture that is off (picture_check.py); "" when done."""
+    size = window_size(executor)
+    target = next((s for s in SUPPORTED_SIZES if s == size), None) or near_size(size) or FIX_SIZE
+    before_run = dict(_to_restore)
+    why = resize_to_fix(executor, target, again=True)
+    if _in_run["depth"] > 0 and before_run:
+        # What the run's end gives back stays the window from before the run.
+        _to_restore.clear()
+        _to_restore.update(before_run)
+    return why
+
+
+def resize_to_fix(
+    executor,
+    target: tuple[int, int] = FIX_SIZE,
+    fit_screen: bool = False,
+    again: bool = False,
+) -> str:
     """Set the game window to ``target``; "" when done, else why not."""
     try:
         from src.ui.manual_resolution import resize_game_window
@@ -335,6 +357,8 @@ def resize_to_fix(executor, target: tuple[int, int] = FIX_SIZE, fit_screen: bool
         # executor=None: this runs at the start of the run itself, before it
         # clicks anything, so the 「任务正在运行」 check does not apply.
         extra = {"fit_screen": True} if fit_screen else {}
+        if again:
+            extra["again"] = True
         result = resize_game_window(manager, target, executor=None, **extra)
     except Exception as exc:
         return str(exc) or type(exc).__name__
@@ -365,6 +389,20 @@ def clone_window_off_screen(executor) -> bool:
         return False
     try:
         return bool(window_off_screen(manager))
+    except Exception:
+        return False
+
+
+def half_maximised(executor) -> bool:
+    """Windows still calls the game window maximised though it is smaller than
+    that: every frame is shifted some pixels (YES-BD2 #227)."""
+    manager = getattr(executor, "device_manager", None)
+    if manager is None:
+        return False
+    try:
+        from src.ui.manual_resolution import window_half_maximised
+
+        return bool(window_half_maximised(manager))
     except Exception:
         return False
 
@@ -453,6 +491,7 @@ def fix_or_warn(
     resize=None,
     off_screen=None,
     cover=None,
+    half=None,
     sleep=time.sleep,
     monotonic=time.monotonic,
 ) -> bool:
@@ -471,6 +510,8 @@ def fix_or_warn(
                 task.log_info(clone_cover_message())
             else:
                 task.log_info(f"桌面分身里的游戏窗口没能铺满分身画面：{why}")
+        elif (half or half_maximised)(executor):
+            _leave_half_maximised(task, resize or resize_to_fix, sleep)
         else:
             _square_up(task, resize or resize_to_fix, sleep, monotonic)
         return False
@@ -537,6 +578,30 @@ def _square_up(task, resize, sleep, monotonic) -> None:
     task.log_info(text)
 
 
+def _leave_half_maximised(task, resize, sleep) -> bool:
+    """The half-maximised window → a normal one of the same size.
+
+    Nothing the player has to do; when it cannot be done the run goes on.
+    The size stays the same, so the capture gets a moment of new frames to
+    follow the window's new edges."""
+    executor = getattr(task, "executor", None)
+    size = window_size(executor)
+    if size is None:
+        return False
+    target = near_size(size) or size
+    why = resize(executor, target)
+    if why:
+        task.log_info(f"游戏窗口没能退出最大化，截图可能会偏：{why}。照常执行。")
+        return False
+    for _ in range(HALF_MAXIMISED_LOOKS):
+        sleep(0.2)
+        _refresh_capture(executor)
+    task.log_info(
+        f"游戏窗口是最大化状态又被缩小，截图会偏，已改成 {target[0]}×{target[1]} 的普通窗口。"
+    )
+    return True
+
+
 # Runs going on inside ``fixed_for_run``: while one does, a size the window
 # drifts to is set back (``keep_fixed``).
 # ``told``: the window size the player was last told to change.
@@ -587,7 +652,9 @@ def drifted_message(size: tuple[int, int]) -> str:
     )
 
 
-def keep_fixed(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic) -> bool:
+def keep_fixed(
+    task, *, resize=None, half=None, sleep=time.sleep, monotonic=time.monotonic
+) -> bool:
     """During a run: the game window is at an untested size again → 1920x1080 again.
 
     A player on 2026-12-07 (v0.5.20, 塔洛斯战术教材, 150%): every capture of
@@ -606,7 +673,15 @@ def keep_fixed(task, *, resize=None, sleep=time.sleep, monotonic=time.monotonic)
     if size is None:
         if _in_run["told"] and current_size(executor) is not None:
             _size_is_fine()
-        return False
+        now = monotonic()
+        if now - _last_refix["at"] < REFIX_GAP_SECONDS or not (half or half_maximised)(executor):
+            return False
+        _last_refix["at"] = now
+        before_run = dict(_to_restore)
+        done = _leave_half_maximised(task, resize or resize_to_fix, sleep)
+        _to_restore.clear()
+        _to_restore.update(before_run)
+        return done
     now = monotonic()
     if now - _last_refix["at"] < REFIX_GAP_SECONDS:
         return False

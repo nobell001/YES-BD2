@@ -25,7 +25,7 @@ from src.ui.shell.widgets import (
     Button,
     Card,
     Heading,
-    IconLabel,
+    LeadIcon,
     Picture,
     Segmented,
     Separator,
@@ -264,8 +264,9 @@ class GuidePage(Page):
         buttons.addStretch(1)
         column.addLayout(buttons)
         note = hbox(None, (40, 0, 0, 0), 8)
-        note.addWidget(IconLabel("info", 16, "tag_ink"), 0, Qt.AlignTop)
-        note.addWidget(Text(WECHAT_NOTE, "sub", wrap=True), 1)
+        words = Text(WECHAT_NOTE, "sub", wrap=True)
+        note.addWidget(LeadIcon("info", 16, "tag_ink", words))
+        note.addWidget(words, 1)
         column.addLayout(note)
         return panel
 
@@ -331,10 +332,11 @@ class GuidePage(Page):
         # Leo 2026-12-24 (YES-BD2 #177: 跑图 on cartridges the player had never
         # opened): his own words, first on the page.
         need = hbox(None, (0, 0, 0, 0), 8)
-        need.addWidget(IconLabel("info", 18, "tag_ink"), 0, Qt.AlignTop)
-        need.addWidget(
-            Text("用这个功能前，建议先通关，并手动开启所有传送阵，否则很容易出错", "guide", wrap=True), 1
+        words = Text(
+            "用这个功能前，建议先通关，并手动开启所有传送阵，否则很容易出错", "guide", wrap=True
         )
+        need.addWidget(LeadIcon("info", 18, "tag_ink", words))
+        need.addWidget(words, 1)
         panel.layout().addLayout(need)
         panel.layout().addSpacing(12)
         panel.layout().addWidget(Text("跑图前，游戏里先设好这两样", "guide_note", wrap=True))

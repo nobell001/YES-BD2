@@ -8,27 +8,15 @@ its own row between the title bar and the page, which moves down for it.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QBoxLayout, QWidget
 
-from src.ui.shell import icons, theme
-from src.ui.shell.widgets import Alert, MiniButton, Text, hbox, vbox
+from src.ui.shell import theme
+from src.ui.shell.widgets import Alert, LeadIcon, MiniButton, Text, hbox, vbox
 
 # The page's own margins (Page), so the notice lines up with its cards.
 MARGINS = (28, 0, 28, 8)
 ICON = 18
-
-
-class _Mark(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(ICON, ICON)
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        icons.paint(painter, QRectF(self.rect()), "circle-alert", theme.color("warn"), 2.0)
 
 
 class WindowNotice(QWidget):
@@ -39,9 +27,9 @@ class WindowNotice(QWidget):
         self.setAttribute(Qt.WA_DeleteOnClose, True)
         self.box = Alert("warn")
         row = hbox(self.box, (14, 10, 10, 10), 10)
-        row.addWidget(_Mark(), 0, Qt.AlignTop)
         column = vbox(None, (0, 0, 0, 0), 2)
         self.heading = Text(title, "h3", wrap=True)
+        row.addWidget(LeadIcon("circle-alert", ICON, "warn", self.heading))
         self.body = Text(text, "sub", wrap=True)
         column.addWidget(self.heading)
         column.addWidget(self.body)

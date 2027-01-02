@@ -1,8 +1,7 @@
 """自动采集: mines the 采石场 and fells the 伐木场 of the player's 领地.
 
 Leo 2026-12-30 「能搞个自动家园采矿砍木头之类的吗」.  Its own page in the
-sidebar (src/ui/shell/gather_page.py); one round is also an item of 一键日常,
-off unless the player ticks it.
+sidebar (src/ui/shell/gather_page.py), no item of 一键日常 (Leo 2027-01-02).
 
 What the game does (2K clone 2026-12-30, src/tasks/gather/scene.py):
 
@@ -47,7 +46,7 @@ LABEL = "自动采集"
 STOP_KEY = "停止方式"
 STOP_NEVER, STOP_HOURS = "一直采", "采几小时"
 STOP_CHOICES = (STOP_NEVER, STOP_HOURS)  # Leo 2026-12-30 「只採一輪不用 沒用」
-STOP_ONCE = "只采一轮"  # 一键日常 only
+STOP_ONCE = "只采一轮"  # on no page: one round for a test, in the game too
 HOURS_KEY = "采几小时"
 HOURS_DEFAULT, HOURS_LIMIT = 2, 24
 MINE_KEY, CHOP_KEY = "采矿", "砍树"

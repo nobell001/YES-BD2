@@ -470,6 +470,7 @@ class GithubGuide(QDialog):
         if parent is not None:
             cover.follow(self, parent.window(), self._place)
         cover.delete_when_closed(self)
+        self._outside = cover.OutsideClick(self, self.card.geometry, self.reject)
         self._place()
 
     def failed(self, why: str) -> None:
@@ -489,11 +490,6 @@ class GithubGuide(QDialog):
 
     def paintEvent(self, _event):
         QPainter(self).fillRect(self.rect(), theme.color("shot", 0.45))
-
-    def mouseReleaseEvent(self, event):
-        if not self.card.geometry().contains(event.position().toPoint()):
-            self.accept()
-        super().mouseReleaseEvent(event)
 
 
 BANNER_FAILED = "这次有项目没跑完，回报给作者能更快修好"

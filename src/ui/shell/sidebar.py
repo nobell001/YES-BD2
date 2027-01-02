@@ -21,6 +21,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
+from src.ui import text_fit
 from src.ui.shell import clone_flow, data, icons, motion, theme
 from src.ui.shell.safe import guarded
 from src.ui.shell.widgets import (
@@ -255,9 +256,8 @@ class NavItem(QAbstractButton):
         if self._badge or self._badge_kind == "run":
             room = self._badge_rect().left() - 43 - 2
         words = QFontMetrics(font).elidedText(self._label, Qt.ElideRight, max(0, int(room)))
-        painter.drawText(
-            QRectF(43, 0, self.width() - 43, self.height()), Qt.AlignVCenter | Qt.AlignLeft, words
-        )
+        spot = text_fit.lifted(QRectF(43, 0, self.width() - 43, self.height()), font)
+        painter.drawText(spot, Qt.AlignVCenter | Qt.AlignLeft, words)
         if not self._badge and self._badge_kind != "run":
             return
         rect = self._badge_rect()
@@ -281,9 +281,8 @@ class NavItem(QAbstractButton):
         painter.setPen(ink)
         painter.setFont(self._badge_font())
         offset = 16 if self._badge_kind == "run" else 0
-        painter.drawText(
-            rect.adjusted(offset, 0, -7, 0), Qt.AlignVCenter | Qt.AlignRight, self._badge
-        )
+        spot = text_fit.lifted(rect.adjusted(offset, 0, -7, 0), painter.font())
+        painter.drawText(spot, Qt.AlignVCenter | Qt.AlignRight, self._badge)
 
 
 class UpdateBell(MiniButton):

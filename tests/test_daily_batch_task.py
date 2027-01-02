@@ -165,8 +165,6 @@ class DailyBatchTaskTest(unittest.TestCase):
             # Leo 2026-12-03: the 人气投票 tickets (about 28 days), after
             # the daily items, before the long map run.
             "领取人气投票",
-            # Leo 2026-12-30: one round in the 领地, off until it is ticked.
-            "自动采集",
             "每周跑图",
             # Leo 2026-12-07 「偷竊應該也做成小卡片排在跑圖後面」.
             "偷窃",
@@ -174,7 +172,7 @@ class DailyBatchTaskTest(unittest.TestCase):
         from src.tasks.DailyBatchTask import DAILY_BATCH_CHILDREN
 
         self.assertEqual(expected, [c.config_key for c in DAILY_BATCH_CHILDREN])
-        self.assertEqual(["自动采集"], [key for key in expected if not task.default_config[key]])
+        self.assertTrue(all(task.default_config[key] for key in expected))
 
     def test_weekly_map_collection_card_is_shown_in_the_daily_group(self):
         executor = SimpleNamespace(scene=None)
@@ -2056,30 +2054,32 @@ class CrashRestartTest(unittest.TestCase):
                 self.assertEqual(3, len(calls))
 
 
-class GatherOneRoundTest(unittest.TestCase):
-    """Leo 2026-12-30: 一键日常 gathers one round, whatever 停止方式 the
-    page has for its own start button, and leaves that setting alone."""
+class GatherLeftTheDailyRunTest(unittest.TestCase):
+    """Leo 2027-01-02, the card 领地采集 on 今天: 「領地採集不應該在這裏面吧」.
+    v0.6.25 had it there; a tick or a 定时启动 slot saved then does nothing."""
 
-    def test_one_round_then_home(self):
-        from src.tasks import GatherTask as gather
+    def test_a_tick_kept_from_before_runs_nothing_more(self):
+        from src.tasks.DailyBatchTask import DAILY_BATCH_CHILDREN
+        from src.tasks.GatherTask import GatherTask
+        from src.tasks.RewardClaimTasks import MailRewardTask
 
-        seen = []
-        saved = {gather.STOP_KEY: gather.STOP_NEVER, gather.HOME_KEY: False, gather.NOTIFY_KEY: True}
+        self.assertNotIn(GatherTask, [child.task_class for child in DAILY_BATCH_CHILDREN])
+        for slot in (None, ["领取邮件", "自动采集"]):
+            taken = mock.patch("src.utils.scheduled_start.take_run_tasks", lambda _slot=slot: _slot)
+            with self.subTest(slot=slot), taken:
+                ran = []
+                task, _resets = DailyBatchTaskTest().make_task(
+                    {MailRewardTask: _ChildTask("领取邮件", ran), GatherTask: _ChildTask("自动采集", ran)},
+                    (DailyBatchChild("领取邮件", MailRewardTask),),
+                    {"启用": True, "领取邮件": True, "自动采集": True},
+                )
+                self.assertTrue(DailyBatchTask.run(task))
+                self.assertEqual([("领取邮件", True)], ran)
 
-        class Child(_ChildTask):
-            def run(self):
-                seen.append([self.config.get(key) for key in (gather.STOP_KEY, gather.HOME_KEY, gather.NOTIFY_KEY)])
-                return True
+    def test_a_slot_saved_with_it_counts_only_what_it_runs(self):
+        from src.ui.shell.schedule_week import _count_cards
 
-        child = Child("自动采集", [])
-        child.config = saved
-        task, _resets = DailyBatchTaskTest().make_task(
-            {gather.GatherTask: child}, (DailyBatchChild("自动采集", gather.GatherTask, on=False),), {"启用": True, "自动采集": True}
-        )
-        self.assertTrue(DailyBatchTask.run(task))
-        self.assertEqual([[gather.STOP_ONCE, True, False]], seen)
-        self.assertEqual(gather.STOP_NEVER, saved[gather.STOP_KEY])
-        self.assertIs(saved, child.config)
+        self.assertEqual(1, _count_cards({"领取邮件", "自动采集"}))
 
 
 class JunkAfterGachaFlagTest(unittest.TestCase):

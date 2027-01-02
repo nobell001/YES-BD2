@@ -13,7 +13,8 @@ Files: <out dir>/<theme>-<page>.png, then the dialogs as <theme>-dlg-<name>.png.
 Each dialog is also driven the way a player would (add a row, show a message)
 and drawn again as <theme>-dlg-<name>-<step>.png.  fit.jsonl lists what
 tests/ui_fit_audit.problems() finds after each one, with only events
-processed: nothing here places or resizes a window by hand.
+processed: nothing here places or resizes a window by hand.  icons.jsonl lists
+the icons that are not level with their words (tests/icon_align_audit.py).
 """
 
 import json
@@ -158,6 +159,23 @@ def fit(root: QWidget, name: str) -> None:
         for problem in found:
             file.write(json.dumps({"screen": name, "problem": problem}, ensure_ascii=False) + "\n")
     print("fit", name, len(found), flush=True)
+    level(root, name)
+
+
+def level(root: QWidget, name: str) -> None:
+    """tests/icon_align_audit.problems(): icons off the middle of their words."""
+    from icon_align_audit import problems
+
+    from src.ui.shell.new_setting_notice import CoachMarks
+
+    # A tour card floats over the page: looked at alone, or its words would
+    # count as standing beside the icons under it.
+    cards = [card for card in root.findChildren(CoachMarks) if card.isVisible()]
+    found = problems(cards[0] if cards else root)
+    with open(os.path.join(out, "icons.jsonl"), "a", encoding="utf-8") as file:
+        for problem in found:
+            file.write(json.dumps({"screen": name, "problem": problem}, ensure_ascii=False) + "\n")
+    print("icons", name, len(found), flush=True)
 
 
 _label = ["dialog"]

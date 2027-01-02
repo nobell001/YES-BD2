@@ -15,6 +15,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QRectF, QSize, Qt, Sig
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
+from src.ui import text_fit
 from src.ui.shell import hero_art, icons, motion, sound_watch, start_place, theme
 from src.ui.shell.widgets import (
     SHADOW_MARGINS,
@@ -309,7 +310,7 @@ class ChipButton(QAbstractButton):
         if self.width() < self.sizeHint().width():
             room = int(words.width()) - 10
             shown = painter.fontMetrics().elidedText(shown, Qt.ElideRight, room)
-        painter.drawText(words, Qt.AlignVCenter | Qt.AlignLeft, shown)
+        text_fit.draw(painter, words, Qt.AlignVCenter | Qt.AlignLeft, shown)
 
 
 class SoundButton(QAbstractButton):

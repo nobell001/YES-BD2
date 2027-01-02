@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.ui import text_fit
 from src.ui.shell import icons, motion, theme
 from src.ui.shell.widgets import (
     SHADOW_MARGINS,
@@ -482,9 +483,8 @@ class ZeroNote(QWidget):
             2.0,
         )
         painter.setPen(theme.color("ink"))
-        painter.drawText(
-            body.adjusted(10 + 16 + 8, 0, -10, 0), Qt.AlignLeft | Qt.AlignVCenter, self._words()
-        )
+        words = text_fit.lifted(body.adjusted(10 + 16 + 8, 0, -10, 0), painter.font())
+        painter.drawText(words, Qt.AlignLeft | Qt.AlignVCenter, self._words())
 
 
 # ---------------------------------------------------------------- asset rows

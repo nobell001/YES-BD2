@@ -1,12 +1,13 @@
 """设置's upper half: the tool's name and version, its update, and the words
 that used to be the 关于 page (merged into 设置, Leo 2026-12-22).
 
-:class:`AboutHero` is the banner: logo, version, GitHub / B站首页 / 更新内容 /
-致谢, and the update controls.  Those are ok's own ``UpdateCard``, moved here
+:class:`AboutHero` is the banner: logo, version, 更新内容 / 致谢, and the update
+controls.  Those are ok's own ``UpdateCard``, moved here
 from its old page so the launcher's update check, badge and restart keep
 working; it only exists in installs made by the PyAppify launcher, not in a
 source checkout.  :class:`NotesDialog` and :class:`CreditsDialog` open over
-the tool; :class:`LegalCard` holds Leo's 防骗 note (2026-12-08: a copy from
+the tool; :class:`LinksCard` keeps GitHub, B站 and 爱发电 together with their
+logos; :class:`LegalCard` holds Leo's 防骗 note (2026-12-08: a copy from
 anywhere but GitHub is a scam) and the 使用须知.
 """
 
@@ -22,7 +23,8 @@ from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QSizePolicy, QWidget
 from qfluentwidgets import ScrollArea
 
-from src.ui.shell import motion, theme, update_notes
+from src.ui import text_fit
+from src.ui.shell import icons, motion, theme, update_notes
 from src.ui.shell.floating import Floating
 from src.ui.shell.hero import FLAT, ChipButton, Hero
 from src.ui.shell.progress_button import ProgressButton
@@ -30,8 +32,10 @@ from src.ui.shell.run_chips import StateChip
 from src.ui.shell.widgets import (
     Button,
     Card,
+    Heading,
     HeadTile,
     IconLabel,
+    LeadIcon,
     MiniButton,
     Picture,
     Text,
@@ -48,12 +52,16 @@ logger = Logger.get_logger(__name__)
 ICON_FILE = Path(__file__).resolve().parents[3] / "icons" / "icon.png"
 LOGO_SIDE = 70
 
-# The public repository (YES-BD2, Leo 2026-10-08); empty hides the GitHub row.
+# The public repository (YES-BD2, Leo 2026-10-08); empty hides GitHub.
 PROJECT_URL = "https://github.com/nobell001/YES-BD2"
 
 # Leo's B站 home page (2026-12-08 「放我的B站首頁 用一個B站ICON小圖示就好」);
 # empty hides the icon.
 BILIBILI_URL = "https://space.bilibili.com/141516781"
+
+# Leo's 爱发电 page (2027-01-02 「設定裡面 多一個我的愛發店網址」), the same link
+# as the README's last section; empty hides it.
+AFDIAN_URL = "https://afdian.com/a/Hooooooocha"
 
 # Leo's own words (2026-12-08), written in 繁中; the zh_TW catalog shows them
 # exactly as he typed them, the other languages translate them.  Leo asked
@@ -215,18 +223,6 @@ class AboutHero(Hero):
         name.addStretch(1)
         self.words.insertLayout(1, name)
 
-        self.github_chip = None
-        if PROJECT_URL:
-            self.github_chip = self.add_chip(
-                ChipButton(
-                    "GitHub", "code", lambda: open_url(PROJECT_URL), "源代码、下载、回报问题"
-                )
-            )
-        self.bilibili_chip = None
-        if BILIBILI_URL:
-            self.bilibili_chip = self.add_chip(
-                ChipButton("B站首页", "bilibili", lambda: open_url(BILIBILI_URL))
-            )
         self.notes_chip = self.add_chip(ChipButton("更新内容", "file-text", self.show_notes))
         self.credits_chip = self.add_chip(ChipButton("致谢", "heart", self.show_credits))
         self.update_chip = self.add_chip(StateChip("", "download"))
@@ -543,12 +539,6 @@ class _InfoDialog(Floating):
         head.addWidget(self.close_button)
         self.column.addLayout(head)
 
-    def mouseReleaseEvent(self, event):
-        # A click on the dimmed part outside the panel closes it too.
-        if not self.panel.geometry().contains(event.position().toPoint()):
-            self.accept()
-        super().mouseReleaseEvent(event)
-
 
 class NotesDialog(_InfoDialog):
     """更新内容: a dot before every line, in a list that scrolls (Leo
@@ -656,17 +646,17 @@ class CreditTile(QAbstractButton):
         name = metrics.elidedText(self._name, Qt.ElideRight, room)
         top = QRectF(14, 7, room, 22)
         painter.setPen(mix(theme.color("ink"), theme.color("tag_ink"), hover))
-        painter.drawText(top, Qt.AlignVCenter | Qt.AlignLeft, name)
+        text_fit.draw(painter, top, Qt.AlignVCenter | Qt.AlignLeft, name)
         used = metrics.horizontalAdvance(name) + 8
         painter.setPen(theme.color("ink3"))
         if room - used > 30:
             who = metrics.elidedText(self._who, Qt.ElideRight, room - used)
-            painter.drawText(top.adjusted(used, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, who)
+            text_fit.draw(painter, top.adjusted(used, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, who)
         font.setPixelSize(theme.size("text_sm"))
         painter.setFont(font)
         what = painter.fontMetrics().elidedText(self._what, Qt.ElideRight, room)
         painter.setPen(theme.color("ink2"))
-        painter.drawText(QRectF(14, 29, room, 20), Qt.AlignVCenter | Qt.AlignLeft, what)
+        text_fit.draw(painter, QRectF(14, 29, room, 20), Qt.AlignVCenter | Qt.AlignLeft, what)
 
 
 class CreditsDialog(_InfoDialog):
@@ -688,6 +678,85 @@ class CreditsDialog(_InfoDialog):
         self.column.addLayout(grid)
 
 
+class LinkTile(QAbstractButton):
+    """One of Leo's pages: its violet logo and its name, side by side in the
+    middle like the other buttons of 设置 (Leo 2027-01-02 「看起來不協調」:
+    a violet square under the heading's own, small words, all at the left)."""
+
+    HEIGHT = 48
+    LOGO = 22
+    GAP = 10
+    TEXT = 16
+
+    def __init__(self, icon_name: str, name: str, url: str, hint: str = "", parent=None):
+        super().__init__(parent)
+        self.url = url
+        self._icon = icon_name
+        self.setText(t(name))
+        self.setFixedHeight(self.HEIGHT)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self._hover = motion.HoverFade(self, self.update)
+        attach_hint(self, t(hint) if hint else "")
+        self.clicked.connect(lambda *_: open_url(self.url))
+
+    def _font(self) -> QFont:
+        font = theme.body_font(self.font())
+        font.setPixelSize(text_fit.text_px(self.TEXT))
+        return font
+
+    def _words(self) -> int:
+        return QFontMetrics(self._font()).horizontalAdvance(self.text())
+
+    def sizeHint(self) -> QSize:
+        return QSize(self.LOGO + self.GAP + self._words() + 32, self.HEIGHT)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        hover = float(self._hover.value)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(mix(theme.color("well"), theme.color("accent_soft"), hover))
+        corner = float(theme.shape("inset"))
+        painter.drawRoundedRect(QRectF(self.rect()), corner, corner)
+        words = self._words()
+        left = (self.width() - self.LOGO - self.GAP - words) / 2
+        logo = QRectF(left, (self.height() - self.LOGO) / 2, self.LOGO, self.LOGO)
+        icons.paint(painter, logo, self._icon, theme.color("tag_ink"))
+        painter.setFont(self._font())
+        painter.setPen(mix(theme.color("ink"), theme.color("tag_ink"), hover))
+        # The letters' own middle on the logo's (Leo 2027-01-02
+        # 「圖示和字沒有水平對齊」).
+        base = self.height() / 2 - text_fit.ink_middle(painter.font(), self.text())
+        painter.drawText(QPointF(logo.right() + self.GAP, base), self.text())
+
+
+class LinksCard(Card):
+    """GitHub, B站 and 爱发电 in a block of their own (Leo 2027-01-02
+    「都不要放上面」「用個額外區塊 有icon 放一起」)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        column = vbox(self, (22, 12, 22, 14), 10)
+        column.addWidget(Heading("link-2", "相关链接"))
+        row = hbox(None, (0, 0, 0, 0), 10)
+        self.tiles: dict[str, LinkTile] = {}
+        for icon_name, name, url, hint in (
+            ("github", "GitHub", PROJECT_URL, "源代码、下载、回报问题"),
+            ("bilibili", "B站首页", BILIBILI_URL, ""),
+            ("afdian", "爱发电", AFDIAN_URL, ""),
+        ):
+            if url:
+                self.tiles[icon_name] = LinkTile(icon_name, name, url, hint)
+                row.addWidget(self.tiles[icon_name], 1)
+        column.addLayout(row)
+        self.setVisible(bool(self.tiles))
+
+
 class LegalCard(Card):
     """Leo's 防骗 note with the amber alert icon, then the 使用须知."""
 
@@ -701,6 +770,6 @@ class LegalCard(Card):
             ("shield", "tag_ink", self.notice_text),
         ):
             row = hbox(None, (0, 0, 0, 0), 10)
-            row.addWidget(IconLabel(icon, 16, colour), 0, Qt.AlignTop)
+            row.addWidget(LeadIcon(icon, 16, colour, text))
             row.addWidget(text, 1)
             column.addLayout(row)

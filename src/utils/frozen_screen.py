@@ -155,6 +155,11 @@ class ConnectionLost(RunOver):
     back to the title, so the run goes on after a new login, not from here."""
 
 
+class PictureOff(RunOver):
+    """The captured picture does not lie over the game and could not be put
+    right (picture_check.py): every press would land beside its place."""
+
+
 # Looks further apart than this (a pause, the player's own play) do not
 # count towards an item's time: only time spent running does.
 ITEM_ACTIVE_GAP_SECONDS = 30.0

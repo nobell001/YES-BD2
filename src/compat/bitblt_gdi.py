@@ -30,6 +30,7 @@ from ok.util.logger import Logger
 
 logger = Logger.get_logger(__name__)
 
+PW_CLIENTONLY = 0x00000001
 PW_RENDERFULLCONTENT = 0x00000002
 SRCCOPY = 0x00CC0020
 DIB_RGB_COLORS = 0
@@ -74,6 +75,7 @@ class _Gdi:
         self._typed(user32, "GetWindowDC", HANDLE, [HANDLE])
         self._typed(user32, "GetDC", HANDLE, [HANDLE])
         self._typed(user32, "ReleaseDC", ctypes.c_int, [HANDLE, HANDLE])
+        self._typed(user32, "IsHungAppWindow", wintypes.BOOL, [HANDLE])
         self._typed(user32, "PrintWindow", wintypes.BOOL, [HANDLE, HANDLE, wintypes.UINT])
         self._typed(gdi32, "CreateCompatibleDC", HANDLE, [HANDLE])
         self._typed(gdi32, "CreateCompatibleBitmap", HANDLE, [HANDLE, ctypes.c_int, ctypes.c_int])
@@ -123,6 +125,13 @@ def _handle(value) -> int:
         return int(getter()) if getter else 0
     except Exception:
         return 0
+
+
+class _OnePicture:
+    """The handles of one picture (see ``_ensure_buffer``)."""
+
+    window_dc = compatible_dc = bitmap = dc_object = None
+    last_hwnd = last_width = last_height = 0
 
 
 def _release_cached(context) -> None:
@@ -199,6 +208,10 @@ def _copy_pixels(context, source_dc: int, width: int, height: int, x: int, y: in
     finally:
         # GetDIBits needs the bitmap out of the DC.
         gdi.SelectObject(memory_dc, old_bitmap)
+    return _read_bitmap(context, width, height)
+
+
+def _read_bitmap(context, width: int, height: int) -> np.ndarray:
     info = BITMAPINFO()
     info.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
     info.bmiHeader.biWidth = width
@@ -207,8 +220,14 @@ def _copy_pixels(context, source_dc: int, width: int, height: int, x: int, y: in
     info.bmiHeader.biBitCount = 32
     info.bmiHeader.biCompression = BI_RGB
     image = np.empty((height, width, BGRA_CHANNEL_COUNT), dtype=np.uint8)
-    lines = gdi.GetDIBits(
-        memory_dc, context.bitmap, 0, height, image.ctypes.data, ctypes.byref(info), DIB_RGB_COLORS
+    lines = _api().GetDIBits(
+        context.compatible_dc,
+        context.bitmap,
+        0,
+        height,
+        image.ctypes.data,
+        ctypes.byref(info),
+        DIB_RGB_COLORS,
     )
     if lines != height:
         raise OSError(f"GetDIBits read {lines}/{height} rows")
@@ -242,6 +261,39 @@ def capture_by_bitblt(context, hwnd, width, height, x, y, render_full_content):
     return None
 
 
+def window_picture(hwnd: int, width: int, height: int) -> np.ndarray | None:
+    """The window's own client area drawn by Windows into a picture of our
+    own: no capture session and no reckoned border, so it does not share a
+    fault with the capture (src/utils/picture_check.py).  None when Windows
+    does not draw it."""
+    if hwnd <= 0 or width <= 0 or height <= 0:
+        return None
+    gdi = _api()
+    if gdi.IsHungAppWindow(hwnd):
+        return None  # PrintWindow would wait for it
+    context = _OnePicture()
+    window_dc = gdi.GetDC(hwnd)
+    if not window_dc:
+        return None
+    try:
+        _ensure_buffer(context, window_dc, width, height)
+        memory_dc = context.compatible_dc
+        old_bitmap = gdi.SelectObject(memory_dc, context.bitmap)
+        if not old_bitmap:
+            return None
+        try:
+            drawn = gdi.PrintWindow(hwnd, memory_dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)
+        finally:
+            gdi.SelectObject(memory_dc, old_bitmap)
+        return _read_bitmap(context, width, height)[:, :, :3] if drawn else None
+    except Exception as exc:
+        logger.warning(f"window_picture: {exc}")
+        return None
+    finally:
+        _release_cached(context)
+        gdi.ReleaseDC(hwnd, window_dc)
+
+
 def capture_desktop_by_bitblt(context, width, height, x, y):
     if width <= 0 or height <= 0:
         logger.error(f"capture_desktop_by_bitblt invalid params: w={width}, h={height}")
@@ -260,6 +312,23 @@ def capture_desktop_by_bitblt(context, width, height, x, y):
         finally:
             gdi.ReleaseDC(None, screen_dc)
     return None
+
+
+def screen_picture(hwnd: int, width: int, height: int) -> np.ndarray | None:
+    """What the screen shows where the window's client area is, other windows
+    over it included: a third way to see it (src/utils/picture_check.py)."""
+    import win32gui
+
+    context = _OnePicture()
+    try:
+        x, y = win32gui.ClientToScreen(hwnd, (0, 0))
+        picture = capture_desktop_by_bitblt(context, width, height, x, y)
+        return None if picture is None else picture[:, :, :3]
+    except Exception as exc:
+        logger.warning(f"screen_picture: {exc}")
+        return None
+    finally:
+        _release_cached(context)
 
 
 _REPLACED = {

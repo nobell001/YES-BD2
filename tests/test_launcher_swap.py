@@ -35,10 +35,10 @@ class LauncherVersionTest(unittest.TestCase):
         self.assertTrue(needs_swap("1.2.3"))
         self.assertTrue(needs_swap("v1.1.9"))
         # Numbers, not text: every launcher shipped so far is older.
-        for shipped in ("1.2.9", "1.2.10", "1.2.14"):
+        for shipped in ("1.2.9", "1.2.10", "1.2.14", "1.2.15"):
             self.assertTrue(needs_swap(shipped), shipped)
         self.assertFalse(needs_swap(LAUNCHER_VERSION))
-        self.assertFalse(needs_swap("1.2.16"))
+        self.assertFalse(needs_swap("1.2.17"))
 
     def test_unreadable_version_leaves_the_launcher_alone(self):
         self.assertFalse(needs_swap(None))
@@ -48,7 +48,7 @@ class LauncherVersionTest(unittest.TestCase):
         # Never "latest": the update repository is filled before a release's
         # assets go up.  Never the upstream zip (points installs at ok-bd2).
         self.assertEqual(
-            "https://github.com/nobell001/YES-BD2/releases/download/v0.6.7/yes-bd2-win32.zip",
+            "https://github.com/nobell001/YES-BD2/releases/download/v0.6.32/yes-bd2-win32.zip",
             launcher_zip_url(),
         )
         self.assertRegex(LAUNCHER_SHA256, r"^[0-9a-f]{64}$")
@@ -197,7 +197,7 @@ class SwapTest(unittest.TestCase):
         self.assertEqual(b"zip", launcher_swap.download(url, opener=opener, sleep=lambda _: None))
         self.assertEqual(relay, opener.call_args.args[0])
         self.assertEqual(
-            launcher_swap.UPDATE_RELAY + "/nobell001/YES-BD2/releases/download/v0.6.7/yes-bd2-win32.zip",
+            launcher_swap.UPDATE_RELAY + "/nobell001/YES-BD2/releases/download/v0.6.32/yes-bd2-win32.zip",
             relay,
         )
 

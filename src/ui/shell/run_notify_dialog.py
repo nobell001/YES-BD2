@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import QLineEdit, QWidget
 
+from src.ui import text_fit
 from src.ui.shell import theme
 from src.ui.shell.floating import Floating, Panel
 from src.ui.shell.progress_button import ProgressButton
@@ -54,7 +55,7 @@ class _Number(QWidget):
         font.setPixelSize(12)
         theme.strong(font, digits=True)
         painter.setFont(font)
-        painter.drawText(self.rect(), Qt.AlignCenter, self._number)
+        text_fit.draw(painter, self.rect(), Qt.AlignCenter, self._number)
 
 
 class RunNotifyDialog(Floating):

@@ -10,6 +10,7 @@ from PySide6.QtGui import QFontMetrics, QPainter, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from src.tasks.steal.with_map_run import STEAL_IN_MAP_RUN_KEY
+from src.ui import text_fit
 from src.ui.shell import actions, data, icons, map_week_reset, motion, start_place, theme
 from src.ui.shell.hero import LOW, ChipButton, Hero, StartBox
 from src.ui.shell.page import Page
@@ -192,21 +193,20 @@ class CartridgeTile(QWidget):
             painter.setBrush(theme.color("card"))
             painter.drawRoundedRect(tag, 7, 7)
             painter.setPen(theme.color("ink2"))
-            painter.drawText(tag, Qt.AlignCenter, words)
+            text_fit.draw(painter, tag, Qt.AlignCenter, words)
         left, lines, room, size = self._name_box(width)
         top = cover.bottom() + 4
         painter.setPen(theme.color("tag_ink" if self._in_range else "ink3"))
-        painter.drawText(
-            QRectF(0, top, left, self.LINE), Qt.AlignLeft | Qt.AlignVCenter, self._number()
-        )
+        spot = text_fit.lifted(QRectF(0, top, left, self.LINE), painter.font())
+        painter.drawText(spot, Qt.AlignLeft | Qt.AlignVCenter, self._number())
         painter.setPen(theme.color("ink" if self._in_range else "ink3"))
         name = QRectF(left, top, width - left, self.LINE * lines)
         painter.setFont(self._font(size))
         if lines == 1:
-            painter.drawText(name, Qt.AlignLeft | Qt.AlignVCenter, t(card.name))
+            text_fit.draw(painter, name, Qt.AlignLeft | Qt.AlignVCenter, t(card.name))
         else:
             name.setSize(QSizeF(room, self.LINE * lines + 2))
-            painter.drawText(name, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, t(card.name))
+            text_fit.draw(painter, name, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, t(card.name))
         gap, maps = 3.0, max(1, card.maps)
         bar = (width - gap * (maps - 1)) / maps
         painter.setPen(Qt.NoPen)

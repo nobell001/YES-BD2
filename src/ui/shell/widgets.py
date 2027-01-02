@@ -31,12 +31,15 @@ from PySide6.QtGui import (
     QFont,
     QFontInfo,
     QFontMetrics,
+    QFontMetricsF,
     QIcon,
     QImage,
     QPainter,
     QPainterPath,
     QPen,
     QPixmap,
+    QTextLayout,
+    QTextOption,
     QTransform,
 )
 from PySide6.QtWidgets import (
@@ -58,6 +61,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.ui import text_fit
 from src.ui.shell import icons, motion, theme
 from src.ui.traditional import ui_text
 
@@ -294,7 +298,34 @@ def hbox(widget: QWidget | None = None, margins=(0, 0, 0, 0), spacing: int = 0) 
 # ---------------------------------------------------------------- text
 
 
-class Text(QLabel):
+class Sits(QLabel):
+    """A label whose letters, not its line box, stand in the middle of its
+    height, level with the icons beside it (:func:`text_fit.lift`).  Its
+    size stays the same."""
+
+    _raised = 0
+
+    def _sit(self) -> None:
+        up = round(text_fit.lift(self.font()))
+        if up == self._raised:
+            return
+        margins = self.contentsMargins()
+        more, self._raised = up - self._raised, up
+        self.setContentsMargins(
+            margins.left(), margins.top() - more, margins.right(), margins.bottom() + more
+        )
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._sit()
+
+    def showEvent(self, event):
+        self._sit()
+        super().showEvent(event)
+
+
+class Text(Sits):
     """A label with a style role; long single-line text is cut with an ellipsis."""
 
     # Where the ellipsis goes; a folder path keeps both ends (ElideMiddle).
@@ -413,7 +444,7 @@ class Text(QLabel):
             self.setText(shown)
 
 
-class NameLabel(QLabel):
+class NameLabel(Sits):
     """A name on one line: smaller letters when it is long, cut with 「…」 only
     when those do not fit either (日文's 「アカウント 1」, 「Salmon Wasabi Sushi」)."""
 
@@ -556,7 +587,10 @@ class Button(QPushButton):
         # option's fields can return a stale object of another type (UI check
         # 2026-10-28: label.rect was a QWidgetItem, and the paint failed).
         icon, text = self.icon(), self.text()
+        up = round(text_fit.lift(self.font()))
         if icon.isNull() or not text:
+            if text:
+                label.rect = self.rect().translated(0, -up)
             painter.drawControl(QStyle.CE_PushButtonLabel, label)
             return
         # 2026-10-22 check: 「▷一键完成日常」 looked glued, so the icon and
@@ -570,7 +604,7 @@ class Button(QPushButton):
         top = (self.height() - icon_size.height()) / 2
         painter.drawPixmap(QPointF(left, top), pixmap)
         label.icon = QIcon()
-        label.rect = self.rect().translated(round(shift), 0)
+        label.rect = self.rect().translated(round(shift), -up)
         painter.drawControl(QStyle.CE_PushButtonLabel, label)
 
     def sizeHint(self) -> QSize:
@@ -837,6 +871,99 @@ class IconLabel(QWidget):
         )
 
 
+_line_middles: dict[tuple, float] = {}
+
+
+def line_middle(font: QFont, text: str, ratio: float = 1.0) -> float:
+    """The middle of the letters themselves in one line of ``text``, from the
+    top of that line.  Measured on a small picture of the line: the numbers
+    Qt gives are the first font's, and Chinese drawn by another one stood up
+    to 2 px elsewhere (Windows check, 2027-01-02).  Punctuation and tails
+    below the line (g, p) do not count."""
+    body = "".join(c for c in text if c.isalnum() and c not in "gjpqy") or text
+    key = (font.toString(), tuple(font.families()), body, ratio)
+    if key in _line_middles:
+        return _line_middles[key]
+    metrics = QFontMetricsF(font)
+    height = metrics.height()
+    picture = QImage(
+        math.ceil((metrics.horizontalAdvance(body) + 8) * ratio),
+        math.ceil(height * 2 * ratio),
+        QImage.Format_Grayscale8,
+    )
+    picture.setDevicePixelRatio(ratio)
+    picture.fill(Qt.black)
+    painter = QPainter(picture)
+    painter.setFont(font)
+    painter.setPen(Qt.white)
+    room = QRectF(2, 0, picture.width() / ratio, picture.height() / ratio)
+    painter.drawText(room, Qt.AlignLeft | Qt.AlignTop, body)
+    painter.end()
+    data, step, wide = bytes(picture.constBits()), picture.bytesPerLine(), picture.width()
+    rows = [y for y in range(picture.height()) if max(data[y * step : y * step + wide]) > 90]
+    middle = (rows[0] + rows[-1] + 1) / 2 / ratio if rows else height / 2
+    if len(_line_middles) > 200:
+        _line_middles.clear()
+    _line_middles[key] = middle
+    return middle
+
+
+def first_line_middle(label: QLabel) -> float:
+    """Where the middle of ``label``'s first line is drawn, from its top."""
+    label.ensurePolished()
+    room = label.contentsRect()
+    text = label.text()
+    layout = QTextLayout(text.replace("\n", "\u2028"), label.font())
+    option = QTextOption()
+    option.setWrapMode(QTextOption.WordWrap if label.wordWrap() else QTextOption.NoWrap)
+    layout.setTextOption(option)
+    layout.beginLayout()
+    line = layout.createLine()
+    if line.isValid():
+        line.setLineWidth(max(1, room.width()))
+    layout.endLayout()
+    first = text[: line.textLength()] if line.isValid() else text
+    flags = label.alignment().value
+    if label.wordWrap():
+        flags |= Qt.TextWordWrap.value
+    drawn = label.fontMetrics().boundingRect(room, flags, text)
+    return drawn.y() + line_middle(label.font(), first, label.devicePixelRatioF())
+
+
+class LeadIcon(IconLabel):
+    """An icon in front of ``text``, level with its first line however many
+    lines it has (Leo 2027-01-02 「驚嘆號圖沒有對齊 明顯偏高」: icons put at the
+    top of the row stood above the words).  Give it no alignment in the row:
+    it takes the whole height and draws itself where the line is."""
+
+    def __init__(self, icon_name: str, size: int, colour: str, text: QLabel, parent=None):
+        super().__init__(icon_name, size, colour, parent=parent)
+        self._text = text
+        self.setMaximumHeight(16777215)
+        self.setMinimumHeight(size)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        text.installEventFilter(self)
+
+    def sizeHint(self) -> QSize:
+        return QSize(self._size, self._size)
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Resize, QEvent.Move, QEvent.FontChange, QEvent.StyleChange):
+            self.update()
+        return super().eventFilter(watched, event)
+
+    def icon_top(self) -> float:
+        line = first_line_middle(self._text)
+        above = self._text.mapToGlobal(QPoint(0, 0)).y() - self.mapToGlobal(QPoint(0, 0)).y()
+        return above + line - self._size / 2
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        box = QRectF(0, self.icon_top(), self._size, self._size)
+        icons.paint(painter, box, self._icon, theme.color(self._colour), self._stroke)
+
+
 HINT_LINE_CHARS = 26  # Chinese/Japanese characters per hover-hint line
 HINT_LINE_WIDTH = 52  # letters per line for space-separated languages
 HINT_LINE_WIDTH_WIDE = 30  # Korean: words with spaces, but wide letters
@@ -974,6 +1101,10 @@ class Toggle(QAbstractButton):
     """An on/off switch (the primary colour when on)."""
 
     PAD = 1
+    INSET = 3  # the track's rim around the thumb
+    # The spring carries the thumb 1 px past its place; as a squash against
+    # the rim that is too little to see.
+    SQUASH = 3.0
 
     def __init__(self, checked: bool = False, parent=None, small: bool = False):
         super().__init__(parent)
@@ -1046,14 +1177,23 @@ class Toggle(QAbstractButton):
         painter.setBrush(track)
         radius = self._h / 2
         painter.drawRoundedRect(QRectF(0, 0, self._w, self._h), radius, radius)
-        inset = 3
-        knob_h = self._h - inset * 2
-        knob_w = knob_h  # round at rest, stretches into a pill while held
-        held = float(self._held.value) * 4
-        travel = self._w - knob_w - inset * 2 - held
-        x = inset + travel * self._pos
+        thumb = self._thumb()
         painter.setBrush(theme.color("knob" if self.isEnabled() else "raised"))
-        painter.drawRoundedRect(QRectF(x, inset, knob_w + held, knob_h), knob_h / 2, knob_h / 2)
+        painter.drawRoundedRect(thumb, thumb.height() / 2, thumb.height() / 2)
+
+    def _thumb(self) -> QRectF:
+        """Where the thumb is drawn in the track: round at rest, a pill while
+        held, squashed against the rim (a little taller) when it lands."""
+        side = self._h - self.INSET * 2
+        width = side + float(self._held.value) * 4
+        travel = self._w - self.INSET * 2 - width
+        past = max(-self._pos, self._pos - 1.0, 0.0)
+        flat = motion.squash(past * travel * self.SQUASH, width)
+        x = self.INSET + travel * max(0.0, min(1.0, self._pos))
+        if self._pos > 1.0:
+            x += flat
+        grow = min(1.0, flat / 4)
+        return QRectF(x, self.INSET - grow, width - flat, side + 2 * grow)
 
 
 class OptionSwitch(Button):
@@ -1182,7 +1322,7 @@ class KeyCap(QAbstractButton):
         painter.drawRoundedRect(rect, corner, corner)
         painter.setPen(theme.color("ink" if self.isEnabled() else "ink3"))
         painter.setFont(theme.body_font(self.font()))
-        painter.drawText(rect, Qt.AlignCenter, self.text())
+        text_fit.draw(painter, rect, Qt.AlignCenter, self.text())
 
 
 class NumberEdit(QLineEdit):
@@ -1194,6 +1334,21 @@ class NumberEdit(QLineEdit):
         if query == Qt.ImEnabled:
             return False
         return super().inputMethodQuery(query, *argument)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._sit()
+
+    def showEvent(self, event):
+        self._sit()
+        super().showEvent(event)
+
+    def _sit(self) -> None:
+        """The number level with the − and + beside it (:func:`text_fit.lift`)."""
+        up = round(text_fit.lift(self.font()))
+        if self.textMargins().bottom() != up:
+            self.setTextMargins(0, -up, 0, up)
 
 
 class Stepper(QFrame):
@@ -1687,9 +1842,8 @@ class Select(Button):
         painter.drawRoundedRect(body, theme.shape("button"), theme.shape("button"))
         painter.setPen(theme.color("ink" if self.isEnabled() else "ink3"))
         painter.setFont(theme.body_font(self.font()))
-        painter.drawText(
-            body.adjusted(14, 0, -32, 0), Qt.AlignCenter, self.text()
-        )
+        words = text_fit.lifted(body.adjusted(14, 0, -32, 0), painter.font())
+        painter.drawText(words, Qt.AlignCenter, self.text())
         size = 14
         rect = QRectF(self.width() - size - 14, (self.height() - size) / 2, size, size)
         icons.paint(painter, rect, "chevron-down", theme.color("ink2"), 2.2)
@@ -1765,6 +1919,44 @@ def empty_state(card: QWidget, icon_name: str, title: str, desc: str = "") -> No
 # ---------------------------------------------------------------- segmented
 
 
+class _SegButton(QPushButton):
+    """One option: its icon as far from its words as on a :class:`Button`,
+    the two level with each other (:func:`text_fit.lift`)."""
+
+    def _wider(self, hint: QSize) -> QSize:
+        if not self.icon().isNull() and self.text():
+            hint.setWidth(hint.width() + Button.ICON_GAP - Button.QT_ICON_GAP)
+        return hint
+
+    def sizeHint(self) -> QSize:
+        return self._wider(super().sizeHint())
+
+    def minimumSizeHint(self) -> QSize:
+        return self._wider(super().minimumSizeHint())
+
+    def paintEvent(self, _event):
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.CE_PushButtonBevel, option)
+        icon, text = self.icon(), self.text()
+        if not text:
+            painter.drawControl(QStyle.CE_PushButtonLabel, option)
+            return
+        shift = 0.0
+        if not icon.isNull():
+            size = self.iconSize()
+            wide = self.fontMetrics().horizontalAdvance(text)
+            left = (self.width() - size.width() - Button.ICON_GAP - wide) / 2
+            shift = (size.width() + Button.ICON_GAP) / 2
+            mode = QIcon.Normal if self.isEnabled() else QIcon.Disabled
+            picture = icon.pixmap(size, self.devicePixelRatioF(), mode)
+            painter.drawPixmap(QPointF(left, (self.height() - size.height()) / 2), picture)
+            option.icon = QIcon()
+        option.rect = self.rect().translated(round(shift), -round(text_fit.lift(self.font())))
+        painter.drawControl(QStyle.CE_PushButtonLabel, option)
+
+
 class Segmented(QFrame):
     """A row of options, one selected (for short drop-down settings)."""
 
@@ -1796,7 +1988,7 @@ class Segmented(QFrame):
         self._group.setExclusive(True)
         self._buttons: dict[str, QPushButton] = {}
         for option in options:
-            button = QPushButton(t((labels or {}).get(option, option)), self)
+            button = _SegButton(t((labels or {}).get(option, option)), self)
             button.setProperty("seg", True)
             button.setProperty("segAccent", accent)
             button.setProperty("segIcon", not button.text())
@@ -1871,7 +2063,7 @@ class Segmented(QFrame):
         button = self._checked()
         if button is None:
             return
-        rect = self._pill.value if self._pill.running() else QRectF(button.geometry())
+        rect = self._pill_rect(button)
         if rect.isEmpty():
             return
         painter = QPainter(self)
@@ -1884,6 +2076,16 @@ class Segmented(QFrame):
             painter.setBrush(theme.color("raised"))
         corner = theme.seg_item_radius(rect.height())
         painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), corner, corner)
+
+    def _pill_rect(self, button: QPushButton) -> QRectF:
+        """Where the pill is drawn this frame: it bounces inside the row."""
+        if not self._pill.running():
+            return QRectF(button.geometry())
+        room = QRectF()
+        for each in self._buttons.values():
+            if not each.isHidden():
+                room = room.united(QRectF(each.geometry()))
+        return motion.keep_inside(self._pill.value, room)
 
     def _clicked(self, value: str) -> None:
         self.changed.emit(value)
@@ -2001,7 +2203,7 @@ class CheckBox(QAbstractButton):
             painter.setPen(theme.color("ink" if self.isEnabled() else "ink3"))
             painter.setFont(theme.body_font(self.font()))
             text_rect = QRectF(self._box + 8, 0, self.width() - self._box - 8, self.height())
-            painter.drawText(text_rect, Qt.AlignVCenter | Qt.AlignLeft, self.text())
+            text_fit.draw(painter, text_rect, Qt.AlignVCenter | Qt.AlignLeft, self.text())
 
 
 # ---------------------------------------------------------------- progress

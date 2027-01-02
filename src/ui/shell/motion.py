@@ -17,6 +17,7 @@ waiting to show, and the motion is shorter.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 from PySide6.QtCore import (
@@ -219,6 +220,31 @@ class Tween(QObject):
     def _step(self, value) -> None:
         self.value = value
         self._on_change()
+
+
+# Leo 2027-01-02 「你的滑動開關 都會超出框外 才收回來」「你要保留原有的q彈感」: a part
+# that slides inside a frame bounces by being pressed flat against the frame's
+# edge and filling out again, never by passing the edge.
+SQUASH_MOST = 0.3  # of its width, however hard it lands
+
+
+def squash(over: float, width: float) -> float:
+    """How much narrower a part gets that would be ``over`` px past its edge."""
+    most = width * SQUASH_MOST
+    return most * math.tanh(over / most) if over > 0 and most > 0 else 0.0
+
+
+def keep_inside(rect: QRectF, frame: QRectF) -> QRectF:
+    """``rect`` of a sideways slide with a bounce, kept inside ``frame``: what
+    would stick out at the left or right is squashed against that edge."""
+    right = rect.right() - frame.right()
+    left = frame.left() - rect.left()
+    if max(left, right) <= 0:
+        return rect
+    width = min(rect.width(), frame.width())
+    width -= squash(max(left, right), width)
+    x = frame.right() - width if right >= left else frame.left()
+    return QRectF(x, rect.y(), width, rect.height())
 
 
 # 淡紫 <-> 深色: the new colours open as a circle from the pressed option

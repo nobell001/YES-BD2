@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QMessageBox
 
 from src.compat.update_card_ui import launcher_supports_update_check
 
@@ -33,11 +32,10 @@ def show_launcher_update_notice(window, pyappify_module, config) -> None:
         "请重新下载安装包。\n"
         "重新安装不会删除你的任务配置。"
     )
-    box = QMessageBox(QMessageBox.Icon.Warning, "需要更新启动器", message, parent=window)
-    download_button = box.addButton("重新下载最新版", QMessageBox.ButtonRole.AcceptRole)
-    box.addButton("稍后提醒", QMessageBox.ButtonRole.RejectRole)
-    box.exec()
-    if box.clickedButton() is download_button:
+    # The tool's own window: dims the page, a click outside is 稍后提醒.
+    from src.ui.shell import ask_box
+
+    if ask_box.ask(window, "需要更新启动器", message, "重新下载最新版", "稍后提醒"):
         QDesktopServices.openUrl(QUrl(download_url))
 
 

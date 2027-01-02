@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QBoxLayout, QWidget
 
 from src.tasks.soul_wager import run_state, token_shop
 from src.tasks.soul_wager.teams import season
+from src.ui import text_fit
 from src.ui.shell import actions, clone_flow, data, hero_art, start_place, theme
 from src.ui.shell.hero import TALL, ChipButton, Hero, StartBox
 from src.ui.shell.page import Page
@@ -24,7 +25,7 @@ from src.ui.shell.trade_assets import BalancedFlow, hold
 from src.ui.shell.widgets import (
     Card,
     Heading,
-    IconLabel,
+    LeadIcon,
     OptionRow,
     Stepper,
     SwitchRow,
@@ -147,7 +148,7 @@ class WareTile(DishTile):
         font.setPixelSize(10)
         painter.setFont(font)
         painter.setPen(theme.color("on_accent"))
-        painter.drawText(spot, Qt.AlignCenter, t(word))
+        text_fit.draw(painter, spot, Qt.AlignCenter, t(word))
 
     def set_place(self, place: int) -> None:
         self.place = place
@@ -181,8 +182,8 @@ class SoulWagerPage(Page):
         # (「中間的提醒 插在中間 毫無美感」).
         strip = self.hero.add_strip((24, 4, 24, 16))
         row = hbox(None, (0, 0, 0, 0), 10)
-        row.addWidget(IconLabel("roulette", 20, "primary"), 0, Qt.AlignVCenter)
         self.luck = Text(LUCK, "h3", wrap=True)
+        row.addWidget(LeadIcon("roulette", 20, "primary", self.luck))
         row.addWidget(self.luck, 1)
         strip.addLayout(row)
 

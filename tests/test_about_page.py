@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication, QWidget
 
+from src.ui import quest_theme
 from src.ui.shell import about_page, update_notes
 from src.ui.shell.about_page import (
     CREDITS,
@@ -19,6 +20,7 @@ from src.ui.shell.about_page import (
     AboutHero,
     CreditsDialog,
     LegalCard,
+    LinksCard,
     NotesDialog,
     souseha_url,
 )
@@ -72,6 +74,9 @@ class AboutPageTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+        # The offscreen platform has no fonts at all on the Windows runner:
+        # empty boxes would be measured instead of letters.
+        quest_theme.apply_app_font("zh_CN")
 
     def test_credits_name_what_the_tool_uses(self):
         # Leo (2026-10-05): BetterGI, souseha's 图鉴 and 時樂淵's 跑商 sheet.
@@ -236,14 +241,11 @@ class AboutPageTest(unittest.TestCase):
         self.assertEqual("v0.1.18", page.notes()[0])
         self.assertEqual(65, len(page.notes()[1]))
 
-    def test_source_checkout_has_no_update_controls_but_a_github_row(self):
+    def test_source_checkout_has_no_update_controls(self):
         page = AboutHero(SimpleNamespace(about_tab=None))
         self.assertIsNone(page.update_card)
         self.assertTrue(page.check_button.isHidden())
         self.assertEqual(about_page.PROJECT_URL, "https://github.com/nobell001/YES-BD2")
-        with mock.patch.object(about_page, "open_url") as opened:
-            page.github_chip.click()
-        opened.assert_called_once_with(about_page.PROJECT_URL)
         dialog = CreditsDialog()
         self.addCleanup(dialog.close)
         self.assertEqual([credit.url for credit in CREDITS], [tile.url for tile in dialog.tiles])
@@ -252,27 +254,78 @@ class AboutPageTest(unittest.TestCase):
             dialog.tiles[0].click()
         opened.assert_called_once_with(CREDITS[0].url)
 
-    def test_bilibili_icon_opens_leos_home_page(self):
-        # Leo 2026-12-08: a small B站 icon, nothing more, beside the tool's name.
+    def test_links_are_together_in_their_own_card(self):
+        # Leo 2027-01-02 「github b站 愛發電 都不要放上面」「用個額外區塊 有icon 放一起」.
         from src.ui.shell import icons
 
-        self.assertTrue((icons.ICON_DIR / "bilibili.svg").is_file())
-        with mock.patch.object(about_page, "BILIBILI_URL", "https://space.bilibili.com/1"):
-            page = AboutHero(SimpleNamespace(about_tab=None))
-        with mock.patch.object(about_page, "BILIBILI_URL", "https://space.bilibili.com/1"):
-            with mock.patch.object(about_page, "open_url") as opened:
-                page.bilibili_chip.click()
-        opened.assert_called_once_with("https://space.bilibili.com/1")
-        page.close()
-
-    def test_bilibili_url_is_leos_home_page(self):
         self.assertEqual("https://space.bilibili.com/141516781", about_page.BILIBILI_URL)
+        self.assertEqual("https://afdian.com/a/Hooooooocha", about_page.AFDIAN_URL)
+        card = LinksCard()
+        self.addCleanup(card.close)
+        urls = {
+            "github": about_page.PROJECT_URL,
+            "bilibili": about_page.BILIBILI_URL,
+            "afdian": about_page.AFDIAN_URL,
+        }
+        self.assertEqual(urls, {name: tile.url for name, tile in card.tiles.items()})
+        for name, tile in card.tiles.items():
+            self.assertTrue((icons.ICON_DIR / f"{name}.svg").is_file(), name)
+            with mock.patch.object(about_page, "open_url") as opened:
+                tile.click()
+            opened.assert_called_once_with(urls[name])
 
-    def test_bilibili_icon_hidden_without_a_url(self):
+    def test_link_logo_and_name_share_one_middle(self):
+        # Leo 2027-01-02 「圖示和字沒有水平對齊」; measured on the drawn tile.
+        card = LinksCard()
+        self.addCleanup(card.close)
+        card.resize(900, card.sizeHint().height())
+        card.show()
+        QApplication.processEvents()
+        for name, tile in card.tiles.items():
+            image = tile.grab().toImage()
+            ratio = image.devicePixelRatio()
+            left = (tile.width() - tile.LOGO - tile.GAP - tile._words()) / 2
+            start = left + tile.LOGO + tile.GAP / 2
+            back = image.pixelColor(int(start * ratio), image.height() // 2)
+            rows = [
+                y
+                for y in range(image.height())
+                if any(
+                    abs(image.pixelColor(x, y).lightness() - back.lightness()) > 60
+                    for x in range(int(start * ratio), image.width() - 12)
+                )
+            ]
+            middle = (rows[0] + rows[-1] + 1) / 2 / ratio
+            self.assertAlmostEqual(tile.height() / 2, middle, delta=1.0, msg=name)
+
+    def test_banner_has_no_links(self):
+        page = AboutHero(SimpleNamespace(about_tab=None))
+        self.addCleanup(page.close)
+        words = {chip.text() for chip in page.findChildren(about_page.ChipButton)}
+        self.assertTrue(words.isdisjoint({"GitHub", "B站首页", "爱发电"}), words)
+
+    def test_link_without_a_url_is_left_out(self):
         with mock.patch.object(about_page, "BILIBILI_URL", ""):
-            page = AboutHero(SimpleNamespace(about_tab=None))
-        self.assertIsNone(page.bilibili_chip)
-        page.close()
+            card = LinksCard()
+        self.addCleanup(card.close)
+        self.assertEqual(["github", "afdian"], list(card.tiles))
+
+    def test_logos_are_filled_in_the_colour_asked_for(self):
+        from PySide6.QtGui import QColor
+
+        from src.ui.shell import icons
+
+        for name in ("github", "bilibili", "afdian"):
+            for alpha in (255, 128):
+                drawn = icons.pixmap(name, QColor(255, 0, 0, alpha), 24).toImage()
+                seen = [
+                    drawn.pixelColor(x, y)
+                    for x in range(drawn.width())
+                    for y in range(drawn.height())
+                ]
+                strongest = max(seen, key=QColor.alpha)
+                self.assertAlmostEqual(alpha, strongest.alpha(), delta=3, msg=name)
+                self.assertGreater(strongest.red(), 250, name)
 
     def test_scam_notice_is_on_the_page(self):
         # Leo 2026-12-08 「多一個備註在稍微顯眼處」.

@@ -64,7 +64,7 @@ class CallCard(QWidget):
         side, top = self.PAD
         column = vbox(self.panel, (pad + side, pad - 6 + top, pad + side, pad + 6 + top), 10)
         head = hbox(None, (0, 0, 0, 0), 12)
-        head.addWidget(WarnIcon(36), 0, Qt.AlignTop)
+        head.addWidget(WarnIcon(36), 0, Qt.AlignVCenter)
         words = vbox(None, (0, 0, 0, 0), 4)
         self.title = Text("", "h3")
         words.addWidget(self.title)

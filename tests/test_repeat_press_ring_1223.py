@@ -21,9 +21,16 @@ from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.claim_page import ClaimPageMixin
 from src.tasks.FishingTask import FishingTask
 from src.tasks.FreeDiamondTask import SECTION_CLICK_ATTEMPTS, FreeDiamondTask
-from src.utils import server_wait
+from src.utils import mouse_guard, server_wait
 
 FIXTURES = Path(__file__).parent / "fixtures" / "server_wait"
+
+
+def setUpModule():
+    # The made-up waits here are taken out of the tool's clock.  Left there,
+    # a PC on for less than that (a fresh build machine) has a clock below 0
+    # in every later test file.
+    unittest.addModuleCleanup(setattr, mouse_guard, "_waited_total", mouse_guard.waited_total())
 
 
 def _player_frames():

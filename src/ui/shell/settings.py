@@ -12,7 +12,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QGridLayout, QSizePolicy, QWidget
 
 from src.ui.shell import actions, ask_box, data, sound_watch, theme
-from src.ui.shell.about_page import AboutHero, LegalCard
+from src.ui.shell.about_page import AboutHero, LegalCard, LinksCard
 from src.ui.shell.game_size_card import GameSizeCard
 from src.ui.shell.page import Page
 from src.ui.shell.trade_assets import StepRow, hold
@@ -248,6 +248,8 @@ class SettingsPage(Page):
         self.body.addWidget(card)
         self._build_game()
         self._build_tool()
+        self.links = LinksCard()
+        self.body.addWidget(self.links)
         self.legal = LegalCard()
         self.body.addWidget(self.legal)
         self.body.addStretch(1)

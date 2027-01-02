@@ -34,6 +34,7 @@ from PySide6.QtCore import QEasingCurve, QElapsedTimer, QEvent, QPointF, QRectF,
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from src.ui import text_fit
 from src.ui.shell import theme
 from src.ui.shell.widgets import Button, mix
 
@@ -563,7 +564,7 @@ class ProgressButton(Button):
             painter.setFont(self.font())
             painter.setPen(ink)
             text_box = QRectF(left + icon_width + gap, box.top(), text_width + 2, box.height())
-            painter.drawText(text_box, Qt.AlignLeft | Qt.AlignVCenter, text)
+            text_fit.draw(painter, text_box, Qt.AlignLeft | Qt.AlignVCenter, text)
         painter.restore()
 
     def _icon_box(self, centre: QPointF, height: float, scale: float) -> QRectF:

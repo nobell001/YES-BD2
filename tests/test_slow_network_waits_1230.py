@@ -39,6 +39,13 @@ SRC = Path(__file__).parent.parent / "src"
 PLAYER_RINGS = (10, 11, 14, 19, 20, 21, 22, 25, 33, 52)
 
 
+def setUpModule():
+    # The made-up waits here are taken out of the tool's clock.  Left there,
+    # a PC on for less than that (a fresh build machine) has a clock below 0
+    # in every later test file.
+    unittest.addModuleCleanup(setattr, mouse_guard, "_waited_total", mouse_guard.waited_total())
+
+
 def _crop_frames(names, at=(370, 910)):
     frames = []
     for name in names:

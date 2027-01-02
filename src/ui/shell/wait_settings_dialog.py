@@ -28,7 +28,7 @@ class WaitSettingsDialog(Floating):
         column = self.column
 
         head = hbox(None, (0, 0, 0, 0), 12)
-        head.addWidget(HeadTile("clock", 40), 0, Qt.AlignTop)
+        head.addWidget(HeadTile("clock", 40))
         titles = vbox(None, (0, 0, 0, 0), 2)
         titles.addWidget(Text("网络慢时的等待", "h2"))
         titles.addWidget(
@@ -85,12 +85,6 @@ class WaitSettingsDialog(Floating):
     def _reset(self) -> None:
         for setting, spin in self.spins.items():
             spin.setValue(setting.default)
-
-    def mouseReleaseEvent(self, event):
-        # A click on the dimmed part outside the panel is 取消.
-        if not self.panel.geometry().contains(event.position().toPoint()):
-            self.reject()
-        super().mouseReleaseEvent(event)
 
 
 def ask(window: QWidget | None) -> bool:

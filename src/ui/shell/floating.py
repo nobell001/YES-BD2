@@ -4,12 +4,17 @@
 Every one of them measures its panel again whenever its content asks for
 more room: Leo's v0.2.7 (2026-10-22) showed 定时启动 squashed because its
 height was taken once, and the same check then found 跑完发到微信's title cut.
+
+A click on the dimmed part closes every one of them, the same as 取消 (Leo
+2027-01-02 「應該要我點主畫面 他就消失 而不是只能點x」).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import shiboken6
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QDialog, QFrame, QLayout, QWidget
 
@@ -53,6 +58,45 @@ class Panel(QFrame):
         painter.drawPath(path)
 
 
+def dim(shown: float):
+    """The colour over the tool behind an open window (``shown`` 0 to 1)."""
+    return theme.color("shot", (0.62 if theme.tokens() is theme.DARK else 0.42) * shown)
+
+
+class Shade(QWidget):
+    """The dimmed tool behind a window that is a part of the tool itself, not
+    a :class:`Floating` (收藏清单; Leo 2027-01-02 「主畫面沒有變黑 導致視覺不美觀」).
+    A click on it calls ``on_click``; nothing behind it can be pressed."""
+
+    def __init__(self, window: QWidget, on_click: Callable[[], None]):
+        super().__init__(window)
+        self._shown = motion.Tween(self, self.update, 220, 0.0)
+        self._outside = cover.OutsideClick(self, lambda: None, on_click)
+        cover.follow(self, window)
+        self.hide()
+
+    def open_now(self) -> None:
+        self.show()
+        self.raise_()
+        self._shown.go(1.0)
+
+    def close_now(self) -> None:
+        self.hide()
+        self._shown.go(0.0, animate=False)
+
+    def paintEvent(self, _event):
+        QPainter(self).fillRect(self.rect(), dim(float(self._shown.value)))
+
+    def mousePressEvent(self, event):
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        event.accept()
+
+    def wheelEvent(self, event):
+        event.accept()
+
+
 class Floating(QDialog):
     """A dimmed window over the tool with one :class:`Panel` in the middle.
 
@@ -85,11 +129,16 @@ class Floating(QDialog):
         if parent is not None:
             cover.follow(self, parent.window())
         cover.delete_when_closed(self)
+        self._outside = cover.OutsideClick(self, self._body, self.reject)
 
     def eventFilter(self, watched, event):
         if watched is self.panel and event.type() == QEvent.LayoutRequest:
             self._queue_place()
         return super().eventFilter(watched, event)
+
+    def _body(self) -> QRect:
+        """The panel as the player sees it, without its shadow."""
+        return self.panel.body().translated(self.panel.pos()).toRect()
 
     def _queue_place(self) -> None:
         if not self._place_queued:
@@ -148,10 +197,4 @@ class Floating(QDialog):
         self._open.go(1.0)
 
     def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.fillRect(
-            self.rect(),
-            theme.color(
-                "shot", (0.62 if theme.tokens() is theme.DARK else 0.42) * float(self._open.value)
-            ),
-        )
+        QPainter(self).fillRect(self.rect(), dim(float(self._open.value)))

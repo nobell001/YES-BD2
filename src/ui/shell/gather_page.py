@@ -2,8 +2,8 @@
 
 Leo 2026-12-30 「能搞个自动家园采矿砍木头之类的吗」, and 「介面可以」 to the
 picture of this page.  开始采集 runs GatherTask (src/tasks/GatherTask.py), here
-or in the clone.  一键日常也采一轮 is 一键日常's own tick for it: the same
-switch as the card on 今天.
+or in the clone.  It is no item of 一键日常 (Leo 2027-01-02, the card on 今天:
+「領地採集不應該在這裏面吧」).
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
+from src.ui import text_fit
 from src.ui.shell import actions, clone_flow, data, icons, start_place, theme
 from src.ui.shell.fishing_page import HourSteps, LakeHero
 from src.ui.shell.hero import ART_DIR, ChipButton, StartBox
@@ -114,7 +115,7 @@ class SiteTile(QAbstractButton):
         painter.setPen(theme.color("ink" if on else "ink2"))
         room = self.width() - 114 - 44
         words = painter.fontMetrics().elidedText(t(self.name), Qt.ElideRight, room)
-        painter.drawText(QRectF(114, 16, room, 28), Qt.AlignVCenter | Qt.AlignLeft, words)
+        text_fit.draw(painter, QRectF(114, 16, room, 28), Qt.AlignVCenter | Qt.AlignLeft, words)
         if on:
             tick = QRectF(self.width() - 34, 12, 22, 22)
             painter.setPen(Qt.NoPen)
@@ -159,14 +160,14 @@ class ItemTile(QWidget):
         painter.setFont(theme.strong(font, digits=True))
         painter.setPen(theme.color("ink" if self.count else "ink2"))
         number = f"+{self.count:,}" if self.count else "0"
-        painter.drawText(QRectF(0, 55, self.width(), 22), Qt.AlignCenter, number)
+        text_fit.draw(painter, QRectF(0, 55, self.width(), 22), Qt.AlignCenter, number)
         font = QFont(self.font())
         font.setPixelSize(12)
         painter.setFont(font)
         painter.setPen(theme.color("ink2"))
         room = self.width() - 6
         words = painter.fontMetrics().elidedText(t(self.name), Qt.ElideRight, room)
-        painter.drawText(QRectF(3, 77, room, 20), Qt.AlignCenter, words)
+        text_fit.draw(painter, QRectF(3, 77, room, 20), Qt.AlignCenter, words)
 
 
 class GatherPage(Page):
@@ -244,14 +245,6 @@ class GatherPage(Page):
             "小树只给树枝，留到下一轮长大再砍，才拿得到坚硬木材",
             line=False,
         )
-        self.daily = SwitchRow(
-            "一键日常也采一轮",
-            self._in_daily,
-            self._set_daily,
-            "一键日常会进领地采一轮再回主页；和「今天」页的「领地采集」是同一个开关",
-            icon_name="calendar-check",
-        )
-        column.addWidget(self.daily)
         add(keys.HOME_KEY, "house", "停下后从领地回主页")
         add(keys.NOTIFY_KEY, "bell", "自己停下来时（时间到、卡住）发一个通知")
         column.addStretch(1)
@@ -275,23 +268,6 @@ class GatherPage(Page):
         config = self._config()
         if config is not None and config.get(key) != value:
             config[key] = value
-        self.refresh()
-
-    @staticmethod
-    def _daily_config():
-        return getattr(data.task_by_name(data.DAILY_BATCH), "config", None)
-
-    def _in_daily(self) -> bool:
-        from src.tasks.DailyBatchTask import GATHER_CHILD_KEY
-
-        return bool((self._daily_config() or {}).get(GATHER_CHILD_KEY, False))
-
-    def _set_daily(self, on: bool) -> None:
-        from src.tasks.DailyBatchTask import GATHER_CHILD_KEY
-
-        config = self._daily_config()
-        if config is not None:
-            config[GATHER_CHILD_KEY] = bool(on)
         self.refresh()
 
     def hours(self) -> int:
@@ -352,7 +328,7 @@ class GatherPage(Page):
             on = bool(config.get(key, True))
             picked = picked or on
             tile.setChecked(on)
-        for row in (*self.rows.values(), self.daily):
+        for row in self.rows.values():
             row.refresh()
         self.where.setVisible(remote is not None)
         self._show_chip(self.until, "{n} 停", info.get("到几点") if busy else None)

@@ -21,13 +21,20 @@ from src.tasks import BaseBD2Task as base_module
 from src.tasks import RewardClaimTasks, recovery
 from src.tasks.BaseBD2Task import BaseBD2Task
 from src.tasks.map_trade.models import ScreenState
-from src.utils import server_wait
+from src.utils import mouse_guard, server_wait
 from src.utils.press_confirm import SERVER_WAIT
 from src.utils.press_confirm import press_and_confirm as plain_press
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PAGE = "pass/character_pass_server_ring_player_1080_issue171.jpg"
 CROPS = [f"server_wait/ring_light_card_issue171_b{index}_1080_crop100.png" for index in range(1, 6)]
+
+
+def setUpModule():
+    # The made-up waits here are taken out of the tool's clock.  Left there,
+    # a PC on for less than that (a fresh build machine) has a clock below 0
+    # in every later test file.
+    unittest.addModuleCleanup(setattr, mouse_guard, "_waited_total", mouse_guard.waited_total())
 
 
 def _read(name):

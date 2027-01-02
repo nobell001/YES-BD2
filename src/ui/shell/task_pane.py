@@ -35,13 +35,11 @@ from src.ui.shell.widgets import (
 OWN_PAGES = {
     "MapTradeTask": ("trade", "跑商设置"),
     "MapCollectionTask": ("map", "选卡带"),
-    "GatherTask": ("gather", "采集设置"),
 }
 # Settings of an OWN_PAGES task that are also changed right here (Leo
 # 2026-10-20: 跑图's 技能间隔 「任務設定裡也要可以讓用戶調整」).
 OWN_PAGE_KEYS = {
     "MapCollectionTask": ("技能间隔秒数",),
-    "GatherTask": ("采矿", "砍树", "小树等长大再砍"),
 }
 
 # Settings shown on a task but kept on another: (owner task name, key, label).
@@ -75,7 +73,6 @@ IN_SHORT = {
     "领取活动奖励": "哪里有红点就领哪里，付费页面不碰",
     "领取人气投票": "活动期间领投票券，结束就跳过",
     "每周跑图": "每天最多 7 张，一周跑完全部卡带",
-    "自动采集": "领地的矿和树采一轮就回主页，不花任何东西",
     "偷窃": "每周一次，每个会偷窃的角色各偷一次",
 }
 FIRST, LAST = "最先跑", "最后跑"

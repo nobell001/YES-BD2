@@ -16,6 +16,7 @@ from src.tasks.map_trade.trade_place import (
     TRADE_PLACES,
     trade_place,
 )
+from src.ui import text_fit
 from src.ui.shell import actions, data, motion, start_place, theme
 from src.ui.shell.floating import Floating
 from src.ui.shell.hero import LOW, Hero, StartBox
@@ -30,6 +31,7 @@ from src.ui.shell.widgets import (
     Heading,
     IconLabel,
     InfoTip,
+    LeadIcon,
     NameLabel,
     OptionRow,
     Picture,
@@ -132,7 +134,7 @@ class DishTile(QWidget):
         corner.addRoundedRect(badge.adjusted(0, 0, 8, 8), 6, 6)
         painter.fillPath(corner, theme.color("dish_badge"))
         painter.setPen(theme.color("dish_badge_ink"))
-        painter.drawText(badge, Qt.AlignCenter, self._label)
+        text_fit.draw(painter, badge, Qt.AlignCenter, self._label)
 
 
 class StickerButton(QWidget):
@@ -356,7 +358,7 @@ class DayCell(QWidget):
         # The date over its icons, both in the middle of the cell.
         tall = 17 + (2 + icon if self.items else 0)
         top = (self.height() - tall) / 2
-        painter.drawText(QRectF(0, top, self.width(), 17), Qt.AlignCenter, str(self.day))
+        text_fit.draw(painter, QRectF(0, top, self.width(), 17), Qt.AlignCenter, str(self.day))
         y = top + 19
         # As many icons as the cell is wide (at most 4); "+N" takes one slot.
         fit = min(4, max(1, int((self.width() - 7) // step)))
@@ -374,9 +376,8 @@ class DayCell(QWidget):
         if more:
             painter.setPen(ink)
             painter.setFont(font)
-            painter.drawText(
-                QRectF(x + icon - step + 2, y, 24, icon), Qt.AlignLeft | Qt.AlignVCenter, more
-            )
+            spot = text_fit.lifted(QRectF(x + icon - step + 2, y, 24, icon), font)
+            painter.drawText(spot, Qt.AlignLeft | Qt.AlignVCenter, more)
         if self._off:
             # Something of this day is unticked: it stays in the bag.
             painter.setPen(Qt.NoPen)
@@ -631,10 +632,11 @@ class TradePage(Page):
         column.addStretch(1)
         self._build_assets(column)
         note = hbox(None, (0, 0, 0, 0), 7)
-        note.addWidget(IconLabel("info", 15, "tag_ink"), 0, Qt.AlignVCenter)
-        note.addWidget(
-            Text("招募书、史莱姆要打开并填数量才卖，没填就不卖，填 0 是全卖", "muted", wrap=True), 1
+        words = Text(
+            "招募书、史莱姆要打开并填数量才卖，没填就不卖，填 0 是全卖", "muted", wrap=True
         )
+        note.addWidget(LeadIcon("info", 15, "tag_ink", words))
+        note.addWidget(words, 1)
         column.addLayout(note)
         split.addWidget(side)
         card.column.addWidget(body)

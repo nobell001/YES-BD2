@@ -27,7 +27,8 @@ def _svg_bytes(name: str, color: str, stroke: float, opacity: float) -> QByteArr
     source = source.replace("currentColor", color)
     source = re.sub(r'stroke-width="[^"]*"', f'stroke-width="{stroke:g}"', source)
     if opacity < 1.0:
-        source = source.replace("<svg ", f'<svg stroke-opacity="{opacity:.3f}" ', 1)
+        faded = f'<svg stroke-opacity="{opacity:.3f}" fill-opacity="{opacity:.3f}" '
+        source = source.replace("<svg ", faded, 1)
     return QByteArray(source.encode("utf-8"))
 
 

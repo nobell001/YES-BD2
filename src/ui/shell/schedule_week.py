@@ -18,6 +18,7 @@ from PySide6.QtGui import QColor, QDrag, QFont, QFontMetrics, QPainter, QPainter
 from PySide6.QtWidgets import QAbstractButton, QApplication, QSizePolicy, QWidget
 from qfluentwidgets import FlowLayout, ScrollArea
 
+from src.ui import text_fit
 from src.ui.shell import icons, motion, theme
 from src.ui.shell.floating import Floating, Panel
 from src.ui.shell.schedule_ui import (
@@ -109,7 +110,8 @@ def name_of(account_id: str, known: list) -> str:
 def _count_cards(keys) -> int:
     from src.ui.shell import data
 
-    return data.count_cards(keys)
+    # A slot saved before an item left 一键日常 still has its key (领地采集).
+    return data.count_cards([key for key in keys or () if key in data.CHILD_META])
 
 
 def tag_text(slot: Slot) -> str:
@@ -323,7 +325,8 @@ class SlotBlock(QAbstractButton):
         painter.setFont(font)
         time = f"{self.slot.hour:02d}:{self.slot.minute:02d}"
         metrics = QFontMetrics(font)
-        painter.drawText(QRectF(x, 0, room, rect.height()), Qt.AlignLeft | Qt.AlignVCenter, time)
+        line = QRectF(x, 0, room, rect.height())
+        text_fit.draw(painter, line, Qt.AlignLeft | Qt.AlignVCenter, time)
         x += metrics.horizontalAdvance(time) + 5
         room = rect.right() - 4 - x
         if room <= 12:
@@ -336,7 +339,7 @@ class SlotBlock(QAbstractButton):
         painter.setPen(rest)
         extra = self._name if not self._tag else f"{self._name} · {self._tag}"
         painter.drawText(
-            QRectF(x, 0, room, rect.height()),
+            text_fit.lifted(QRectF(x, 0, room, rect.height()), font),
             Qt.AlignLeft | Qt.AlignVCenter,
             metrics.elidedText(extra, Qt.ElideRight, round(room)),
         )
@@ -483,7 +486,7 @@ class _TimeBody(QWidget):
             if hour:
                 painter.setPen(theme.color("ink3"))
                 painter.drawText(
-                    QRectF(0, y - 8, AXIS - 8, 16),
+                    text_fit.lifted(QRectF(0, y - 8, AXIS - 8, 16), font),
                     Qt.AlignRight | Qt.AlignVCenter,
                     f"{hour:02d}:00",
                 )
@@ -496,7 +499,7 @@ class _TimeBody(QWidget):
             painter.setPen(pen)
             painter.drawRoundedRect(box, 7, 7)
             painter.setPen(theme.color("primary"))
-            painter.drawText(box, Qt.AlignCenter, f"+ {hour:02d}:00")
+            text_fit.draw(painter, box, Qt.AlignCenter, f"+ {hour:02d}:00")
         now = scheduled_start.local_now()
         y = (now.hour + now.minute / 60) * ROW
         painter.setPen(QPen(theme.color("bad"), 2.0))
@@ -524,9 +527,8 @@ class _DayHeader(QWidget):
             font.setBold(today)
             painter.setFont(font)
             painter.setPen(theme.color("primary") if today else theme.color("ink2"))
-            painter.drawText(
-                QRectF(AXIS + width * day, 0, width, self.HEIGHT), Qt.AlignCenter, name
-            )
+            spot = QRectF(AXIS + width * day, 0, width, self.HEIGHT)
+            painter.drawText(text_fit.lifted(spot, font), Qt.AlignCenter, name)
 
 
 class _HourScroll(ScrollArea):
@@ -799,11 +801,6 @@ class SlotEditor(Floating):
         self.deleted = True
         self.accept()
 
-    def mouseReleaseEvent(self, event):
-        if not self.panel.geometry().contains(event.position().toPoint()):
-            self.reject()
-        super().mouseReleaseEvent(event)
-
 
 def _with_tasks(slot: Slot) -> Slot:
     """No 「照帳號勾選」 any more (Leo 2026-10-29): a slot saved without its
@@ -1058,11 +1055,6 @@ class ScheduleDialog(Floating):
             return
         _store_close_when(self.close_when.value())
         self.accept()
-
-    def mouseReleaseEvent(self, event):
-        if not self.panel.geometry().contains(event.position().toPoint()):
-            self.reject()
-        super().mouseReleaseEvent(event)
 
 
 __all__ = ["ScheduleDialog", "SlotEditor", "WeekView", "Panel"]

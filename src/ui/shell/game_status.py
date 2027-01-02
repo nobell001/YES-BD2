@@ -58,6 +58,7 @@ from PySide6.QtWidgets import QWidget
 
 from src.tasks import run_report
 from src.tasks.BaseBD2Task import task_info_snapshot
+from src.ui import text_fit
 from src.ui.shell import data, hotkeys, icons, theme
 from src.ui.shell.safe import guarded
 from src.ui.shell.widgets import fmt_clock, t, tf
@@ -1027,7 +1028,7 @@ class StatusBar(QWidget):
         painter.setFont(font)
         painter.setPen(colour)
         shown = QFontMetrics(font).elidedText(text, Qt.ElideRight, int(rect.width()))
-        painter.drawText(rect, int(align | Qt.AlignVCenter), shown)
+        painter.drawText(text_fit.lifted(rect, font), int(align | Qt.AlignVCenter), shown)
 
 
 # ---------------------------------------------------------------- Windows

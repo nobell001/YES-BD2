@@ -51,12 +51,12 @@ CHILD_META = {
     "末日之书": ("末日之书", "book-open", "week"),
     "偷窃": ("偷窃", "hand", "week"),
     "领取人气投票": ("人气投票", "heart", "claim"),
-    "自动采集": ("领地采集", "pickaxe", "map"),
 }
 # Task display name -> (icon, kind) for tasks outside the batches.
 TASK_ICONS = {
     "回到主页": ("undo-2", "plain"),
     "自动登录游戏": ("log-in", "plain"),
+    "自动采集": ("pickaxe", "map"),
 }
 
 

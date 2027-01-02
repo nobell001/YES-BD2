@@ -28,6 +28,13 @@ LBUTTONDOWN, KEYDOWN = 0x0201, 0x0100
 GAME, BROWSER = 100, 555
 
 
+def setUpModule():
+    # The made-up waits here are taken out of the tool's clock.  Left there,
+    # a PC on for less than that (a fresh build machine) has a clock below 0
+    # in every later test file.
+    unittest.addModuleCleanup(setattr, mouse_guard, "_waited_total", mouse_guard.waited_total())
+
+
 class _Suppressed(Exception):
     pass
 

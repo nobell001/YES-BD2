@@ -17,6 +17,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
+from src.ui import text_fit
 from src.ui.shell import icons, motion, theme
 from src.ui.shell.widgets import (
     Button,
@@ -233,7 +234,7 @@ class Slot(QAbstractButton):
         name = painter.fontMetrics().elidedText(
             t(self.entry.costume.name), Qt.ElideRight, int(words.width())
         )
-        painter.drawText(words, Qt.AlignCenter, name)
+        text_fit.draw(painter, words, Qt.AlignCenter, name)
         if hover > 0:
             painter.setOpacity(hover)
             cross = QRectF(rect.right() - 25, rect.top() + 5, 20, 20)
@@ -457,7 +458,7 @@ class MiniFaces(QAbstractButton):
             font.setPixelSize(13)
             painter.setFont(theme.strong(font, digits=True))  # 「+N」: digits only
             painter.setPen(theme.color("primary"))
-            painter.drawText(rect, Qt.AlignCenter, f"+{len(self.ids) - len(shown)}")
+            text_fit.draw(painter, rect, Qt.AlignCenter, f"+{len(self.ids) - len(shown)}")
 
 
 class CostumePicker(Card):

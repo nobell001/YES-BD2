@@ -76,12 +76,12 @@ class SpareFavoritesNoteTest(unittest.TestCase):
     def test_it_is_translated(self):
         from pathlib import Path
 
-        from src.ui.shell.trade_favorites import SPARE_FAVORITES_NOTE
+        from src.ui.shell.trade_favorites import BARGAIN_FIRST_NOTE, SPARE_FAVORITES_NOTE
 
         root = Path(__file__).resolve().parent.parent
         for lang in ("en_US", "ja_JP", "ko_KR", "zh_TW"):
             text = (root / "i18n" / lang / "LC_MESSAGES" / "ok.po").read_text(encoding="utf-8")
-            for source in (SPARE_FAVORITES_NOTE, "有剩可取消"):
+            for source in (BARGAIN_FIRST_NOTE, SPARE_FAVORITES_NOTE, "有剩可取消"):
                 with self.subTest(lang=lang, source=source):
                     start = text.index(f'msgid "{source}"\n')
                     msgstr = text[start:].split("\n")[1]

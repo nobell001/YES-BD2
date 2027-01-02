@@ -24,14 +24,14 @@ import time
 import urllib.request
 import zipfile
 
-# v0.6.7 发布的启动器（1.2.15：安装和更新不受电脑上 pip 设定的影响）。钉在
+# v0.6.32 发布的启动器（1.2.16：启动时不再重写桌面捷径，图标不闪）。钉在
 # 那个发布和它的检查码：更新仓库比发布附件先出来，用 latest 可能拿到旧启动器。
 # 启动器再改时，指向第一次带它的发布（tag + win32_sha256.txt），并调高
 # LAUNCHER_VERSION（要跟 scripts/prepare_pyappify_launcher.ps1 的
 # $LauncherVersion 一样）。
-LAUNCHER_VERSION = "1.2.15"
-LAUNCHER_RELEASE = "v0.6.7"
-LAUNCHER_SHA256 = "f884cd70b265cae04e177189b1d57f492c9fc58e80cc93e4deaefb8ece0cceff"
+LAUNCHER_VERSION = "1.2.16"
+LAUNCHER_RELEASE = "v0.6.32"
+LAUNCHER_SHA256 = "4ea11e1d6cb9065d1b683894aec3ba0b092cbe69f9a0f77f6ab23de5ac633619"
 LAUNCHER_ZIP_URL = "https://github.com/nobell001/YES-BD2/releases/download/{tag}/yes-bd2-win32.zip"
 
 # 连不上 GitHub 的网络改走 YES-BD2 自己的转送站（Cloudflare 上的

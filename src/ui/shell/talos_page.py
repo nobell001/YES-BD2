@@ -17,6 +17,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
+from src.ui import text_fit
 from src.ui.shell import actions, clone_flow, data, icons, motion, start_place, theme
 from src.ui.shell.hero import TALL, ChipButton, Hero, StartBox
 from src.ui.shell.page import Page
@@ -149,7 +150,7 @@ class StageTile(QAbstractButton):
             words.translate(shift, 0)
             place = QRectF(taken.left() + shift - 19, taken.center().y() - 7, 14, 14)
             icons.paint(painter, place, icon, ink, 2.0)
-        painter.drawText(words, flags, self.word())
+        painter.drawText(text_fit.lifted(words, small), flags, self.word())
 
 
 class TalosPage(Page):

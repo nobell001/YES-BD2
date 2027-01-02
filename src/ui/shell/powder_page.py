@@ -15,6 +15,7 @@ from PySide6.QtGui import QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QSizePolicy, QWidget
 
 from src.tasks import powder_plan as plan
+from src.ui import text_fit
 from src.ui.shell import actions, clone_flow, data, icons, start_place, theme
 from src.ui.shell.hero import Hero, StartBox
 from src.ui.shell.page import Page
@@ -111,7 +112,7 @@ class GearTile(QAbstractButton):
         painter.setPen(theme.color("ink" if on else "ink2"))
         room = self.width() - 10
         painter.drawText(
-            QRectF(5, 70, room, 20),
+            text_fit.lifted(QRectF(5, 70, room, 20), font),
             Qt.AlignCenter,
             painter.fontMetrics().elidedText(short_name(self.gear), Qt.ElideRight, room),
         )

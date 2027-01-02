@@ -34,6 +34,7 @@ from src.utils import (
     keep_awake,
     known_popups,
     ocr_reread,
+    picture_check,
     relogin_guard,
     server_notice,
     server_wait,
@@ -46,6 +47,7 @@ from src.utils.frozen_screen import (
     FrozenScreen,
     FrozenWatch,
     ItemClock,
+    PictureOff,
     loading_sign,
     ring_crop,
     ring_percent,
@@ -416,6 +418,10 @@ def _run_watched_tries(task, run, args, kwargs, stepped_in):
             # No Esc and no second try here: the game goes back to its title,
             # and the run goes on after the new login (guarded_run, 一键日常).
             _leave_lost_connection(task, exc)
+            return False
+        except PictureOff as exc:
+            # Nothing more is pressed: it would land beside its place.
+            task._why = str(exc)
             return False
         except FrozenScreen as exc:
             # Leo 2026-10-14 「那就按esc 而且要跟用戶說明是哪裡卡住觸發了這個」:
@@ -1152,8 +1158,14 @@ class BaseBD2Task(BaseTask):
                 # tested on to 1920x1080, or say they could not (Leo 2026-10-09),
                 # and give the window back as it was when the run ends
                 # (player 2026-11-27: the game was left covering the screen).
-                if constructed and (wanted or getattr(type(self), "start_from_home", False)):
+                fixes_size = wanted or getattr(type(self), "start_from_home", False)
+                if constructed and fixes_size:
                     size_scope.enter_context(game_size.fixed_for_run(self))
+                # 一键日常 has no size of its own set here: it looks after its
+                # fixed_for_run.
+                if top and constructed and not getattr(self, "child_tasks", None):
+                    picture_check.before_run(self)
+                if constructed and fixes_size:
                     # A task the player started itself looks at the game's
                     # settings first, as 一键日常 does (差異化點子 5): a reminder.
                     if keep and self._setup_stops():
@@ -1180,6 +1192,9 @@ class BaseBD2Task(BaseTask):
                     result = _run_tallied(self, run, args, run_kwargs, stepped_in, watched)
                 except ConnectionLost as exc:  # a run without the stuck watch
                     _leave_lost_connection(self, exc)
+                    result = False
+                except PictureOff as exc:
+                    self._why = str(exc)
                     result = False
                 except TaskDisabledException:
                     problem_report.note_problem(self, "stop")
@@ -1390,6 +1405,8 @@ class BaseBD2Task(BaseTask):
     def _leave_home_after_failed_run(self) -> None:
         from src.tasks.recovery import recover_to_home
 
+        if picture_check.stopped():
+            return  # every press would land beside its place
         message = None
         try:
             if not recover_to_home(self):
@@ -1631,6 +1648,9 @@ class BaseBD2Task(BaseTask):
         # 1920x1080 again, and looked at anew (player 2026-12-07: 塔洛斯 ran
         # at 1980x1113 and read no turn).
         if game_size.keep_fixed(self):
+            frame = self._next_picture()
+        # Not for the picture of a failure: that one is wanted as it is.
+        if not getattr(self, "_notice_looks_off", 0) and picture_check.look(self):
             frame = self._next_picture()
 
         self._note_server_ring(frame)

@@ -16,7 +16,6 @@ from src.tasks.DailyTask import DailyTask
 from src.tasks.DoomBookTask import DoomBookTask
 from src.tasks.EventBattleTask import EventBattleTask
 from src.tasks.EventRewardTask import EventRewardTask
-from src.tasks import GatherTask as gather
 from src.tasks.GearTasks import DailyRefineTask
 from src.tasks.JunkGearTask import AFTER_GACHA_KEY, JunkGearTask
 from src.tasks.map_trade.phase_ledger import ONLY_INCOMPLETE_KEY
@@ -35,7 +34,14 @@ from src.tasks.task_notifications import (
     log_task_completion,
     suppress_task_completion_notifications,
 )
-from src.utils import game_day_login, game_process, game_size, keep_awake, scheduled_start
+from src.utils import (
+    game_day_login,
+    game_process,
+    game_size,
+    keep_awake,
+    picture_check,
+    scheduled_start,
+)
 from src.utils.stop_exc import reraise_if_stopping
 from src.utils.system_shutdown import schedule as _schedule_system_shutdown
 
@@ -145,7 +151,6 @@ class DailyBatchChild:
     task_class: type[BaseTask]
     # 周常 in 一键日常 (Leo 2026-10-09): skipped once done this game week.
     weekly: bool = False
-    on: bool = True  # ticked for a player who never touched it
 
 
 # Leo 2026-12-12 (優化 3): an 一键日常 item that runs past this many minutes
@@ -171,8 +176,6 @@ GACHA_CHILD_KEY = "快速狩猎"
 GUILD_CHILD_KEY = "公会、小屋、酒馆"
 # DailyTask's 每日结算 steps, never run by the 公会签到 card (一键进行 does them).
 GUILD_SETTLE_STEPS = ("执行一键收菜", "执行游戏内容奖励")
-
-GATHER_CHILD_KEY = "自动采集"
 
 # 偷窃 rides right behind 每周跑图 (ordered_children).
 STEAL_CHILD_KEY = "偷窃"
@@ -238,9 +241,6 @@ DAILY_BATCH_CHILDREN = (
     # the daily items; before the long map run, which it does not need.  It
     # ends at once when the home screen has no 人气投票 icon any more.
     DailyBatchChild("领取人气投票", VoteRewardTask),
-    # One round of the 领地's ores and trees (Leo 2026-12-30, the picture he
-    # said 「介面可以」 to): off by default, no mission needs it.
-    DailyBatchChild(GATHER_CHILD_KEY, gather.GatherTask, on=False),
     DailyBatchChild("每周跑图", MapCollectionTask),
     # Leo 2026-11-24: steal gold from the story NPCs, every steal character
     # once per NPC a week.  Right after the map run, wherever it goes (Leo
@@ -332,7 +332,7 @@ class ChildBatchTask(BaseTask):
                 # Ticked on 首页 (src/ui/shell/autorun.py, Leo 2026-10-09).
                 "打开工具时自动开始": False,
                 AUTO_WHERE_KEY: AUTO_WHERE_HERE,
-                **{child.config_key: child.on for child in self.child_tasks},
+                **{child.config_key: True for child in self.child_tasks},
             }
         )
         self.config_description.update(
@@ -572,6 +572,7 @@ class ChildBatchTask(BaseTask):
                 run_report.mark("scheduled", True)
             self._report_ended = run_report.ENDED_ERROR
             try:
+                picture_check.before_run(self)
                 if self._setup_stops():
                     return False
                 return self._run_children(run_mode)
@@ -884,9 +885,6 @@ class ChildBatchTask(BaseTask):
                 if child.task_class is StealTask:
                     # 每周跑图 steals on its way (跑图时顺便偷窃): not on top.
                     overlay[with_map_run.MAP_RUN_STEALS_KEY] = self._map_run_steals()
-                if child.config_key == GATHER_CHILD_KEY:
-                    # The page's 停止方式 is for its own start button.
-                    overlay.update({gather.STOP_KEY: gather.STOP_ONCE, gather.HOME_KEY: True, gather.NOTIFY_KEY: False})
                 if child.config_key == GUILD_CHILD_KEY:
                     # 公会签到 and 我的小屋, nothing on 每日结算 (Leo
                     # 2026-12-03 「不要跑在每日結算裡面 因為他們是不同東西」).
@@ -1045,6 +1043,8 @@ class ChildBatchTask(BaseTask):
         return history.is_completed_today(task_name)
 
     def _stopped_note(self) -> str:
+        if picture_check.stopped():
+            return "截图和游戏画面没有对齐，没有跑"
         if self._game_crashed:
             if self._resume_after_login_set():
                 return "游戏闪退了，重新打开后再跑"
@@ -1061,6 +1061,8 @@ class ChildBatchTask(BaseTask):
                 run_report.add_note(child.config_key, "重新打开游戏，登录后接着跑")
             else:
                 run_report.add_note(child.config_key, "游戏一直闪退，先停下来")
+        elif picture_check.stopped():
+            pass  # its own note says what to do
         elif self._title_screen_hit:
             run_report.add_note(child.config_key, "游戏回到了标题画面")
         elif stopped and bool(self.config.get("失败后继续", True)):
@@ -1271,6 +1273,9 @@ class ChildBatchTask(BaseTask):
 
     def _continue_after_failure(self, task, child: DailyBatchChild) -> bool:
         """Return True when the batch may go on after ``child`` failed."""
+        if picture_check.stopped():
+            self.log_warning(f"{self.batch_label}：截图和游戏画面没有对齐，停止后续子任务。")
+            return False
         go_on = bool(self.config.get("失败后继续", True))
         # The game back on its title screen (disconnected, 08:00) is not the
         # child's fault: 失败后继续 off does not end the run there, as a 闪退
