@@ -209,7 +209,7 @@ class AutoLoginWaitsOnTermsTest(unittest.TestCase):
 class CloneJobOnTermsTest(unittest.TestCase):
     """The clone job that waited LOGIN_WAIT_SECONDS for the login."""
 
-    def _expire(self, on_terms: bool, login_pending: bool = True):
+    def _expire(self, on_terms: bool, login_pending: bool = True, account=False):
         from src.ui.shell import actions, clone_flow
 
         task = SimpleNamespace(name="领取邮件")
@@ -217,7 +217,9 @@ class CloneJobOnTermsTest(unittest.TestCase):
         clone_flow._waiting_job.update(task=task, run_mode=None, by_player=True, until=0)
         self.addCleanup(clone_flow._waiting_job.clear)
         self.addCleanup(clone_flow._started_job.clear)
-        login = SimpleNamespace(waiting_on_terms=lambda: on_terms)
+        login = SimpleNamespace(
+            waiting_on_terms=lambda: on_terms, waiting_on_account=lambda: account
+        )
         notices = []
         communicate = SimpleNamespace(
             notification=SimpleNamespace(emit=lambda *a: notices.append(a))
@@ -246,6 +248,13 @@ class CloneJobOnTermsTest(unittest.TestCase):
         self.assertIn("Esc", message)
         self.assertIn("全部同意", message)
         self.assertTrue(error and tray)  # tray: shown outside the clone too
+        pending.assert_called_once_with(False)
+
+    def test_account_prompt_stops_expired_clone_job(self):
+        started, notices, pending, waiting = self._expire(on_terms=False, account=True)
+        self.assertEqual((0, {}), (started, waiting))
+        self.assertIn("手动登录", notices[0][0])
+        self.assertTrue(notices[0][3])
         pending.assert_called_once_with(False)
 
     def test_other_login_waits_still_start_after_the_ten_minutes(self):
